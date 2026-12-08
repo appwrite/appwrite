@@ -39,7 +39,7 @@ http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }
 indexmap.workspace = true
 libz-sys = { workspace = true, optional = true }
-php-std = { workspace = true, optional = true }
+php-std = { workspace = true, optional = true, features = ["filter"] }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
 tower = { workspace = true, optional = true }

@@ -11,8 +11,6 @@ import { useT } from '@/lib/i18n/translate'
 import { SALES_FORM_ROUTE } from '@/lib/sales/contact-sales'
 import { useStartPlanVisibility } from '@/hooks/use-start-plan-visibility'
 import { getVisiblePricingPlans } from '@/lib/pricing/start-plan'
-import { withAnalyticsPlanFeatures } from '@/lib/pricing/analytics'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import type { ComparisonCell, ComparisonLinkCell, PlanId, PricingPlan } from '@/lib/pricing/types'
 import { cn } from '@/lib/utils'
 import {
@@ -86,7 +84,7 @@ export function PricingPlanCardWrapper({
  * lg:py-6 on the grid (~3rem).
  */
 export const pricingHeroCardsReserveClassName =
-  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[54rem]'
+  'min-h-[42rem] sm:min-h-[54rem] lg:min-h-[68rem]'
 
 /** Home / promo compact plan cards (one row, no feature lists). */
 export const pricingCompactCardsReserveClassName =
@@ -235,38 +233,31 @@ export function PricingPlanCard({
           </p>
         </div>
 
-        {plan.callout ? (
-          <p className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] leading-5 text-foreground">
-            {t(plan.callout)}
-          </p>
-        ) : null}
-
         <p
           className={cn(
-            'leading-5 text-muted-foreground',
-            isFeatured ? 'min-h-[3.5rem] text-[14px]' : 'min-h-[3.75rem] text-[13px]',
+            'text-[14px] leading-5 text-muted-foreground',
+            // Lines up the CTAs of the cards around the featured one.
+            !isFeatured && 'min-h-[3.75rem]',
           )}
         >
           {t(plan.description)}
         </p>
 
         <PricingPlanCta plan={plan} />
+
+        {plan.callout ? (
+          <p className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] leading-5 text-foreground">
+            {t(plan.callout)}
+          </p>
+        ) : null}
       </header>
 
-      <div className="relative z-[1] mt-6 flex min-h-0 flex-1 flex-col gap-3 border-t border-muted-foreground/10 pt-6 dark:border-muted/20">
-        {plan.featuresIntro ? (
-          <p className="text-[13px] font-medium text-foreground">{t(plan.featuresIntro)}</p>
-        ) : (
-          <div className="min-h-[1.25rem]" aria-hidden />
-        )}
+      <div className="relative z-[1] mt-6 flex min-h-0 flex-1 flex-col gap-3">
         <ul className={cn('min-h-0 flex-1 space-y-2.5', isFeatured && 'lg:space-y-3')}>
           {plan.features.map((feature) => (
             <li
               key={feature}
-              className={cn(
-                'flex items-start gap-2.5 text-muted-foreground',
-                isFeatured ? 'text-[14px]' : 'text-[13px]',
-              )}
+              className="flex items-start gap-2.5 text-[14px] text-muted-foreground"
             >
               <Check
                 className="mt-0.5 size-4 shrink-0 text-[var(--brand-cta)]"
@@ -288,8 +279,7 @@ export function PricingPlanCard({
 
 export function PricingCardsGrid() {
   const { ready, showStartPlan } = useStartPlanVisibility()
-  const { features } = useConsoleProfile()
-  const plans = withAnalyticsPlanFeatures(getVisiblePricingPlans(showStartPlan), features.analytics)
+  const plans = getVisiblePricingPlans(showStartPlan)
   const proBadgeLabel = getProPlanBadgeLabel(showStartPlan)
 
   return (

@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use crate::libraries::Library;
 use ext_php_rs::binary::Binary;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::ClassFlags;
@@ -12,6 +13,10 @@ use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ZendCallable, ZendClassObject, ZendObject, Zval};
 use ext_php_rs::zend::{ClassEntry, ce};
 use utopia_image::{Drawing, Error, FocalPoint, Gravity, Limits, OutputFormat, Transform, has_glyph};
+
+/// `image`: `Utopia\Image\Canvas` and `Font`.
+pub const LIBRARY: Library =
+    Library { name: "image", classes: |module| module.class::<Canvas>().class::<Font>(), ..Library::NONE };
 
 const NAMESPACE: &str = "Utopia\\Image\\";
 

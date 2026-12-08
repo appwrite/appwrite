@@ -97,7 +97,7 @@ function UseCaseRow({ useCase, index }: { useCase: UseCase; index: number }) {
 export function FunctionsProductVisual() {
   const t = useT()
   return (
-    <div className="absolute inset-0 flex flex-col overflow-hidden transition-transform duration-500 group-hover:-translate-y-1 motion-reduce:group-hover:translate-y-0">
+    <div className="absolute inset-0 flex flex-col overflow-hidden">
       <div className={cn('flex h-full min-h-0 w-full flex-col', productBentoContainer.shell)}>
         <div className={cn(productBentoContainer.header, 'px-3 py-2')}>
           <p className={cn('text-[11px] font-medium', productBentoIdle.text)}>

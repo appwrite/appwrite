@@ -71,11 +71,11 @@ class Delete extends Base
         // monitors' escalation ID, which the alerts worker ignores there; it must not block the delete
         // or name a monitor this organization can no longer reach.
         $monitor = $authorization->skip(fn () => $dbForPlatform->findOne('monitors', [
-            Query::equal('escalationId', [$escalation->getId()]),
+            Query::equal('escalationId', [$escalationId]),
             Query::equal('teamInternalId', [(string) $team->getSequence()]),
         ]));
         if (!$monitor->isEmpty()) {
-            throw new Exception(Exception::ESCALATION_IN_USE, "Escalation '{$escalation->getId()}' is used by monitor '{$monitor->getAttribute('monitorId')}'.");
+            throw new Exception(Exception::ESCALATION_IN_USE, "Escalation '{$escalationId}' is used by monitor '{$monitor->getAttribute('monitorId')}'.");
         }
 
         $authorization->skip(fn () => $dbForPlatform->deleteDocument('escalations', $escalation->getId()));

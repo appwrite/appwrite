@@ -1,0 +1,351 @@
+//! The Account writes: what each answers, the document it changes, the
+//! audit and the event it leaves on Redis, and the cache it purges.
+
+mod support;
+
+use appwrite_core::auth::jwt;
+use serde_json::{Value as Json, json};
+use support::{
+    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
+};
+
+#[utopia_async::test]
+async fn the_name_is_updated() {
+    let stack = stack("name", "{}").await;
+    assert_eq!(get(&stack.platform, "/v1/account", &[ADA]).await.body["name"], "Ada");
+    stack.cache.take_purged();
+
+    let answer = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!((&answer.body["$id"], &answer.body["name"]), (&json!("u1"), &json!("Ada L.")));
+    assert_eq!(answer.body["impersonatorUserId"], json!(null));
+    assert!(answer.body["targets"].is_array() && answer.body.get("password").is_none(), "{}", answer.body);
+    assert_eq!(stack.document("users", "u1").await.get("name"), Some(&"Ada L.".into()));
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    assert_eq!(get(&stack.platform, "/v1/account", &[ADA]).await.body["name"], "Ada L.");
+
+    let events = stack.events().await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].0, "users.u1.update.name");
+    assert_eq!((&events[0].1["$id"], &events[0].1["name"]), (&json!("u1"), &json!("Ada L.")));
+    // The audit names the actor as renamed, on the host the request named.
+    let audits = stack.audit_messages().await;
+    assert_eq!(audits.len(), 1, "{audits:?}");
+    assert_eq!((&audits[0]["event"], &audits[0]["resource"]), (&json!("user.update"), &json!("user/u1")));
+    assert_eq!((&audits[0]["user"]["$id"], &audits[0]["user"]["name"]), (&json!("u1"), &json!("Ada L.")));
+    assert_eq!(audits[0]["hostname"], "localhost");
+    assert!(audits[0].get("payload").is_none(), "{}", audits[0]);
+
+    // The same name again changes nothing, so `$updatedAt` stays, as PHP's
+    // update does since utopia-php/database 10.4.1.
+    let same = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "Ada L."})).await;
+    assert_eq!(same.status, 200, "{}", same.body);
+    assert_eq!(same.body["$updatedAt"], answer.body["$updatedAt"]);
+    assert_eq!((stack.events().await.len(), stack.audits().await.len()), (1, 1));
+
+    // FAILURE: the validator's errors, a guest and an impersonator.
+    let missing = stack.send("PATCH", "/v1/account/name", &[ADA], json!({})).await;
+    assert_eq!(refused(&missing), (400, "general_argument_invalid"));
+    assert_eq!(missing.body["message"], "Param \"name\" is not optional.");
+    let long = stack.send("PATCH", "/v1/account/name", &[ADA], json!({"name": "a".repeat(129)})).await;
+    assert_eq!(refused(&long), (400, "general_argument_invalid"));
+    let guest = stack.send("PATCH", "/v1/account/name", &[], json!({"name": "Guest"})).await;
+    assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    let as_ada = [CY, ("x-appwrite-impersonate-user-id", "u1")];
+    let impersonator = stack.send("PATCH", "/v1/account/name", &as_ada, json!({"name": "Cy"})).await;
+    assert_eq!(refused(&impersonator), (403, "user_impersonation_read_only"));
+    assert_eq!(stack.document("users", "u1").await.get("name"), Some(&"Ada L.".into()));
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a refused write left messages");
+    remove_databases("name");
+}
+
+#[utopia_async::test]
+async fn the_preferences_are_replaced() {
+    let stack = stack("prefs", "{}").await;
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &[ADA]).await.body, json!({"theme": "dark"}));
+    stack.cache.take_purged();
+
+    let prefs = json!({"language": "en", "nested": {"a": [1, 2]}});
+    let answer = stack.send("PATCH", "/v1/account/prefs", &[ADA], json!({"prefs": prefs})).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!((&answer.body["$id"], &answer.body["prefs"]), (&json!("u1"), &prefs));
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    assert_eq!(get(&stack.platform, "/v1/account/prefs", &[ADA]).await.body, prefs);
+
+    let events = stack.events().await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!((events[0].0.as_str(), &events[0].1["prefs"]), ("users.u1.update.prefs", &prefs));
+    assert_eq!(stack.audits().await, [("user.update".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
+
+    let emptied = stack.send("PATCH", "/v1/account/prefs", &[ADA], json!({"prefs": {}})).await;
+    assert_eq!((emptied.status, &emptied.body["prefs"]), (200, &json!({})), "{}", emptied.body);
+
+    let invalid = stack.send("PATCH", "/v1/account/prefs", &[ADA], json!({"prefs": "dark"})).await;
+    assert_eq!(refused(&invalid), (400, "general_argument_invalid"));
+    let missing = stack.send("PATCH", "/v1/account/prefs", &[ADA], json!({})).await;
+    assert_eq!(missing.body["message"], "Param \"prefs\" is not optional.");
+    remove_databases("prefs");
+}
+
+#[utopia_async::test]
+async fn an_identity_is_deleted_by_its_user_alone() {
+    let stack = stack("identity", "{}").await;
+
+    let deleted = send(&stack.platform, "DELETE", "/v1/account/identities/i1", &[ADA]).await;
+    assert_eq!((deleted.status, &deleted.body), (204, &Json::Null));
+    assert!(stack.document("identities", "i1").await.is_empty());
+    let events = stack.events().await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].0, "users.u1.identities.i1.delete");
+    assert_eq!((&events[0].1["$id"], &events[0].1["userId"]), (&json!("i1"), &json!("u1")));
+    // PHP's `audits.resource` names `{request.$identityId}`, a param the
+    // route does not have: the resource never renders and no audit is queued.
+    assert_eq!(stack.audits().await, []);
+
+    for id in ["i1", "i2", "missing"] {
+        let answer = send(&stack.platform, "DELETE", &format!("/v1/account/identities/{id}"), &[ADA]).await;
+        assert_eq!(refused(&answer), (404, "user_identity_not_found"), "{id}");
+    }
+    assert!(!stack.document("identities", "i2").await.is_empty(), "another user's identity is gone");
+    remove_databases("identity");
+}
+
+#[utopia_async::test]
+async fn a_passkey_is_renamed_and_deleted() {
+    let stack = stack("passkey", "{}").await;
+    get(&stack.platform, "/v1/account", &[ADA]).await;
+    stack.cache.take_purged();
+
+    let renamed = stack.send("PATCH", "/v1/account/passkeys/k1", &[ADA], json!({"name": "Laptop"})).await;
+    assert_eq!(renamed.status, 200, "{}", renamed.body);
+    assert_eq!((&renamed.body["$id"], &renamed.body["name"]), (&json!("k1"), &json!("Laptop")));
+    assert_eq!(stack.document("authenticators", "k1").await.get("name"), Some(&"Laptop".into()));
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    assert_eq!(stack.audits().await, [("passkey.update".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
+    assert!(stack.events().await.is_empty(), "the route has no event");
+
+    // An unverified passkey, another user's and none.
+    for id in ["k2", "k3", "missing"] {
+        let target = format!("/v1/account/passkeys/{id}");
+        let answer = stack.send("PATCH", &target, &[ADA], json!({"name": "Phone"})).await;
+        assert_eq!(refused(&answer), (404, "user_passkey_not_found"), "{id}");
+    }
+    let unnamed = stack.send("PATCH", "/v1/account/passkeys/k1", &[ADA], json!({})).await;
+    assert_eq!(unnamed.body["message"], "Param \"name\" is not optional.");
+
+    // An unverified passkey is deleted too.
+    let deleted = send(&stack.platform, "DELETE", "/v1/account/passkeys/k2", &[ADA]).await;
+    assert_eq!((deleted.status, &deleted.body), (204, &Json::Null));
+    assert!(stack.document("authenticators", "k2").await.is_empty());
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    assert_eq!(stack.audits().await, [("passkey.delete".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
+    for id in ["k2", "k3"] {
+        let answer = send(&stack.platform, "DELETE", &format!("/v1/account/passkeys/{id}"), &[ADA]).await;
+        assert_eq!(refused(&answer), (404, "user_passkey_not_found"), "{id}");
+    }
+
+    // Dee signed in long ago and completed no challenge since.
+    let stale = send(&stack.platform, "DELETE", "/v1/account/passkeys/k4", &[DEE]).await;
+    assert_eq!(refused(&stale), (401, "user_reauthentication_required"));
+    assert!(!stack.document("authenticators", "k4").await.is_empty());
+    let renamed = stack.send("PATCH", "/v1/account/passkeys/k4", &[DEE], json!({"name": "Old"})).await;
+    assert_eq!(renamed.status, 200, "renaming needs no recent sign-in: {}", renamed.body);
+    remove_databases("passkey");
+}
+
+#[utopia_async::test]
+async fn mfa_is_turned_on_and_off() {
+    let stack = stack("mfa", "{}").await;
+    get(&stack.platform, "/v1/account", &[ADA]).await;
+    stack.cache.take_purged();
+
+    let on = stack.send("PATCH", "/v1/account/mfa", &[ADA], json!({"mfa": true})).await;
+    assert_eq!(on.status, 200, "{}", on.body);
+    assert_eq!((&on.body["$id"], &on.body["mfa"]), (&json!("u1"), &json!(true)));
+    assert_eq!(stack.document("users", "u1").await.get("mfa"), Some(&true.into()));
+    // The session gains the factors the account already verified.
+    let session = stack.document("sessions", "s1").await;
+    assert_eq!(
+        utopia_database::value::to_plain(session.get("factors").unwrap()).to_json(),
+        json!(["password", "totp", "email"])
+    );
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    let revoked = messages(&stack.sent, "PUBLISH", "mqtt");
+    assert_eq!(revoked, [json!({"action": "revoke", "project": "p1", "userId": "u1"})]);
+    let events = stack.events().await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!((events[0].0.as_str(), &events[0].1["mfa"]), ("users.u1.update.mfa", &json!(true)));
+    assert_eq!(stack.audits().await, [("user.update".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
+
+    // Ada completed a challenge recently: she may turn it off again.
+    let off = stack.send("PATCH", "/v1/account/mfa", &[ADA], json!({"mfa": false})).await;
+    assert_eq!((off.status, &off.body["mfa"]), (200, &json!(false)), "{}", off.body);
+    assert_eq!(messages(&stack.sent, "PUBLISH", "mqtt").len(), 2, "turning MFA off revokes too");
+
+    // Dee enforces MFA and completed none.
+    let unchallenged = stack.send("PATCH", "/v1/account/mfa", &[DEE], json!({"mfa": false})).await;
+    assert_eq!(refused(&unchallenged), (401, "user_challenge_required"));
+    assert_eq!(stack.document("users", "u4").await.get("mfa"), Some(&true.into()));
+    let kept = stack.send("PATCH", "/v1/account/mfa", &[DEE], json!({"mfa": true})).await;
+    assert_eq!(kept.status, 200, "{}", kept.body);
+
+    let missing = stack.send("PATCH", "/v1/account/mfa", &[ADA], json!({})).await;
+    assert_eq!(missing.body["message"], "Param \"mfa\" is not optional.");
+    let invalid = stack.send("PATCH", "/v1/account/mfa", &[ADA], json!({"mfa": "yes"})).await;
+    assert_eq!(refused(&invalid), (400, "general_argument_invalid"));
+    remove_databases("mfa");
+}
+
+/// Six codes of ten hexadecimal characters.
+fn codes(answer: &Answer) -> Vec<String> {
+    let codes: Vec<String> = serde_json::from_value(answer.body["recoveryCodes"].clone()).unwrap();
+    assert_eq!(codes.len(), 6, "{}", answer.body);
+    assert!(codes.iter().all(|code| code.len() == 10 && code.chars().all(|c| c.is_ascii_hexdigit())), "{codes:?}");
+    codes
+}
+
+async fn stored_codes(stack: &Stack, user: &str) -> Json {
+    let user = stack.document("users", user).await;
+    utopia_database::value::to_plain(user.get("mfaRecoveryCodes").unwrap()).to_json()
+}
+
+#[utopia_async::test]
+async fn recovery_codes_are_created_once_and_regenerated() {
+    let stack = stack("codes", "{}").await;
+    get(&stack.platform, "/v1/account", &[CY]).await;
+    stack.cache.take_purged();
+
+    // Cy has none and does not enforce MFA: no challenge to ask for.
+    let created = send(&stack.platform, "POST", "/v1/account/mfa/recovery-codes", &[CY]).await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    assert_eq!(stored_codes(&stack, "u3").await, json!(codes(&created)));
+    assert!(stack.purged_user("u3"), "the user's cached document stays");
+    // Realtime leaves the codes out, and the response has no `$id` for the
+    // audit's resource (`user/{response.$id}`): PHP queues none either.
+    assert_eq!(stack.events().await, [("users.u3.update.mfa".to_owned(), json!([]))]);
+    assert_eq!(stack.audits().await, []);
+
+    let again = send(&stack.platform, "POST", "/v1/account/mfa/recovery-codes", &[CY]).await;
+    assert_eq!(refused(&again), (409, "user_recovery_codes_already_exists"));
+    // Dee enforces MFA and completed no challenge: asked before her codes are looked at.
+    let unchallenged = send(&stack.platform, "POST", "/v1/account/mfa/recovery-codes", &[DEE]).await;
+    assert_eq!(refused(&unchallenged), (401, "user_challenge_required"));
+
+    // Regenerating needs a recent challenge, which Ada has.
+    let regenerated = send(&stack.platform, "PATCH", "/v1/account/mfa/recovery-codes", &[ADA]).await;
+    assert_eq!(regenerated.status, 200, "{}", regenerated.body);
+    let new = codes(&regenerated);
+    assert!(!new.contains(&"aaaaaaaaaa".to_owned()));
+    assert_eq!(stored_codes(&stack, "u1").await, json!(new));
+    assert_eq!(stack.events().await, [("users.u1.update.mfa".to_owned(), json!([]))]);
+    assert_eq!(stack.audits().await, []);
+
+    for unchallenged in [CY, DEE] {
+        let answer = send(&stack.platform, "PATCH", "/v1/account/mfa/recovery-codes", &[unchallenged]).await;
+        assert_eq!(refused(&answer), (401, "user_challenge_required"));
+    }
+    let none = send(&stack.platform, "PATCH", "/v1/account/mfa/recovery-codes", &[EVE]).await;
+    assert_eq!(refused(&none), (404, "user_recovery_codes_not_found"));
+    assert_eq!(stored_codes(&stack, "u4").await, json!(["cccccccccc"]));
+    remove_databases("codes");
+}
+
+#[utopia_async::test]
+async fn the_authenticator_is_deleted_unless_it_is_the_last_factor() {
+    let stack = stack("authenticator", "{}").await;
+    get(&stack.platform, "/v1/account", &[ADA]).await;
+    stack.cache.take_purged();
+
+    let deleted = send(&stack.platform, "DELETE", "/v1/account/mfa/authenticators/totp", &[ADA]).await;
+    assert_eq!((deleted.status, &deleted.body), (204, &Json::Null));
+    assert!(stack.document("authenticators", "t1").await.is_empty());
+    assert!(stack.purged_user("u1"), "the user's cached document stays");
+    assert_eq!(get(&stack.platform, "/v1/account/mfa/factors", &[ADA]).await.body["totp"], false);
+    let events = stack.events().await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0], ("users.u1.delete.mfa".to_owned(), json!([])));
+    assert_eq!(stack.audits().await, [("user.update".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
+
+    let gone = send(&stack.platform, "DELETE", "/v1/account/mfa/authenticators/totp", &[ADA]).await;
+    assert_eq!(refused(&gone), (404, "user_authenticator_not_found"));
+    // Eve enforces MFA with her authenticator alone.
+    let last = send(&stack.platform, "DELETE", "/v1/account/mfa/authenticators/totp", &[EVE]).await;
+    assert_eq!(refused(&last), (400, "user_authenticator_last_factor"));
+    assert!(!stack.document("authenticators", "t2").await.is_empty());
+    let unchallenged = send(&stack.platform, "DELETE", "/v1/account/mfa/authenticators/totp", &[DEE]).await;
+    assert_eq!(refused(&unchallenged), (401, "user_challenge_required"));
+    let unknown = send(&stack.platform, "DELETE", "/v1/account/mfa/authenticators/sms", &[ADA]).await;
+    assert_eq!(refused(&unknown), (400, "general_argument_invalid"));
+    remove_databases("authenticator");
+}
+
+/// The claims of the JWT `answer` carries, verified with the test key.
+fn claims(answer: &Answer) -> serde_json::Map<String, Json> {
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    jwt::decode(OPENSSL_KEY, answer.body["jwt"].as_str().unwrap(), 3600).unwrap()
+}
+
+#[utopia_async::test]
+async fn a_jwt_stands_for_the_session_the_request_carries() {
+    let stack = stack("jwt", "{}").await;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+
+    let created = send(&stack.platform, "POST", "/v1/account/jwts", &[ADA]).await;
+    let token = claims(&created);
+    assert_eq!(
+        (&token["projectId"], &token["userId"], &token["sessionId"]),
+        (&json!("p1"), &json!("u1"), &json!("s1"))
+    );
+    assert!((now + 899..=now + 902).contains(&token["exp"].as_i64().unwrap()), "{token:?}");
+    assert_eq!(created.body.as_object().unwrap().len(), 1, "{}", created.body);
+
+    // The legacy path is the same route: it counts on the same limit.
+    let short = stack.send("POST", "/v1/account/jwt", &[ADA], json!({"duration": 60})).await;
+    assert!((now + 59..=now + 62).contains(&claims(&short)["exp"].as_i64().unwrap()));
+    let counted: Vec<Vec<String>> = stack
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|args| args.iter().any(|arg| arg.contains("projectId:p1,url:")))
+        .cloned()
+        .collect();
+    assert_eq!(counted.len(), 2, "{counted:?}");
+    for args in &counted {
+        assert!(args.iter().any(|arg| arg.contains("projectId:p1,url:/v1/account/jwts,userId:u1")), "{args:?}");
+    }
+
+    // An impersonator gets a JWT of their own session.
+    let as_ada = [CY, ("x-appwrite-impersonate-user-id", "u1")];
+    let own = claims(&send(&stack.platform, "POST", "/v1/account/jwts", &as_ada).await);
+    assert_eq!((&own["userId"], &own["sessionId"]), (&json!("u3"), &json!("s4")));
+    // In admin mode the session is a console session.
+    let console =
+        claims(&send(&stack.platform, "POST", "/v1/account/jwts", &[("x-appwrite-project", "console"), ADMIN]).await);
+    assert_eq!(
+        (&console["projectId"], &console["userId"], &console["sessionId"]),
+        (&json!("console"), &json!("admin"), &json!("sa"))
+    );
+
+    // FAILURE: a JWT cannot mint the next one, and the duration's bounds.
+    let bearer = created.body["jwt"].as_str().unwrap();
+    let chained = send(&stack.platform, "POST", "/v1/account/jwts", &[("x-appwrite-jwt", bearer)]).await;
+    assert_eq!(refused(&chained), (403, "user_jwt_creation_denied"));
+    let long = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 3601})).await;
+    assert_eq!(refused(&long), (400, "general_argument_invalid"));
+    let none = stack.send("POST", "/v1/account/jwts", &[ADA], json!({"duration": 0})).await;
+    assert_eq!(refused(&none), (500, "general_unknown"));
+    let guest = send(&stack.platform, "POST", "/v1/account/jwts", &[]).await;
+    assert_eq!(refused(&guest), (401, "general_unauthorized_scope"));
+    assert!(stack.events().await.is_empty() && stack.audits().await.is_empty(), "a JWT left messages");
+    remove_databases("jwt");
+}
+
+#[utopia_async::test]
+async fn a_project_without_jwt_authentication_issues_none() {
+    let stack = stack("jwt-disabled", r#"{"JWT":false}"#).await;
+    let answer = send(&stack.platform, "POST", "/v1/account/jwts", &[ADA]).await;
+    assert_eq!(refused(&answer), (501, "user_auth_method_unsupported"));
+    assert_eq!(answer.body["message"], "JWT authentication is disabled for this project");
+    remove_databases("jwt-disabled");
+}

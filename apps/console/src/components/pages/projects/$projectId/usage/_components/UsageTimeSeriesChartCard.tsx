@@ -136,6 +136,8 @@ type UsageTimeSeriesChartCardProps = {
   monitorMetric?: AlertMetric
   /** What that monitor watches; the whole project when not given. */
   monitorResource?: MonitorResource
+  /** Control shown at the right of the header, such as a metric switch. */
+  headerAction?: ReactNode
 }
 
 export function UsageTimeSeriesChartCard({
@@ -167,6 +169,7 @@ export function UsageTimeSeriesChartCard({
   emptyMessage = 'No data for this date range',
   monitorMetric,
   monitorResource,
+  headerAction,
 }: UsageTimeSeriesChartCardProps) {
   const t = useT()
   const usageFilters = useOptionalUsageFilters()
@@ -293,6 +296,7 @@ export function UsageTimeSeriesChartCard({
             )}
           </div>
         </div>
+        {headerAction}
       </div>
 
       <div className="flex flex-1 flex-col p-4">

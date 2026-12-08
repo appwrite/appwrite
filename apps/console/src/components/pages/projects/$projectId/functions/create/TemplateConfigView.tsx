@@ -659,7 +659,7 @@ export function TemplateConfigView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-template-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

@@ -20,7 +20,6 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
-import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import {
   MESSAGING_TARGET_PICKER_PAGE_SIZE,

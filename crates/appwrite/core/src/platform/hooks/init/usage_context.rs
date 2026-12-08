@@ -28,17 +28,17 @@ pub(in crate::platform) struct RequestInfo {
 }
 
 impl RequestInfo {
-    /// The metadata of the request `ctx` serves.
-    pub(in crate::platform) fn of(ctx: &Context) -> Self {
-        let request = &ctx.request;
+    /// The metadata of the request `context` serves.
+    pub(in crate::platform) fn of(context: &Context) -> Self {
+        let request = &context.request;
         let origin_host = request.header("origin").and_then(crate::network::url_host);
         RequestInfo {
             path: request.path().to_owned(),
             query: request.query_string().unwrap_or_default().to_owned(),
             method: request.method().to_owned(),
             user_agent: request.header_or_empty("user-agent").to_owned(),
-            hostname: origin_host.unwrap_or_else(|| ctx.hostname.clone()),
-            ip: ctx.ip.clone(),
+            hostname: origin_host.unwrap_or_else(|| context.hostname.clone()),
+            ip: context.ip.clone(),
             sdk: request.header_or_empty("x-sdk-name").to_lowercase(),
             sdk_name: request.header_or_empty("x-sdk-name").to_owned(),
             sdk_language: request.header_or_empty("x-sdk-language").to_owned(),
@@ -48,10 +48,7 @@ impl RequestInfo {
             ))
             .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
             .to_owned(),
-            protocol: request
-                .header("x-forwarded-proto")
-                .map(|p| p.split(',').next().unwrap_or("").trim().to_lowercase())
-                .unwrap_or_else(|| "http".to_owned()),
+            protocol: request.protocol(),
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
             // PHP's `Request::getSize()` adds `php://input`, which Swoole leaves

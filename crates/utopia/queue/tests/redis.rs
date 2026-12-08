@@ -52,7 +52,7 @@ async fn consume(worker: &Worker, count: usize, handler: impl Fn(&str) -> Result
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
-    let consume = Consume { concurrency: 2, prefetch: 2 };
+    let consume = Consume::fixed(2, 2);
     worker
         .consume(consume, done, async |delivery| {
             handled.lock().unwrap().push((delivery.envelope.pid.clone(), delivery.attempts));
@@ -151,4 +151,63 @@ async fn what_a_dead_worker_held_runs_again() {
     assert_eq!(get(&mut redis, &jobs).await, None);
     assert!(list(&mut redis, &key("processing", &queue)).await.is_empty());
     assert_eq!(get(&mut redis, &format!("utopia-queue.stats.{queue}.processing")).await.as_deref(), Some("0"));
+}
+
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (mut redis, queue) = queue("adaptive-hint").await;
+    let pids: Vec<String> = (0..100).map(|i| format!("msg-{i}")).collect();
+    let refs: Vec<&str> = pids.iter().map(String::as_str).collect();
+    publish(&mut redis, &queue, &refs).await;
+
+    let url = std::env::var("REDIS_URL").unwrap();
+    let pod1 = Worker::connect(&url, &queue).await.unwrap();
+    let count1 = AtomicUsize::new(0);
+    let stop1 = async {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while count1.load(Ordering::SeqCst) < 60 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    pod1.consume(Consume::adaptive(1, 16), stop1, async |_| {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        count1.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    assert!(get(&mut redis, &key("adaptive", &queue)).await.is_some(), "pod 1 should write Redis adaptive hint");
+
+    // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
+    let pod2_pids: Vec<String> = (100..140).map(|i| format!("msg-{i}")).collect();
+    let pod2_refs: Vec<&str> = pod2_pids.iter().map(String::as_str).collect();
+    publish(&mut redis, &queue, &pod2_refs).await;
+
+    let pod2 = Worker::connect(&url, &queue).await.unwrap();
+    let in_flight = AtomicUsize::new(0);
+    let peak = AtomicUsize::new(0);
+    let count2 = AtomicUsize::new(0);
+    let stop2 = async {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while count2.load(Ordering::SeqCst) < 12 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    pod2.consume(Consume::adaptive(1, 16), stop2, async |_| {
+        let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        peak.fetch_max(cur, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        in_flight.fetch_sub(1, Ordering::SeqCst);
+        count2.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let peak = peak.load(Ordering::SeqCst);
+    assert!(peak >= 6, "replacement worker should start warm from Redis hint, saw peak={peak}");
 }

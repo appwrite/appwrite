@@ -23,13 +23,14 @@ use Utopia\System\System;
 use function Swoole\Coroutine\run;
 
 /**
- * Every project gets maintenance through schedule-maintenance -> worker-maintenance -> worker-deletes, on one cycle for
- * projects accessed in the last 30 days and another for the rest: an expired presence row in the project is deleted.
+ * Every project gets maintenance on one cycle for projects accessed in the last 30 days (enqueued directly from
+ * schedule-maintenance -> worker-deletes, spread per second) and another for the rest (schedule-maintenance ->
+ * worker-maintenance -> worker-deletes): an expired presence row in the project is deleted.
  *
- * task-maintenance no longer enqueues projects, so only the cohort's sweep can delete the row. The maintenance queue's
- * success counter only shows that a worker consumed jobs from that queue while the test waited. A cycle reaches every
- * project of its cohort once per interval, so each test only runs when its interval is at most one five-minute slice,
- * as CI sets both.
+ * task-maintenance no longer enqueues projects, so only the cohort's scheduler can delete the row. The queue's
+ * success counter shows that a worker consumed jobs from that cohort's queue while the test waited. A cycle reaches
+ * every project of its cohort once per interval, so each test only runs when its interval is at most one five-minute
+ * slice, as CI sets both.
  */
 final class ProjectMaintenanceTest extends Scope
 {
@@ -68,20 +69,31 @@ final class ProjectMaintenanceTest extends Scope
         if ($worker === null) {
             $this->requireContainer('The ' . self::WORKER . ' container is not running, so nothing consumes the maintenance queue');
         }
-        $queue = ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: Event::MAINTENANCE_QUEUE_NAME;
+        $queue = match ($cohort) {
+            Cohort::Active => ($worker['_APP_DELETE_QUEUE_NAME'] ?? '') ?: Event::DELETE_QUEUE_NAME,
+            Cohort::Inactive => ($worker['_APP_MAINTENANCE_QUEUE_NAME'] ?? '') ?: Event::MAINTENANCE_QUEUE_NAME,
+        };
 
         $interval = (int) (($scheduler[$variable] ?? '') ?: $default);
         if ($interval > self::TIMEOUT) {
             $this->markTestSkipped($variable . ' is ' . $interval . ' seconds, longer than the ' . self::TIMEOUT . ' seconds this test waits for the scheduler to reach a project');
         }
 
+        // For the inactive cohort, keep the presence unexpired past one active snapshot after backdating accessedAt so
+        // the active scheduler evicts the newly created project before the row becomes eligible for deletion.
+        $activeInterval = (int) (($scheduler['_APP_MAINTENANCE_INTERVAL'] ?? '') ?: '86400');
+        $evictionWait = $cohort === Cohort::Inactive && $activeInterval <= self::TIMEOUT ? $activeInterval : 0;
+        $settleSeconds = $cohort === Cohort::Inactive ? 4 : 0;
+
         $project = $this->getProject(true);
-        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === Cohort::Inactive ? 6 : 2);
+        $settleUntil = \time() + $settleSeconds;
+        [$presenceId, $expiresAt] = $this->createExpiringPresence($project['$id'], $cohort === Cohort::Inactive ? $settleSeconds + $evictionWait + 2 : 2);
 
         // The calls above stamp accessedAt as they finish, so let that settle before overwriting it. The row still
-        // expires after the project is placed in its cohort, so no other cohort's sweep can reach it first. From here
-        // on any API call to an inactive project would refresh accessedAt and move it back to the active projects.
-        while ($cohort === Cohort::Inactive && \time() < $expiresAt - 2) {
+        // expires after the project is placed in its cohort (and evicted from the active scheduler), so no other
+        // cohort can reach it first. From here on any API call to an inactive project would refresh accessedAt and
+        // move it back to the active projects.
+        while ($cohort === Cohort::Inactive && \time() < $settleUntil) {
             \usleep(100_000);
         }
         $accessedAt = match ($cohort) {
