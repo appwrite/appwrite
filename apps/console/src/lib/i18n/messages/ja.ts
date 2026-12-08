@@ -94,6 +94,7 @@ export const jaCatalog: EnCatalog = {
         blocks: 'Blocks',
         generator: 'Generator',
         impersonate: 'なりすまし',
+        hideHolidayDecorations: 'ホリデー装飾を非表示',
       },
       search: {
         ...enCatalog.app.header.search,
@@ -251,6 +252,7 @@ export const jaCatalog: EnCatalog = {
         functions: 'Functions',
         messaging: 'メッセージング',
         videos: '動画',
+        sandboxes: 'サンドボックス',
         reviews: 'コードレビュー',
         sites: 'サイト',
         distribution: 'Distribution',

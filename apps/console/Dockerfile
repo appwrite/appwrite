@@ -31,10 +31,12 @@ ENV VITE_PRIVACY_EMAIL=${VITE_PRIVACY_EMAIL}
 
 RUN bun install --frozen-lockfile
 COPY . .
-# FOR_SITES=true disables client/server sourcemaps and prerender marketing pages at build time.
+# FOR_SITES=true disables client/server sourcemaps and prerenders marketing pages at build time.
+# SKIP_SPECS_COPY=1 avoids duplicating @appwrite.io/specs (~885 MB) into dist/specs
+# because prod-deps already ships it at /app/node_modules/@appwrite.io/specs.
 RUN --mount=type=secret,id=sentry_auth_token \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null || true)" \
-    FOR_SITES=true bun run build:node
+    SKIP_SPECS_COPY=1 FOR_SITES=true bun run build:node
 
 FROM base AS prod-deps
 
@@ -49,7 +51,7 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
-ENV APPWRITE_SPECS_ROOT=/app/dist/specs
+ENV APPWRITE_SPECS_ROOT=/app/node_modules/@appwrite.io/specs
 
 # librsvg (Sharp SVG export) resolves fonts via fontconfig on Linux, not SVG @font-face.
 # oven/bun lags Debian security updates, so upgrade the base packages too.

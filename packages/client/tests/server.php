@@ -234,6 +234,14 @@ if ($path === '/request-headers') {
     return;
 }
 
+if ($path === '/expect') {
+    http_response_code(200);
+    header('Content-Type: text/plain;charset=UTF-8');
+    echo \is_string($_SERVER['HTTP_EXPECT'] ?? null) ? $_SERVER['HTTP_EXPECT'] : '';
+
+    return;
+}
+
 if ($path === '/request-target') {
     http_response_code(200);
     header('Content-Type: text/plain;charset=UTF-8');

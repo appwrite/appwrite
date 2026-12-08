@@ -353,6 +353,17 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
       row('msg-sale', 5, { events: 500 }),
     ]
   }
+  // One version's series, for the Releases card's adoption chart.
+  const appVersion = queries.find(
+    (query) =>
+      query.method === 'equal' && query.attribute === 'props.appVersion',
+  )?.values[0]
+  if (url.searchParams.get('interval') && appVersion) {
+    const release = (options.appVersions?.window ?? APP_VERSIONS).find(
+      (metric) => metric.value === appVersion,
+    )
+    return release ? [{ ...release, value: null, date: NOW }] : []
+  }
   if (url.searchParams.get('interval')) {
     return [
       { ...row(null, 120, { pageviews: 900, users }), date: NOW, events: 4321 },
@@ -1047,11 +1058,13 @@ test.describe('analytics property (mocked API)', () => {
       .toBe(true)
   })
 
-  test('lists releases newest first and compares with the one first seen before', async ({
+  test('lists releases newest first with their stage and adoption', async ({
     page,
   }) => {
     await mockAppwriteApi(page, { type: AnalyticsPropertyType.Mobile })
     await openProperty(page)
+    await page.getByRole('tab', { name: 'Releases' }).click({ timeout: 30_000 })
+    await expect(page).toHaveURL(/\/releases/)
 
     const releases = card(page, 'Releases')
     await expect(releases.locator('tbody tr')).toHaveCount(2, {
@@ -1062,16 +1075,92 @@ test.describe('analytics property (mocked API)', () => {
       '1.2.0',
       '1.1.0',
     ])
-    await expect(releases.getByText('1.2.0 vs 1.1.0')).toBeVisible()
-    await expect(releases.getByText('-84%').first()).toBeVisible()
+    // 8 of 120 active users: the newest is still rolling out.
+    await expect(releases.locator('tbody tr td:nth-child(2)')).toHaveText([
+      'Rolling out',
+      'Superseded',
+    ])
+    await expect(page.getByTestId('release-summary')).toContainText(
+      /^1\.2\.0 reached 7% of active users in \d+ days\./,
+    )
+    await expect(page.getByTestId('version-adoption')).toBeVisible()
+    await expect(releases.locator('[data-regression]')).toHaveCount(0)
     await attachScreenshot(page, 'property-mobile-releases')
 
+    // The version menu belongs to the Overview.
+    await expect(page.getByRole('button', { name: 'App version' })).toHaveCount(
+      0,
+    )
+    await page.getByRole('tab', { name: 'Overview' }).click()
     await page.getByRole('button', { name: 'App version' }).click()
     await expect(page.getByRole('menuitemradio')).toHaveText([
       'All versions',
       '1.2.0',
       '1.1.0',
     ])
+  })
+
+  test('flags low adoption only on a release that stayed the newest for days', async ({
+    page,
+  }) => {
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * DAY_MS).toISOString()
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: {
+        // 1.0.1 was replaced within hours; 1.1.0 was the newest for a week.
+        window: [
+          version('1.0.0', 100, LONG_AGO),
+          version('1.2.0', 8, RECENT_RELEASE),
+          version('1.1.0', 3, daysAgo(10)),
+          version('1.0.1', 2, daysAgo(10.25)),
+        ],
+      },
+    })
+    await openProperty(page, '/releases')
+
+    const releases = card(page, 'Releases')
+    await expect(releases.locator('tbody tr td:first-child')).toHaveText(
+      ['1.2.0', '1.1.0', '1.0.1', '1.0.0'],
+      { timeout: 30_000 },
+    )
+    await expect(releases.locator('tbody tr td:nth-child(2)')).toHaveText([
+      'Rolling out',
+      'Low adoption',
+      'Superseded',
+      'Superseded',
+    ])
+  })
+
+  test('lists releases a page at a time', async ({ page }) => {
+    // 13 releases, one a day, newest yesterday.
+    const daily = Array.from({ length: 13 }, (_, index) =>
+      version(
+        `1.${index}.0`,
+        5 + index,
+        new Date(Date.now() - (13 - index) * DAY_MS).toISOString(),
+      ),
+    )
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: { window: daily },
+    })
+    await openProperty(page, '/releases')
+
+    const releases = card(page, 'Releases')
+    const rows = releases.locator('tbody tr')
+    await expect(rows).toHaveCount(10, { timeout: 30_000 })
+    await expect(rows.first()).toContainText('1.12.0')
+    await expect(releases.getByText('10 of 13 releases')).toBeVisible()
+
+    await releases.getByRole('button', { name: 'Show more' }).click()
+    await expect(rows).toHaveCount(13)
+    await expect(
+      releases.getByRole('button', { name: 'Show more' }),
+    ).toHaveCount(0)
+
+    await releases.getByRole('button', { name: 'Show less' }).click()
+    await expect(rows).toHaveCount(10)
   })
 
   test('marks a release on the UTC day the series counts it in', async ({
@@ -1088,15 +1177,40 @@ test.describe('analytics property (mocked API)', () => {
     await mockAppwriteApi(page, { type: AnalyticsPropertyType.Mobile })
     await openProperty(page)
 
-    const marker = page.locator('svg text[data-release-day]', {
-      hasText: '1.2.0',
+    await expect(
+      page.getByRole('button', { name: 'Release 1.2.0' }),
+    ).toHaveAttribute('data-release-day', RECENT_RELEASE.slice(0, 10), {
+      timeout: 30_000,
     })
-    await expect(marker).toHaveAttribute(
-      'data-release-day',
-      RECENT_RELEASE.slice(0, 10),
-      { timeout: 30_000 },
-    )
     await context.close()
+  })
+
+  test('filters to a version from its label, and hides the releases', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+    })
+    await openProperty(page)
+
+    const label = page.getByRole('button', { name: 'Release 1.2.0' })
+    await expect(label).toHaveText('1.2.0', { timeout: 30_000 })
+    await label.click()
+    await page.getByRole('button', { name: /^1\.2\.0/ }).click()
+    await expect(page.getByRole('button', { name: 'App version' })).toHaveText(
+      /1\.2\.0/,
+    )
+    await expect
+      .poll(() =>
+        mock.metrics.some((url) => filtersOn(url, 'props.appVersion', '1.2.0')),
+      )
+      .toBe(true)
+
+    const legend = page.getByRole('button', { name: 'Releases', exact: true })
+    await expect(legend).toHaveAttribute('aria-pressed', 'true')
+    await legend.click()
+    await expect(legend).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('[data-release-day]')).toHaveCount(0)
   })
 
   test('keeps the API order when releases have no first-seen date', async ({
@@ -1108,7 +1222,7 @@ test.describe('analytics property (mocked API)', () => {
         window: [version('1.1.0', 50, null), version('1.2.0', 8, null)],
       },
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
     await expect(releases.locator('tbody tr td:first-child')).toHaveText(
@@ -1120,84 +1234,93 @@ test.describe('analytics property (mocked API)', () => {
         'Order unknown: some versions have no first-seen date',
       ),
     ).toBeVisible()
-    await expect(page.locator('svg text[data-release-day]')).toHaveCount(0)
+    // No order, so no newest release, stage or release before.
+    await expect(releases.locator('tbody tr td:nth-child(2)')).toHaveText([
+      '–',
+      '–',
+    ])
+    await expect(page.getByTestId('release-summary')).toHaveCount(0)
+
+    // Nor a place on the Overview chart.
+    await page.getByRole('tab', { name: 'Overview' }).click()
+    await expect(page.locator('.recharts-responsive-container')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(page.locator('[data-release-day]')).toHaveCount(0)
   })
 
-  test('says when the release before has no matching data in the range', async ({
-    page,
-  }) => {
+  test('flags a ratio worse than the release before', async ({ page }) => {
     await mockAppwriteApi(page, {
       type: AnalyticsPropertyType.Mobile,
       appVersions: {
-        window: [version('1.2.0', 8, RECENT_RELEASE)],
-        history: [
+        // 1 event per session against 3 for the release before.
+        window: [
           version('1.1.0', 50, LONG_AGO),
-          version('1.2.0', 8, RECENT_RELEASE),
+          { ...version('1.2.0', 8, RECENT_RELEASE), events: 8 },
         ],
       },
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
-    await expect(releases.locator('tbody tr')).toHaveCount(1, {
+    const newest = releases.locator('tbody tr', { hasText: '1.2.0' })
+    await expect(newest.locator('[data-regression]')).toHaveText('1.0', {
       timeout: 30_000,
     })
-    await expect(
-      releases.getByText('1.2.0 vs 1.1.0 · No matching data in this range'),
-    ).toBeVisible()
-    // Only the share cell: no change badges without a release to compare.
-    await expect(releases.getByText(/^[+-]?[\d.]+%$/)).toHaveCount(1)
+    await expect(releases.locator('[data-regression]')).toHaveCount(1)
+    await expect(page.getByTestId('release-summary')).toContainText(
+      'Events per session went from 3.0 to 1.0 compared with 1.1.0.',
+    )
   })
 
   test('compares versions first seen in the same second with the one before', async ({
     page,
   }) => {
-    const before = version('1.0.0', 5, LONG_AGO)
+    // 10 events per session before them; 3 each for the tied pair.
+    const before = { ...version('1.0.0', 5, LONG_AGO), events: 50 }
     const tiedA = version('1.1.0', 30, RECENT_RELEASE)
     const tiedB = version('1.2.0', 20, RECENT_RELEASE)
     await mockAppwriteApi(page, {
       type: AnalyticsPropertyType.Mobile,
       appVersions: { window: [tiedA, tiedB, before] },
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
-    await releases.locator('tbody tr', { hasText: '1.1.0' }).click({
-      timeout: 30_000,
-    })
-    await expect(releases.getByText('1.1.0 vs 1.0.0')).toBeVisible()
-    await releases.locator('tbody tr', { hasText: '1.2.0' }).click()
-    await expect(releases.getByText('1.2.0 vs 1.0.0')).toBeVisible()
+    for (const tied of ['1.1.0', '1.2.0']) {
+      await expect(
+        releases
+          .locator('tbody tr', { hasText: tied })
+          .locator('[data-regression]'),
+      ).toHaveCount(1, { timeout: 30_000 })
+    }
   })
 
-  test('names no previous release when the versions before tie', async ({
-    page,
-  }) => {
+  test('flags nothing when the versions before tie', async ({ page }) => {
     await mockAppwriteApi(page, {
       type: AnalyticsPropertyType.Mobile,
       appVersions: {
         window: [
           version('1.0.0', 30, LONG_AGO),
           version('1.1.0', 20, LONG_AGO),
-          version('1.2.0', 5, RECENT_RELEASE),
+          { ...version('1.2.0', 5, RECENT_RELEASE), events: 5 },
         ],
       },
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
-    await releases.locator('tbody tr', { hasText: '1.2.0' }).click({
-      timeout: 30_000,
-    })
-    await expect(
-      releases.getByText(
-        'Unclear which version came before: several were first seen in the same second',
-      ),
-    ).toBeVisible()
-    await expect(releases.getByText(/\bvs\b/)).toHaveCount(0)
+    await expect(page.getByTestId('release-summary')).toContainText(
+      /^1\.2\.0 reached/,
+      { timeout: 30_000 },
+    )
+    await expect(page.getByTestId('release-summary')).not.toContainText(
+      'compared with',
+    )
+    await expect(releases.locator('[data-regression]')).toHaveCount(0)
   })
 
-  test('names no previous release when an undated version could fall between', async ({
+  test('flags nothing when an undated version could fall between', async ({
     page,
   }) => {
     await mockAppwriteApi(page, {
@@ -1206,21 +1329,41 @@ test.describe('analytics property (mocked API)', () => {
         window: [
           version('1.0.0', 30, LONG_AGO),
           version('1.1.0', 20, null),
-          version('1.2.0', 5, RECENT_RELEASE),
+          { ...version('1.2.0', 5, RECENT_RELEASE), events: 5 },
         ],
       },
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
-    await releases.locator('tbody tr', { hasText: '1.2.0' }).click({
-      timeout: 30_000,
-    })
     await expect(
       releases.getByText(
         'Order unknown: some versions have no first-seen date',
       ),
-    ).toBeVisible()
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(releases.locator('[data-regression]')).toHaveCount(0)
+  })
+
+  test('flags nothing when the release before has no traffic in the range', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: {
+        window: [{ ...version('1.2.0', 8, RECENT_RELEASE), events: 8 }],
+        history: [
+          version('1.1.0', 50, LONG_AGO),
+          version('1.2.0', 8, RECENT_RELEASE),
+        ],
+      },
+    })
+    await openProperty(page, '/releases')
+
+    const releases = card(page, 'Releases')
+    await expect(releases.locator('tbody tr')).toHaveCount(1, {
+      timeout: 30_000,
+    })
+    await expect(releases.locator('[data-regression]')).toHaveCount(0)
   })
 
   test('reads release history on humans only and the table with every filter', async ({
@@ -1241,6 +1384,9 @@ test.describe('analytics property (mocked API)', () => {
       .click({ timeout: 30_000 })
     await page.getByRole('button', { name: 'App version' }).click()
     await page.getByRole('menuitemradio', { name: '1.2.0' }).click()
+    // The tab keeps the filters.
+    await page.getByRole('tab', { name: 'Releases' }).click()
+    await expect(page).toHaveURL(/\/releases\?query=/)
 
     const attributes = (url: URL) =>
       listParam(url, 'queries').map((query) => JSON.parse(query).attribute)
@@ -1276,41 +1422,54 @@ test.describe('analytics property (mocked API)', () => {
     ).toContainText(firstSeen)
   })
 
-  test('follows the version menu over a picked row, and clears it', async ({
+  test("opens the Overview on a row's version, and keeps it on the way back", async ({
     page,
   }) => {
     const mock = await mockAppwriteApi(page, {
       type: AnalyticsPropertyType.Mobile,
     })
-    await openProperty(page)
+    await openProperty(page, '/releases')
 
     const releases = card(page, 'Releases')
     const selected = releases.locator('tr[aria-selected="true"] td:first-child')
-    await expect(selected).toHaveText('1.2.0', { timeout: 30_000 })
-    await releases.locator('tbody tr', { hasText: '1.1.0' }).click()
-    await expect(selected).toHaveText('1.1.0')
+    await expect(releases.locator('tbody tr')).toHaveCount(2, {
+      timeout: 30_000,
+    })
+    await expect(selected).toHaveCount(0)
 
-    const menu = page.getByRole('button', { name: 'App version' })
-    await menu.click()
-    await page.getByRole('menuitemradio', { name: '1.2.0' }).click()
-    await expect(selected).toHaveText('1.2.0')
+    await releases.locator('tbody tr', { hasText: '1.1.0' }).click()
+    await expect(page).not.toHaveURL(/\/releases/)
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(page.getByRole('button', { name: 'App version' })).toHaveText(
+      /1\.1\.0/,
+      { timeout: 30_000 },
+    )
     await expect
       .poll(() =>
-        mock.metrics.some((url) => filtersOn(url, 'props.appVersion', '1.2.0')),
+        mock.metrics.some((url) => filtersOn(url, 'props.appVersion', '1.1.0')),
       )
       .toBe(true)
 
-    await menu.click()
-    await page.getByRole('menuitemradio', { name: '1.1.0' }).click()
-    await expect(selected).toHaveText('1.1.0')
-    await expect(page).toHaveURL(/query=/)
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await expect(menu).toHaveText(/1\.1\.0/, { timeout: 30_000 })
+    // Back on Releases, every version is listed and the filtered one is marked.
+    await page.getByRole('tab', { name: 'Releases' }).click()
+    await expect(selected).toHaveText('1.1.0', { timeout: 30_000 })
+    await expect(releases.locator('tbody tr')).toHaveCount(2)
+  })
 
-    await menu.click()
-    await page.getByRole('menuitemradio', { name: 'All versions' }).click()
-    await expect(menu).toHaveText(/All versions/)
-    await expect(selected).toHaveText('1.2.0')
+  test('has no Releases tab on a website', async ({ page }) => {
+    await mockAppwriteApi(page)
+    await openProperty(page, '/releases')
+
+    // A website has no versions: its Releases URL opens the Overview.
+    await expect(page).not.toHaveURL(/\/releases/, { timeout: 30_000 })
+    await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(page.getByRole('tab', { name: 'Releases' })).toHaveCount(0)
   })
 
   test('names entry screens of sessions that never reported one', async ({

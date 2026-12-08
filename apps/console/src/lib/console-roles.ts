@@ -47,6 +47,8 @@ export const DEFAULT_SCOPES = [
   'distribution.credentials.write',
   'distribution.submissions.read',
   'distribution.submissions.write',
+  'sandboxes.read',
+  'sandboxes.write',
   'domains.write',
   'executions.write',
   'migrations.write',
@@ -79,6 +81,7 @@ export type ConsoleAccess = {
   canSeeDistribution: boolean
   canSeeDistributionCredentials: boolean
   canSeeDistributionSubmissions: boolean
+  canSeeSandboxes: boolean
   /** Activity / audit log events (`GET /activities/events`). */
   canSeeEvents: boolean
   canSeeBilling: boolean
@@ -105,6 +108,7 @@ export type ConsoleAccess = {
   canWriteDistribution: boolean
   canWriteDistributionCredentials: boolean
   canWriteDistributionSubmissions: boolean
+  canWriteSandboxes: boolean
   canWriteDomains: boolean
   canWriteExecutions: boolean
   canWriteMigrations: boolean
@@ -143,6 +147,7 @@ export function deriveAccessFromRolesScopes(
     canSeeDistribution: has('distribution.read'),
     canSeeDistributionCredentials: has('distribution.credentials.read'),
     canSeeDistributionSubmissions: has('distribution.submissions.read'),
+    canSeeSandboxes: has('sandboxes.read'),
     canSeeEvents: has('events.read'),
     canSeeBilling: has('billing.read'),
     canWriteProjects: has('projects.write'),
@@ -175,6 +180,7 @@ export function deriveAccessFromRolesScopes(
     canWriteDistribution: has('distribution.write'),
     canWriteDistributionCredentials: has('distribution.credentials.write'),
     canWriteDistributionSubmissions: has('distribution.submissions.write'),
+    canWriteSandboxes: has('sandboxes.write'),
     canWriteDomains: has('domains.write'),
     canWriteExecutions: has('executions.write'),
     canWriteMigrations: has('migrations.write'),

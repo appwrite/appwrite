@@ -1,11 +1,12 @@
 /**
- * The build CI checks and e2e serves: the steps of `build:node` without its
- * image settings. Steps that do not depend on each other overlap: the API
- * specs copy into dist/specs and the sitemap's thread fetch run while Vite
- * builds, since Vite empties only dist/client and dist/server.
+ * Builds the console (both local/CI `bun run build` and production `FOR_SITES=true
+ * bun run build:node`). Independent pre-build generators run in parallel, Vite
+ * runs under Bun while sitemap generation (and optional specs copy) overlaps it,
+ * and independent post-build steps finish in parallel.
  *
  * Run: bun run build
  */
+import { rm } from 'node:fs/promises'
 import type { Subprocess } from 'bun'
 
 const running = new Set<Subprocess>()
@@ -28,28 +29,44 @@ function alongside<T>(step: Promise<T>): Promise<T> {
   return step
 }
 
+const isSitesBuild = process.env.FOR_SITES === 'true'
+// At runtime `specs-path.ts` resolves `node_modules/@appwrite.io/specs` first,
+// so local/CI builds and Docker images (which ship prod node_modules) do not
+// need to copy 186k spec files (~885 MB) into dist/specs.
+const shouldCopySpecs = isSitesBuild && process.env.SKIP_SPECS_COPY !== '1'
+
 try {
-  await run('bun', 'run', 'generate:routes')
-  await run('bun', 'run', 'generate:github-stars')
-  await run('bun', 'run', 'generate:specs')
-  await run('bun', 'run', 'generate:cover-manifest')
-  await run('bun', 'run', 'generate:blog-manifest')
+  await Promise.all([
+    run('bun', 'run', 'generate:routes'),
+    run('bun', 'run', 'generate:github-stars'),
+    run('bun', 'run', 'generate:specs'),
+    run('bun', 'run', 'generate:cover-manifest'),
+    run('bun', 'run', 'generate:blog-manifest'),
+    ...(isSitesBuild ? [rm('dist', { recursive: true, force: true })] : []),
+  ])
 
   // Imported only now: the sitemap reads the manifests generated above.
   const { generateSitemapFiles } = await import('../src/lib/sitemap/index.ts')
   const { writeSitemap } = await import('./generate-sitemap.ts')
 
-  const specs = alongside(run('bun', 'run', 'generate:specs', '--copy'))
+  const specs = shouldCopySpecs
+    ? alongside(run('bun', 'run', 'generate:specs', '--copy'))
+    : Promise.resolve()
   const sitemap = alongside(generateSitemapFiles())
 
-  await run('bunx', 'vite', 'build')
-  await run('bun', 'run', 'prune:removed-blog-assets')
-  await run('bun', 'run', 'scripts/check-prerender-styles.ts')
-  // Vite copies public/ into dist/client, so the sitemap is written after it.
-  console.log('$ write sitemap')
-  await writeSitemap(await sitemap)
-  await run('bun', 'run', 'generate:docs-exports')
-  await specs
+  await run('bunx', '--bun', 'vite', 'build')
+
+  await Promise.all([
+    run('bun', 'run', 'prune:removed-blog-assets'),
+    run('bun', 'run', 'scripts/check-prerender-styles.ts'),
+    // Vite copies public/ into dist/client, so the sitemap is written after it.
+    sitemap.then((files) => {
+      console.log('$ write sitemap')
+      return writeSitemap(files)
+    }),
+    run('bun', 'run', 'generate:docs-exports'),
+    specs,
+  ])
 } catch (error) {
   for (const child of running) {
     child.kill()

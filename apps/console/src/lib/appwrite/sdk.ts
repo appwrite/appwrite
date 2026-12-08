@@ -56,6 +56,7 @@ import {
   Reviews,
 } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
+import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
 import {
   getDebugEndpointBaseUrl,
@@ -634,6 +635,8 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   proxy: new Proxy(clientProject),
   reviews: new Reviews(clientProject),
   distribution: new Distribution(clientProject),
+  // Hand-written until a Console SDK release carries the sandboxes service.
+  sandboxes: new Sandboxes(clientProject),
   migrations: new Migrations(clientProject),
   sites: new Sites(clientProject),
   tablesDB: new TablesDB(clientProject),

@@ -231,6 +231,7 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Spread the word': '広める',
   'Thank you for building with us.': '一緒に作ってくれてありがとう。',
   'Just now': 'たった今',
+  today: '今日',
   'Ago relative time': '前',
   'In relative time': '後',
   'Keep building': '開発を続ける',
