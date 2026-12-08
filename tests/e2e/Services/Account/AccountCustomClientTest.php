@@ -2663,6 +2663,30 @@ final class AccountCustomClientTest extends Scope
             $tokens['expire']
         );
 
+        // Hash-routed apps read the params from the fragment
+        $response = $this->client->call(Client::METHOD_POST, '/account/recovery', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]), [
+            'email' => $email,
+            'url' => 'http://localhost/#/recovery',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $lastEmail = $this->getLastEmailByAddress($email, function ($email) {
+            $this->assertStringContainsString('#/recovery?', (string) $email['html']);
+        });
+
+        $html = (string) $lastEmail['html'];
+        $fragmentStart = strpos($html, '#/recovery?') + strlen('#/recovery?');
+        $fragment = substr($html, $fragmentStart, strpos($html, '"', $fragmentStart) - $fragmentStart);
+        parse_str(html_entity_decode($fragment), $fragmentParams);
+
+        $this->assertSame($tokens['userId'], $fragmentParams['userId'] ?? null);
+        $this->assertNotEmpty($fragmentParams['secret'] ?? null);
+
         /**
          * Test for FAILURE
          */
