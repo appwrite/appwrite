@@ -58,25 +58,43 @@ trait RelationshipIndexes
         $authorsId = $this->relationshipIndexCreateContainer($databaseId, 'Authors');
         $booksId = $this->relationshipIndexCreateContainer($databaseId, 'Books');
         $tagsId = $this->relationshipIndexCreateContainer($databaseId, 'Tags');
+        $shelvesId = $this->relationshipIndexCreateContainer($databaseId, 'Shelves');
         $peopleId = $this->relationshipIndexCreateContainer($databaseId, 'People');
         $passportsId = $this->relationshipIndexCreateContainer($databaseId, 'Passports');
+        $noun = $this->relationshipIndexContainerNoun();
 
+        $this->relationshipIndexCreateString($databaseId, $booksId, 'title', false);
         $this->relationshipIndexCreateRelationship($databaseId, $authorsId, $booksId, RelationshipType::OneToMany, 'books');
         $this->relationshipIndexCreateRelationship($databaseId, $booksId, $tagsId, RelationshipType::ManyToMany, 'tags');
+        $this->relationshipIndexCreateRelationship($databaseId, $booksId, $shelvesId, RelationshipType::ManyToOne, 'shelf', 'books');
         $this->relationshipIndexCreateRelationship($databaseId, $peopleId, $passportsId, RelationshipType::OneToOne, 'passport', 'person');
 
         $this->waitForAttribute($databaseId, $authorsId, 'books');
+        $this->waitForAttribute($databaseId, $booksId, 'title');
         $this->waitForAttribute($databaseId, $booksId, 'tags');
+        $this->waitForAttribute($databaseId, $booksId, 'shelf');
+        $this->waitForAttribute($databaseId, $shelvesId, 'books');
         $this->waitForAttribute($databaseId, $peopleId, 'passport');
         $this->waitForAttribute($databaseId, $passportsId, 'person');
 
         $oneToManyParent = $this->relationshipIndexCreateIndex($databaseId, $authorsId, 'books_key', IndexType::Key, ['books']);
         $this->assertSame(400, $oneToManyParent['headers']['status-code'], 'the parent of a one-to-many relationship stores no column to index');
         $this->assertSame($this->relationshipIndexInvalidTypeException(), $oneToManyParent['body']['type'], 'indexing the parent of a one-to-many relationship reports an invalid type');
+        $this->assertStringContainsString('stored on the related ' . $noun, $oneToManyParent['body']['message'], 'the rejection says the one-to-many value lives on the related ' . $noun);
 
         $manyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'tags_key', IndexType::Key, ['tags']);
         $this->assertSame(400, $manyToMany['headers']['status-code'], 'a many-to-many relationship stores its links in a junction, not a column');
         $this->assertSame($this->relationshipIndexInvalidTypeException(), $manyToMany['body']['type'], 'indexing a many-to-many relationship reports an invalid type');
+        $this->assertStringContainsString('stored in a junction ' . $noun, $manyToMany['body']['message'], 'the rejection says the many-to-many value lives in a junction ' . $noun);
+
+        $trailingManyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'title_tags_key', IndexType::Key, ['title', 'tags']);
+        $this->assertSame(400, $trailingManyToMany['headers']['status-code'], 'a many-to-many relationship is rejected in any position of a multi-key index');
+        $this->assertSame($this->relationshipIndexInvalidTypeException(), $trailingManyToMany['body']['type'], 'a many-to-many relationship after another key reports an invalid type');
+
+        $manyToOneChild = $this->relationshipIndexCreateIndex($databaseId, $shelvesId, 'books_key', IndexType::Key, ['books']);
+        $this->assertSame(400, $manyToOneChild['headers']['status-code'], 'the child of a two-way many-to-one relationship stores no column to index');
+        $this->assertSame($this->relationshipIndexInvalidTypeException(), $manyToOneChild['body']['type'], 'indexing the child of a two-way many-to-one relationship reports an invalid type');
+        $this->assertStringContainsString('stored on the related ' . $noun, $manyToOneChild['body']['message'], 'the rejection says the many-to-one child value lives on the related ' . $noun);
 
         $oneToOneChild = $this->relationshipIndexCreateIndex($databaseId, $passportsId, 'person_key', IndexType::Key, ['person']);
         $this->assertSame(202, $oneToOneChild['headers']['status-code'], 'the child of a two-way one-to-one relationship stores a column to index: ' . ($oneToOneChild['body']['message'] ?? ''));
@@ -108,19 +126,13 @@ trait RelationshipIndexes
         $this->waitForIndex($databaseId, $booksId, 'author_key');
         $this->waitForIndex($databaseId, $booksId, 'publisher_key');
 
-        $books = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $authorsId, '', 'books'), $this->relationshipIndexHeaders());
+        $books = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $authorsId, '', 'books'), $this->getServerHeaders());
         $this->assertSame(204, $books['headers']['status-code'], 'the one-to-many relationship is deleted from its parent side');
-        $publisher = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $booksId, '', 'publisher'), $this->relationshipIndexHeaders());
+        $this->relationshipIndexWaitForPrune($databaseId, $booksId, 'author', 'author_key');
+
+        $publisher = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $booksId, '', 'publisher'), $this->getServerHeaders());
         $this->assertSame(204, $publisher['headers']['status-code'], 'the many-to-one relationship is deleted');
-
-        $this->assertEventually(function () use ($databaseId, $booksId): void {
-            $indexes = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $booksId), $this->relationshipIndexHeaders());
-            $this->assertSame(200, $indexes['headers']['status-code'], 'the indexes of books are listed');
-
-            $keys = \array_column($indexes['body']['indexes'], 'key');
-            $this->assertNotContains('author_key', $keys, 'deleting the relationship from the parent side removes the index on its two-way key');
-            $this->assertNotContains('publisher_key', $keys, 'deleting the relationship removes the index on its key');
-        }, 120000, 500);
+        $this->relationshipIndexWaitForPrune($databaseId, $booksId, 'publisher', 'publisher_key');
 
         $titleIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'publisher_key', IndexType::Unique, ['title']);
         $this->assertSame(202, $titleIndex['headers']['status-code'], 'the key of a pruned index is free to reuse: ' . ($titleIndex['body']['message'] ?? ''));
@@ -134,6 +146,42 @@ trait RelationshipIndexes
         $duplicate = $this->relationshipIndexCreateRecord($databaseId, $booksId, ['title' => 'Dune']);
         $this->assertSame(409, $duplicate['headers']['status-code'], 'the reused unique index rejects a second Dune');
         $this->assertSame($this->getUniqueConstraintException(), $duplicate['body']['type'], 'the second Dune reports a unique constraint violation');
+    }
+
+    public function testDeleteRelatedCollectionRemovesRelationshipIndexes(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $ordersId = $this->relationshipIndexCreateContainer($databaseId, 'Orders');
+        $linesId = $this->relationshipIndexCreateContainer($databaseId, 'Lines');
+
+        $this->relationshipIndexCreateString($databaseId, $linesId, 'sku', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $linesId, $ordersId, RelationshipType::ManyToOne, 'order');
+
+        $this->waitForAttribute($databaseId, $linesId, 'sku');
+        $this->waitForAttribute($databaseId, $linesId, 'order');
+
+        $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_key', IndexType::Key, ['order']);
+        $this->assertSame(202, $index['headers']['status-code'], 'the parent of a many-to-one relationship stores a column to index: ' . ($index['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $linesId, 'order_key');
+
+        $orders = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $ordersId), $this->getServerHeaders());
+        $this->assertSame(204, $orders['headers']['status-code'], 'the related ' . $this->relationshipIndexContainerNoun() . ' is deleted');
+
+        $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_key');
+    }
+
+    private function relationshipIndexWaitForPrune(string $databaseId, string $containerId, string $key, string $indexKey): void
+    {
+        $this->assertEventually(function () use ($databaseId, $containerId, $key, $indexKey): void {
+            $indexes = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $containerId), $this->getServerHeaders());
+            $this->assertSame(200, $indexes['headers']['status-code'], "the indexes of {$containerId} are listed");
+            $this->assertNotContains($indexKey, \array_column($indexes['body']['indexes'], 'key'), "the index {$indexKey} on the removed relationship {$key} is pruned");
+
+            $relationship = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $containerId, '', $key), $this->getServerHeaders());
+            $this->assertSame(404, $relationship['headers']['status-code'], "the relationship {$key} is removed from {$containerId}");
+        }, 120000, 500);
     }
 
     private function relationshipIndexSkipUnlessSupported(): void
@@ -154,21 +202,14 @@ trait RelationshipIndexes
             : Exception::ATTRIBUTE_TYPE_INVALID;
     }
 
-    /**
-     * @return array<string, string>
-     */
-    private function relationshipIndexHeaders(): array
+    private function relationshipIndexContainerNoun(): string
     {
-        return [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ];
+        return $this->getSchemaResource() === 'columns' ? 'table' : 'collection';
     }
 
     private function relationshipIndexCreateContainer(string $databaseId, string $name): string
     {
-        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->relationshipIndexHeaders(), [
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->getServerHeaders(), [
             $this->getContainerIdParam() => Id::unique(),
             'name' => $name,
         ]);
@@ -179,7 +220,7 @@ trait RelationshipIndexes
 
     private function relationshipIndexCreateString(string $databaseId, string $containerId, string $key, bool $required): void
     {
-        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::String->value), $this->relationshipIndexHeaders(), [
+        $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::String->value), $this->getServerHeaders(), [
             'key' => $key,
             'size' => 64,
             'required' => $required,
@@ -189,7 +230,7 @@ trait RelationshipIndexes
 
     private function relationshipIndexCreateRelationship(string $databaseId, string $containerId, string $relatedId, RelationshipType $type, string $key, ?string $twoWayKey = null): void
     {
-        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::Relationship->value), $this->relationshipIndexHeaders(), \array_filter([
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, ColumnType::Relationship->value), $this->getServerHeaders(), \array_filter([
             $this->getRelatedIdParam() => $relatedId,
             'type' => $type->value,
             'key' => $key,
@@ -205,7 +246,7 @@ trait RelationshipIndexes
      */
     private function relationshipIndexCreateIndex(string $databaseId, string $containerId, string $key, IndexType $type, array $attributes): array
     {
-        return $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $this->relationshipIndexHeaders(), [
+        return $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $this->getServerHeaders(), [
             'key' => $key,
             'type' => $type->value,
             $this->getIndexAttributesParam() => $attributes,
@@ -218,7 +259,7 @@ trait RelationshipIndexes
      */
     private function relationshipIndexCreateRecord(string $databaseId, string $containerId, array $data): array
     {
-        return $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->relationshipIndexHeaders(), [
+        return $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $this->getServerHeaders(), [
             $this->getRecordIdParam() => Id::unique(),
             'data' => $data,
         ]);
