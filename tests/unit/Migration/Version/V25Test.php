@@ -294,7 +294,7 @@ final class V25Test extends TestCase
         $database->create();
 
         // These collections did not exist on 2.5.0. Seed its schema before running the upgrade.
-        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments'];
+        $added = ['videos', 'videosTimelines', 'videosRenditions', 'videosRenditionsSegments', 'videosProfiles', 'videosCaptions', 'videosCaptionsSegments', 'videosDrmProviders', 'videosDrmKeys'];
         $collections = Config::getParam('collections', [])['projects'];
         foreach ($collections as $id => $collection) {
             if (\in_array($id, $added, true) || ($collection['$collection'] ?? null) !== Database::METADATA) {
