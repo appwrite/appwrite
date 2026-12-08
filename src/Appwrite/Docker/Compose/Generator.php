@@ -43,7 +43,7 @@ class Generator
      * Services behind a profile that are kept, without the profile, only when their param is true.
      */
     private const array OPTIONAL_SERVICE_GROUPS = [
-        'reviews' => ['appwrite-hansi'],
+        'reviews' => ['appwrite-reviews'],
     ];
 
     private const array LOCAL_VOLUME_PREPENDS = [

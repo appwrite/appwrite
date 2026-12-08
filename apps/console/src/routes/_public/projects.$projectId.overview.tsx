@@ -10,7 +10,6 @@ import {
   overviewStorageOverviewQueryOptions,
   projectQueryOptions,
   organizationPlanQueryOptions,
-  accountConsentsQueryOptions,
   overviewDatabasesQueryOptions,
   overviewSitesQueryOptions,
   overviewFunctionsQueryOptions,
@@ -19,8 +18,6 @@ import {
   overviewTopicsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_STALE_TIME } from '@/lib/react-query/hooks/constants'
-import { loadDebugOverrides } from '@/lib/debug-overrides'
-import { hasAccountMcpAgentConnected } from '@/lib/mcp-adoption'
 import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/auth'
 import { ensureProjectRegion } from '@/lib/project-region'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
@@ -185,13 +182,6 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
 
         void Promise.all(usagePrefetchTasks).catch(() => undefined)
       }
-
-      if (loadDebugOverrides().showProjectAgents) {
-        const consents = await queryClient
-          .ensureQueryData(accountConsentsQueryOptions())
-          .catch(() => null)
-        return hasAccountMcpAgentConnected(consents)
-      }
     } catch (error) {
       console.warn('Failed to fetch overview data in loader:', error)
       return undefined
@@ -202,6 +192,5 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
 
 function ProjectOverviewPage() {
   const { projectId } = Route.useParams()
-  const mcpAgentConnected = Route.useLoaderData()
-  return <View projectId={projectId} mcpAgentConnected={mcpAgentConnected} />
+  return <View projectId={projectId} />
 }

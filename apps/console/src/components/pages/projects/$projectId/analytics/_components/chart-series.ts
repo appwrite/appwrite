@@ -167,6 +167,36 @@ export function groupAnnotationsByBucket<T extends { date: string }>(
   return groups
 }
 
+/**
+ * Group instants by the bucket the API series counts them in: floored to the
+ * UTC hour (the API's bucket) and then mapped through `bucketKey` like the
+ * series, so neither a local day nor a half-hour zone moves them. Instants
+ * before the range start or off the grid are dropped: the first bucket can
+ * begin before the range does.
+ */
+export function groupByApiBucket<T extends { date: string }>(
+  points: readonly AnalyticsChartPoint[],
+  items: readonly T[],
+  interval: AnalyticsChartInterval,
+  startAt: string,
+): Map<number, T[]> {
+  const start = new Date(startAt).getTime()
+  const indexes = new Map(
+    points.map((point, index) => [point.day.getTime(), index]),
+  )
+  const groups = new Map<number, T[]>()
+  for (const item of items) {
+    const instant = item.date ? new Date(item.date) : null
+    if (!instant || !(instant.getTime() >= start)) continue
+    instant.setUTCMinutes(0, 0, 0)
+    const key = bucketKey(instant.toISOString(), interval)
+    const index = key == null ? undefined : indexes.get(key)
+    if (index === undefined) continue
+    groups.set(index, [...(groups.get(index) ?? []), item])
+  }
+  return groups
+}
+
 /** A time window to read the flat aggregate for, anchored at a chart bucket. */
 export type AnalyticsBucketWindow = {
   /** Index of the first chart bucket the window covers. */

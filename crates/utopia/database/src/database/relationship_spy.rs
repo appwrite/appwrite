@@ -65,6 +65,16 @@ pub(crate) struct Spy {
     pub(crate) document_reads: AtomicUsize,
     /// Finds on other collections.
     pub(crate) finds: AtomicUsize,
+    /// The reads the spy says a caller may run at once; 0 for the inner
+    /// adapter's (`getReadConcurrency()`).
+    pub(crate) read_concurrency: AtomicUsize,
+    /// How long each find on another collection takes, in milliseconds,
+    /// as a round trip to a server would.
+    pub(crate) find_millis: AtomicUsize,
+    /// Finds on other collections running now.
+    finding: AtomicUsize,
+    /// The most finds on other collections that ran at once.
+    pub(crate) most_finding: AtomicUsize,
 }
 
 impl Spy {
@@ -78,6 +88,10 @@ impl Spy {
             metadata_reads: AtomicUsize::new(0),
             document_reads: AtomicUsize::new(0),
             finds: AtomicUsize::new(0),
+            read_concurrency: AtomicUsize::new(0),
+            find_millis: AtomicUsize::new(0),
+            finding: AtomicUsize::new(0),
+            most_finding: AtomicUsize::new(0),
         })
     }
 
@@ -110,6 +124,7 @@ impl Spy {
         self.metadata_reads.store(0, Ordering::SeqCst);
         self.document_reads.store(0, Ordering::SeqCst);
         self.finds.store(0, Ordering::SeqCst);
+        self.most_finding.store(0, Ordering::SeqCst);
     }
 
     fn tally(&self, collection: &Collection, other: &AtomicUsize) {
@@ -430,7 +445,18 @@ impl Adapter for Spy {
         if let Some(watch) = watch {
             watch((collection.clone(), queries.clone()));
         }
-        self.inner.find(collection, queries, options).await
+        if collection.id() == METADATA {
+            return self.inner.find(collection, queries, options).await;
+        }
+        let now = self.finding.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_finding.fetch_max(now, Ordering::SeqCst);
+        let millis = self.find_millis.load(Ordering::SeqCst);
+        if millis > 0 {
+            utopia_async::sleep(std::time::Duration::from_millis(millis as u64)).await;
+        }
+        let found = self.inner.find(collection, queries, options).await;
+        self.finding.fetch_sub(1, Ordering::SeqCst);
+        found
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
@@ -452,6 +478,9 @@ impl Adapter for Spy {
     }
 
     fn read_concurrency(&self) -> usize {
-        self.inner.read_concurrency()
+        match self.read_concurrency.load(Ordering::SeqCst) {
+            0 => self.inner.read_concurrency(),
+            concurrency => concurrency,
+        }
     }
 }

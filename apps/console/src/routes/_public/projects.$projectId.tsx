@@ -556,6 +556,9 @@ function ProjectLayout() {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [hidePausedCurtain, setHidePausedCurtain] = useState(false)
+  // The resume flips the cached project to active before the curtain's restore
+  // progress ends; this keeps the curtain up until it opens the project.
+  const [restoringPausedProject, setRestoringPausedProject] = useState(false)
   const isZero = useIsZeroAccount()
   const loaderData = Route.useLoaderData() as ProjectLayoutLoaderData
   const routeContext = Route.useRouteContext()
@@ -711,7 +714,7 @@ function ProjectLayout() {
     !budgetLimitReached &&
     !planUsageLimitReached &&
     !projectBlocked &&
-    (isPausedFromProject || isPausedFromLoader) &&
+    (isPausedFromProject || isPausedFromLoader || restoringPausedProject) &&
     !hidePausedCurtain
 
   const budgetCurtainTeamId =
@@ -904,6 +907,7 @@ function ProjectLayout() {
         <PausedProjectCurtain
           projectId={projectForPaused.$id}
           teamId={projectForPaused.teamId}
+          onRestoringChange={setRestoringPausedProject}
           onRestoreSuccess={() => setHidePausedCurtain(true)}
         />
       )}

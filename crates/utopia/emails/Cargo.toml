@@ -32,7 +32,7 @@ mail = [
 telemetry = ["mail", "dep:opentelemetry"]
 
 [dependencies]
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 serde_json.workspace = true
 thiserror.workspace = true
 

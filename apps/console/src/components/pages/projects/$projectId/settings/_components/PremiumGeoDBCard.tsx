@@ -36,6 +36,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { EnablePremiumGeoDBDialog } from './EnablePremiumGeoDBDialog'
 import { DisablePremiumGeoDBDialog } from './DisablePremiumGeoDBDialog'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 /** Standard vs premium fields from cloud geoRecord / Cloud Session model. */
 const STANDARD_GEO_FIELDS = [
@@ -448,6 +449,7 @@ export function PremiumGeoDBCard({ projectId }: PremiumGeoDBCardProps) {
           size="sm"
           className="h-9 text-[13px]"
           onClick={() => navigateToUpgradeWizard(navigate, orgId)}
+          {...analyticsAttrs('premium-geo-settings-upgrade')}
         >
           {t('Upgrade plan')}
         </Button>
