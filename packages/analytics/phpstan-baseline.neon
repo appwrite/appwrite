@@ -121,12 +121,6 @@ parameters:
 			path: src/Adapter/GoogleAnalytics.php
 
 		-
-			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<array\|string\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Adapter/GoogleAnalytics.php
-
-		-
 			message: '#^Property Utopia\\Analytics\\Adapter\:\:\$userAgent \(string\) on left side of \?\? is not nullable\.$#'
 			identifier: nullCoalesce.property
 			count: 2
@@ -205,12 +199,6 @@ parameters:
 			path: src/Adapter/Mixpanel.php
 
 		-
-			message: '#^Call to function is_null\(\) with array will always evaluate to false\.$#'
-			identifier: function.impossibleType
-			count: 1
-			path: src/Adapter/Mixpanel.php
-
-		-
 			message: '#^Call to function is_null\(\) with mixed will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
@@ -235,12 +223,6 @@ parameters:
 			path: src/Adapter/Mixpanel.php
 
 		-
-			message: '#^Strict comparison using \!\=\= between array and '''' will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: src/Adapter/Mixpanel.php
-
-		-
 			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
 			count: 1
@@ -259,19 +241,7 @@ parameters:
 			path: src/Adapter/Orbit.php
 
 		-
-			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: src/Adapter/Orbit.php
-
-		-
-			message: '#^Call to function is_null\(\) with array will always evaluate to false\.$#'
-			identifier: function.impossibleType
-			count: 1
-			path: src/Adapter/Orbit.php
-
-		-
-			message: '#^Call to function is_null\(\) with array\<mixed\>\|string will always evaluate to false\.$#'
+			message: '#^Call to function is_null\(\) with array\<string, mixed\>\|string will always evaluate to false\.$#'
 			identifier: function.impossibleType
 			count: 1
 			path: src/Adapter/Orbit.php
@@ -301,20 +271,14 @@ parameters:
 			path: src/Adapter/Orbit.php
 
 		-
+			message: '#^Parameter \#1 \$value of function strval expects bool\|float\|GMP\|int\|resource\|string\|null, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
 			message: '#^Property Utopia\\Analytics\\Adapter\\Orbit\:\:\$dataOrigin is never read, only written\.$#'
 			identifier: property.onlyWritten
-			count: 1
-			path: src/Adapter/Orbit.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between array and '''' will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: src/Adapter/Orbit.php
-
-		-
-			message: '#^Unreachable statement \- code above always terminates\.$#'
-			identifier: deadCode.unreachable
 			count: 1
 			path: src/Adapter/Orbit.php
 
@@ -347,36 +311,6 @@ parameters:
 			identifier: missingType.iterableValue
 			count: 1
 			path: src/Adapter/ReoDev.php
-
-		-
-			message: '#^Method Utopia\\Analytics\\Event\:\:getProps\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Event.php
-
-		-
-			message: '#^Method Utopia\\Analytics\\Event\:\:setProps\(\) has parameter \$props with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Event.php
-
-		-
-			message: '#^Property Utopia\\Analytics\\Event\:\:\$props \(array\<array\>\) does not accept array\<array\|string\>\.$#'
-			identifier: assign.propertyType
-			count: 1
-			path: src/Event.php
-
-		-
-			message: '#^Property Utopia\\Analytics\\Event\:\:\$props type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Event.php
-
-		-
-			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, string\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: tests/Adapter/ReoDevTest.php
 
 		-
 			message: '#^Call to method PHPUnit\\Framework\\Assert\:\:assertTrue\(\) with true will always evaluate to true\.$#'
@@ -496,24 +430,6 @@ parameters:
 			message: '#^Parameter \#1 \$contactId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:updateContact\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
-			path: tests/E2E/AnalyticsTest.php
-
-		-
-			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, array\|int\<1, max\>\|string\|null\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/E2E/AnalyticsTest.php
-
-		-
-			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, list\<string\>\|string\|false\> given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/E2E/AnalyticsTest.php
-
-		-
-			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, string\> given\.$#'
-			identifier: argument.type
-			count: 2
 			path: tests/E2E/AnalyticsTest.php
 
 		-
