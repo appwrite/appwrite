@@ -17,7 +17,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { RefreshButton } from '@/components/global/shared/RefreshButton'
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   SERVICE_HEADER_CONTAINER,
   SERVICE_HEADER_TITLE_CONTAINER,
@@ -352,7 +352,7 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                 key={tab.id}
                 to={tab.to as unknown}
                 params={tab.params}
-                search={tab.search as LinkProps['search']}
+                search={tab.search as never}
                 replace
                 onMouseDown={(e) => e.preventDefault()}
                 role="tab"
@@ -494,7 +494,7 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                         key={tab.id}
                         to={tab.to as unknown}
                         params={tab.params}
-                        search={tab.search as LinkProps['search']}
+                        search={tab.search as never}
                         replace
                         onMouseDown={(e) => e.preventDefault()}
                         role="tab"
