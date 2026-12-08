@@ -124,6 +124,11 @@ class Create extends Action
             }
         }
 
+        // On an account switching device the caller may be signed in: drop their attributes so none carry over
+        foreach (\array_keys($user->getArrayCopy()) as $key) {
+            $user->removeAttribute($key);
+        }
+
         $userId = Id::unique();
         $user->setAttributes([
             '$id' => $userId,
@@ -151,7 +156,6 @@ class Create extends Action
             'search' => $userId,
             'accessedAt' => DateTime::now(),
         ]);
-        $user->removeAttribute('$sequence');
         $user = $authorization->skip(fn () => $dbForProject->createDocument('users', $user));
 
         // Create session token
