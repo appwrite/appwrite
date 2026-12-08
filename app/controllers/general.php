@@ -1125,6 +1125,8 @@ Http::init()
             if (version_compare($requestFormat, '3.0.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
+        } else {
+            $request->addFilter(new RequestV28());
         }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));
