@@ -786,7 +786,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
 
             Console::error('Pub/sub error: ' . $th->getMessage());
             $attempts++;
-            $register->get('telemetry.pubsubReconnectionCounter')->add(1);
+            $register->get('telemetry.pubsubReconnectionCounter')->add(1, $register->get('telemetry.workerAttributes'));
             sleep(DATABASE_RECONNECT_SLEEP);
             continue;
         } finally {
