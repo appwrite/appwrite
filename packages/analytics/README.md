@@ -48,6 +48,7 @@ $ga->createEvent("Videos", "play", "Fall Campaign");
 - [HubSpot](https://hubspot.com)
 - [Orbit](https://orbit.love)
 - [Reo.dev](https://reo.dev)
+- [Appwrite](https://appwrite.io/docs/products/analytics)
 
 ## System Requirements
 
