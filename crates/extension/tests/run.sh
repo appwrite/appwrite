@@ -1,15 +1,24 @@
 #!/bin/sh
-# Parity corpus of every switchable library in src/lib.rs (see README) against its PHP package,
+# Parity corpus of every switchable library (see README) against its PHP package,
 # alone and with all on; then the package tests of the classes that have no PHP left.
 set -eu
 
 tests=crates/extension/tests
-libraries=$(grep -o 'enabled("[a-z-]*")' crates/extension/src/lib.rs | sed 's/enabled("\(.*\)")/\1/' | sort -u)
+# php --ri utopia lists every library with its kind: "<name> => stable|switchable => yes|no".
+every=$(php --ri utopia | awk -F ' => ' '$2 == "stable" || $2 == "switchable" { print $1 }' | paste -sd, -)
+libraries=$(php --ri utopia | awk -F ' => ' '$2 == "switchable" { print $1 }')
 all=$(echo "$libraries" | paste -sd, -)
+[ -n "$every" ] || { echo "php --ri utopia lists no library" >&2; exit 1; }
+# Every library but $1, for utopia.libraries.
+without() {
+    echo ",$every," | sed "s/,$1,/,/; s/^,//; s/,\$//"
+}
 output=$(mktemp -d)
 trap 'rm -r "$output"' EXIT
 
 php --ri utopia > /dev/null
+# The stubs PHPStan reads in place of the registered classes, against those classes by reflection.
+_APP_EXTENSION_LIBRARIES=$all php "$tests/stubs.php" crates/extension/stubs
 php "$tests/canvas.php" > /dev/null
 # DSN has no PHP left to compare with: its getters (hand-written handlers) against the output
 # they gave through ext-php-rs.
@@ -28,16 +37,7 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php packages/i
 for library in $libraries; do
     echo "== $library" >&2
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
-    # database-validators has no package here: utopia-php/database's tests of the classes (and of
-    # Roles and Permissions, which build them) run from vendor/. emails-validators' classes are
-    # packages/emails' validators. System's CgroupMemoryTest replaces php_uname() and
-    # file_get_contents() with functions of the class's namespace, which only PHP code calls.
     case $library in
-        database-validators) suite=$(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions) ;;
-        emails-validators) suite=packages/emails/tests/Validator ;;
-        system) suite=packages/system/tests/SystemTest.php ;;
-        # Router's own tests, and Route's and Http's, which register and match routes through it.
-        http-router) suite=$(printf 'packages/http/tests/%sTest.php ' Router Route Http) ;;
         *) suite="packages/$library/tests" ;;
     esac
     # shellcheck disable=SC2086
@@ -88,7 +88,6 @@ done
 # set, only the libraries it names, whatever _APP_EXTENSION_LIBRARIES says.
 echo "== utopia.libraries" >&2
 gate="$tests/libraries.php"
-every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database-validators,emails-validators,system,http-router,database
 _APP_EXTENSION_LIBRARIES= php "$gate" > "$output/libraries.unset"
 diff "$tests/libraries.expected" "$output/libraries.unset" ||
     { echo "the default classes changed: update tests/libraries.expected" >&2; exit 1; }
@@ -132,35 +131,29 @@ php -d utopia.libraries=emails -r 'new Utopia\Emails\Email("a@example.com");'
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' +'Utopia\Database\Role' +'Utopia\Database\Permission' +'Utopia\Database\DateTime' \
     -'Utopia\Database\PermissionType' -'Utopia\Balancer\Balancer' -'Utopia\Validator\Validator' > /dev/null
-# database-validators is off unless named, apart from database, and brings validators (the base).
+# database-validators is the default, apart from database, and brings validators (the base).
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database-validators "$gate" \
     +'Utopia\Database\Validator\Key' +'Utopia\Database\Validator\Label' +'Utopia\Database\Validator\UID' \
     +'Utopia\Validator\Validator' +'Utopia\Validator\Text' -'Utopia\Database\Id' -'Utopia\Database\Validator\Roles' > /dev/null
 _APP_EXTENSION_LIBRARIES=database-validators php "$gate" +'Utopia\Database\Validator\Key' +'Utopia\Database\Id' > /dev/null
 _APP_EXTENSION_LIBRARIES=database-validators php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\UID' > /dev/null
-_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\Label' -'Utopia\Database\Validator\UID' > /dev/null
-# emails-validators is off unless named, apart from emails, and brings validators (the base).
+_APP_EXTENSION_LIBRARIES= php "$gate" +'Utopia\Database\Validator\Key' +'Utopia\Database\Validator\Label' +'Utopia\Database\Validator\UID' > /dev/null
+# emails-validators registers apart from emails, and brings validators (the base).
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=emails-validators "$gate" \
     +'Utopia\Emails\Validator\Email' +'Utopia\Emails\Validator\EmailCorporate' +'Utopia\Emails\Validator\EmailDomain' \
     +'Utopia\Emails\Validator\EmailLocal' +'Utopia\Emails\Validator\EmailNotDisposable' +'Utopia\Validator\Validator' \
     +'Utopia\Validator\Text' -'Utopia\Emails\Email' -'Utopia\Domains\Domain' > /dev/null
 php -d utopia.libraries=emails-validators -r 'exit((new Utopia\Emails\Validator\Email())->isValid("a@example.com") ? 0 : 1);'
-_APP_EXTENSION_LIBRARIES=emails-validators php "$gate" +'Utopia\Emails\Validator\Email' +'Utopia\Emails\Email' > /dev/null
-_APP_EXTENSION_LIBRARIES=emails-validators php -d utopia.libraries=emails "$gate" \
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=emails "$gate" \
     +'Utopia\Emails\Email' -'Utopia\Emails\Validator\Email' -'Utopia\Emails\Validator\EmailLocal' > /dev/null
-_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Emails\Validator\Email' -'Utopia\Emails\Validator\EmailCorporate' \
-    -'Utopia\Emails\Validator\EmailDomain' -'Utopia\Emails\Validator\EmailLocal' -'Utopia\Emails\Validator\EmailNotDisposable' > /dev/null
-# system is off unless named, and brings nothing.
+# system brings nothing, and utopia.libraries can leave it out.
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=system "$gate" +'Utopia\System\System' -'Utopia\Validator\Validator' -'Utopia\DSN\DSN' > /dev/null
-_APP_EXTENSION_LIBRARIES=system php "$gate" +'Utopia\System\System' +'Utopia\DSN\DSN' > /dev/null
-_APP_EXTENSION_LIBRARIES=system php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\System\System' > /dev/null
-_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\System\System' > /dev/null
-# http-router is off unless named, and brings nothing.
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\System\System' > /dev/null
+# http-router is the default, brings nothing, and utopia.libraries without it leaves Router.php.
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=http-router "$gate" +'Utopia\Http\Router' -'Utopia\Validator\Validator' -'Utopia\System\System' > /dev/null
-_APP_EXTENSION_LIBRARIES=http-router php "$gate" +'Utopia\Http\Router' +'Utopia\DSN\DSN' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" +'Utopia\Http\Router' +'Utopia\DSN\DSN' > /dev/null
 _APP_EXTENSION_LIBRARIES=http-router php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\Http\Router' > /dev/null
-_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Http\Router' > /dev/null
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query "$gate" \
     +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Validator\Validator' > /dev/null
 # An unknown name: a startup warning naming it, and the rest of the list still applies.
@@ -170,42 +163,61 @@ echo "$warnings" | grep -q 'utopia.libraries: unknown library "bogus" ignored' |
 echo "$warnings" | grep -q '^ok$'
 
 # Classes with no PHP implementation left: their packages' own tests, on the extension.
-for package in user-agent domains emails validators auth detector compression balancer; do
+for package in user-agent domains emails validators auth detector compression balancer system; do
     echo "== $package (no PHP)" >&2
     vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$package/tests"
 done
-# Database's four classes are the extension's by default, but utopia-php/database still ships them in
-# vendor/: its unit tests of them on the extension, and the corpus against the PHP classes, which
-# utopia.libraries without database brings back.
-echo "== database (against vendor/)" >&2
+# Libraries the extension serves by default although a PHP copy remains: their tests on the extension,
+# then their corpus on the PHP copy (which utopia.libraries without the library brings back), on the
+# extension, and with every switch on. Arguments: the library, where its PHP is, its test files.
+against() {
+    library=$1
+    echo "== $library (against $2)" >&2
+    shift 2
+    vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "$@"
+    php -d utopia.libraries="$(without "$library")" "$tests/$library.php" > "$output/$library.php.jsonl"
+    php "$tests/$library.php" > "$output/$library.rust.jsonl"
+    _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
+    diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
+    diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
+    [ -s "$output/$library.rust.jsonl" ] || { echo "$library corpus printed nothing" >&2; exit 1; }
+}
+# Database's Id, Role, Permission and DateTime, which utopia-php/database still ships in vendor/.
 # shellcheck disable=SC2046
-vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
-    $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
-php -d utopia.libraries="$(echo "$every" | sed 's/,database$//')" "$tests/database.php" > "$output/database.php.jsonl"
-php "$tests/database.php" > "$output/database.rust.jsonl"
-_APP_EXTENSION_LIBRARIES=$all php "$tests/database.php" > "$output/database.all.jsonl"
-diff "$output/database.php.jsonl" "$output/database.rust.jsonl"
-diff "$output/database.php.jsonl" "$output/database.all.jsonl"
-[ -s "$output/database.rust.jsonl" ] || { echo "database corpus printed nothing" >&2; exit 1; }
+against database vendor/ $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
+# Its Key, Label and UID, with the package's tests of them and of Roles and Permissions, which build them.
+# shellcheck disable=SC2046
+against database-validators vendor/ \
+    $(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions)
+# Router, whose PHP packages/http keeps for the utopia-php/http mirror: Router's, Route's and Http's
+# tests, which register and match routes through it.
+# shellcheck disable=SC2046
+against http-router PHP $(printf 'packages/http/tests/%sTest.php ' Router Route Http)
 # packages/query/tests/E2E needs MySQL, PostgreSQL, ClickHouse and MongoDB servers.
 echo "== query (no PHP)" >&2
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php --exclude-filter '\\E2E\\' packages/query/tests
 
-# Compression likewise: its corpus (malformed, truncated and concatenated frames, every level's
-# bytes, 64 MB inputs, reflection and subclasses) against the output pinned from the PHP classes.
-echo "== compression (pinned PHP output)" >&2
-php "$tests/compression.php" > "$output/compression.jsonl"
-diff "$tests/compression.expected.jsonl" "$output/compression.jsonl"
-php -d opcache.enable_cli=1 "$tests/compression.php" > "$output/compression.opcache.jsonl"
-diff "$tests/compression.expected.jsonl" "$output/compression.opcache.jsonl"
-
-# Balancer likewise: its corpus (reflection, every Option method, the algorithms over every kind of
-# array, filters, subclasses, Group's telemetry) against the output pinned from the PHP classes.
-echo "== balancer (pinned PHP output)" >&2
-php "$tests/balancer.php" > "$output/balancer.jsonl"
-diff "$tests/balancer.expected.jsonl" "$output/balancer.jsonl"
-php -d opcache.enable_cli=1 "$tests/balancer.php" > "$output/balancer.opcache.jsonl"
-diff "$tests/balancer.expected.jsonl" "$output/balancer.opcache.jsonl"
+# Libraries with no PHP left whose corpus is checked against the output pinned from the PHP classes
+# they replaced, with opcache off and on.
+pinned() {
+    echo "== $1 (pinned PHP output)" >&2
+    php "$tests/$1.php" > "$output/$1.jsonl"
+    diff "$tests/$1.expected.jsonl" "$output/$1.jsonl"
+    php -d opcache.enable_cli=1 "$tests/$1.php" > "$output/$1.opcache.jsonl"
+    diff "$tests/$1.expected.jsonl" "$output/$1.opcache.jsonl"
+}
+# Compression: malformed, truncated and concatenated frames, every level's bytes, 64 MB inputs,
+# reflection and subclasses.
+pinned compression
+# Balancer: reflection, every Option method, the algorithms over every kind of array, filters,
+# subclasses, Group's telemetry.
+pinned balancer
+# System: reflection, every method, getEnv over every kind of name, default and argument, Swoole's
+# coroutines.
+pinned system
+# The email validators: reflection, 528 strings and every byte in seven positions, 20,000 random
+# strings, coercion, subclasses.
+pinned emails-validators
 
 # Locale has no package to test, so its corpus is checked against the output pinned from the PHP
 # class it replaced (utopia-php/locale).

@@ -236,10 +236,16 @@ fn date(value: &str) -> Result<String, String> {
     datetime::set_timezone(value).map_err(|error| error.to_string())
 }
 
+/// The expiry of a row written without a retention. PHP: `Store::NEVER`.
+const NEVER: &str = "2299-12-31 23:59:59";
+
 /// PHP: `Store::expiresAt()`.
 fn expires_at(created_at: &str, deleted: bool, retention: i64) -> String {
+    if retention <= 0 {
+        return NEVER.to_owned();
+    }
     let mut date = parse(if deleted { "now" } else { created_at });
-    let _ = date.modify(format!("+{} seconds", retention.max(0)).as_bytes());
+    let _ = date.modify(format!("+{retention} seconds").as_bytes());
     datetime::format(&date)
 }
 
@@ -342,6 +348,10 @@ mod tests {
         assert_eq!(row["deleted"], 0);
         // Retention from createdAt, in createdAt's own offset as PHP formats it.
         assert_eq!(row["expiresAt"], "2026-12-12 10:00:00.123");
+        // Without a retention the row never expires, as the TTL setup() writes reads it.
+        let payload = json!({"project": {"$id": "p1"}, "execution": execution("completed")});
+        let kept = decoded(rows(&payload, 0, &mut Versions::default()).unwrap().remove(0));
+        assert_eq!(kept["expiresAt"], "2299-12-31 23:59:59");
         // The sequence it lacked is createdAt in microseconds, and the document carries it.
         assert_eq!(row["sequence"], 1_795_852_800_123_000_i64);
     }

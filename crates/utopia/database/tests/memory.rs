@@ -237,6 +237,21 @@ async fn test_unordered_read_returns_rows_in_sequence_order() {
         .await
         .unwrap();
     assert_eq!(ids(&page), ["second"]);
+
+    // utopia-php/database 10.3.10: getDocument() projects a dotted attribute by its stored (filtered) name, as find()
+    // does.
+    adapter.create_attribute(PAIRS, &Attribute::string("dots.name", 32)).await.unwrap();
+    adapter
+        .create_document(
+            &collection(PAIRS),
+            doc(json!({"$id": "dotted", "$permissions": [], "a": "x", "dots.name": "w"})),
+        )
+        .await
+        .unwrap();
+    let projected =
+        adapter.get_document(&collection(PAIRS), "dotted", vec![Query::select(["dots.name"])], false).await.unwrap();
+    assert_eq!(projected.get("dotsname"), Some(&string("w")));
+    assert!(projected.get("a").is_none());
 }
 
 // MemoryWritePathsTest

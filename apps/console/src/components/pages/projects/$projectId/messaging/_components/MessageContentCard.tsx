@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Models } from '@appwrite.io/console'
-import { Bell, Mail, Phone } from 'lucide-react'
+import { Bell, Info, Mail, Phone } from 'lucide-react'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { EmailPreview } from '@/components/global/shared/EmailPreview'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -229,6 +229,7 @@ function PushContent({
     data.data && typeof data.data === 'object'
       ? Object.entries(data.data as Record<string, unknown>)
       : []
+  const dataOnly = !title && !body && custom.length > 0
   const badge =
     typeof data.badge === 'number' || typeof data.badge === 'string'
       ? String(data.badge)
@@ -254,22 +255,41 @@ function PushContent({
   return (
     <div>
       <div className="px-6 py-6">
-        <div className="mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-border bg-background px-4 py-3.5 shadow-sm">
-          <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
-            aria-hidden
-          >
-            <Bell className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-semibold text-foreground">
-              {title || t('No title')}
-            </p>
-            <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-muted-foreground">
-              {body || t('No content')}
-            </p>
+        {dataOnly ? (
+          <div className="mx-auto flex max-w-md items-start gap-3 rounded-lg bg-muted/60 px-4 py-3">
+            <Info
+              className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+            <div className="min-w-0 text-[13px] leading-5">
+              <p className="font-medium text-foreground">
+                {t('Data-only push')}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                {t(
+                  "Devices don't show a notification for this push. Your app receives the custom data below and handles it.",
+                )}
+              </p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-border bg-background px-4 py-3.5 shadow-sm">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
+              aria-hidden
+            >
+              <Bell className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-semibold text-foreground">
+                {title || t('No title')}
+              </p>
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-muted-foreground">
+                {body || t('No content')}
+              </p>
+            </div>
+          </div>
+        )}
       </div>
       {image && (
         <div className="border-t border-border px-6 py-4">

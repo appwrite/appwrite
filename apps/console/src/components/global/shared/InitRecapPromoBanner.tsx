@@ -20,7 +20,6 @@ import {
   useDebugConsoleBannerPreviews,
   useNativeOAuthPromoVisibility,
 } from '@/lib/console-banners'
-import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
 import {

@@ -1,7 +1,6 @@
 //! `Utopia\Balancer` over [`utopia_balancer`], built by hand like the detector (see the README).
 
 use std::ffi::{CStr, c_char, c_void};
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -16,11 +15,21 @@ use ext_php_rs::ffi::{
 use ext_php_rs::flags::{ClassFlags, DataType, MethodFlags};
 use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
-use utopia_balancer::{Algorithm, First, Last, RoundRobin};
+use utopia_balancer::{Algorithm, First, Last, Random, RoundRobin, Source};
 
 use crate::classes::engine::{self, Callee, Declared, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING};
 use crate::classes::engine::{Property, PropertyType};
 use crate::classes::leaf::{FunctionHandler, stored, this};
+use crate::ffi::{
+    _zend_handle_numeric_str_ex, _zend_hash_init, object_init_ex, php_mt_rand_range, php_random_default_algo,
+    php_random_default_status, zend_array_dup, zend_assign_to_typed_ref, zend_hash_index_lookup, zend_hash_lookup,
+    zend_hash_real_init_packed, zend_release_fcall_info_cache, zend_verify_return_error,
+};
+use crate::libraries::Library;
+use crate::panic::{guard, guard_engine, guarded};
+
+/// `balancer`: every class of `Utopia\Balancer`.
+pub const LIBRARY: Library = Library { name: "balancer", startup: register, request_shutdown, ..Library::NONE };
 
 // The classes, in the order they are registered (a parent before its children).
 const OPTION: usize = 0;
@@ -106,8 +115,6 @@ fn frozen() -> &'static Frozen {
     FROZEN.get().expect("built in MINIT")
 }
 
-// The engine ---------------------------------------------------------------------------------
-
 /// `zend_fcall_info`.
 #[repr(C)]
 struct FcallInfo {
@@ -148,20 +155,7 @@ unsafe extern "C" {
         fcc: *mut FcallCache,
         error: *mut *mut c_char,
     ) -> bool;
-    fn zend_release_fcall_info_cache(fcc: *mut c_void);
     fn zend_call_function(fci: *mut FcallInfo, fcc: *mut FcallCache) -> i32;
-    fn _zend_handle_numeric_str_ex(key: *const c_char, length: usize, idx: *mut u64) -> bool;
-    fn zend_hash_lookup(ht: *mut HashTable, key: *mut zend_string) -> *mut zval;
-    fn zend_hash_index_lookup(ht: *mut HashTable, h: u64) -> *mut zval;
-    fn _zend_hash_init(ht: *mut HashTable, size: u32, destructor: *mut c_void, persistent: bool);
-    fn zend_hash_real_init_packed(ht: *mut HashTable);
-    fn zend_array_dup(source: *mut HashTable) -> *mut HashTable;
-    fn zend_assign_to_typed_ref(variable: *mut zval, value: *mut zval, value_type: u8, strict: bool) -> *mut zval;
-    fn zend_verify_return_error(function: *const zend_function, value: *const zval);
-    fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
-    fn php_mt_rand_range(min: i64, max: i64) -> i64;
-    fn php_random_default_algo() -> *const c_void;
-    fn php_random_default_status() -> *mut c_void;
     fn php_array_pick_keys(
         engine: RandomEngine,
         input: *mut zval,
@@ -260,8 +254,6 @@ fn instance_of_ce(ce: &ClassEntry, parent: &ClassEntry) -> bool {
 fn is_internal(ce: &ClassEntry) -> bool {
     ce.type_ == 1
 }
-
-// Registration ------------------------------------------------------------------------------
 
 /// A type in a method's signature.
 #[derive(Clone, Copy)]
@@ -466,10 +458,15 @@ fn classes() -> Vec<Class> {
             methods: vec![abstract_method("run", OPTIONS_PARAM, RUN_RETURNS), abstract_method("getName", &[], Ty::Str)],
             declare: nothing,
         },
-        algorithm("Utopia\\Balancer\\Algorithm\\First", FIRST, first_get_name, first_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\Last", LAST, last_get_name, last_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\Random", RANDOM, random_get_name, random_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\RoundRobin", ROUND_ROBIN, round_robin_get_name, round_robin_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\First", FIRST, guarded!(first_get_name), first_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\Last", LAST, guarded!(last_get_name), last_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\Random", RANDOM, guarded!(random_get_name), random_run),
+        algorithm(
+            "Utopia\\Balancer\\Algorithm\\RoundRobin",
+            ROUND_ROBIN,
+            guarded!(round_robin_get_name),
+            round_robin_run,
+        ),
         Class {
             name: BALANCER_NAME,
             parent: None,
@@ -612,58 +609,6 @@ unsafe fn frozen_array(ht: *mut HashTable) -> Zval {
         zval.value.arr = ht;
         zval.u1.type_info = u32::from(IS_ARRAY);
         zval
-    }
-}
-
-// What the handlers share ---------------------------------------------------------------
-
-/// Runs a body that calls no PHP code, a panic thrown as PHP's `Error`.
-#[inline(always)]
-pub(crate) fn guard(body: impl FnOnce()) {
-    if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
-        panicked(payload.as_ref());
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn panicked(payload: &(dyn std::any::Any + Send)) {
-    let message = payload
-        .downcast_ref::<&str>()
-        .map(|s| (*s).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "non-string panic payload".to_owned());
-    if !engine::has_exception() {
-        engine::error(&format!("Rust panic: {message}"));
-    }
-}
-
-/// Runs a body that calls PHP code under `zend_try` (`run_handler` without its thread-local bookkeeping).
-pub(crate) fn guard_engine<F: FnOnce()>(body: F) {
-    struct Frame<F> {
-        body: std::mem::ManuallyDrop<F>,
-        panic: Option<Box<dyn std::any::Any + Send>>,
-    }
-    unsafe extern "C" fn trampoline<F: FnOnce()>(frame: *const c_void) -> *const c_void {
-        // SAFETY: the frame below, which the engine passes back once.
-        let state = unsafe { &mut *frame.cast_mut().cast::<Frame<F>>() };
-        let body = unsafe { std::mem::ManuallyDrop::take(&mut state.body) };
-        if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
-            state.panic = Some(payload);
-        }
-        frame
-    }
-    let mut frame = Frame { body: std::mem::ManuallyDrop::new(body), panic: None };
-    let mut done = std::ptr::null_mut();
-    // SAFETY: a bailout is passed on once this frame holds nothing to drop; what the body held leaks.
-    unsafe {
-        if ext_php_rs::ffi::ext_php_rs_zend_try_catch(trampoline::<F>, (&raw mut frame).cast(), &raw mut done) {
-            std::mem::forget(frame);
-            ext_php_rs::ffi::ext_php_rs_zend_bailout();
-        }
-    }
-    if let Some(payload) = frame.panic {
-        panicked(payload.as_ref());
     }
 }
 
@@ -915,8 +860,6 @@ fn list(values: &[*mut zval]) -> Zval {
     zval
 }
 
-// Option ---------------------------------------------------------------------------------
-
 extern "C" fn option_construct(ex: &mut ExecuteData, _: &mut Zval) {
     guard(|| {
         if !arity(ex, 1, 1) {
@@ -1084,21 +1027,19 @@ extern "C" fn option_get_states(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-// Algorithms -----------------------------------------------------------------------------
-
-extern "C" fn first_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn first_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     FIRST_NAME.set(retval);
 }
 
-extern "C" fn last_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn last_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     LAST_NAME.set(retval);
 }
 
-extern "C" fn random_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn random_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     RANDOM_NAME.set(retval);
 }
 
-extern "C" fn round_robin_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn round_robin_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     ROUND_ROBIN_NAME.set(retval);
 }
 
@@ -1191,6 +1132,16 @@ extern "C" fn random_run(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
+/// PHP's default engine, which `mt_srand()` seeds and `array_rand()` draws from.
+struct PhpEngine;
+
+impl Source for PhpEngine {
+    fn range(&mut self, min: i64, max: i64) -> i64 {
+        // SAFETY: a draw from the request's engine, on its thread.
+        unsafe { php_mt_rand_range(min, max) }
+    }
+}
+
 /// `$options[\array_rand($options)] ?? null` on PHP's default engine.
 fn random_pick(options: &Zval) -> Option<Zval> {
     let ht = table(options);
@@ -1201,8 +1152,9 @@ fn random_pick(options: &Zval) -> Option<Zval> {
         return None;
     }
     if packed && used == count {
-        // SAFETY: a list without holes, where `array_rand()` draws one index from the same engine.
-        let index = unsafe { php_mt_rand_range(0, i64::from(count) - 1) };
+        // A list without holes, where `array_rand()` draws one index from the same engine.
+        let index = PhpEngine.range(0, i64::from(count) - 1);
+        // SAFETY: a position within the list.
         let value = unsafe { &*(*ht).__bindgen_anon_1.arPacked.add(index as usize).cast::<Zval>() };
         return Some(copy(value));
     }
@@ -1260,37 +1212,19 @@ extern "C" fn round_robin_set_index(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-/// `$this->index++` then the option there, else the first and index 0; a kept list goes through the crate.
-fn round_robin(
-    this: &mut ZendObject,
-    list: Option<&[&Zval]>,
-    at: impl Fn(i64) -> Option<*mut zval>,
-) -> Option<Option<*mut zval>> {
+/// `$this->index++` then the option at that key, else the one at key 0 and index 0: the crate's rotation by key.
+fn round_robin(this: &mut ZendObject, at: impl Fn(i64) -> Option<*mut zval>) -> Option<Option<*mut zval>> {
     let index = get(this, ROUND_ROBIN, &INDEX, "index")?.long().unwrap_or_default();
     let mut rotation = RoundRobin::new(index);
-    if let Some(list) = list {
-        let picked = match rotation.pick(list) {
-            Ok(picked) => picked,
-            Err(error) => {
-                throw_new(ce::type_error(), &error.to_string());
-                return None;
-            }
-        };
-        set(this, ROUND_ROBIN, &INDEX, "index", long(rotation.index()));
-        return Some(picked.and_then(|i| at(i as i64)));
-    }
-    let Some(next) = index.checked_add(1) else {
-        let error = Algorithm::<Zval>::pick(&mut rotation, &[]).expect_err("an index at its maximum cannot move");
-        throw_new(ce::type_error(), &error.to_string());
-        return None;
+    let picked = match rotation.pick_key(|key| at(key).is_some()) {
+        Ok(picked) => picked,
+        Err(error) => {
+            throw_new(ce::type_error(), &error.to_string());
+            return None;
+        }
     };
-    set(this, ROUND_ROBIN, &INDEX, "index", long(next));
-    if let Some(option) = at(next) {
-        return Some(Some(option));
-    }
-    let first = at(0);
-    set(this, ROUND_ROBIN, &INDEX, "index", long(0));
-    Some(first)
+    set(this, ROUND_ROBIN, &INDEX, "index", long(rotation.index()));
+    Some(picked.and_then(at))
 }
 
 extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
@@ -1301,13 +1235,11 @@ extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
         // SAFETY: a live table, read for the indexes `run()` looks up.
         let at = |i: i64| unsafe { zend_hash_index_find(ht, i as u64) }.cast::<zval>();
         let at = |i: i64| Some(at(i)).filter(|found| !found.is_null());
-        let Some(picked) = round_robin(this, None, at) else { return };
+        let Some(picked) = round_robin(this, at) else { return };
         // SAFETY: an element of the argument's table.
         returns(ROUND_ROBIN, picked.map(|found| unsafe { &*found.cast::<Zval>() }), retval);
     });
 }
-
-// Balancer -------------------------------------------------------------------------------
 
 /// The options a run works on: slots of an options array it holds, on the stack for a handful.
 struct Kept {
@@ -1637,8 +1569,7 @@ fn run_fast(this: &mut ZendObject, retval: &mut Zval) -> bool {
     } else if std::ptr::eq(ce, class(LAST)) {
         (LAST, Last.pick(units).ok().flatten())
     } else if std::ptr::eq(ce, class(RANDOM)) {
-        // SAFETY: one index of the list, drawn as `array_rand()` draws it on PHP's default engine.
-        (RANDOM, Some(unsafe { php_mt_rand_range(0, count as i64 - 1) } as usize))
+        (RANDOM, Random::with_source(PhpEngine).pick(units).ok().flatten())
     } else if std::ptr::eq(ce, class(ROUND_ROBIN)) {
         let Some(index) = engine::private_slot(object, &INDEX) else { return false };
         if type_of(index) != IS_LONG {
@@ -1680,12 +1611,11 @@ fn run(ex: &mut ExecuteData, this: &mut ZendObject) -> Option<Zval> {
     } else if runs(algo_ce, LAST) {
         (LAST, Last.pick(refs).ok().flatten())
     } else if runs(algo_ce, RANDOM) {
-        // SAFETY: one index of the list `array_rand()` would draw from, on PHP's default engine.
-        (RANDOM, Some(unsafe { php_mt_rand_range(0, refs.len() as i64 - 1) } as usize))
+        (RANDOM, Random::with_source(PhpEngine).pick(refs).ok().flatten())
     } else if runs(algo_ce, ROUND_ROBIN) {
         // SAFETY: the algorithm object, alive while `algo` holds it.
         let rotation = unsafe { &mut *algo.value.obj.cast::<ZendObject>() };
-        let picked = round_robin(rotation, Some(refs), |i| Some(kept.as_slice()[i as usize]))?;
+        let picked = round_robin(rotation, |i| usize::try_from(i).ok().and_then(|i| kept.as_slice().get(i).copied()))?;
         let mut result = Zval::new();
         // SAFETY: a slot of the held options array.
         let value = picked.map(|slot| unsafe { &*slot.cast::<Zval>() });
@@ -1714,8 +1644,6 @@ fn run_overridden(this: &mut ZendObject) -> Option<Zval> {
     let algo = get(this, BALANCER, &ALGO, "algo")?;
     engine::call_method(&algo, &RUN_METHOD, &[&options]).filter(|value| type_of(value) != IS_NULL)
 }
-
-// Group ----------------------------------------------------------------------------------
 
 /// `$this->balancers` as `Group` reads it (a subclass may redeclare the protected property).
 fn balancers(this: &mut ZendObject) -> Option<Zval> {

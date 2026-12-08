@@ -75,7 +75,7 @@ export function ReviewsChatVisual() {
             className="size-3.5 text-[var(--tone-ink)]"
             aria-hidden
           />
-          {t('Answers use no credits')}
+          {t('Settling a finding is free')}
         </span>
       </ArtChip>
     </div>

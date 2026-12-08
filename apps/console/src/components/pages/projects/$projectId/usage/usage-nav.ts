@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import {
   generateMockUsageData,
   type UsageCategory,
@@ -31,6 +32,8 @@ import {
   buildRequestsUsageCategoryMetrics,
   VIDEOS_USAGE_CATEGORY,
   buildVideosUsageCategoryMetrics,
+  AI_USAGE_CATEGORY,
+  buildAIUsageCategoryMetrics,
 } from './usage-live-categories'
 
 export const DEFAULT_USAGE_CATEGORY_ID = 'requests'
@@ -68,6 +71,7 @@ export const USAGE_NAV_GROUPS: readonly UsageNavGroupConfig[] = [
       'messaging',
       'sites',
       'videos',
+      'ai',
       'avatars',
     ],
   },
@@ -80,6 +84,24 @@ export type UsageNavGroup = UsageNavGroupConfig & {
 export type UsageNavOptions = {
   /** Videos is a flagged product; its category shows only while enabled. */
   videos?: boolean
+  /** AI shows only on plans with the AI service; see `planSupportsAI`. */
+  ai?: boolean
+}
+
+/**
+ * TEMPORARY: the AI service is only on some plans for now, which report
+ * `supportsAI`. Once AI is on every plan, remove this
+ * check with its two callers: the `ai` nav option set in Layout.tsx, and the
+ * guard in the usage category route.
+ */
+export function planSupportsAI(
+  plan: Models.BillingPlan | null | undefined,
+): boolean {
+  // Read as optional: the Console SDK's plan model does not have the flag yet.
+  return (
+    (plan as (Models.BillingPlan & { supportsAI?: boolean }) | null | undefined)
+      ?.supportsAI === true
+  )
 }
 
 export function getUsageNavGroups(
@@ -87,7 +109,9 @@ export function getUsageNavGroups(
   options: UsageNavOptions = {},
 ): UsageNavGroup[] {
   const categories = getUsageCategories(plan).filter(
-    (category) => category.id !== 'videos' || options.videos === true,
+    (category) =>
+      (category.id !== 'videos' || options.videos === true) &&
+      (category.id !== 'ai' || options.ai === true),
   )
   const categoryById = new Map(categories.map((category) => [category.id, category]))
 
@@ -320,11 +344,20 @@ export function insertVideosCategory(
   ]
 }
 
+export function insertAICategory(categories: UsageCategory[]): UsageCategory[] {
+  const aiCategory: UsageCategory = {
+    ...AI_USAGE_CATEGORY,
+    metrics: buildAIUsageCategoryMetrics(),
+  }
+
+  return [...categories.filter((category) => category.id !== 'ai'), aiCategory]
+}
+
 export function getUsageCategories(
   plan: 'free' | 'pro' | 'custom' = 'pro',
 ): UsageCategory[] {
   const usageData = generateMockUsageData(plan)
-  return insertAppsCategory(
+  const categories = insertAppsCategory(
     insertVideosCategory(
       insertStorageCategory(
         insertWebhooksCategory(
@@ -349,6 +382,7 @@ export function getUsageCategories(
       ),
     ),
   )
+  return insertAICategory(categories)
 }
 
 export function findUsageCategory(

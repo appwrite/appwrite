@@ -35,7 +35,6 @@ export function View() {
         eyebrow={educationHero.eyebrow}
         title={educationHero.title}
         description={educationHero.description}
-        gradientTitle
         leading={<EducationPartnerLogos />}
       >
         <Button variant="brandCta" size="lg" className="h-10 text-[14px]" asChild>
