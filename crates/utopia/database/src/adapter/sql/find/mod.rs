@@ -545,7 +545,7 @@ impl Sql {
                     .await?
             } else if !has_joins
                 && !has_aggregation
-                && self.ignores_primary_order(collection.id(), &order_attributes, limit)
+                && self.ignores_primary_order(collection.id(), &queries, &order_attributes, limit)
             {
                 let profiled = builder.build().map_err(crate::query::query_error)?;
                 let mut statement = profiled.clone();
