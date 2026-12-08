@@ -2786,6 +2786,67 @@ trait MessagingBase
         $this->assertStringContainsString('does not resolve', $message['body']['deliveryErrors'][0]);
     }
 
+    public function testSendEmailThroughTwoProvidersListsProviderOnce(): void
+    {
+        // Two SMTP records whose hosts don't resolve: both are used, and their shared name is listed once.
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Two providers',
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+
+        $targets = [];
+        foreach (['First', 'Second'] as $name) {
+            $provider = $this->client->call(Client::METHOD_POST, '/messaging/providers/smtp', $headers, [
+                'providerId' => Id::unique(),
+                'name' => $name,
+                'host' => 'smtp-' . \uniqid() . '.invalid',
+                'port' => 25,
+                'fromName' => 'Appwrite',
+                'fromEmail' => 'sender@appwrite.io',
+                'enabled' => true,
+            ]);
+            $this->assertSame(201, $provider['headers']['status-code']);
+
+            $target = $this->client->call(Client::METHOD_POST, '/users/' . $user['body']['$id'] . '/targets', $headers, [
+                'targetId' => Id::unique(),
+                'providerType' => 'email',
+                'providerId' => $provider['body']['$id'],
+                'identifier' => \uniqid() . '@appwrite.io',
+            ]);
+            $this->assertSame(201, $target['headers']['status-code']);
+
+            $targets[] = $target['body']['$id'];
+        }
+
+        $email = $this->client->call(Client::METHOD_POST, '/messaging/messages/email', $headers, [
+            'messageId' => Id::unique(),
+            'targets' => $targets,
+            'subject' => 'Two providers',
+            'content' => 'Never dialled',
+        ]);
+        $this->assertSame(201, $email['headers']['status-code']);
+
+        $messageId = $email['body']['$id'];
+        $this->assertEventually(function () use ($messageId, $headers) {
+            $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+            $this->assertSame(MessageStatus::FAILED, $response['body']['status']);
+        }, 30000, 500);
+
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+
+        // One error per provider record proves both were used.
+        $this->assertCount(2, $message['body']['deliveryErrors']);
+        $this->assertSame(['smtp'], $message['body']['providers']);
+    }
+
     public function testCreateDraftPushWithImage(): void
     {
         // Create User 1
