@@ -19,6 +19,7 @@ parameters:
     - packages/auth/stubs/Hash.php
     # Classes the compat database driver declares with eval()
     - tests/compat/database/Classes.stub
+    - tests/compat/database/recorder/Classes.stub
   scanDirectories:
     - vendor/swoole/ide-helper
     - packages/query/stubs

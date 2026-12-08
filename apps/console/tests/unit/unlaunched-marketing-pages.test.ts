@@ -6,7 +6,10 @@ import {
 } from '@/lib/marketing/marketing-build-paths'
 import { UNLAUNCHED_MARKETING_PATHS } from '@/lib/marketing/marketing-page-paths'
 import { isAlternativeReleased } from '@/lib/alternatives/availability'
-import { ALTERNATIVE_IDS, ALTERNATIVE_REGISTRY } from '@/lib/alternatives/registry'
+import {
+  ALTERNATIVE_IDS,
+  ALTERNATIVE_REGISTRY,
+} from '@/lib/alternatives/registry'
 import { isProductReleased } from '@/lib/products/availability'
 import { getMarketingProductMenuCategories } from '@/lib/products/registry'
 import { getMarketingSitemapEntries } from '@/lib/sitemap/providers/marketing'
@@ -27,14 +30,16 @@ describe('marketing pages behind a launch flag', () => {
   })
 
   test('stay out of the sitemap', () => {
-    const paths = new Set(getMarketingSitemapEntries().map((entry) => entry.path))
+    const paths = new Set(
+      getMarketingSitemapEntries().map((entry) => entry.path),
+    )
     for (const path of UNLAUNCHED_MARKETING_PATHS) {
       expect(paths.has(path)).toBe(false)
     }
   })
 })
 
-const ALL_OFF = { videos: false, zero: false, alerts: false, beep: false, reviews: false }
+const ALL_OFF = { videos: false, zero: false, alerts: false, beep: false }
 
 describe('Zero release gate', () => {
   test('hides Zero while the flag is off and shows it when on', () => {
@@ -51,27 +56,35 @@ describe('Zero release gate', () => {
 })
 
 describe('Init 5 product pages', () => {
-  test('Monitors and Beep pages are launched, Reviews is not', () => {
+  test('Monitors, Beep, and Reviews pages are launched', () => {
     expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/monitors')
     expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/beep')
-    expect(UNLAUNCHED_MARKETING_PATHS).toContain('/products/reviews')
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/reviews')
   })
 
   test('each follows its own launch flag', () => {
     expect(isProductReleased('monitors', ALL_OFF)).toBe(false)
-    expect(isProductReleased('monitors', { ...ALL_OFF, alerts: true })).toBe(true)
+    expect(isProductReleased('monitors', { ...ALL_OFF, alerts: true })).toBe(
+      true,
+    )
     expect(isProductReleased('beep', ALL_OFF)).toBe(false)
     expect(isProductReleased('beep', { ...ALL_OFF, beep: true })).toBe(true)
-    expect(isProductReleased('reviews', ALL_OFF)).toBe(false)
-    expect(isProductReleased('reviews', { ...ALL_OFF, reviews: true })).toBe(true)
+    expect(isProductReleased('reviews', ALL_OFF)).toBe(true)
   })
 
   test('list under Observe & protect in the Products menu', () => {
-    const protect = getMarketingProductMenuCategories({ agent: true, analytics: true }).find(
-      (category) => category.id === 'protect',
-    )
+    const protect = getMarketingProductMenuCategories({
+      agent: true,
+      analytics: true,
+    }).find((category) => category.id === 'protect')
     expect(protect?.productIds).toEqual(
-      expect.arrayContaining(['analytics', 'monitors', 'beep', 'firewall', 'reviews']),
+      expect.arrayContaining([
+        'analytics',
+        'monitors',
+        'beep',
+        'firewall',
+        'reviews',
+      ]),
     )
   })
 })
@@ -82,14 +95,18 @@ describe('Appwrite Reviews comparisons', () => {
   )
 
   test('cover CodeRabbit, GitHub Copilot, Cursor Bugbot, and Greptile', () => {
-    expect(reviewsComparisons).toEqual(['coderabbit', 'copilot', 'bugbot', 'greptile'])
+    expect(reviewsComparisons).toEqual([
+      'coderabbit',
+      'copilot',
+      'bugbot',
+      'greptile',
+    ])
   })
 
-  test('stay unlaunched until Reviews ships', () => {
+  test('are released', () => {
     for (const id of reviewsComparisons) {
-      expect(UNLAUNCHED_MARKETING_PATHS).toContain(`/alternative-to/${id}`)
-      expect(isAlternativeReleased(id, ALL_OFF)).toBe(false)
-      expect(isAlternativeReleased(id, { ...ALL_OFF, reviews: true })).toBe(true)
+      expect(UNLAUNCHED_MARKETING_PATHS).not.toContain(`/alternative-to/${id}`)
+      expect(isAlternativeReleased(id, ALL_OFF)).toBe(true)
     }
   })
 

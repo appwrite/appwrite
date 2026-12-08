@@ -521,3 +521,25 @@ fn a_filtered_definition_read_in_a_transaction_leaves_later_raw_reads_raw() {
 fn unreachable<T>() -> utopia_cache::Result<T> {
     Err(utopia_cache::Error::Runtime("cache unreachable".into()))
 }
+
+#[test]
+fn a_cached_definition_is_built_as_the_metadata_document_type_set_when_read() {
+    run(|| async {
+        let adapter = Observed::memory();
+        let database = database(adapter.clone(), None).await;
+        let read = || async { database.get_document(METADATA, COLLECTION, vec![], false).await.unwrap() };
+        let first = read().await;
+        assert_eq!(read().await, first);
+        let class = first.class().to_owned();
+
+        database.set_document_type(METADATA, "App\\Definition");
+        let typed = read().await;
+        assert_eq!(typed.class(), "App\\Definition");
+        assert_eq!(typed.array_copy(), first.array_copy());
+
+        database.clear_document_type(METADATA);
+        assert_eq!(read().await.class(), crate::document::CLASS);
+        database.set_document_type(METADATA, &class);
+        assert_eq!(read().await, first);
+    });
+}

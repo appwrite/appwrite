@@ -177,6 +177,31 @@ pub struct Array<X: Extension = Never> {
     repr: Option<Arc<Repr<X>>>,
 }
 
+/// An array's elements, held without keeping them alive ([`Array::downgrade`]).
+pub struct WeakArray<X: Extension = Never> {
+    repr: Option<std::sync::Weak<Repr<X>>>,
+}
+
+impl<X: Extension> WeakArray<X> {
+    /// Whether `array` shares the elements this handle was taken from: they
+    /// are alive and unchanged. Never for an array taken when new and empty.
+    pub fn is(&self, array: &Array<X>) -> bool {
+        matches!((&self.repr, &array.repr), (Some(w), Some(a)) if std::ptr::eq(w.as_ptr(), Arc::as_ptr(a)))
+    }
+
+    /// Whether an array still holds the elements this handle was taken from.
+    /// Never for an array taken when new and empty.
+    pub fn is_alive(&self) -> bool {
+        self.repr.as_ref().is_some_and(|w| w.strong_count() > 0)
+    }
+}
+
+impl<X: Extension> fmt::Debug for WeakArray<X> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WeakArray").finish_non_exhaustive()
+    }
+}
+
 impl<X: Extension> Drop for Array<X> {
     /// Frees the elements without recursion, so arrays nested thousands of
     /// levels deep (which the decoders accept) do not exhaust the stack.
@@ -691,6 +716,31 @@ impl<X: Extension> Array<X> {
         self.len() == 0
     }
 
+    /// Whether both share their elements: one is a clone of the other and
+    /// neither has changed since. New empty arrays share nothing.
+    pub fn shares(&self, other: &Self) -> bool {
+        matches!((&self.repr, &other.repr), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
+    }
+
+    /// Whether another array shares its elements (a clone of it is alive).
+    pub fn is_shared(&self) -> bool {
+        self.repr.as_ref().is_some_and(|r| Arc::strong_count(r) > 1)
+    }
+
+    /// A handle on the elements that does not keep them alive.
+    pub fn downgrade(&self) -> WeakArray<X> {
+        WeakArray { repr: self.repr.as_ref().map(Arc::downgrade) }
+    }
+
+    /// Whether both have the same entries in the same order ([`PartialEq`]),
+    /// the arrays they share at any depth taken as equal without comparing
+    /// their entries.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.shares(other)
+            || (self.len() == other.len()
+                && self.iter().zip(other.iter()).all(|((k, a), (l, b))| k == l && a.same_as(b)))
+    }
+
     /// The key `push` would use, as PHP tracks it (`None`: no integer key yet, so `0`).
     pub fn next_index(&self) -> Option<i64> {
         match self.repr.as_deref() {
@@ -803,6 +853,18 @@ impl<X: Extension> Array<X> {
             },
         };
         Array { repr: Some(Arc::new(repr)) }
+    }
+
+    /// Each key with the value `f` makes of its entry, assigned in order to
+    /// a new array (of any extension) as `$a[$k] = $v`: what collecting
+    /// `(key, f(value))` from [`IntoIterator`] makes, without taking the
+    /// entries (a shared array is not copied first).
+    pub fn assign_map<Y: Extension>(&self, mut f: impl FnMut(&Value<X>) -> Value<Y>) -> Array<Y> {
+        let pairs: Vec<(ArrayKey, Value<Y>)> = match self.view() {
+            View::Packed(v) => v.iter().enumerate().map(|(i, v)| (ArrayKey::Int(i as i64), f(v))).collect(),
+            View::Hash(map) => map.entries.iter().map(|(k, v)| (k.clone(), f(v))).collect(),
+        };
+        Array::from_pairs(pairs)
     }
 
     /// The entries in order, with borrowed keys.
@@ -1076,6 +1138,46 @@ mod tests {
     }
 
     #[test]
+    fn a_clone_shares_until_either_changes() {
+        let mut a: A = [Value::Int(1)].into_iter().collect();
+        let b = a.clone();
+        assert!(a.shares(&b));
+        assert!(!a.shares(&[Value::Int(1)].into_iter().collect()));
+        assert!(!A::new().shares(&A::new()));
+        a.push(Value::Int(2)).unwrap();
+        assert!(!a.shares(&b));
+    }
+
+    #[test]
+    fn same_as_is_equality_that_trusts_shared_arrays() {
+        let inner: A = [Value::Int(1), Value::Str("x".into())].into_iter().collect();
+        let mut a = A::new();
+        a.set(ArrayKey::from("k"), Value::Array(inner.clone()));
+        let mut b = a.clone();
+        b.set(ArrayKey::from("n"), Value::Null);
+        a.set(ArrayKey::from("n"), Value::Null);
+        assert!(!a.shares(&b));
+        assert!(a.same_as(&b) && a == b);
+
+        let mut copied = A::new();
+        copied.set(ArrayKey::from("k"), Value::Array([Value::Int(1), Value::Str("x".into())].into_iter().collect()));
+        copied.set(ArrayKey::from("n"), Value::Null);
+        assert!(a.same_as(&copied) && a == copied);
+
+        let mut other = copied.clone();
+        other.set(ArrayKey::from("k"), Value::Array([Value::Int(1)].into_iter().collect()));
+        assert!(!a.same_as(&other) && a != other);
+        let mut renamed = A::new();
+        renamed.set(ArrayKey::from("j"), Value::Array(inner));
+        renamed.set(ArrayKey::from("n"), Value::Null);
+        assert!(!a.same_as(&renamed) && a != renamed);
+        assert!(A::new().same_as(&A::new()));
+
+        let nan: A = [Value::Float(f64::NAN)].into_iter().collect();
+        assert!(nan.same_as(&nan.clone()) && nan != nan.clone());
+    }
+
+    #[test]
     fn set_keeps_position_and_push_uses_next_free() {
         let mut a = A::new();
         a.set("a".into(), Value::Int(1));
@@ -1177,5 +1279,60 @@ mod tests {
         b.remove(&ArrayKey::Int(6));
         b.push(Value::Null).unwrap();
         assert_eq!(keys(&b), vec![ArrayKey::from("x"), ArrayKey::Int(7)]);
+    }
+
+    /// `assign_map` makes the array collecting `(key, f(value))` makes,
+    /// next free index included, from shared and unshared arrays alike.
+    #[test]
+    fn assign_map_is_collecting_the_mapped_entries() {
+        let mut holes: A = (0..12).map(Value::Int).collect();
+        holes.remove(&ArrayKey::Int(11));
+        holes.remove(&ArrayKey::Int(3));
+        let mut mixed = A::new();
+        mixed.set("a".into(), Value::Int(1));
+        mixed.set(ArrayKey::Int(7), Value::Str("x".into()));
+        mixed.set(ArrayKey::Str("8".into()), Value::Bool(true));
+        let strings: A = (0..80).map(|i| (ArrayKey::Str(format!("k{i}").into()), Value::Int(i))).collect();
+        let nested: A = [Value::Array(mixed.clone()), Value::Array(A::new()), Value::Null].into_iter().collect();
+        let mut emptied = mixed.clone();
+        for k in keys(&mixed) {
+            emptied.remove(&k);
+        }
+        for array in [A::new(), holes, mixed, strings, nested, emptied] {
+            let double = |v: &Value| match v {
+                Value::Int(i) => Value::Int(i * 2),
+                other => other.clone(),
+            };
+            let shared = array.clone();
+            let mut mapped = array.assign_map(double);
+            let mut collected: A = shared.into_iter().map(|(k, v)| (k, double(&v))).collect();
+            assert_eq!(mapped, collected);
+            assert_eq!(keys(&mapped), keys(&collected));
+            assert_eq!(mapped.is_list(), collected.is_list());
+            assert_eq!(mapped.push(Value::Null), collected.push(Value::Null));
+            assert_eq!(keys(&mapped), keys(&collected));
+        }
+    }
+
+    /// A weak handle tells its own elements apart from a changed copy, and
+    /// from elements freed and allocated again; it keeps nothing alive.
+    #[test]
+    fn a_weak_handle_knows_only_its_own_elements() {
+        let mut a: A = [Value::Int(1), Value::Int(2)].into_iter().collect();
+        assert!(!a.is_shared());
+        let weak = a.downgrade();
+        assert!(weak.is(&a));
+        let b = a.clone();
+        assert!(a.is_shared() && weak.is(&b));
+        a.push(Value::Int(3)).unwrap();
+        assert!(!weak.is(&a) && weak.is(&b) && !b.is_shared());
+        drop(b);
+        let c: A = [Value::Int(1), Value::Int(2)].into_iter().collect();
+        assert!(!weak.is(&c));
+        assert!(!A::new().downgrade().is(&A::new()));
+        let mut unique: A = [Value::Int(1)].into_iter().collect();
+        let held = unique.downgrade();
+        unique.push(Value::Int(2)).unwrap();
+        assert!(!held.is(&unique));
     }
 }

@@ -127,7 +127,7 @@ export function EnvironmentsUpgrade({
               <Link
                 to="/upgrade"
                 search={{ orgId, plan: plan.$id }}
-                {...analyticsAttrs('upgrade-clicked')}
+                {...analyticsAttrs('environments-upgrade')}
               >
                 {t('Upgrade to {plan}').replace('{plan}', plan.name)}
               </Link>

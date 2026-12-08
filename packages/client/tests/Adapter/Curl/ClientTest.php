@@ -123,6 +123,19 @@ final class ClientTest extends AdapterContract
         });
     }
 
+    public function testItDoesNotWaitForContinueOnLargeBodies(): void
+    {
+        Http::serve(function (int $port): void {
+            $request = new Request\Factory()
+                ->createRequest(Method::POST, 'http://127.0.0.1:' . $port . '/expect')
+                ->withBody(new Stream\Factory()->createStream(str_repeat('a', 2 * 1024 * 1024)));
+
+            $response = $this->createAdapter()->sendRequest($request);
+
+            $this->assertSame('', (string) $response->getBody());
+        });
+    }
+
     public function testItStreamsLargeMultipartUploadsWithBoundedMemory(): void
     {
         $size = 8 * 1024 * 1024;

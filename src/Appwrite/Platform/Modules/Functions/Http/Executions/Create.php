@@ -318,6 +318,7 @@ class Create extends Base
                     user: $user,
                     function: $function,
                     functionId: $function->getId(),
+                    deployment: $deployment,
                     execution: $execution,
                     type: 'http',
                     jwt: $jwt,
@@ -515,7 +516,7 @@ class Create extends Base
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('status', 'failed')
                 ->setAttribute('responseStatusCode', 500)
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
             Console::error($th->getMessage());
 
             if ($th instanceof AppwriteException) {

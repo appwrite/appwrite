@@ -58,7 +58,6 @@ import {
   Settings,
 } from 'lucide-react'
 import {
-  ThinkingBubble,
   scaleSphereSize,
   defaultParticleCountForSize,
   SPHERE_PARTICLE_COUNT_MIN,

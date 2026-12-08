@@ -26,14 +26,8 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists Reviews', () => {
-    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'reviews',
-    ])
-    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Reviews')
-    for (const experiment of EXPERIMENTS) {
-      expect(experiment.description.length).toBeGreaterThan(0)
-    }
+  test('lists no previews', () => {
+    expect(EXPERIMENTS).toEqual([])
   })
 
   test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
@@ -87,10 +81,10 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Appwrite Videos is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+  test('Appwrite Videos is generally available on Cloud and self-hosted, without a preview', () => {
     expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
     expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
-    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(false)
+    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(true)
     expect(
       EXPERIMENTS.some(
         (experiment) => (experiment.flag as string) === 'videos',
@@ -98,9 +92,9 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Reviews is off in every profile until the experiment turns it on', () => {
+  test('Appwrite Reviews is generally available: no feature flag in any profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.reviews).toBe(false)
+      expect(profile.features).not.toHaveProperty('reviews')
     }
   })
 

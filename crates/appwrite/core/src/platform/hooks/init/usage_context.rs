@@ -48,10 +48,7 @@ impl RequestInfo {
             ))
             .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B'])
             .to_owned(),
-            protocol: request
-                .header("x-forwarded-proto")
-                .map(|p| p.split(',').next().unwrap_or("").trim().to_lowercase())
-                .unwrap_or_else(|| "http".to_owned()),
+            protocol: request.protocol(),
             accept: request.header_or_empty("accept").to_owned(),
             accept_language: request.header_or_empty("accept-language").to_owned(),
             // PHP's `Request::getSize()` adds `php://input`, which Swoole leaves

@@ -4,8 +4,9 @@ use serde_json::{Map, Value};
 use utopia_database::datetime::Timestamp;
 
 use super::{Render, dt};
+use crate::database::Project;
 use crate::database::documents::{
-    Attributes, Authenticator, Challenge, Identity, Membership, Session, Target, Team, Token, User,
+    Attributes, Authenticator, Challenge, Device, Identity, Membership, Session, Target, Team, Token, User,
 };
 
 fn s(v: &Option<String>) -> &str {
@@ -39,10 +40,13 @@ impl Serialize for UserModel<'_> {
         m.serialize_entry("$createdAt", &dt(&u.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&u.updated_at))?;
         m.serialize_entry("name", s(&u.name))?;
+        // `Response::output()` gives a rule that is not required and not set (`isset()`, so
+        // null too) null before it would blank a credential: a user without a password keeps
+        // its nulls either way.
         if r.hide_credentials {
-            m.serialize_entry("password", "")?;
-            m.serialize_entry("hash", "")?;
-            m.serialize_entry("hashOptions", &Value::Array(Vec::new()))?;
+            m.serialize_entry("password", &u.password.as_ref().map(|_| ""))?;
+            m.serialize_entry("hash", &u.hash.as_ref().map(|_| ""))?;
+            m.serialize_entry("hashOptions", &u.hash_options.as_ref().map(|_| Value::Array(Vec::new())))?;
         } else {
             m.serialize_entry("password", &u.password)?;
             m.serialize_entry("hash", &u.hash)?;
@@ -86,6 +90,9 @@ pub struct AccountModel<'a> {
     /// `impersonatorUserId`: the impersonator, when the response is the
     /// impersonated user (`Response::dynamic`); `null` otherwise.
     pub impersonator_user_id: Option<&'a str>,
+    /// The attributes the edition's model renders after CE's
+    /// ([`crate::platform::Hooks::account_model`]).
+    pub extension: &'a [(&'static str, Value)],
 }
 
 impl Serialize for AccountModel<'_> {
@@ -120,6 +127,9 @@ impl Serialize for AccountModel<'_> {
         if !r.before(1, 9, 0) {
             m.serialize_entry("impersonator", &u.impersonator)?;
             m.serialize_entry("impersonatorUserId", &self.impersonator_user_id)?;
+        }
+        for (key, value) in self.extension {
+            m.serialize_entry(key, value)?;
         }
         m.end()
     }
@@ -258,6 +268,28 @@ impl Serialize for SessionListModel<'_> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
         m.serialize_entry("sessions", &self.sessions)?;
+        m.end()
+    }
+}
+
+/// `device` model: an account switching device and the sessions it holds.
+pub struct DeviceModel<'a> {
+    pub device: &'a Device,
+    pub sessions: Vec<SessionModel<'a>>,
+    pub render: Render,
+}
+
+impl Serialize for DeviceModel<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let d = self.device;
+        let mut m = serializer.serialize_map(Some(7))?;
+        m.serialize_entry("$id", &d.id)?;
+        m.serialize_entry("$createdAt", &dt(&d.created_at))?;
+        m.serialize_entry("$updatedAt", &dt(&d.updated_at))?;
+        m.serialize_entry("expire", &dt(&d.expire))?;
+        m.serialize_entry("activeSessionId", s(&d.active_session_id))?;
+        m.serialize_entry("sessions", &self.sessions)?;
+        m.serialize_entry("secret", if self.render.sensitive { s(&d.secret) } else { "" })?;
         m.end()
     }
 }
@@ -448,21 +480,50 @@ impl Serialize for MembershipModel<'_> {
     }
 }
 
+/// The attributes an edition's model renders after CE's for one document, in order, each with
+/// its rendered value ([`crate::platform::Hooks::team_model`],
+/// [`crate::platform::Hooks::account_model`]).
+pub type Extension = Vec<(&'static str, Value)>;
+
+/// An attribute an edition's model adds after CE's, rendered as the document holds it or as
+/// `default` when it holds none or `null`: PHP's `output()` for a required rule with a default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelAttribute {
+    pub key: &'static str,
+    pub default: Value,
+}
+
 /// `team` model.
 pub struct TeamModel<'a> {
     pub team: &'a Team,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub attributes: &'a [ModelAttribute],
+    /// What the edition's model renders after CE's for this team, in place of `attributes`
+    /// ([`crate::platform::Hooks::team_model`]).
+    pub extension: Option<&'a [(&'static str, Value)]>,
 }
 
 impl Serialize for TeamModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let t = self.team;
-        let mut m = serializer.serialize_map(Some(6))?;
+        let mut m = serializer.serialize_map(None)?;
         m.serialize_entry("$id", &t.id)?;
         m.serialize_entry("$createdAt", &dt(&t.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&t.updated_at))?;
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
         m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        if let Some(extension) = self.extension {
+            for (key, value) in extension {
+                m.serialize_entry(key, value)?;
+            }
+            return m.end();
+        }
+        for attribute in self.attributes {
+            let value = t.document.json(attribute.key).unwrap_or_else(|| attribute.default.clone());
+            m.serialize_entry(attribute.key, &value)?;
+        }
         m.end()
     }
 }
@@ -471,13 +532,25 @@ impl Serialize for TeamModel<'_> {
 pub struct TeamListModel<'a> {
     pub total: i64,
     pub teams: &'a [Team],
+    pub attributes: &'a [ModelAttribute],
+    /// Each team's [`TeamModel::extension`], in the teams' order; none when empty.
+    pub extensions: &'a [Option<Extension>],
 }
 
 impl Serialize for TeamListModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
-        let items: Vec<TeamModel<'_>> = self.teams.iter().map(|t| TeamModel { team: t }).collect();
+        let items: Vec<TeamModel<'_>> = self
+            .teams
+            .iter()
+            .enumerate()
+            .map(|(i, t)| TeamModel {
+                team: t,
+                attributes: self.attributes,
+                extension: self.extensions.get(i).and_then(Option::as_deref),
+            })
+            .collect();
         m.serialize_entry("teams", &items)?;
         m.end()
     }
@@ -507,6 +580,25 @@ pub struct MfaFactorsModel {
     #[serde(rename = "recoveryCode")]
     pub recovery_code: bool,
     pub custom: Value,
+}
+
+impl MfaFactorsModel {
+    /// The factors `user` can use in `project` (`MFA/Factors/XList.php`, of
+    /// the account and of a user): a factor the project's `auths.mfaFactors`
+    /// leaves on, and the user has set up.
+    pub fn of(project: &Project, user: &User) -> Self {
+        let factors = project.auth("mfaFactors").cloned().unwrap_or(Value::Null);
+        let flag = |k: &str, d: bool| factors.get(k).map(php_std::value::truthy).unwrap_or(d);
+        let totp = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp"));
+        let truthy_str = |s: &Option<String>| s.as_deref().map(|v| !v.is_empty() && v != "0").unwrap_or(false);
+        Self {
+            totp: flag("totp", true) && totp.map(|t| t.verified == Some(true)).unwrap_or(false),
+            phone: flag("phone", true) && truthy_str(&user.phone) && user.phone_verification == Some(true),
+            email: flag("email", true) && truthy_str(&user.email) && user.email_verification == Some(true),
+            recovery_code: !user.mfa_recovery_codes.is_empty(),
+            custom: factors.get("custom").cloned().unwrap_or(Value::Bool(false)),
+        }
+    }
 }
 
 /// `mfaRecoveryCodes`.
@@ -642,5 +734,41 @@ mod tests {
         assert_eq!(edition["timeZone"], Value::Null);
         assert_eq!(edition["latitude"], serde_json::json!(27.7172));
         assert_eq!(edition["isp"], serde_json::json!("Example ISP"));
+    }
+
+    fn user_rendered(user: &User, hide_credentials: bool) -> Map<String, Value> {
+        let render = Render { hide_credentials, ..Render::default() };
+        match serde_json::to_value(UserModel { user, render }).unwrap() {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    /// `Response::output()` gives an unset (`isset()`: null too) optional rule null before it
+    /// would blank a credential, so hiding blanks only the credentials a user holds.
+    #[test]
+    fn hidden_credentials_blank_only_what_the_user_holds() {
+        let credentials =
+            |map: &Map<String, Value>| (map["password"].clone(), map["hash"].clone(), map["hashOptions"].clone());
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("oauth"));
+        document.put("password", DbValue::Null);
+        let without = User::from(&document);
+        assert_eq!(credentials(&user_rendered(&without, true)), (Value::Null, Value::Null, Value::Null));
+        assert_eq!(credentials(&user_rendered(&without, false)), (Value::Null, Value::Null, Value::Null));
+
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("hashed"));
+        document.put("password", DbValue::from("$argon2id$synthetic"));
+        document.put("hash", DbValue::from("argon2"));
+        let mut options = Document::default();
+        options.put("type", DbValue::from("argon2"));
+        document.put("hashOptions", DbValue::from(options));
+        let with = User::from(&document);
+        assert_eq!(
+            credentials(&user_rendered(&with, true)),
+            (serde_json::json!(""), serde_json::json!(""), serde_json::json!([]))
+        );
+        assert_eq!(user_rendered(&with, false)["password"], serde_json::json!("$argon2id$synthetic"));
     }
 }

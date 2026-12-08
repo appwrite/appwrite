@@ -785,6 +785,13 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   '(Blocked)': '(ブロック済み)',
   'Resuming…': '再開中…',
   'Restore project': 'プロジェクトを復元',
+  'Restoring project': 'プロジェクトを復元しています',
+  'Project restored': 'プロジェクトを復元しました',
+  'Opening your project.': 'プロジェクトを開いています。',
+  'Verifying access': 'アクセスを確認中',
+  'Lifting the pause': '一時停止を解除中',
+  'Reopening API access': 'API アクセスを再開中',
+  'Loading project data': 'プロジェクトデータを読み込み中',
   'Budget limit reached': '予算上限に達しました',
   'Back to organization': '組織に戻る',
   'Back to console': 'コンソールに戻る',
@@ -959,6 +966,10 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Select a method to inspect and send a request.':
     '確認してリクエストを送信するメソッドを選択してください。',
   'Select a service': 'サービスを選択',
+  'The {service} API is not available in client SDKs.':
+    '{service} API はクライアント SDK では利用できません。',
+  'Use a server SDK instead.': '代わりにサーバー SDK を使用してください。',
+  'View server reference': 'サーバーのリファレンスを表示',
   'Select a user to act as, or choose Guest.':
     '操作するユーザーを選択するか、Guest を選んでください。',
   'Select at least one scope for the ephemeral key.':

@@ -205,15 +205,19 @@ trait LocaleBase
 
         $this->assertEquals($response['headers']['status-code'], 200);
         $this->assertIsArray($response['body']);
-        $this->assertEquals(186, $response['body']['total']);
+        $this->assertEquals(187, $response['body']['total']);
 
         $this->assertEquals($response['body']['languages'][0]['code'], 'aa');
         $this->assertEquals($response['body']['languages'][0]['name'], 'Afar');
         $this->assertEquals($response['body']['languages'][0]['nativeName'], 'Afar');
 
-        $this->assertEquals($response['body']['languages'][185]['code'], 'zu');
-        $this->assertEquals($response['body']['languages'][185]['name'], 'Zulu');
-        $this->assertEquals($response['body']['languages'][185]['nativeName'], 'isiZulu');
+        $this->assertEquals($response['body']['languages'][186]['code'], 'zu');
+        $this->assertEquals($response['body']['languages'][186]['name'], 'Zulu');
+        $this->assertEquals($response['body']['languages'][186]['nativeName'], 'isiZulu');
+
+        $sign = $response['body']['languages'][\array_search('sgn', \array_column($response['body']['languages'], 'code'), true)];
+        $this->assertEquals('Sign Languages', $sign['name']);
+        $this->assertEquals('Sign Languages', $sign['nativeName']);
 
         /**
          * Test for FAILURE

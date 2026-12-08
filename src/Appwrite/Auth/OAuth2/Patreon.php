@@ -138,7 +138,7 @@ class Patreon extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        return ($user['data']['attributes']['is_email_verified'] ?? false) === true;
+        return $this->isTrue($user['data']['attributes']['is_email_verified'] ?? null);
     }
 
     /**

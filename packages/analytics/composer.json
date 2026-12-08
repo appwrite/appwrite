@@ -1,0 +1,40 @@
+{
+    "name": "utopia-php/analytics",
+    "description": "A simple library to track events & users.",
+    "type": "library",
+    "keywords": [
+        "php",
+        "framework",
+        "upf",
+        "utopia",
+        "analytics"
+    ],
+    "license": "MIT",
+    "minimum-stability": "stable",
+    "scripts": {
+        "test": "phpunit --testsuite unit"
+    },
+    "autoload": {
+        "psr-4": {
+            "Utopia\\Analytics\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Utopia\\Analytics\\Tests\\": "tests/"
+        }
+    },
+    "require": {
+        "php": ">=8.1",
+        "utopia-php/fetch": "^1.1"
+    },
+    "require-dev": {
+        "utopia-php/system": "0.10.*"
+    },
+    "config": {
+        "allow-plugins": {
+            "php-http/discovery": true,
+            "tbachert/spi": true
+        }
+    }
+}

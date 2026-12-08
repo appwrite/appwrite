@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use compat::libs::LIBS;
 use compat::runner::config::Config;
 use compat::runner::coverage::coverage;
-use compat::runner::engine::{Engine, FuzzOptions, Report};
+use compat::runner::engine::{Engine, FuzzOptions, Part, Report};
 use compat::runner::{render_status, scaffold, spec};
 use serde_json::Value;
 
@@ -19,8 +19,9 @@ const USAGE: &str = "usage: compat <command> [args]
   record <lib> [--case <text>]                   store PHP's results as `expect` in the case files
   coverage <lib>...                              PHP API coverage, adapters, cases, ported tests
   check <lib>...                                 coverage + run + fuzz: the conversion gate
-  ci [<lib>[@<shard>]|!<lib>...]                run + fuzz every library (or those named, or one
-                                                 shard of a library's cases); check the complete ones
+  ci [<lib>[@<shard>][/<n>of<m>]|!<lib>...]     run + fuzz every library (or those named, or one
+                                                 shard of a library's cases, or its nth of m parts);
+                                                 check the complete ones
   status [--write]                               table of every library (tests/compat/STATUS.md)
   sync <lib>... [--force]                        record that each crate matches its PHP library as the
                                                  checkout has it (after `run <lib>` passes; --force
@@ -149,7 +150,7 @@ fn real_main(args: &[String]) -> Result<bool, String> {
     // A library not converted by design has no crate or cases to run.
     if matches!(command.as_str(), "run" | "fuzz" | "record" | "coverage" | "check" | "ci" | "sync" | "bench" | "call") {
         for arg in cli.positional.iter().skip(1).take(if command == "call" { 1 } else { usize::MAX }) {
-            let lib = arg.trim_start_matches('!').split('@').next().unwrap_or(arg);
+            let lib = arg.trim_start_matches('!').split(['@', '/']).next().unwrap_or(arg);
             if let Some(reason) = spec::retired_reason(&root, lib) {
                 return Err(format!("{lib} is not converted, by design (crates/CONVERSION.md §8): {reason}"));
             }
@@ -236,18 +237,25 @@ fn real_main(args: &[String]) -> Result<bool, String> {
             for arg in libs_or_all(&cli, &root) {
                 // `<lib>@<shard>`: one CI shard of a long library (its spec's
                 // `shards`); fuzzing and coverage run with its `"*"` shard.
-                let (lib, shard) = match arg.split_once('@') {
+                // `/<index>of<count>` splits the shard's files between jobs,
+                // and only the first part fuzzes and checks coverage.
+                let (selector, part) = match arg.split_once('/') {
+                    Some((selector, part)) => (selector, Some(Part::parse(part)?)),
+                    None => (arg.as_str(), None),
+                };
+                let (lib, shard) = match selector.split_once('@') {
                     Some((lib, shard)) => (lib.to_owned(), Some(shard.to_owned())),
-                    None => (arg.clone(), None),
+                    None => (selector.to_owned(), None),
                 };
                 let s = spec::load(&root, &lib)?;
-                let whole = shard.is_none() || shard.as_deref() == s.default_shard();
+                let whole =
+                    (shard.is_none() || shard.as_deref() == s.default_shard()) && part.is_none_or(|p| p.index == 1);
                 if s.complete && whole {
                     let c = coverage(&mut engine, &lib)?;
                     print!("{}", c.render());
                     ok &= c.ok();
                 }
-                let run = engine.run_lib_files(&lib, None, shard.as_deref(), false)?;
+                let run = engine.run_lib_files(&lib, None, shard.as_deref(), part, false)?;
                 print_report(&format!("{arg} run"), &run);
                 ok &= run.ok();
                 if whole {

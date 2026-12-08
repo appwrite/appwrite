@@ -77,7 +77,7 @@ class Create extends Action
                 Limit::attempts(['projectId', 'url', 'param.email'], 60),
                 Limit::attempts(['url', 'ip'], 60),
             ])
-            ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the email address has never been used, a new account is created using the provided userId. Otherwise the link is issued for the existing account, and the response returns the userId you provided.', false, ['dbForProject'])
+            ->param('userId', 'unique()', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'ID for a new account: if the email address has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. The link sent to the user carries tokenId and secret for createSession.', true, ['dbForProject'])
             ->param('email', '', new EmailValidator(), 'User email.')
             ->param('url', '', fn ($redirectValidator) => $redirectValidator, 'URL to redirect the user back to your app from the magic URL login. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.', true, ['redirectValidator'])
             ->param('phrase', false, new Boolean(), 'Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.', true)
@@ -289,9 +289,7 @@ class Create extends Action
             $url = "{$callbackBase}/auth/magic-url";
         }
 
-        $url = Template::parseURL($url);
-        $url['query'] = Template::mergeQuery(((isset($url['query'])) ? $url['query'] : ''), ['userId' => $recipient->getId(), 'secret' => $tokenSecret, 'expire' => $expire, 'project' => $project->getId()]);
-        $url = Template::unParseURL($url);
+        $url = Template::mergeURL($url, ['userId' => $recipient->getId(), 'tokenId' => $token->getId(), 'secret' => $tokenSecret, 'expire' => $expire, 'project' => $project->getId()]);
 
         $subject = $locale->getText("emails.magicSession.subject");
         $preview = $locale->getText("emails.magicSession.preview");

@@ -105,7 +105,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Project transfers",
     "description": "Move an Appwrite Cloud project to another organization, directly or with a single-use transfer link that an owner of the other organization claims.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "advanced/billing/refund-policy",
@@ -371,19 +371,26 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/environment-variables",
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 26
+    "readingTimeMinutes": 31
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
     "title": "Functions",
     "description": "Harness the full power of self-hosted functions with Appwrite. Explore function deployment, management, and integration in your self-hosted environment.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
     "layout": "article",
     "readingTimeMinutes": 3
   },
@@ -413,7 +420,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "TLS Certificates",
     "description": "Secure your self-hosted Appwrite instance with TLS certificates. Learn how to obtain, configure, and manage TLS certificates for enhanced security.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/topologies",
@@ -658,7 +665,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Webhooks",
     "description": "Leverage webhooks in the Appwrite platform for real-time updates. Learn how to configure, manage, and integrate webhooks to keep your applications in sync.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "partners",
@@ -2513,6 +2520,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
+    "slug": "products/databases/tablesdb/aggregations",
+    "title": "Aggregations",
+    "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
     "slug": "products/databases/tablesdb/ai-suggestions",
     "title": "AI suggestions",
     "description": "Use AI suggestions to automatically generate database schemas. Learn how to create tables with recommended columns and indexes based on your table name and context.",
@@ -2567,6 +2581,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Query geographic data with distance, intersects, overlaps, and other location-based operations using spatial columns.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/databases/tablesdb/joins",
+    "title": "Joins",
+    "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
+    "layout": "article",
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/tablesdb/legacy/atomic-numeric-operations",
@@ -2692,7 +2713,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/databases/tablesdb/quick-start",

@@ -608,6 +608,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
+    "excerpt": "Reviews reviews pull requests on the repositories you connect and posts its findings on the pull request. On a self-hosted instance, the review service () runs next to Appwrite and calls a model provider with your own API key. It reads the code without running it. Reviews are off until you configure them. Requirements - A Git provider connected to Appwrite, as described in Version control. For GitHub, the GitHub App also needs these repository permissions: Contents and Metadata (read),…",
+    "breadcrumbs": [
+      "Self-hosting",
+      "Configuration",
+      "Code reviews"
+    ]
+  },
+  {
     "slug": "advanced/self-hosting/configuration/sites",
     "title": "Sites",
     "description": "Harness the full power of self-hosted sites with Appwrite. Explore site deployment, management, and integration in your self-hosted environment.",
@@ -655,7 +666,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "advanced/self-hosting/configuration/topologies",
     "title": "Worker topologies",
     "description": "Choose between the combined and separate worker topologies for your self-hosted Appwrite instance. Learn which containers each topology runs and when to use each one.",
-    "excerpt": "Appwrite uses queue workers and schedulers to process background work like sending emails, running builds, issuing TLS certificates, and executing functions. A topology defines how these run: either a single container that consumes every queue, or one container per queue. Appwrite supports two topologies: - **Combined** runs all workers in one container and all schedulers in another. This is the default and the recommended choice for most installations. - **Separate** runs one container per queue and one container per scheduler,…",
+    "excerpt": "Appwrite uses queue workers and schedulers to process background work like sending emails, running builds, issuing TLS certificates, and executing functions. A topology defines how most of these run: either a single container that consumes most queues, or one container per queue. Appwrite supports two topologies: - **Combined** runs all workers in one container and all schedulers in another. This is the default and the recommended choice for most installations. - **Separate** runs one container per queue and one container…",
     "breadcrumbs": [
       "Self-hosting",
       "Configuration",
@@ -3912,6 +3923,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/databases/tablesdb/aggregations",
+    "title": "Aggregations",
+    "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
+    "excerpt": "**Aggregations** compute values over many rows on the server and return only the result: how many orders were paid, the revenue per country, the average rating of a product. Your app downloads a handful of numbers instead of every row. Aggregations are queries. You pass them to in the array, and combine them with filters, grouping, and joins. Aggregations work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted…",
+    "breadcrumbs": [
+      "Databases",
+      "Concepts",
+      "Aggregations"
+    ]
+  },
+  {
     "slug": "products/databases/tablesdb/ai-suggestions",
     "title": "AI suggestions",
     "description": "Use AI suggestions to automatically generate database schemas. Learn how to create tables with recommended columns and indexes based on your table name and context.",
@@ -3997,6 +4019,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Databases",
       "Concepts",
       "Geo queries"
+    ]
+  },
+  {
+    "slug": "products/databases/tablesdb/joins",
+    "title": "Joins",
+    "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
+    "excerpt": "A **join** reads rows from two or more tables in a single request, matching rows on columns you choose. List orders with their customers' names, or customers with each of their orders, without fetching related rows one request at a time. Joins are queries. You pass them to in the array, next to your filters, ordering, and pagination. Joins work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted…",
+    "breadcrumbs": [
+      "Databases",
+      "Concepts",
+      "Joins"
     ]
   },
   {
@@ -4190,7 +4223,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/databases/tablesdb/queries",
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
-    "excerpt": "Many list endpoints in Appwrite allow you to filter, sort, and paginate results using queries. Appwrite provides a common set of syntax to build queries. Query class Appwrite SDKs provide a class to help you build queries. The class has methods for each type of supported query operation. Building queries Queries are passed to an endpoint through the parameter as an array of query strings, which can be generated using the class. Each query method is logically separated via operations.…",
+    "excerpt": "Many list endpoints in Appwrite allow you to filter, sort, and paginate results using queries. Appwrite provides a common set of syntax to build queries. Queries can also join tables and aggregate rows, for example to list orders with their customers' names, or to sum revenue per status. Query class Appwrite SDKs provide a class to help you build queries. The class has methods for each type of supported query operation. Building queries Queries are passed to an endpoint through…",
     "breadcrumbs": [
       "Databases",
       "Concepts",
@@ -5387,10 +5420,11 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews",
     "title": "Reviews",
     "description": "Review pull requests with AI using Appwrite Reviews. Turn it on for GitHub, GitLab, Gitea, Bitbucket, and Origin repositories and get findings, a verdict, and a merge confidence grade on every pull request.",
-    "excerpt": "Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works. You turn on reviews and follow them under **Review** in your project. Reviews is available…",
+    "excerpt": "Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works. You turn on reviews and follow them under **Review** in your project. How it works…",
     "breadcrumbs": [
-      "products",
-      "Reviews"
+      "Reviews",
+      "Getting started",
+      "Overview"
     ]
   },
   {
@@ -5399,8 +5433,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how Appwrite Reviews is billed in credits, how many credits each plan includes every month, and what extra credits cost.",
     "excerpt": "Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its strength: 10 for Basic, 50 for Normal, and 500 for Expert. An answer to a question in a mention costs 1 credit. A review you request in a comment costs credits like any other review, and resolving or dismissing a finding by replying to it is free. Credits by plan Each plan includes credits every month: | Plan | Credits per month |…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Credits and billing"
     ]
   },
@@ -5410,8 +5444,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Configure Appwrite Reviews for a repository with a file in its root. Choose which branches and files get reviewed, add instructions for the reviewer, set up the sandbox, and see every setting with its default.",
     "excerpt": "Every setting is optional. To change one, add an file to the root of the repository. The file is read from each pull request's base branch, so a pull request can't change how it's reviewed. Edits to the file apply once they're merged. If the file has invalid JSON or an invalid setting, the review uses the defaults and says why. Settings lists every setting with its default. Choose what gets reviewed - **Branches**: limits reviews to pull requests into…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Configure a repository"
     ]
   },
@@ -5421,8 +5455,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn on Appwrite Reviews for the repository a function or site deploys from, and see the reviews of pull requests that change its code.",
     "excerpt": "A function or site that deploys from a Git repository can have that repository's pull requests reviewed. You turn it on from the function or site, and its **Reviews** tab shows the reviews that change its code. Code review is a setting of the repository, not of the function or site. Turning it on reviews every pull request in the repository, and applies to every function and site in the project that deploys from it. When you create a function…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Review functions and sites"
     ]
   },
@@ -5430,10 +5464,10 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews/how-it-works",
     "title": "How reviews work",
     "description": "Learn what starts an Appwrite review, what the reviewer reads, how it checks its findings, and when it reviews a pull request again.",
-    "excerpt": "Every review goes through the same four steps, from the change on the pull request to the comments posted on it. 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed. 2. **The reviewer reads the code**: It checks out the pull request and reads the repository,…",
+    "excerpt": "Every review goes through the same four steps, from the change on the pull request to the comments posted on it. 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed. 2. **The reviewer reads the code**: It checks out the pull request, starts from the diff,…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "How reviews work"
     ]
   },
@@ -5443,8 +5477,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Teach Appwrite Reviews how your team works. Learnings are preferences the reviewer remembers from pull request conversations and follows in later reviews.",
     "excerpt": "A learning is a preference someone asked the reviewer to remember in a pull request conversation. Later reviews and answers in the same repository follow it. Add a learning Ask the reviewer to remember the preference in a comment on a pull request: On GitLab and Gitea, mention the account that connected the provider instead of . See Mention the reviewer. The reviewer only acts on comments from people with access to the repository, so people outside your team can't…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Learnings"
     ]
   },
@@ -5454,8 +5488,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Mention Appwrite Reviews in a pull request comment to request a new review, ask about a change, or teach it a preference, on GitHub, GitLab, Gitea, Bitbucket, and Origin.",
     "excerpt": "Mention the reviewer in a comment on a pull request to talk to it. What it does depends on what you ask. Request a review reviews the whole pull request again, at its latest commit. Use it for a pull request that was open before you turned on reviews, or in a repository where automatic reviews are off. A review you request costs credits like any other review. Ask a question Any other mention gets one answer in the thread:…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Mention the reviewer"
     ]
   },
@@ -5465,8 +5499,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Track how Appwrite Reviews performs for each repository and author. See approval rates, findings per pull request, how many findings get fixed, and the median review time.",
     "excerpt": "The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days. Pick a range at the top of the tab, and a repository to narrow everything to it. Summary The tiles at the top compare the range with the same number of days before it. | Tile | What it shows | |------|---------------| | Pull requests | Pull requests reviewed, and how many reviews they got | | Approved…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Track performance"
     ]
   },
@@ -5476,19 +5510,19 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn on Appwrite Reviews for a Git repository and get your first AI review on a pull request.",
     "excerpt": "In this quick start you connect a Git repository, turn on reviews for it, and open a pull request to get your first review. Choose repositories 1. Sign in to Appwrite Cloud and open a project. 2. Open **Review** in the sidebar. 3. Click **Choose repositories**. If your project isn't connected to a Git provider yet, click **Add installation** and connect GitHub, GitLab, Gitea, Bitbucket, or Origin. On GitHub, this installs the Appwrite GitHub App on the account or organization…",
     "breadcrumbs": [
-      "products",
       "Reviews",
-      "Start with Reviews"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
     "slug": "products/reviews/results",
     "title": "Review results",
     "description": "Understand what an Appwrite review posts on a pull request, a summary, findings by severity, a verdict, and a merge confidence grade from S to F, and where to find it in the Console.",
-    "excerpt": "A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took. Summary The summary says what the pull request changes. After new commits, the reviewer updates its summary instead of posting a new one. Findings A finding is a problem the reviewer found, posted as an inline comment on the line it concerns.…",
+    "excerpt": "A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took. The settings on this page, such as and , aren't in the Console. Set them in an file in the root of the repository. See Configure a repository. Summary The summary says what the pull request changes. After new commits, the reviewer…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Review results"
     ]
   },
@@ -5498,8 +5532,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Choose how hard Appwrite Reviews reviews each repository. Compare Basic, Normal, and Expert strength, the models and tools each uses, and what each costs in credits.",
     "excerpt": "Each repository is reviewed at a strength. Higher strengths use stronger models and more tools, and cost more credits. | Strength | How it reviews | Credits per review | |----------|----------------|--------------------| | Basic | Cheaper models that read the code without running it | 10 | | Normal | The default models, running commands in a sandbox | 50 | | Expert | Stronger models that split the work across subagents and run commands in a sandbox | 500 |…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Review strength"
     ]
   },

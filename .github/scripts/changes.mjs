@@ -72,19 +72,33 @@ const databaseLibraries = [
   "query",
 ];
 
+// The locked packages the Rust crates port, compare against or load at run time:
+// the database and its MongoDB client (compat, filter signatures), async (ported)
+// and webauthn-lib (the extension's passkeys read its denormalizers).
+const extensionPackages = [
+  "utopia-php/database",
+  "utopia-php/mongo",
+  "utopia-php/async",
+  "web-auth/webauthn-lib",
+];
+
 // A branch constraint locks the branch name as the version on every update,
 // so only the source commit tells two builds of the same branch apart.
-const databaseReferences = (commit) => {
+const references = (commit, names) => {
   const lock = JSON.parse(git("show", `${commit}:composer.lock`));
-  return databaseLibraries
+  return names
     .map((name) => {
-      const entry = lock.packages?.find(
-        (item) => item.name === `utopia-php/${name}`,
-      );
+      const entry = lock.packages?.find((item) => item.name === name);
       return `${name}@${entry?.source?.reference ?? entry?.version ?? ""}`;
     })
     .join(",");
 };
+
+const databaseReferences = (commit) =>
+  references(
+    commit,
+    databaseLibraries.map((name) => `utopia-php/${name}`),
+  );
 
 const everything =
   event === "workflow_dispatch" ||
@@ -108,6 +122,14 @@ if (!everything) {
   databasePackagesChanged = files.some((file) =>
     databaseLibraries.some((name) => file.startsWith(`packages/${name}/`)),
   );
+  // Not the whole lock file: most updates leave every package the extension uses as it was.
+  if (
+    files.includes("composer.lock") &&
+    references(from, extensionPackages) !==
+      references("HEAD", extensionPackages)
+  ) {
+    extension = true;
+  }
   for (const file of files) {
     if (claims(file, config.paths.extension)) {
       extension = true;

@@ -38,6 +38,7 @@ export interface Tab {
   count?: number
   to?: string // Route path for Link-based navigation
   params?: Record<string, string> // Route params if needed
+  search?: Record<string, string> // Search params the link carries
 }
 
 export interface Breadcrumb {
@@ -351,6 +352,7 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                 key={tab.id}
                 to={tab.to as unknown}
                 params={tab.params}
+                search={tab.search as never}
                 replace
                 onMouseDown={(e) => e.preventDefault()}
                 role="tab"
@@ -492,6 +494,7 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                         key={tab.id}
                         to={tab.to as unknown}
                         params={tab.params}
+                        search={tab.search as never}
                         replace
                         onMouseDown={(e) => e.preventDefault()}
                         role="tab"

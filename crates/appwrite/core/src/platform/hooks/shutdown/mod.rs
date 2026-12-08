@@ -66,6 +66,14 @@ pub(in crate::platform) struct Job {
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
     audit_user_id: String,
+    /// The audit's resource the action set, `None` to render the route's.
+    audit_resource: Option<String>,
+    /// The request's hostname (`$request->getHostname()`), which the audit
+    /// names; the usage context's is the origin's.
+    hostname: String,
+    /// The user agent the audit names (`$request->getUserAgent('')`): an
+    /// API key's `X-Forwarded-User-Agent`; the usage context's is the one sent.
+    user_agent: String,
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
@@ -91,6 +99,9 @@ pub(in crate::platform) struct Job {
     deletes: Vec<Value>,
     queued: Vec<(String, Value)>,
     metrics: Vec<UsageMetric>,
+    /// The route's `usage.resource`, rendered, when the edition reads it
+    /// ([`crate::platform::Hooks::usage_resource_path`]).
+    usage_resource_path: Option<String>,
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
@@ -107,6 +118,7 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
+    let user_agent = context.user_agent("");
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
     // An action may name the event's user itself (`setUser()`).
@@ -170,6 +182,7 @@ pub(in crate::platform) fn prepare(
     } else {
         None
     };
+    let usage_resource_path = usage_resource_path(&context, &body);
     let payload = context.events.payload.clone().unwrap_or(body);
     let listened = std::mem::take(&mut *context.listened.lock().unwrap_or_else(|e| e.into_inner()));
     // `create-trigger-events`: each created user, as the listener renders it.
@@ -183,6 +196,8 @@ pub(in crate::platform) fn prepare(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
+    let privileged = context.is_privileged();
+    let abuse_trusted = context.is_key() || privileged;
     Job {
         state: context.state.clone(),
         authorization: context.authorization.clone(),
@@ -197,8 +212,11 @@ pub(in crate::platform) fn prepare(
         impersonator,
         audit_request,
         audit_user_id,
+        audit_resource: context.events.audit_resource,
+        hostname: context.hostname.clone(),
+        user_agent,
         has_user: context.user.is_some(),
-        privileged: roles::is_privileged(&context.roles),
+        privileged,
         params: context.events.params,
         event: context.events.event,
         payload,
@@ -207,27 +225,56 @@ pub(in crate::platform) fn prepare(
         functions_changed: listened.functions,
         cache,
         session_user,
-        abuse_trusted: roles::is_key(&context.roles) || roles::is_privileged(&context.roles),
+        abuse_trusted,
         abuse_params: context.abuse_params,
         deletes: context.events.deletes,
         queued: context.events.queued,
         metrics: listened.metrics,
+        usage_resource_path,
         request: info,
         status,
         response_size: 0,
     }
 }
 
+/// Cloud's usage hook (`app/controllers/general.php`): the route's `usage.resource` label
+/// rendered by `Reference\Renderer` over `request` (the route's params, its path params over the
+/// request's) and `response` (the response's payload). `None` when the route has no label or
+/// the edition does not read it.
+fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
+    let template = context.route.labels.usage_resource;
+    if template.is_empty() || !context.state.hooks.usage_resource_path() {
+        return None;
+    }
+    let mut request = context.request.params().clone();
+    for (name, value) in &context.path_params {
+        request.insert(name.clone(), value.clone());
+    }
+    // Only a reference outside `request` reads the payload.
+    let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
+    let response = match reads_response.then(|| serde_json::from_slice::<Value>(body)) {
+        Some(Ok(Value::Object(payload))) => payload,
+        _ => serde_json::Map::new(),
+    };
+    Some(cache_write::render(template, &request, &response))
+}
+
+/// An event's payload as queued: the response's, or PHP's empty array
+/// (`$queueForEvents`'s payload when no response sets one).
 fn raw(bytes: &Bytes) -> Box<RawValue> {
-    let text = std::str::from_utf8(bytes).unwrap_or("{}");
-    RawValue::from_string(if text.is_empty() { "{}".to_owned() } else { text.to_owned() })
-        .unwrap_or_else(|_| RawValue::from_string("{}".to_owned()).expect("valid json"))
+    let text = std::str::from_utf8(bytes).unwrap_or("[]");
+    RawValue::from_string(if text.is_empty() { "[]".to_owned() } else { text.to_owned() })
+        .unwrap_or_else(|_| RawValue::from_string("[]".to_owned()).expect("valid json"))
 }
 
 impl Job {
     /// Runs onboarding and the cache write, then the rest in a background
     /// task; `response_size` is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
+        // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
+        if self.state.is_shadow() {
+            return;
+        }
         self.response_size = response_size;
         self.onboarding().await;
         // The response cache is written before the response goes out, as PHP's
@@ -235,6 +282,27 @@ impl Job {
         // (an overwrite's) must not be undone by a write still pending.
         self.cache_write().await;
         utopia_async::spawn(self.run());
+    }
+
+    /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is
+    /// returned: the steps that only publish (deletes, created users' events, queued
+    /// messages, events, audits, usage) run, and the publishers record them. The steps that
+    /// write elsewhere are skipped and named in the effects: onboarding (the platform
+    /// database), the abuse reset (the limits' Redis), the session limit and the edition's
+    /// shutdown hooks. The response cache is only written for reads.
+    pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
+        self.response_size = response_size;
+        run.skipped("onboarding");
+        if !self.route.labels.abuse.is_empty() {
+            run.skipped("abuse-reset");
+        }
+        if self.session_user.is_some() {
+            run.skipped("session-limit");
+        }
+        run.skipped("edition-shutdown");
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+        self.dispatch(&project_payload, &trimmed).await;
     }
 
     async fn run(self) {
@@ -282,15 +350,7 @@ impl Job {
                 FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
             self.publish(&self.state.config.queue_functions, &message).await;
             if !self.project.webhooks.is_empty() {
-                let message = WebhookMessage {
-                    project: &trimmed,
-                    user: &self.actor,
-                    user_id: None,
-                    payload: &payload,
-                    context: [],
-                    events: &events,
-                    event_id: crate::database::unique_id(),
-                };
+                let message = WebhookMessage::new(&trimmed, &self.actor, &payload, &events);
                 self.publish(&self.state.config.queue_webhooks, &message).await;
             }
             if !self.project.is_console() {
@@ -316,6 +376,12 @@ impl Job {
 
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
+            tracing::warn!(error = %e, queue, "queue publish failed");
+        }
+    }
+
+    async fn publish_value(&self, queue: &str, payload: Value) {
+        if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
             tracing::warn!(error = %e, queue, "queue publish failed");
         }
     }

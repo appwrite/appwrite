@@ -556,7 +556,10 @@ export function SiteAnalyticsCard({
             <div className="me-auto hidden min-w-0 flex-1 text-[12px] leading-4 sm:block">
               {atPlanLimit ? (
                 <p className="truncate text-amber-600 dark:text-amber-400">
-                  {planLimitText} <UpgradePlanLink orgId={planLimit.orgId} />{' '}
+                  {planLimitText} <UpgradePlanLink
+                    orgId={planLimit.orgId}
+                    analytics="site-analytics-upgrade"
+                  />{' '}
                   {t('to enable analytics on this site.')}
                 </p>
               ) : (

@@ -1207,6 +1207,44 @@ test.describe('videos (mocked API)', () => {
     await screenshot(page, 'videos-player-preview.png')
   })
 
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 1024, height: 600 },
+  ]) {
+    test(`fits the Preview panel in a ${viewport.width}×${viewport.height} window`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport)
+      await enableVideos(page)
+      await mockAppwriteApi(page)
+      // The Preview under the sidebar thumbnail, which sits lowest.
+      const preview = page
+        .getByRole('button', { name: 'Preview', exact: true })
+        .first()
+      await open(page, `/${VIDEO_ID}`, () => preview)
+
+      await preview.click()
+      const panel = page
+        .getByRole('dialog')
+        .filter({ hasText: 'Player preview' })
+      await expect(panel).toBeVisible()
+      const box = await panel.boundingBox()
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height)
+      // The player, the query string and the actions all fit without a scroll.
+      await expect(panel.locator('iframe')).toBeInViewport({ ratio: 1 })
+      await expect(panel.getByLabel('Query string')).toBeInViewport({
+        ratio: 1,
+      })
+      await expect(
+        panel.getByRole('button', { name: 'Copy URL' }),
+      ).toBeInViewport({ ratio: 1 })
+      await screenshot(
+        page,
+        `videos-player-preview-${viewport.width}x${viewport.height}.png`,
+      )
+    })
+  }
+
   test('warns that a video is private', async ({ page }) => {
     await enableVideos(page)
     await mockAppwriteApi(page)

@@ -191,8 +191,7 @@ trait AccountBase
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
-            'email' => $otpEmail
+            'email' => $otpEmail // userId is optional: the new account gets a random ID
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -203,7 +202,9 @@ trait AccountBase
         $this->assertEmpty($response['body']['secret']);
         $this->assertEmpty($response['body']['phrase']);
 
-        $userId = $response['body']['userId'];
+        // userId carries the token's ID too, for clients that still redeem with it
+        $tokenId = $response['body']['$id'];
+        $this->assertSame($tokenId, $response['body']['userId']);
 
         $lastEmail = $this->getLastEmailByAddress($otpEmail);
 
@@ -232,12 +233,13 @@ trait AccountBase
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $tokenId,
             'secret' => $code
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
-        $this->assertEquals($userId, $response['body']['userId']);
+        $userId = $response['body']['userId'];
+        $this->assertNotSame($tokenId, $userId);
         $this->assertNotEmpty($response['body']['$id']);
         $this->assertNotEmpty($response['body']['expire']);
         $this->assertEmpty($response['body']['secret']);
@@ -263,14 +265,14 @@ trait AccountBase
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $tokenId,
             'secret' => $code
         ]);
 
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertEquals('user_invalid_token', $response['body']['type']);
 
-        // The email now has an account: the response must not reveal it, so it echoes the caller's userId
+        // The email now has an account: the response must not reveal it, so it carries a fresh token ID, not the account's or the caller's
         $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
@@ -285,8 +287,10 @@ trait AccountBase
         $this->assertEquals($response['headers']['status-code'], 201);
         $this->assertNotEmpty($response['body']['phrase']);
         $this->assertEmpty($response['body']['secret']);
-        $this->assertSame($alias, $response['body']['userId']);
-        $this->assertSame($alias, $response['body']['$id']);
+        $this->assertNotSame($userId, $response['body']['$id']);
+        $this->assertNotSame($alias, $response['body']['$id']);
+        $this->assertSame($response['body']['$id'], $response['body']['userId']);
+        $aliasTokenId = $response['body']['$id'];
 
         $phrase = $response['body']['phrase'];
 
@@ -306,9 +310,10 @@ trait AccountBase
         ];
         $codeOf = fn (array $email): string => \substr($email['text'], \strpos($email['text'], 'Use OTP ') + \strlen('Use OTP '), 6);
 
-        // The echoed userId signs in to the existing account
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'userId' => $alias,
+        // Older SDKs send the returned userId, which is the token's ID; the request filter renames it to tokenId
+        $legacy = \array_merge($headers, ['x-appwrite-response-format' => '2.7.2']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $legacy, [
+            'userId' => $aliasTokenId,
             'secret' => $codeOf($lastEmail),
         ]);
 
@@ -316,8 +321,7 @@ trait AccountBase
         $this->assertSame($userId, $response['body']['userId']);
 
         // A token ID redeems only its own code, while the account's ID still redeems any of its codes
-        $first = Id::unique();
-        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['userId' => $first, 'email' => $otpEmail]);
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['email' => $otpEmail]);
         $this->assertSame(201, $response['headers']['status-code']);
         // The lookup falls back to older mail when the newest has not arrived, so skip every code already seen
         $seen = [$code, $codeOf($lastEmail)];
@@ -326,17 +330,17 @@ trait AccountBase
         }));
         $seen[] = $firstCode;
 
-        $second = Id::unique();
-        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['userId' => $second, 'email' => $otpEmail]);
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['email' => $otpEmail]);
         $this->assertSame(201, $response['headers']['status-code']);
+        $second = $response['body']['$id'];
         $this->getLastEmailByAddress($otpEmail, function ($email) use ($seen, $codeOf) {
             $this->assertNotContains($codeOf($email), $seen);
         });
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $second, 'secret' => $firstCode]);
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['tokenId' => $second, 'secret' => $firstCode]);
         $this->assertSame(401, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $userId, 'secret' => $firstCode]);
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $legacy, ['userId' => $userId, 'secret' => $firstCode]);
         $this->assertSame(201, $response['headers']['status-code']);
         $this->assertSame($userId, $response['body']['userId']);
 
