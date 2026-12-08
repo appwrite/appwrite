@@ -5,9 +5,57 @@
  * All Appwrite operations are handled client-side.
  */
 
-import { Account, Activities, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
+import {
+  Account,
+  Activities,
+  Affiliates,
+  Analytics,
+  Apps,
+  Avatars,
+  Backups,
+  Client,
+  Console,
+  Distribution,
+  Functions,
+  Growth,
+  ImageFormat,
+  Locale,
+  Logs,
+  Manager,
+  Messaging,
+  Migrations,
+  Oauth2,
+  Project,
+  Project as ProjectApi,
+  Projects,
+  Proxy,
+  Realtime,
+  Storage,
+  Teams,
+  Users,
+  Vcs,
+  Sites,
+  Tokens,
+  TablesDB,
+  DocumentsDB,
+  VectorsDB,
+  Postgresql,
+  Mysql,
+  Mongo,
+  Domains,
+  Organization,
+  Organizations,
+  Presences,
+  Usage,
+  Webhooks,
+  Notifications,
+  Waf,
+  Videos,
+  Alerts,
+  Monitors,
+  Reviews,
+} from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
-import { Distribution } from '@/lib/appwrite/distribution'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
 import {
@@ -75,12 +123,7 @@ export function getApiEndpoint(region?: string): string {
     const config = getRuntimeConfig()
     baseEndpoint =
       config.appwriteEndpoint ||
-      (typeof window !== 'undefined'
-        ? resolveAppwriteEndpointFallback(
-            config.consoleProfile,
-            window.location,
-          )
-        : resolveAppwriteEndpointFallback(config.consoleProfile))
+      resolveAppwriteEndpointFallback(config.consoleProfile)
   }
 
   if (!baseEndpoint) {
@@ -554,6 +597,15 @@ export function createRegionalConsoleRealtime(projectId: string): Realtime {
   c.setEndpoint(getProjectApiEndpoint(projectId)).setProject('console')
   return new Realtime(c)
 }
+
+export type MethodParams<T> = T extends {
+  (params: infer P): unknown
+  (...args: never[]): unknown
+}
+  ? P extends object
+    ? NonNullable<P>
+    : never
+  : never
 
 // Create a Project SDK instance (raw) on a client, wrapped below for slow-call reporting
 const createProjectSdkRaw = (clientProject: Client) => ({

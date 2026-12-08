@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Loader2, Lock, X } from 'lucide-react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,14 +19,11 @@ import { RootDirectoryPicker } from '@/components/global/shared/RootDirectoryPic
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
-import type {
-  DistributionApp,
-  UpdateDistributionAppParams,
-} from '@/lib/appwrite/distribution'
 import { isRepositorySaved } from '@/lib/distribution/repository'
 import {
   resolveConnectBranch,
   useProject,
+  type UpdateDistributionAppParams,
   useRepository,
   useUpdateDistributionApp,
   useVcsInstallations,
@@ -44,7 +42,7 @@ import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnec
 
 interface GitRepositoryCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 export function GitRepositoryCard({ projectId, app }: GitRepositoryCardProps) {

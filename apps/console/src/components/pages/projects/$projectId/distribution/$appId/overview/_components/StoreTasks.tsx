@@ -1,4 +1,4 @@
-import type { DistributionPlatform } from '@/lib/appwrite/distribution'
+import { DistributionPlatform } from '@appwrite.io/console'
 import { PLAY_CONSOLE_URL } from '@/lib/distribution/credentials'
 import { useT } from '@/lib/i18n/translate'
 import { ConsoleLink } from '../../../_components/ConsoleLink'
@@ -16,18 +16,24 @@ type StoreConsole = {
 }
 
 const STORE_CONSOLES: Record<DistributionPlatform, StoreConsole> = {
-  ios: { href: APP_STORE_CONNECT_APPS_URL, label: 'Open App Store Connect' },
-  android: { href: PLAY_CONSOLE_URL, label: 'Open Play Console' },
+  [DistributionPlatform.Ios]: {
+    href: APP_STORE_CONNECT_APPS_URL,
+    label: 'Open App Store Connect',
+  },
+  [DistributionPlatform.Android]: {
+    href: PLAY_CONSOLE_URL,
+    label: 'Open Play Console',
+  },
 }
 
 const STORE_TASKS: Record<DistributionPlatform, readonly string[]> = {
-  ios: [
+  [DistributionPlatform.Ios]: [
     'Create the app record in App Store Connect with the bundle ID of the target.',
     'Accept the latest agreements in App Store Connect.',
     'Complete the app privacy labels.',
     'Answer the export compliance questions.',
   ],
-  android: [
+  [DistributionPlatform.Android]: [
     'Create the app in Play Console with the package name of the target.',
     'Accept the latest agreements in Play Console.',
     'Complete the data safety form.',

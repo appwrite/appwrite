@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { DistributionBuildStatus } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,12 +25,6 @@ import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type {
-  DistributionBuild,
-  DistributionRelease,
-  DistributionSubmission,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import {
   canManageDistributionSubmissions,
@@ -36,7 +32,10 @@ import {
   canWriteDistributionApp,
 } from '@/lib/console-access-checks'
 import { buildVersion } from '@/lib/distribution/builds'
-import { buildSubmissionBlocker } from '@/lib/distribution/releases'
+import {
+  buildSubmissionBlocker,
+  type ReleaseNotes,
+} from '@/lib/distribution/releases'
 import { useT } from '@/lib/i18n/translate'
 import {
   useDistributionArtifact,
@@ -66,10 +65,10 @@ const HEAD_CLASS =
   'px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider'
 
 export type ReleaseInitialData = {
-  release: DistributionRelease
-  builds: DistributionBuild[]
-  targets: DistributionTarget[]
-  submissions: DistributionSubmission[]
+  release: Models.DistributionRelease
+  builds: Models.DistributionBuild[]
+  targets: Models.DistributionTarget[]
+  submissions: Models.DistributionSubmission[]
 }
 
 type ViewProps = {
@@ -77,7 +76,7 @@ type ViewProps = {
 }
 
 type SubmissionDraft = {
-  target: DistributionTarget
+  target: Models.DistributionTarget
   artifactId?: string
 }
 
@@ -188,7 +187,7 @@ export function View({ initialData }: ViewProps = {}) {
   const writeReason = canWrite
     ? null
     : t("You don't have permission to update releases.")
-  const notes = Object.entries(release.notes)
+  const notes = Object.entries(release.notes as ReleaseNotes)
   const targetFor = (targetId: string) =>
     targets.find((target) => target.$id === targetId)
 
@@ -324,7 +323,9 @@ export function View({ initialData }: ViewProps = {}) {
             <TableBody>
               {builds.map((build) => {
                 const target = targetFor(build.targetId)
-                const ready = build.status === 'ready' && build.artifactId
+                const ready =
+                  build.status === DistributionBuildStatus.Ready &&
+                  build.artifactId
                 return (
                   <TableRow
                     key={build.$id}
@@ -478,7 +479,7 @@ function SubmitBuildButton({
 }: {
   projectId: string
   appId: string
-  build: DistributionBuild
+  build: Models.DistributionBuild
   allowed: boolean
   targetExists: boolean
   onSubmit: () => void

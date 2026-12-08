@@ -360,6 +360,7 @@ import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteImport 
 import { Route as PublicProjectsProjectIdDistributionAppIdIndexRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.index'
 import { Route as PublicProjectsProjectIdDistributionAppIdArtifactsRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.artifacts'
 import { Route as PublicProjectsProjectIdDistributionAppIdBuildsRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.builds'
+import { Route as PublicProjectsProjectIdDistributionAppIdListingsRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.listings'
 import { Route as PublicProjectsProjectIdDistributionAppIdOverviewRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.overview'
 import { Route as PublicProjectsProjectIdDistributionAppIdReleasesRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.releases'
 import { Route as PublicProjectsProjectIdDistributionAppIdSettingsRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.settings'
@@ -464,6 +465,8 @@ import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdSqlRouteImpo
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdVisualizerRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.visualizer'
 import { Route as PublicProjectsProjectIdDistributionAppIdBuildsIndexRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.builds.index'
 import { Route as PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.builds.$buildId'
+import { Route as PublicProjectsProjectIdDistributionAppIdListingsIndexRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.listings.index'
+import { Route as PublicProjectsProjectIdDistributionAppIdListingsListingIdRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.listings.$listingId'
 import { Route as PublicProjectsProjectIdDistributionAppIdReleasesIndexRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.releases.index'
 import { Route as PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRouteImport } from './routes/_public/projects.$projectId.distribution.$appId.releases.$releaseId'
 import { Route as PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRouteImport } from './routes/_public/projects.$projectId.functions.$functionId.deployments.index'
@@ -2529,6 +2532,12 @@ const PublicProjectsProjectIdDistributionAppIdBuildsRoute =
     path: '/builds',
     getParentRoute: () => PublicProjectsProjectIdDistributionAppIdRoute,
   } as any)
+const PublicProjectsProjectIdDistributionAppIdListingsRoute =
+  PublicProjectsProjectIdDistributionAppIdListingsRouteImport.update({
+    id: '/listings',
+    path: '/listings',
+    getParentRoute: () => PublicProjectsProjectIdDistributionAppIdRoute,
+  } as any)
 const PublicProjectsProjectIdDistributionAppIdOverviewRoute =
   PublicProjectsProjectIdDistributionAppIdOverviewRouteImport.update({
     id: '/overview',
@@ -3175,6 +3184,18 @@ const PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRoute =
     id: '/$buildId',
     path: '/$buildId',
     getParentRoute: () => PublicProjectsProjectIdDistributionAppIdBuildsRoute,
+  } as any)
+const PublicProjectsProjectIdDistributionAppIdListingsIndexRoute =
+  PublicProjectsProjectIdDistributionAppIdListingsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdDistributionAppIdListingsRoute,
+  } as any)
+const PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute =
+  PublicProjectsProjectIdDistributionAppIdListingsListingIdRouteImport.update({
+    id: '/$listingId',
+    path: '/$listingId',
+    getParentRoute: () => PublicProjectsProjectIdDistributionAppIdListingsRoute,
   } as any)
 const PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute =
   PublicProjectsProjectIdDistributionAppIdReleasesIndexRouteImport.update({
@@ -4328,6 +4349,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
   '/projects/$projectId/distribution/$appId/artifacts': typeof PublicProjectsProjectIdDistributionAppIdArtifactsRoute
   '/projects/$projectId/distribution/$appId/builds': typeof PublicProjectsProjectIdDistributionAppIdBuildsRouteWithChildren
+  '/projects/$projectId/distribution/$appId/listings': typeof PublicProjectsProjectIdDistributionAppIdListingsRouteWithChildren
   '/projects/$projectId/distribution/$appId/overview': typeof PublicProjectsProjectIdDistributionAppIdOverviewRoute
   '/projects/$projectId/distribution/$appId/releases': typeof PublicProjectsProjectIdDistributionAppIdReleasesRouteWithChildren
   '/projects/$projectId/distribution/$appId/settings': typeof PublicProjectsProjectIdDistributionAppIdSettingsRoute
@@ -4436,6 +4458,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/postgres/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSqlRoute
   '/projects/$projectId/databases/postgres/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdVisualizerRoute
   '/projects/$projectId/distribution/$appId/builds/$buildId': typeof PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRoute
+  '/projects/$projectId/distribution/$appId/listings/$listingId': typeof PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute
   '/projects/$projectId/distribution/$appId/releases/$releaseId': typeof PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRoute
   '/projects/$projectId/functions/$functionId/domains/add': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsAddRoute
   '/projects/$projectId/functions/$functionId/settings/build': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsBuildRoute
@@ -4466,6 +4489,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/mysql/$databaseId/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/projects/$projectId/distribution/$appId/builds/': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
+  '/projects/$projectId/distribution/$appId/listings/': typeof PublicProjectsProjectIdDistributionAppIdListingsIndexRoute
   '/projects/$projectId/distribution/$appId/releases/': typeof PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute
   '/projects/$projectId/functions/$functionId/deployments/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/projects/$projectId/functions/$functionId/domains/': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
@@ -4930,6 +4954,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/postgres/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSqlRoute
   '/projects/$projectId/databases/postgres/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdVisualizerRoute
   '/projects/$projectId/distribution/$appId/builds/$buildId': typeof PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRoute
+  '/projects/$projectId/distribution/$appId/listings/$listingId': typeof PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute
   '/projects/$projectId/distribution/$appId/releases/$releaseId': typeof PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRoute
   '/projects/$projectId/functions/$functionId/domains/add': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsAddRoute
   '/projects/$projectId/functions/$functionId/settings/build': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsBuildRoute
@@ -4959,6 +4984,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/mysql/$databaseId': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/projects/$projectId/distribution/$appId/builds': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
+  '/projects/$projectId/distribution/$appId/listings': typeof PublicProjectsProjectIdDistributionAppIdListingsIndexRoute
   '/projects/$projectId/distribution/$appId/releases': typeof PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute
   '/projects/$projectId/functions/$functionId/deployments': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/projects/$projectId/functions/$functionId/domains': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
@@ -5377,6 +5403,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/postgres/$databaseId': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteWithChildren
   '/_public/projects/$projectId/distribution/$appId/artifacts': typeof PublicProjectsProjectIdDistributionAppIdArtifactsRoute
   '/_public/projects/$projectId/distribution/$appId/builds': typeof PublicProjectsProjectIdDistributionAppIdBuildsRouteWithChildren
+  '/_public/projects/$projectId/distribution/$appId/listings': typeof PublicProjectsProjectIdDistributionAppIdListingsRouteWithChildren
   '/_public/projects/$projectId/distribution/$appId/overview': typeof PublicProjectsProjectIdDistributionAppIdOverviewRoute
   '/_public/projects/$projectId/distribution/$appId/releases': typeof PublicProjectsProjectIdDistributionAppIdReleasesRouteWithChildren
   '/_public/projects/$projectId/distribution/$appId/settings': typeof PublicProjectsProjectIdDistributionAppIdSettingsRoute
@@ -5485,6 +5512,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/postgres/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdSqlRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdVisualizerRoute
   '/_public/projects/$projectId/distribution/$appId/builds/$buildId': typeof PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRoute
+  '/_public/projects/$projectId/distribution/$appId/listings/$listingId': typeof PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute
   '/_public/projects/$projectId/distribution/$appId/releases/$releaseId': typeof PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRoute
   '/_public/projects/$projectId/functions/$functionId/domains/add': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsAddRoute
   '/_public/projects/$projectId/functions/$functionId/settings/build': typeof PublicProjectsProjectIdFunctionsFunctionIdSettingsBuildRoute
@@ -5515,6 +5543,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/mysql/$databaseId/': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRoute
   '/_public/projects/$projectId/distribution/$appId/builds/': typeof PublicProjectsProjectIdDistributionAppIdBuildsIndexRoute
+  '/_public/projects/$projectId/distribution/$appId/listings/': typeof PublicProjectsProjectIdDistributionAppIdListingsIndexRoute
   '/_public/projects/$projectId/distribution/$appId/releases/': typeof PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute
   '/_public/projects/$projectId/functions/$functionId/deployments/': typeof PublicProjectsProjectIdFunctionsFunctionIdDeploymentsIndexRoute
   '/_public/projects/$projectId/functions/$functionId/domains/': typeof PublicProjectsProjectIdFunctionsFunctionIdDomainsIndexRoute
@@ -5932,6 +5961,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/postgres/$databaseId'
     | '/projects/$projectId/distribution/$appId/artifacts'
     | '/projects/$projectId/distribution/$appId/builds'
+    | '/projects/$projectId/distribution/$appId/listings'
     | '/projects/$projectId/distribution/$appId/overview'
     | '/projects/$projectId/distribution/$appId/releases'
     | '/projects/$projectId/distribution/$appId/settings'
@@ -6040,6 +6070,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/postgres/$databaseId/sql'
     | '/projects/$projectId/databases/postgres/$databaseId/visualizer'
     | '/projects/$projectId/distribution/$appId/builds/$buildId'
+    | '/projects/$projectId/distribution/$appId/listings/$listingId'
     | '/projects/$projectId/distribution/$appId/releases/$releaseId'
     | '/projects/$projectId/functions/$functionId/domains/add'
     | '/projects/$projectId/functions/$functionId/settings/build'
@@ -6070,6 +6101,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/mysql/$databaseId/'
     | '/projects/$projectId/databases/postgres/$databaseId/'
     | '/projects/$projectId/distribution/$appId/builds/'
+    | '/projects/$projectId/distribution/$appId/listings/'
     | '/projects/$projectId/distribution/$appId/releases/'
     | '/projects/$projectId/functions/$functionId/deployments/'
     | '/projects/$projectId/functions/$functionId/domains/'
@@ -6534,6 +6566,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/postgres/$databaseId/sql'
     | '/projects/$projectId/databases/postgres/$databaseId/visualizer'
     | '/projects/$projectId/distribution/$appId/builds/$buildId'
+    | '/projects/$projectId/distribution/$appId/listings/$listingId'
     | '/projects/$projectId/distribution/$appId/releases/$releaseId'
     | '/projects/$projectId/functions/$functionId/domains/add'
     | '/projects/$projectId/functions/$functionId/settings/build'
@@ -6563,6 +6596,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/mysql/$databaseId'
     | '/projects/$projectId/databases/postgres/$databaseId'
     | '/projects/$projectId/distribution/$appId/builds'
+    | '/projects/$projectId/distribution/$appId/listings'
     | '/projects/$projectId/distribution/$appId/releases'
     | '/projects/$projectId/functions/$functionId/deployments'
     | '/projects/$projectId/functions/$functionId/domains'
@@ -6980,6 +7014,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/postgres/$databaseId'
     | '/_public/projects/$projectId/distribution/$appId/artifacts'
     | '/_public/projects/$projectId/distribution/$appId/builds'
+    | '/_public/projects/$projectId/distribution/$appId/listings'
     | '/_public/projects/$projectId/distribution/$appId/overview'
     | '/_public/projects/$projectId/distribution/$appId/releases'
     | '/_public/projects/$projectId/distribution/$appId/settings'
@@ -7088,6 +7123,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/postgres/$databaseId/sql'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/visualizer'
     | '/_public/projects/$projectId/distribution/$appId/builds/$buildId'
+    | '/_public/projects/$projectId/distribution/$appId/listings/$listingId'
     | '/_public/projects/$projectId/distribution/$appId/releases/$releaseId'
     | '/_public/projects/$projectId/functions/$functionId/domains/add'
     | '/_public/projects/$projectId/functions/$functionId/settings/build'
@@ -7118,6 +7154,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/mysql/$databaseId/'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/'
     | '/_public/projects/$projectId/distribution/$appId/builds/'
+    | '/_public/projects/$projectId/distribution/$appId/listings/'
     | '/_public/projects/$projectId/distribution/$appId/releases/'
     | '/_public/projects/$projectId/functions/$functionId/deployments/'
     | '/_public/projects/$projectId/functions/$functionId/domains/'
@@ -9715,6 +9752,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDistributionAppIdBuildsRouteImport
       parentRoute: typeof PublicProjectsProjectIdDistributionAppIdRoute
     }
+    '/_public/projects/$projectId/distribution/$appId/listings': {
+      id: '/_public/projects/$projectId/distribution/$appId/listings'
+      path: '/listings'
+      fullPath: '/projects/$projectId/distribution/$appId/listings'
+      preLoaderRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDistributionAppIdRoute
+    }
     '/_public/projects/$projectId/distribution/$appId/overview': {
       id: '/_public/projects/$projectId/distribution/$appId/overview'
       path: '/overview'
@@ -10442,6 +10486,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/distribution/$appId/builds/$buildId'
       preLoaderRoute: typeof PublicProjectsProjectIdDistributionAppIdBuildsBuildIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdDistributionAppIdBuildsRoute
+    }
+    '/_public/projects/$projectId/distribution/$appId/listings/': {
+      id: '/_public/projects/$projectId/distribution/$appId/listings/'
+      path: '/'
+      fullPath: '/projects/$projectId/distribution/$appId/listings/'
+      preLoaderRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsRoute
+    }
+    '/_public/projects/$projectId/distribution/$appId/listings/$listingId': {
+      id: '/_public/projects/$projectId/distribution/$appId/listings/$listingId'
+      path: '/$listingId'
+      fullPath: '/projects/$projectId/distribution/$appId/listings/$listingId'
+      preLoaderRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsListingIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsRoute
     }
     '/_public/projects/$projectId/distribution/$appId/releases/': {
       id: '/_public/projects/$projectId/distribution/$appId/releases/'
@@ -12317,6 +12375,24 @@ const PublicProjectsProjectIdDistributionAppIdBuildsRouteWithChildren =
     PublicProjectsProjectIdDistributionAppIdBuildsRouteChildren,
   )
 
+interface PublicProjectsProjectIdDistributionAppIdListingsRouteChildren {
+  PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute
+  PublicProjectsProjectIdDistributionAppIdListingsIndexRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsIndexRoute
+}
+
+const PublicProjectsProjectIdDistributionAppIdListingsRouteChildren: PublicProjectsProjectIdDistributionAppIdListingsRouteChildren =
+  {
+    PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute:
+      PublicProjectsProjectIdDistributionAppIdListingsListingIdRoute,
+    PublicProjectsProjectIdDistributionAppIdListingsIndexRoute:
+      PublicProjectsProjectIdDistributionAppIdListingsIndexRoute,
+  }
+
+const PublicProjectsProjectIdDistributionAppIdListingsRouteWithChildren =
+  PublicProjectsProjectIdDistributionAppIdListingsRoute._addFileChildren(
+    PublicProjectsProjectIdDistributionAppIdListingsRouteChildren,
+  )
+
 interface PublicProjectsProjectIdDistributionAppIdReleasesRouteChildren {
   PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRoute: typeof PublicProjectsProjectIdDistributionAppIdReleasesReleaseIdRoute
   PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute: typeof PublicProjectsProjectIdDistributionAppIdReleasesIndexRoute
@@ -12338,6 +12414,7 @@ const PublicProjectsProjectIdDistributionAppIdReleasesRouteWithChildren =
 interface PublicProjectsProjectIdDistributionAppIdRouteChildren {
   PublicProjectsProjectIdDistributionAppIdArtifactsRoute: typeof PublicProjectsProjectIdDistributionAppIdArtifactsRoute
   PublicProjectsProjectIdDistributionAppIdBuildsRoute: typeof PublicProjectsProjectIdDistributionAppIdBuildsRouteWithChildren
+  PublicProjectsProjectIdDistributionAppIdListingsRoute: typeof PublicProjectsProjectIdDistributionAppIdListingsRouteWithChildren
   PublicProjectsProjectIdDistributionAppIdOverviewRoute: typeof PublicProjectsProjectIdDistributionAppIdOverviewRoute
   PublicProjectsProjectIdDistributionAppIdReleasesRoute: typeof PublicProjectsProjectIdDistributionAppIdReleasesRouteWithChildren
   PublicProjectsProjectIdDistributionAppIdSettingsRoute: typeof PublicProjectsProjectIdDistributionAppIdSettingsRoute
@@ -12352,6 +12429,8 @@ const PublicProjectsProjectIdDistributionAppIdRouteChildren: PublicProjectsProje
       PublicProjectsProjectIdDistributionAppIdArtifactsRoute,
     PublicProjectsProjectIdDistributionAppIdBuildsRoute:
       PublicProjectsProjectIdDistributionAppIdBuildsRouteWithChildren,
+    PublicProjectsProjectIdDistributionAppIdListingsRoute:
+      PublicProjectsProjectIdDistributionAppIdListingsRouteWithChildren,
     PublicProjectsProjectIdDistributionAppIdOverviewRoute:
       PublicProjectsProjectIdDistributionAppIdOverviewRoute,
     PublicProjectsProjectIdDistributionAppIdReleasesRoute:

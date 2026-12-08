@@ -9,50 +9,20 @@ import {
 } from '@tanstack/react-query'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
-import { ID, Query } from '@appwrite.io/console'
-import type { Models } from '@appwrite.io/console'
-import { sdk } from '@/lib/appwrite/sdk'
-import type {
-  CreateDistributionAndroidSigningIdentityParams,
-  CreateDistributionAppleConnectionParams,
-  CreateDistributionAppParams,
-  CreateDistributionBuildParams,
-  CreateDistributionCheckParams,
-  CreateDistributionGoogleConnectionParams,
-  CreateDistributionIosSigningIdentityParams,
-  CreateDistributionReleaseParams,
-  CreateDistributionSubmissionParams,
-  CreateDistributionTargetParams,
-  DistributionApp,
-  DistributionAppList,
-  DistributionArtifact,
-  DistributionArtifactList,
+import {
   DistributionArtifactStatus,
-  DistributionBuild,
-  DistributionBuildList,
-  DistributionCheck,
-  DistributionConnection,
-  DistributionConnectionList,
-  DistributionLog,
+  DistributionReleaseStatus,
+  ID,
+  Query,
+} from '@appwrite.io/console'
+import type {
+  Distribution,
   DistributionPlatform,
   DistributionProvider,
-  DistributionRelease,
-  DistributionReleaseList,
-  DistributionReleaseStatus,
-  DistributionSigningIdentity,
-  DistributionSigningIdentityDownload,
-  DistributionSigningIdentityList,
-  DistributionSubmission,
-  DistributionTargetList,
-  UpdateDistributionAppleConnectionParams,
-  UpdateDistributionAppParams,
-  UpdateDistributionBuildStatusParams,
-  UpdateDistributionGoogleConnectionParams,
-  UpdateDistributionReleaseParams,
-  UpdateDistributionSubmissionParams,
-  UpdateDistributionSubmissionStatusParams,
-  UpdateDistributionTargetParams,
-} from '@/lib/appwrite/distribution'
+  Models,
+} from '@appwrite.io/console'
+import { sdk } from '@/lib/appwrite/sdk'
+import type { MethodParams } from '@/lib/appwrite/sdk'
 import { mergeNewerLogs, type LogPage } from '@/lib/distribution/logs'
 import { captureExceptionWithContext } from '@/lib/sentry/report-error'
 import {
@@ -61,6 +31,73 @@ import {
   validateVariables,
 } from '@/lib/variables'
 import { DEFAULT_PAGE_SIZE, DEFAULT_STALE_TIME } from './constants'
+
+export type CreateDistributionAppParams = MethodParams<
+  Distribution['createApp']
+>
+export type UpdateDistributionAppParams = MethodParams<
+  Distribution['updateApp']
+>
+export type UpdateDistributionTargetParams = MethodParams<
+  Distribution['updateTarget']
+>
+export type CreateDistributionSubmissionParams = MethodParams<
+  Distribution['createSubmission']
+>
+export type UpdateDistributionReleaseParams = MethodParams<
+  Distribution['updateRelease']
+>
+
+type CreateDistributionTargetParams = MethodParams<Distribution['createTarget']>
+type CreateDistributionVariableParams = MethodParams<
+  Distribution['createVariable']
+>
+type UpdateDistributionVariableParams = MethodParams<
+  Distribution['updateVariable']
+>
+type CreateDistributionAppleConnectionParams = MethodParams<
+  Distribution['createAppleConnection']
+>
+type UpdateDistributionAppleConnectionParams = MethodParams<
+  Distribution['updateAppleConnection']
+>
+type CreateDistributionGoogleConnectionParams = MethodParams<
+  Distribution['createGoogleConnection']
+>
+type UpdateDistributionGoogleConnectionParams = MethodParams<
+  Distribution['updateGoogleConnection']
+>
+type CreateDistributionIosSigningIdentityParams = MethodParams<
+  Distribution['createIosSigningIdentity']
+>
+type CreateDistributionAndroidSigningIdentityParams = MethodParams<
+  Distribution['createAndroidSigningIdentity']
+>
+type CreateDistributionBuildParams = MethodParams<Distribution['createBuild']>
+type UpdateDistributionBuildStatusParams = MethodParams<
+  Distribution['updateBuildStatus']
+>
+type CreateDistributionReleaseParams = MethodParams<
+  Distribution['createRelease']
+>
+type UpdateDistributionSubmissionParams = MethodParams<
+  Distribution['updateSubmission']
+>
+type UpdateDistributionSubmissionStatusParams = MethodParams<
+  Distribution['updateSubmissionStatus']
+>
+type CreateDistributionCheckParams = MethodParams<Distribution['createCheck']>
+type CreateDistributionListingParams = MethodParams<
+  Distribution['createListing']
+>
+type UpdateDistributionListingParams = MethodParams<
+  Distribution['updateListing']
+>
+type CreateDistributionListingScreenshotParams = MethodParams<
+  Distribution['createListingScreenshot']
+>
+type ListingParams = { appId: string; listingId: string }
+type ScreenshotParams = ListingParams & { screenshotId: string }
 
 function pageQueries(page: number, limit: number, search: string): string[] {
   const term = search.trim()
@@ -94,7 +131,7 @@ export async function fetchDistributionApps(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   search: string = '',
-): Promise<DistributionAppList> {
+): Promise<Models.DistributionAppList> {
   if (!projectId) {
     return { apps: [], total: 0 }
   }
@@ -106,7 +143,7 @@ export async function fetchDistributionApps(
 export async function fetchDistributionApp(
   projectId: string,
   appId: string,
-): Promise<DistributionApp> {
+): Promise<Models.DistributionApp> {
   requireApp(projectId, appId)
   return await sdk.forProject(projectId).distribution.getApp({ appId })
 }
@@ -114,7 +151,7 @@ export async function fetchDistributionApp(
 export async function fetchDistributionTargets(
   projectId: string,
   appId: string,
-): Promise<DistributionTargetList> {
+): Promise<Models.DistributionTargetList> {
   if (!projectId || !appId) {
     return { targets: [], total: 0 }
   }
@@ -143,7 +180,7 @@ export async function fetchDistributionConnections(
   limit: number = DEFAULT_PAGE_SIZE,
   search: string = '',
   provider?: DistributionProvider,
-): Promise<DistributionConnectionList> {
+): Promise<Models.DistributionConnectionList> {
   if (!projectId) {
     return { connections: [], total: 0 }
   }
@@ -158,7 +195,7 @@ export async function fetchDistributionConnections(
 export async function fetchDistributionConnection(
   projectId: string,
   connectionId: string,
-): Promise<DistributionConnection> {
+): Promise<Models.DistributionConnection> {
   if (!projectId || !connectionId) {
     throw new Error('Project ID and Connection ID are required')
   }
@@ -172,7 +209,7 @@ export async function fetchDistributionSigningIdentities(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   platform?: DistributionPlatform,
-): Promise<DistributionSigningIdentityList> {
+): Promise<Models.DistributionSigningIdentityList> {
   if (!projectId) {
     return { signingIdentities: [], total: 0 }
   }
@@ -187,7 +224,7 @@ export async function fetchDistributionSigningIdentities(
 export async function fetchDistributionSigningIdentity(
   projectId: string,
   signingIdentityId: string,
-): Promise<DistributionSigningIdentity> {
+): Promise<Models.DistributionSigningIdentity> {
   if (!projectId || !signingIdentityId) {
     throw new Error('Project ID and Signing identity ID are required')
   }
@@ -199,7 +236,7 @@ export async function fetchDistributionSigningIdentity(
 export async function fetchDistributionSigningIdentityDownload(
   projectId: string,
   signingIdentityId: string,
-): Promise<DistributionSigningIdentityDownload> {
+): Promise<Models.DistributionSigningIdentityDownload> {
   if (!projectId || !signingIdentityId) {
     throw new Error('Project ID and Signing identity ID are required')
   }
@@ -609,11 +646,12 @@ export function useCreateDistributionVariable(
 ) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (params: {
-      key: string
-      value: string
-      secret?: boolean
-    }) => {
+    mutationFn: async (
+      params: Omit<
+        CreateDistributionVariableParams,
+        'appId' | 'variableId' | 'description'
+      >,
+    ) => {
       const ids = requireApp(projectId, appId)
       const key = params.key.trim()
       const validationError = validateVariables([{ key, value: params.value }])
@@ -641,12 +679,15 @@ export function useUpdateDistributionVariable(
 ) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (params: {
-      variableId: string
-      key: string
-      value: string
-      secret?: boolean
-    }) => {
+    mutationFn: async (
+      params: Omit<
+        UpdateDistributionVariableParams,
+        'appId' | 'description'
+      > & {
+        key: string
+        value: string
+      },
+    ) => {
       const ids = requireApp(projectId, appId)
       const key = params.key.trim()
       if (!key) {
@@ -863,7 +904,7 @@ async function fetchAllPages<T extends { $id: string }>(
 export async function fetchAllDistributionConnections(
   projectId: string,
   provider: DistributionProvider,
-): Promise<DistributionConnection[]> {
+): Promise<Models.DistributionConnection[]> {
   const { distribution } = sdk.forProject(requireProject(projectId))
   return await fetchAllPages(async (queries) => {
     const { total, connections } = await distribution.listConnections({
@@ -876,7 +917,7 @@ export async function fetchAllDistributionConnections(
 export async function fetchAllDistributionSigningIdentities(
   projectId: string,
   platform: DistributionPlatform,
-): Promise<DistributionSigningIdentity[]> {
+): Promise<Models.DistributionSigningIdentity[]> {
   const { distribution } = sdk.forProject(requireProject(projectId))
   return await fetchAllPages(async (queries) => {
     const { total, signingIdentities } =
@@ -951,13 +992,10 @@ const queryDefaults = {
   refetchOnReconnect: false,
 } as const
 
-export type DistributionLogPage = LogPage<DistributionLog>
-
-export const DISTRIBUTION_READY_ARTIFACT_STATUS: DistributionArtifactStatus =
-  'ready'
+export type DistributionLogPage = LogPage<Models.DistributionLog>
 
 export const DISTRIBUTION_OPEN_RELEASE_STATUSES: readonly DistributionReleaseStatus[] =
-  ['draft', 'active']
+  [DistributionReleaseStatus.Draft, DistributionReleaseStatus.Active]
 
 function requireResource(
   projectId: string | null | undefined,
@@ -989,7 +1027,7 @@ export async function fetchDistributionBuilds(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   targetId?: string | null,
-): Promise<DistributionBuildList> {
+): Promise<Models.DistributionBuildList> {
   if (!projectId || !appId) {
     return { builds: [], total: 0 }
   }
@@ -1003,7 +1041,7 @@ export async function fetchDistributionBuild(
   projectId: string,
   appId: string,
   buildId: string,
-): Promise<DistributionBuild> {
+): Promise<Models.DistributionBuild> {
   requireResource(projectId, appId, buildId, 'Build')
   return await sdk
     .forProject(projectId)
@@ -1014,7 +1052,7 @@ export async function fetchDistributionLatestBuild(
   projectId: string,
   appId: string,
   targetId: string,
-): Promise<DistributionBuild | null> {
+): Promise<Models.DistributionBuild | null> {
   if (!projectId || !appId || !targetId) {
     return null
   }
@@ -1030,7 +1068,7 @@ export async function fetchDistributionReleaseBuilds(
   projectId: string,
   appId: string,
   releaseId: string,
-): Promise<DistributionBuild[]> {
+): Promise<Models.DistributionBuild[]> {
   if (!projectId || !appId || !releaseId) {
     return []
   }
@@ -1077,7 +1115,7 @@ export async function fetchNewerDistributionBuildLogs(
   anchor: string | null,
   known: ReadonlySet<string>,
 ): Promise<DistributionLogPage> {
-  const logs: DistributionLog[] = []
+  const logs: Models.DistributionLog[] = []
   const unseen = new Set(anchor ? [] : known)
   let cursor: string | null = null
   for (;;) {
@@ -1185,7 +1223,7 @@ export async function fetchDistributionArtifacts(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   targetId?: string | null,
-): Promise<DistributionArtifactList> {
+): Promise<Models.DistributionArtifactList> {
   if (!projectId || !appId) {
     return { artifacts: [], total: 0 }
   }
@@ -1199,7 +1237,7 @@ export async function fetchReadyDistributionArtifacts(
   projectId: string,
   appId: string,
   targetId: string,
-): Promise<DistributionArtifact[]> {
+): Promise<Models.DistributionArtifact[]> {
   if (!projectId || !appId || !targetId) {
     return []
   }
@@ -1209,7 +1247,7 @@ export async function fetchReadyDistributionArtifacts(
       appId,
       queries: [
         Query.equal('targetId', [targetId]),
-        Query.equal('status', [DISTRIBUTION_READY_ARTIFACT_STATUS]),
+        Query.equal('status', [DistributionArtifactStatus.Ready]),
         ...queries,
       ],
     })
@@ -1221,7 +1259,7 @@ export async function fetchDistributionArtifact(
   projectId: string,
   appId: string,
   artifactId: string,
-): Promise<DistributionArtifact> {
+): Promise<Models.DistributionArtifact> {
   requireResource(projectId, appId, artifactId, 'Artifact')
   return await sdk
     .forProject(projectId)
@@ -1234,7 +1272,7 @@ export async function fetchDistributionReleases(
   page: number = 0,
   limit: number = DEFAULT_PAGE_SIZE,
   search: string = '',
-): Promise<DistributionReleaseList> {
+): Promise<Models.DistributionReleaseList> {
   if (!projectId || !appId) {
     return { releases: [], total: 0 }
   }
@@ -1247,7 +1285,7 @@ export async function fetchDistributionReleases(
 export async function fetchOpenDistributionReleases(
   projectId: string,
   appId: string,
-): Promise<DistributionRelease[]> {
+): Promise<Models.DistributionRelease[]> {
   if (!projectId || !appId) {
     return []
   }
@@ -1268,7 +1306,7 @@ export async function fetchDistributionRelease(
   projectId: string,
   appId: string,
   releaseId: string,
-): Promise<DistributionRelease> {
+): Promise<Models.DistributionRelease> {
   requireResource(projectId, appId, releaseId, 'Release')
   return await sdk
     .forProject(projectId)
@@ -1279,7 +1317,7 @@ export async function fetchDistributionSubmissions(
   projectId: string,
   appId: string,
   releaseId: string,
-): Promise<DistributionSubmission[]> {
+): Promise<Models.DistributionSubmission[]> {
   if (!projectId || !appId || !releaseId) {
     return []
   }
@@ -1297,7 +1335,7 @@ export async function fetchDistributionLatestSubmission(
   projectId: string,
   appId: string,
   targetId: string,
-): Promise<DistributionSubmission | null> {
+): Promise<Models.DistributionSubmission | null> {
   if (!projectId || !appId || !targetId) {
     return null
   }
@@ -1316,7 +1354,7 @@ export async function fetchDistributionCheck(
   appId: string,
   targetId: string,
   track?: string | null,
-): Promise<DistributionCheck> {
+): Promise<Models.DistributionCheck> {
   requireResource(projectId, appId, targetId, 'Target')
   return await sdk
     .forProject(projectId)
@@ -1783,7 +1821,7 @@ async function refreshSubmission(
   queryClient: QueryClient,
   projectId: string | null | undefined,
   appId: string,
-  submission: DistributionSubmission,
+  submission: Models.DistributionSubmission,
 ): Promise<void> {
   queryClient.setQueryData(
     ['distribution-submission', projectId, appId, submission.$id],
@@ -1998,7 +2036,7 @@ export function useCreateDistributionCheck(
 ) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (params: CreateDistributionCheckParams) =>
+    mutationFn: (params: Omit<CreateDistributionCheckParams, 'artifactId'>) =>
       sdk
         .forProject(requireProject(projectId))
         .distribution.createCheck(params),
@@ -2007,6 +2045,219 @@ export function useCreateDistributionCheck(
         ['distribution-check', projectId, appId, targetId, track ?? null],
         check,
       )
+    },
+  })
+}
+
+function listingsKey(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+): QueryKey {
+  return ['distribution-listings', projectId, appId]
+}
+
+function listingKey(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+  listingId: string | null | undefined,
+): QueryKey {
+  return ['distribution-listing', projectId, appId, listingId]
+}
+
+async function refreshListings(
+  queryClient: QueryClient,
+  projectId: string | null | undefined,
+  appId: string,
+): Promise<void> {
+  await Promise.all([
+    refresh(queryClient, listingsKey(projectId, appId)),
+    refresh(queryClient, ['distribution-check', projectId, appId]),
+  ])
+}
+
+function storeListing(
+  queryClient: QueryClient,
+  projectId: string | null | undefined,
+  listing: Models.DistributionListing,
+): void {
+  queryClient.setQueryData(
+    listingKey(projectId, listing.appId, listing.$id),
+    listing,
+  )
+}
+
+export async function fetchDistributionListings(
+  projectId: string,
+  appId: string,
+  page: number = 0,
+  limit: number = DEFAULT_PAGE_SIZE,
+): Promise<Models.DistributionListingList> {
+  if (!projectId || !appId) {
+    return { listings: [], total: 0 }
+  }
+  return await sdk.forProject(projectId).distribution.listListings({
+    appId,
+    queries: [
+      Query.orderAsc('platform'),
+      Query.orderAsc('locale'),
+      Query.limit(limit),
+      Query.offset(page * limit),
+    ],
+  })
+}
+
+export async function fetchDistributionListing(
+  projectId: string,
+  appId: string,
+  listingId: string,
+): Promise<Models.DistributionListing> {
+  if (!projectId || !appId || !listingId) {
+    throw new Error('Project ID, App ID and Listing ID are required')
+  }
+  return await sdk
+    .forProject(projectId)
+    .distribution.getListing({ appId, listingId })
+}
+
+export function distributionListingsQueryOptions(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+  page: number = 0,
+  limit: number = DEFAULT_PAGE_SIZE,
+) {
+  return queryOptions({
+    queryKey: [...listingsKey(projectId, appId), page, limit],
+    queryFn: () => fetchDistributionListings(projectId!, appId!, page, limit),
+    enabled: !!projectId && !!appId,
+    ...queryDefaults,
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function distributionListingQueryOptions(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+  listingId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: listingKey(projectId, appId, listingId),
+    queryFn: () => fetchDistributionListing(projectId!, appId!, listingId!),
+    enabled: !!projectId && !!appId && !!listingId,
+    ...queryDefaults,
+  })
+}
+
+export function useDistributionListings(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+  page: number = 0,
+  limit: number = DEFAULT_PAGE_SIZE,
+) {
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch } =
+    useQuery(distributionListingsQueryOptions(projectId, appId, page, limit))
+  return {
+    listings: data?.listings ?? [],
+    total: data?.total ?? 0,
+    isLoading,
+    isFetching,
+    isPlaceholderData,
+    error,
+    refetch,
+  }
+}
+
+export function useDistributionListing(
+  projectId: string | null | undefined,
+  appId: string | null | undefined,
+  listingId: string | null | undefined,
+) {
+  return useQuery(distributionListingQueryOptions(projectId, appId, listingId))
+}
+
+export function useCreateDistributionListing(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (params: Omit<CreateDistributionListingParams, 'listingId'>) =>
+      sdk.forProject(requireProject(projectId)).distribution.createListing({
+        ...params,
+        listingId: ID.unique(),
+      }),
+    onSuccess: async (listing, { appId }) => {
+      storeListing(queryClient, projectId, listing)
+      await refreshListings(queryClient, projectId, appId)
+    },
+  })
+}
+
+export function useUpdateDistributionListing(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (params: UpdateDistributionListingParams) =>
+      sdk
+        .forProject(requireProject(projectId))
+        .distribution.updateListing(params),
+    onSuccess: async (listing, { appId }) => {
+      storeListing(queryClient, projectId, listing)
+      await refreshListings(queryClient, projectId, appId)
+    },
+  })
+}
+
+export function useDeleteDistributionListing(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (params: ListingParams) =>
+      sdk
+        .forProject(requireProject(projectId))
+        .distribution.deleteListing(params),
+    onSuccess: async (_, { appId, listingId }) => {
+      forget(queryClient, listingKey(projectId, appId, listingId))
+      await refreshListings(queryClient, projectId, appId)
+    },
+  })
+}
+
+export function useCreateDistributionListingScreenshot(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (
+      params: Omit<CreateDistributionListingScreenshotParams, 'screenshotId'>,
+    ) =>
+      sdk
+        .forProject(requireProject(projectId))
+        .distribution.createListingScreenshot({
+          ...params,
+          screenshotId: ID.unique(),
+        }),
+    onSuccess: async (listing, { appId }) => {
+      storeListing(queryClient, projectId, listing)
+      await refreshListings(queryClient, projectId, appId)
+    },
+  })
+}
+
+export function useDeleteDistributionListingScreenshot(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (params: ScreenshotParams) =>
+      sdk
+        .forProject(requireProject(projectId))
+        .distribution.deleteListingScreenshot(params),
+    onSuccess: async (_, { appId, listingId }) => {
+      await Promise.all([
+        refresh(queryClient, listingKey(projectId, appId, listingId)),
+        refreshListings(queryClient, projectId, appId),
+      ])
     },
   })
 }

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import type { DistributionPlatform } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -17,7 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { DistributionPlatform } from '@/lib/appwrite/distribution'
 import {
   identifierHint,
   identifierLabel,

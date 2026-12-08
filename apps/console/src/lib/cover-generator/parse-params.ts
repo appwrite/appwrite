@@ -846,7 +846,7 @@ export function coverRenderDataToSearchParams(data: CoverRenderData): URLSearchP
         setOptional(key, (data as Record<string, string | undefined>)[key])
       }
       for (const key of getCoverChartValueKeys()) {
-        setOptional(key, (data as Record<string, number | undefined>)[key])
+        setOptional(key, (data as unknown as Record<string, number | undefined>)[key])
       }
       break
     case 'line-chart':
@@ -867,7 +867,7 @@ export function coverRenderDataToSearchParams(data: CoverRenderData): URLSearchP
         setOptional(key, (data as Record<string, string | undefined>)[key])
       }
       for (const key of getCoverChartValueKeys()) {
-        setOptional(key, (data as Record<string, number | undefined>)[key])
+        setOptional(key, (data as unknown as Record<string, number | undefined>)[key])
       }
       break
     case 'cli-code':
@@ -989,7 +989,7 @@ export function createDefaultCoverData(
           }
         : {}
 
-  const cliCodeParams =
+  const cliCodeParams: Record<string, string> =
     template === 'cli-code'
       ? {
           title: DEFAULT_CLI_CODE_TITLE,
@@ -1002,7 +1002,7 @@ export function createDefaultCoverData(
         }
         : {}
 
-  const codeSnippetParams =
+  const codeSnippetParams: Record<string, string> =
     template === 'code-snippet'
       ? {
           title: DEFAULT_CODE_SNIPPET_TITLE,
@@ -1013,7 +1013,7 @@ export function createDefaultCoverData(
         }
       : {}
 
-  const milestoneParams =
+  const milestoneParams: Record<string, string> =
     template === 'milestone-split' || template === 'milestone-centered'
       ? {
           stat: COVER_MILESTONE_DEFAULTS.stat,
@@ -1024,7 +1024,7 @@ export function createDefaultCoverData(
         }
       : {}
 
-  const versionParams =
+  const versionParams: Record<string, string> =
     template === 'version-number'
       ? {
           version: COVER_VERSION_DEFAULTS.version,

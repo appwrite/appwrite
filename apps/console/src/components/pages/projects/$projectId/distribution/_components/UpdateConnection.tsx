@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import {
+  DistributionConnectionStatus,
+  DistributionProvider,
+} from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -9,7 +14,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import type { DistributionConnection } from '@/lib/appwrite/distribution'
 import {
   useUpdateDistributionAppleConnection,
   useUpdateDistributionGoogleConnection,
@@ -25,10 +29,11 @@ import {
   applePrivateKeyError,
   parseServiceAccount,
 } from '@/lib/distribution/credentials'
+import type { ConnectionAccount } from '@/lib/distribution/credentials'
 
 interface UpdateConnectionProps {
   projectId: string
-  connection: DistributionConnection | null
+  connection: Models.DistributionConnection | null
   onOpenChange: (open: boolean) => void
 }
 
@@ -46,7 +51,8 @@ export function UpdateConnection({
   const [key, setKey] = useState<CredentialFileValue[]>([])
   const [submitted, setSubmitted] = useState(false)
 
-  const apple = connection?.provider === 'apple'
+  const account = connection?.account as ConnectionAccount | undefined
+  const apple = connection?.provider === DistributionProvider.Apple
   const update = apple ? updateApple : updateGoogle
   const { reset: resetApple } = updateApple
   const { reset: resetGoogle } = updateGoogle
@@ -142,7 +148,8 @@ export function UpdateConnection({
         </DialogHeader>
         <div className="border-t border-border" />
         <div className="px-6 py-4 space-y-4">
-          {connection?.status === 'invalid' && connection.error ? (
+          {connection?.status === DistributionConnectionStatus.Invalid &&
+          connection.error ? (
             <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-[12px] text-muted-foreground">
               <span className="font-medium text-foreground">
                 {t('Last check failed:')}
@@ -175,7 +182,7 @@ export function UpdateConnection({
                   dir="ltr"
                   value={issuerId}
                   onChange={(event) => setIssuerId(event.target.value)}
-                  placeholder={connection?.account.issuerId}
+                  placeholder={account?.issuerId}
                   className="font-mono text-[13px]"
                   aria-invalid={shown(errors.issuerId) ? true : undefined}
                   autoComplete="off"
@@ -192,7 +199,7 @@ export function UpdateConnection({
                   dir="ltr"
                   value={keyId}
                   onChange={(event) => setKeyId(event.target.value)}
-                  placeholder={connection?.account.keyId}
+                  placeholder={account?.keyId}
                   className="font-mono text-[13px]"
                   aria-invalid={shown(errors.keyId) ? true : undefined}
                   autoComplete="off"

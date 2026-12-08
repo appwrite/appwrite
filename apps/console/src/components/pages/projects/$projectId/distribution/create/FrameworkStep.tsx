@@ -1,4 +1,4 @@
-import type { DistributionFramework } from '@/lib/appwrite/distribution'
+import type { DistributionFramework } from '@appwrite.io/console'
 import { useT } from '@/lib/i18n/translate'
 import { AppFrameworkMark } from '../_components/AppFrameworkIcon'
 import { FRAMEWORKS, frameworkLabel } from '../_components/platform'

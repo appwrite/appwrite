@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
+import type { Models } from '@appwrite.io/console'
 import {
   appsFixtures,
   distributionPath,
@@ -13,7 +13,7 @@ import {
 
 const HOUR = 60 * 60 * 1000
 
-function manyApps(count: number): DistributionApp[] {
+function manyApps(count: number): Models.DistributionApp[] {
   const [template] = appsFixtures()
   return Array.from({ length: count }, (_, index) => {
     const number = String(index + 1).padStart(2, '0')
@@ -195,7 +195,7 @@ test.describe('Distribution apps', () => {
     const after = await list(second.$id)
     expect(after.status).toBe(200)
     expect(
-      after.body.apps.map((app: DistributionApp) => app.$id),
+      after.body.apps.map((app: Models.DistributionApp) => app.$id),
     ).not.toContain(second.$id)
   })
 
