@@ -19,7 +19,7 @@ mod state;
 
 pub mod pwned;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
@@ -615,6 +615,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// [`utopia_database::database::Hook::Queries`] here does the same for the API.
     fn project_hooks(&self, _config: &Config) -> Vec<utopia_database::database::Hook> {
         Vec::new()
+    }
+
+    /// The hooks added to the project databases of one tenant on shared tables, by tenant (the
+    /// project's sequence), after the project hooks, made once at boot. CE adds none. Cloud's
+    /// `Database::applyOverrides()` rewrites a read only when `getTenant()` is one of a few
+    /// tenants; a [`utopia_database::database::Hook::Queries`] here is on that tenant's
+    /// databases alone, so every other project's reads run no hook for it.
+    fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
+        HashMap::new()
     }
 }
 
