@@ -263,7 +263,7 @@ final class Release
             $this->fail(self::IMAGE . ":{$version} is already on Docker Hub; published versions are immutable, ship the next patch");
         }
 
-        // A patch on an older line, such as 2.7.6 after 3.0.0, must not take GitHub's Latest badge.
+        // A patch on an older line, such as 2.7.6 after 2.8.0, must not take GitHub's Latest badge.
         $newest = $this->previous('999999.0.0');
         $latest = version_compare($version, $newest, '>=');
         $this->confirm("Publish {$version} on {$sha} as " . ($latest ? 'the latest release' : "a release older than {$newest}") . '?', $version);
