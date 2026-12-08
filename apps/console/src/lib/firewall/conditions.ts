@@ -790,3 +790,50 @@ export function formatConditionSummary(
   const value = condition.values.join(', ')
   return value ? `${attr} ${op} ${value}` : `${attr} ${op}`
 }
+
+type ComparableCondition = {
+  method: unknown
+  attribute: unknown
+  values: unknown
+}
+
+/** Leaf conditions with `and` groups unwrapped, in a shape that compares as JSON. */
+function flattenAndGroups(item: unknown): ComparableCondition[] {
+  let condition = item
+  if (typeof condition === 'string') {
+    try {
+      condition = JSON.parse(condition) as unknown
+    } catch {
+      return [{ method: null, attribute: null, values: condition }]
+    }
+  }
+  if (!condition || typeof condition !== 'object') {
+    return [{ method: null, attribute: null, values: condition }]
+  }
+  const record = condition as Record<string, unknown>
+  if (record.method === 'and' && Array.isArray(record.values)) {
+    return record.values.flatMap(flattenAndGroups)
+  }
+  return [
+    {
+      method: record.method ?? null,
+      attribute: record.attribute ?? null,
+      values: record.values ?? [],
+    },
+  ]
+}
+
+/**
+ * True when the conditions builder can show these stored conditions and save
+ * them back unchanged. Top-level conditions and `and` groups must all match, so
+ * they flatten safely; an `or` group, a condition with several values, or an
+ * attribute or operator the builder lacks would be rewritten by a save.
+ */
+export function fitsConditionsBuilder(conditions: unknown): boolean {
+  if (!Array.isArray(conditions)) return false
+  const stored = conditions.flatMap(flattenAndGroups)
+  const saved = serializeFirewallConditions(
+    draftsFromParsedConditions(parseFirewallConditions(conditions)),
+  ).flatMap(flattenAndGroups)
+  return JSON.stringify(stored) === JSON.stringify(saved)
+}

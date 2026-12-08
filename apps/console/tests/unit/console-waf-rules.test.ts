@@ -21,7 +21,11 @@ import {
   type ConsoleWafRuleList,
   type UpdateConsoleWafRuleParams,
 } from '@/lib/react-query/hooks/manager'
-import { serializeFirewallConditions } from '@/lib/firewall/conditions'
+import {
+  fitsConditionsBuilder,
+  serializeFirewallConditions,
+} from '@/lib/firewall/conditions'
+import { ruleChanges } from '@/components/pages/waf-rules/RuleForm'
 import type { FirewallRule } from '@/lib/firewall/types'
 
 type Sent = { method: string; path: string; body: unknown }
@@ -83,6 +87,16 @@ function storedRule(overrides: Partial<FirewallRule> = {}): FirewallRule {
     ...overrides,
   }
 }
+
+const SINGLE_VALUE_CONDITIONS = [
+  {
+    method: 'and',
+    values: [
+      { method: 'equal', attribute: 'method', values: ['POST'] },
+      { method: 'equal', attribute: 'path', values: ['/v1/account'] },
+    ],
+  },
+]
 
 beforeAll(() => {
   interceptFetch()
@@ -167,6 +181,81 @@ describe('console WAF rule requests', () => {
         path: '/v1/manager/console-waf-rules/console-block-path',
       },
     ])
+  })
+})
+
+describe('console WAF rule edits', () => {
+  test('a rule with several values per condition does not fit the builder', () => {
+    expect(fitsConditionsBuilder(storedRule().conditions)).toBe(false)
+  })
+
+  test('an or group does not fit the builder', () => {
+    expect(
+      fitsConditionsBuilder([
+        { method: 'or', values: SINGLE_VALUE_CONDITIONS[0].values },
+      ]),
+    ).toBe(false)
+  })
+
+  test('single-value conditions in an and group fit the builder', () => {
+    expect(fitsConditionsBuilder(SINGLE_VALUE_CONDITIONS)).toBe(true)
+  })
+
+  test('renaming a rule the builder cannot hold leaves its conditions out', () => {
+    const rule = storedRule()
+
+    const changes = ruleChanges(rule, {
+      name: 'Block proxy ASNs',
+      description: '',
+      priority: rule.priority,
+      enabled: rule.enabled,
+      conditions: null,
+      config: undefined,
+    })
+
+    expect(changes).toEqual({ name: 'Block proxy ASNs' })
+  })
+
+  test('an untouched form changes nothing', () => {
+    const rule = storedRule({ conditions: SINGLE_VALUE_CONDITIONS })
+
+    const changes = ruleChanges(rule, {
+      name: rule.name,
+      description: rule.description,
+      priority: rule.priority,
+      enabled: rule.enabled,
+      conditions: [
+        { id: 'a', attribute: 'method', operator: 'equal', value: 'POST' },
+        { id: 'b', attribute: 'path', operator: 'equal', value: '/v1/account' },
+      ],
+      config: undefined,
+    })
+
+    expect(changes).toEqual({})
+  })
+
+  test('changing a condition and the config sends both', () => {
+    const rule = storedRule({ conditions: SINGLE_VALUE_CONDITIONS })
+
+    const changes = ruleChanges(rule, {
+      name: rule.name,
+      description: rule.description,
+      priority: rule.priority,
+      enabled: rule.enabled,
+      conditions: [
+        { id: 'a', attribute: 'method', operator: 'equal', value: 'POST' },
+        { id: 'b', attribute: 'path', operator: 'equal', value: '/v1/teams' },
+      ],
+      config: { limit: 10 },
+    })
+
+    expect(changes).toEqual({
+      conditions: [
+        '{"method":"equal","attribute":"method","values":["POST"]}',
+        '{"method":"equal","attribute":"path","values":["/v1/teams"]}',
+      ],
+      config: { limit: 10 },
+    })
   })
 })
 

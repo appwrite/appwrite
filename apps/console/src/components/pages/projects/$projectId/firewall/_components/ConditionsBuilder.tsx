@@ -104,6 +104,11 @@ interface ConditionsBuilderProps {
   actionReadOnly?: boolean
   /** Extra fields under the Then action (rate limit / redirect). */
   actionExtras?: ReactNode
+  /**
+   * Whether premium geo attributes can be picked. Leave unset to read it from
+   * the current project's Premium Geo DB addon.
+   */
+  premiumGeoEnabled?: boolean
   className?: string
 }
 
@@ -468,6 +473,7 @@ export function ConditionsBuilder({
   onActionChange,
   actionReadOnly = false,
   actionExtras,
+  premiumGeoEnabled: premiumGeoEnabledOverride,
   className,
 }: ConditionsBuilderProps) {
   const t = useT()
@@ -481,12 +487,15 @@ export function ConditionsBuilder({
   const params = useParams({ strict: false })
   const projectId = params.projectId as string | undefined
   const { addons } = useProjectAddons(
-    features.billing ? (projectId ?? null) : null,
+    features.billing && premiumGeoEnabledOverride === undefined
+      ? (projectId ?? null)
+      : null,
   )
   const premiumGeoEnabled =
-    !features.billing ||
-    findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
-      'active'
+    premiumGeoEnabledOverride ??
+    (!features.billing ||
+      findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
+        'active')
 
   const updateAt = (index: number, patch: Partial<FirewallConditionDraft>) => {
     // Functional update so rapid typing never applies against a stale conditions array.
