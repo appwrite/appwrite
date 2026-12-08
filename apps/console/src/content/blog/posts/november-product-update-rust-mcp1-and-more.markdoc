@@ -1,0 +1,466 @@
+---
+layout: post
+title: "November product update: Rust, MCP1 and more"
+description: "See what's new in Appwrite: our move to Rust, MCP1, project environments, Appwrite Push, streaming responses, and more."
+date: 2026-12-08
+timeToRead: 12
+author: aishwari
+category: products
+featured: false
+unlisted: false
+cover: /images/blog/november-product-update-rust-mcp1-and-more/cover.avif
+faqs:
+  - question: What did Appwrite release in November 2026?
+    answer: Appwrite announced its move from PHP to Rust, introduced MCP1, and
+      launched project environments and Appwrite Push. November also brought
+      streaming responses and monorepo support for Sites and Functions, an
+      interactive terminal UI in the Appwrite CLI, account switching, LDAP and
+      Vipps MobilePay login, encryption for files of every size, Bird email and
+      SMS, project transfer links, and managed PostgreSQL 19.
+  - question: Why is Appwrite moving from PHP to Rust?
+    answer: The move focuses on improving performance, reducing resource
+      consumption, and lowering the cost of running Appwrite. Early benchmarks
+      on the Users API showed 2.6x more requests per second, 5.7x less CPU
+      usage per request, and 33x less memory usage per request. Existing APIs,
+      SDKs, and data stay the same, and PHP Functions and the PHP SDK remain
+      fully supported.
+  - question: What is MCP1?
+    answer: MCP1 is a gateway by Appwrite that brings all your MCP servers
+      together behind a single URL. It connects to Claude Code, Cursor,
+      ChatGPT, Codex, and other compatible clients, with group-based
+      permissions, per-tool rules, and an audit log of tool calls. MCP1 is
+      free for individuals, with plans for teams and enterprises.
+  - question: Can I send push notifications without Firebase in Appwrite?
+    answer: Yes. Appwrite Push sends push notifications to your apps without a
+      Firebase project or device token management. It works with the Web,
+      Flutter, React Native, Android, and Apple SDKs, and is available on
+      Appwrite Cloud and self-hosted Appwrite 2.6.0 or later.
+  - question: What are project environments in Appwrite Cloud?
+    answer: Project environments give you separate backends for development,
+      staging, and QA within the same project. Each environment has its own
+      databases, storage, users, functions, sites, and settings. They are in
+      beta on the Pro and Enterprise plans, with three environments per
+      project.
+---
+November was packed with new releases and improvements across the Appwrite ecosystem.
+
+We announced our move from PHP to Rust, introduced MCP1, launched project environments, and expanded capabilities across Auth, Messaging, Storage, Sites, Functions, and the Appwrite CLI.
+
+We also ended the month by kicking off Appwrite Init 5.0, our biggest launch week yet, with new products, features, and live sessions with our community.
+
+Here's everything new in Appwrite this November.
+
+# Appwrite is moving from PHP to Rust
+
+![Appwrite is moving from PHP to Rust](/images/blog/november-product-update-rust-mcp1-and-more/appwrite-moving-to-rust.avif)
+
+After many years of building Appwrite with PHP, we're gradually moving our server to Rust.
+
+The move is focused on improving performance, reducing resource consumption, and lowering the infrastructure costs of running Appwrite.
+
+Early benchmarks on the Users API showed:
+
+- 2.6x more requests per second on the same machine
+- 5.7x less CPU usage per request
+- 33x less memory usage per request
+
+The migration is happening incrementally, with each Rust component tested against its PHP counterpart before reaching production.
+
+Your existing APIs, SDKs, and data remain unchanged. PHP Functions and the PHP SDK will continue to be fully supported.
+
+[Read more about Appwrite's move to Rust](/blog/post/appwrite-is-moving-from-php-to-rust)
+
+# Introducing MCP1 by Appwrite
+
+![Introducing MCP1 by Appwrite](/images/blog/november-product-update-rust-mcp1-and-more/mcp1.avif)
+
+We introduced MCP1, a gateway that brings all your MCP servers together behind a single URL.
+
+Originally built to simplify how we use MCP internally at Appwrite, MCP1 makes it easier for individuals and teams to connect AI agents to the tools they work with every day.
+
+With MCP1, you can:
+
+- Connect MCP servers to Claude Code, Cursor, ChatGPT, Codex, and other compatible clients
+- Create personal gateways or share gateways with your team
+- Manage access with group-based permissions and per-tool rules
+- Secure server credentials without sharing API keys
+- Monitor usage and maintain an audit log of tool calls
+
+MCP1 is built on Appwrite and is free for individuals, with dedicated plans for teams and enterprises.
+
+[Explore MCP1](https://mcp1.com/)
+
+# Separate development and production with project environments
+
+![Separate development and production with project environments](/images/blog/november-product-update-rust-mcp1-and-more/project-environments.avif)
+
+Appwrite Cloud projects now support environments, giving developers separate backends for development, staging, and QA within the same project.
+
+Each environment has its own databases, storage, users, functions, sites, and settings while sharing the project's ID, region, and billing.
+
+You can create an environment from scratch or clone your existing project, choosing whether to include data such as database rows, files, and users.
+
+This makes it easier to develop and test changes against a real backend without affecting production.
+
+Project environments are available in beta on the Pro and Enterprise plans of Appwrite Cloud, with three environments per project.
+
+[Read more about project environments](/blog/post/announcing-project-environments)
+
+# Introducing Appwrite Push
+
+![Introducing Appwrite Push](/images/blog/november-product-update-rust-mcp1-and-more/appwrite-push.avif)
+
+Appwrite Push lets you send push notifications directly to your applications without setting up a Firebase project or managing device tokens.
+
+You can create an Appwrite Push provider in the Console without entering credentials and subscribe to notifications using the Web, Flutter, React Native, Android, or Apple SDK.
+
+Messages sent to a user reach the devices they're signed in on, and offline devices receive missed messages when they reconnect.
+
+On iOS, Appwrite Push uses APNs to wake suspended applications, which requires an APNs provider and a Notification Service Extension.
+
+Appwrite Push is available on Appwrite Cloud and self-hosted Appwrite 2.6.0 or later.
+
+[Learn more about Appwrite Push](/blog/post/announcing-appwrite-push)
+
+# One-click APNs setup with the Appwrite CLI
+
+![One-click APNs setup with the Appwrite CLI](/images/blog/november-product-update-rust-mcp1-and-more/apns-one-click-setup.avif)
+
+Setting up push notifications for iOS applications is now easier with the Appwrite CLI.
+
+The `appwrite init apns` command helps configure Apple Push Notification service (APNs) without manually switching between the Apple Developer portal, Appwrite Console, and Xcode.
+
+The command can:
+
+- Configure production and sandbox APNs providers
+- Update your Xcode project settings
+- Verify your App ID and push notification configuration with Apple
+- Create an APNs key when needed
+
+This reduces the manual configuration involved in getting iOS push notifications up and running.
+
+[Explore one-click APNs setup](/blog/post/announcing-apns-one-click-setup)
+
+# Streaming responses for Sites and Functions
+
+![Streaming responses for Sites and Functions](/images/blog/november-product-update-rust-mcp1-and-more/streaming-responses.avif)
+
+Appwrite Sites and Functions now support streaming responses, allowing content to reach users as it is generated.
+
+For AI-powered applications, this means chat interfaces, summaries, and agents can display model output progressively rather than waiting for the entire response.
+
+Functions can stream responses using `res.sendStream()`, including streams from the Vercel AI SDK and other model SDKs.
+
+Streaming also works with server-rendered websites, allowing frameworks that stream HTML to display the initial page layout while slower sections continue loading.
+
+Streaming responses are available on Appwrite Cloud.
+
+[Read more about streaming responses](/blog/post/announcing-streaming-responses)
+
+# Monorepo support in Appwrite Sites
+
+![Monorepo support in Appwrite Sites](/images/blog/november-product-update-rust-mcp1-and-more/monorepo-support-sites.avif)
+
+Appwrite Sites can now deploy server-rendered applications directly from npm, pnpm, and Bun workspaces.
+
+Applications within a monorepo no longer need separate repositories to be deployed on Appwrite.
+
+Each deployment includes the application and the shared packages it imports, leaving unrelated applications in the repository out of the deployment.
+
+Multiple applications from the same repository can also have their own Appwrite Sites, with path filters controlling when each application rebuilds.
+
+Monorepo support is available on Appwrite Cloud.
+
+[Learn more about monorepo support](/blog/post/announcing-monorepo-support-for-sites)
+
+# More control over Git automation
+
+![More control over Git automation](/images/blog/november-product-update-rust-mcp1-and-more/git-automation.avif)
+
+Appwrite Sites and Functions now give developers more control over what happens when code is pushed to a connected Git repository.
+
+You can independently configure whether Appwrite:
+
+- Automatically creates deployments on push
+- Posts build summaries on pull requests
+- Reports build statuses on commits
+
+These settings can be managed through the Appwrite Console or API.
+
+All three options are enabled by default, so existing deployment workflows remain unchanged unless you update them.
+
+[Read more about Git automation](/blog/post/announcing-git-automation)
+
+# Native request and response support in Appwrite Functions
+
+![Native request and response support in Appwrite Functions](/images/blog/november-product-update-rust-mcp1-and-more/native-request-response.avif)
+
+Appwrite Functions now provide access to the underlying web server's native request object, along with support for returning native responses in supported runtimes.
+
+Developers can access the original request through `context.req.raw`, making it easier to work with libraries and frameworks that expect standard request objects.
+
+Native responses are supported in:
+
+- Node.js 18 and later
+- Bun
+- Deno
+- Python
+- Dart
+
+This allows developers to integrate existing libraries and reuse more of their application code inside Appwrite Functions.
+
+Native request and response support is available on Appwrite Cloud.
+
+[Explore native request and response support](/blog/post/announcing-native-request-response)
+
+# An interactive terminal UI for the Appwrite CLI
+
+![An interactive terminal UI for the Appwrite CLI](/images/blog/november-product-update-rust-mcp1-and-more/cli-terminal.avif)
+
+The Appwrite CLI now includes an interactive terminal interface for browsing and managing your projects.
+
+With the new `appwrite terminal` command, you can:
+
+- Browse databases, storage, functions, users, and other project resources
+- Query, filter, create, and edit database rows
+- Run functions and inspect execution logs
+- Monitor project usage, requests, and bandwidth
+- Watch new rows and executions in real time
+
+This brings commonly used project management workflows into your terminal without needing to switch to the Appwrite Console.
+
+The terminal command is available in Appwrite CLI 28.13.3 or later for both Cloud and self-hosted instances.
+
+[Read more about the new CLI terminal](/blog/post/announcing-cli-terminal)
+
+# Account switching in Appwrite Auth
+
+![Account switching in Appwrite Auth](/images/blog/november-product-update-rust-mcp1-and-more/account-switching.avif)
+
+Appwrite Auth now allows users to stay signed in to multiple accounts within the same browser or application installation.
+
+Users can switch between accounts without going through the sign-in process again. Signing out of one account does not affect their other signed-in accounts.
+
+This is particularly useful for applications where users manage multiple profiles or personal and professional accounts.
+
+Account switching works with every sign-in method and is enabled by default. Developers can disable it from their project's Auth settings.
+
+[Read more about account switching](/blog/post/announcing-account-switching)
+
+# Project-wide password resets and force sign out
+
+![Project-wide password resets and force sign out](/images/blog/november-product-update-rust-mcp1-and-more/force-password-reset-and-sign-out.avif)
+
+Appwrite Auth introduced two new security actions to help developers respond to compromised passwords and sessions.
+
+- **Force password reset:** Require every user with an existing password to choose a new one.
+- **Force sign out:** Invalidate existing user sessions across the project.
+
+Both actions can be triggered from the Appwrite Console or through the API.
+
+Developers can use them independently or together, depending on the nature of a security incident. Neither action invalidates existing API keys.
+
+[Learn more about force password reset](/blog/post/announcing-force-password-reset)
+
+[Learn more about force sign out](/blog/post/announcing-force-sign-out)
+
+# Origin-bound OTP-Token headers
+
+![Origin-bound OTP-Token headers](/images/blog/november-product-update-rust-mcp1-and-more/otp-token-headers.avif)
+
+Appwrite Auth now includes an origin-bound OTP-Token header in emails containing one-time authentication codes.
+
+Compatible mail clients, browsers, and password managers can use this header to autofill codes only on the application origin that requested them.
+
+This covers:
+
+- Email OTP sign-in
+- Email verification codes
+- Password recovery codes
+- MFA email challenges
+
+Appwrite adds the header automatically, whether you use its default SMTP server or your own.
+
+Available on Appwrite Cloud and self-hosted Appwrite 2.7 or later.
+
+[Read more about OTP-Token headers](/blog/post/announcing-otp-token-email-header)
+
+# LDAP and Vipps MobilePay login in Appwrite Auth
+
+![LDAP and Vipps MobilePay login in Appwrite Auth](/images/blog/november-product-update-rust-mcp1-and-more/ldap-and-vipps-mobilepay-login.avif)
+
+We expanded Appwrite Auth with two additional authentication options.
+
+**LDAP login** allows users to authenticate with their existing Active Directory or OpenLDAP credentials. Developers can configure group restrictions and attribute mapping to control access and map directory information to Appwrite users.
+
+**Vipps MobilePay** is now supported as an OAuth2 provider, offering another sign-in option for users in Norway, Denmark, Finland, and Sweden.
+
+These additions give developers more flexibility when building applications for organizations and regional audiences.
+
+[Explore LDAP login](/blog/post/announcing-ldap-login)
+
+[Explore Vipps MobilePay login](/blog/post/announcing-vipps-mobilepay-login)
+
+# Encryption for files of every size
+
+![Encryption for files of every size](/images/blog/november-product-update-rust-mcp1-and-more/storage-encryption.avif)
+
+Appwrite Storage no longer has a 20 MB limit on file encryption.
+
+Encrypted buckets now encrypt files of every size, including large videos, backups, and archives.
+
+The update also brings performance improvements, with encrypted uploads taking approximately as long as unencrypted uploads and partial reads of encrypted files becoming around four times faster.
+
+This improvement is available on Appwrite Cloud and requires no changes to your code or bucket settings.
+
+Files larger than 20 MB uploaded before this update remain unencrypted until they are uploaded again.
+
+[Read more about Storage encryption](/blog/post/announcing-encryption-for-every-file-size)
+
+# Automatic image formats based on browser support
+
+![Automatic image formats based on browser support](/images/blog/november-product-update-rust-mcp1-and-more/automatic-image-formats.avif)
+
+Appwrite Storage previews and Avatars screenshots can now automatically select an output format based on the requesting browser's capabilities.
+
+By setting the output format to `auto`, Appwrite serves:
+
+- AVIF when supported
+- WebP when AVIF is not supported
+- The original format for previews or PNG for screenshots as a fallback
+
+This allows developers to serve optimized images from a single URL without maintaining separate URLs for different browser formats.
+
+Automatic image formats are available on Appwrite Cloud.
+
+[Read more about automatic image formats](/blog/post/announcing-automatic-image-format)
+
+# Dodo Payments templates for Appwrite
+
+![Dodo Payments templates for Appwrite](/images/blog/november-product-update-rust-mcp1-and-more/dodo-payments-templates.avif)
+
+We introduced two Appwrite Function templates built with Dodo Payments, making it easier to accept payments and manage subscriptions.
+
+The templates support:
+
+- **One-time payments:** Sell digital products and automatically store successful orders in Appwrite tables with buyer-specific permissions.
+- **Recurring subscriptions:** Manage subscription-based access automatically through Appwrite user labels.
+
+Both templates include a working checkout flow, verified webhook handling, and a demo page to help developers get started.
+
+The templates are available on Appwrite Cloud and self-hosted Appwrite 2.6.0 or later.
+
+[Explore the Dodo Payments templates](/blog/post/announcing-dodo-payments-templates)
+
+# Bird email and SMS in Appwrite Messaging
+
+![Bird email and SMS in Appwrite Messaging](/images/blog/november-product-update-rust-mcp1-and-more/bird-messaging.avif)
+
+Appwrite Messaging now supports Bird as a provider for both email and SMS.
+
+Developers can connect their Bird workspace directly from the Appwrite Console using one-click setup.
+
+Appwrite can automatically create dedicated API keys and configure Bird for email, SMS, and project-level custom SMTP.
+
+This makes it easier to send transactional emails, one-time codes, reminders, and other notifications through Bird within your Appwrite project.
+
+[Learn more about the Bird integration](/blog/post/announcing-bird-messaging-providers)
+
+# More context for changes in Appwrite Activity
+
+![More context for changes in Appwrite Activity](/images/blog/november-product-update-rust-mcp1-and-more/activity-reasons.avif)
+
+Appwrite Activity now records why a change was made alongside information about who made it and which resource was affected.
+
+Reasons can be provided through:
+
+- The Appwrite MCP server, which records reasons for changes made by AI agents
+- The Appwrite CLI, using a command flag or environment variable
+- API requests, including those made through Server SDKs
+
+Reasons appear in a dedicated column in the Activity tab, with the full text available in the event details.
+
+This gives teams more context when reviewing changes made by developers, automated workflows, and AI agents.
+
+[Read more about reasons in Appwrite Activity](/blog/post/announcing-activity-reasons)
+
+# Transfer projects with a single link
+
+![Transfer projects with a single link](/images/blog/november-product-update-rust-mcp1-and-more/project-transfer-links.avif)
+
+Appwrite Cloud projects can now be transferred to another organization using a single-use transfer link, even when the sender isn't a member of the receiving organization.
+
+Project owners can create transfer links from their project's settings, restrict them to a specific organization, and configure an expiration period of 24 hours, 7 days, or 30 days.
+
+The project retains its region, ID, endpoint, data, and API keys after the transfer.
+
+This simplifies project handovers for agencies, freelancers, and teams building applications for other organizations.
+
+[Learn more about project transfer links](/blog/post/announcing-project-transfer-links)
+
+# Update custom domains without reconnecting them
+
+![Update custom domains without reconnecting them](/images/blog/november-product-update-rust-mcp1-and-more/domain-updates.avif)
+
+Custom domains on Appwrite Sites and Functions can now be updated without removing and adding them again.
+
+Developers can:
+
+- Switch a domain between the active deployment and a specific branch
+- Move a domain to another branch
+- Update a redirect's destination URL or status code
+
+Existing DNS records and certificates remain unchanged, allowing the domain to stay available while its configuration is updated.
+
+These changes can be made from the Appwrite Console or through Server SDKs.
+
+[Read more about domain updates](/blog/post/announcing-domain-updates)
+
+# Managed PostgreSQL 19 on Appwrite Cloud
+
+![Managed PostgreSQL 19 on Appwrite Cloud](/images/blog/november-product-update-rust-mcp1-and-more/postgresql-19.avif)
+
+Appwrite Cloud now supports PostgreSQL 19 for managed PostgreSQL databases.
+
+New managed PostgreSQL databases run version 19 by default, while existing databases on PostgreSQL 17 or 18 can be upgraded directly from the Console or API.
+
+The online upgrade process allows databases to continue serving reads and writes while data is replicated to the new instance, with a brief interruption during the final cutover.
+
+PostgreSQL 17 and 18 remain supported, and existing databases will retain their current version until an upgrade is initiated.
+
+[Read more about PostgreSQL 19](/blog/post/announcing-postgresql-19)
+
+# Introducing Learn Auth and Learn Postgres
+
+We launched two new YouTube channels to help developers strengthen their fundamentals and learn something new, one concept at a time.
+
+- **Learn Auth:** Explore authentication concepts such as secure sign-ins, sessions, and the fundamentals of building authentication for your applications.
+- **Learn Postgres:** Strengthen your PostgreSQL fundamentals, sharpen your SQL skills, and get comfortable with database concepts.
+
+Both channels feature short, visual lessons of around two minutes, with simple explanations, relatable examples, and quick quizzes.
+
+[Subscribe to Learn Auth](https://www.youtube.com/@LearnAuth)
+
+[Subscribe to Learn Postgres](https://www.youtube.com/@LearnPostgres)
+
+# Appwrite Init 5.0
+
+![Appwrite Init 5.0](/images/blog/november-product-update-rust-mcp1-and-more/appwrite-init-5.avif)
+
+We ended November with the kickoff of Appwrite Init 5.0, our biggest launch week yet!
+
+Over five days, we introduced new Appwrite products, hosted live product walkthroughs and Q&A sessions, and celebrated with our community through exclusive giveaways. We also had one more surprise announcement to wrap up Init.
+
+Thank you to everyone who tuned in and shared their excitement throughout the week.
+
+If you missed any of the announcements, you can catch up on everything we shipped in our full Init 5.0 recap.
+
+[Explore the Appwrite Init 5.0 recap](/blog/post/appwrite-init-5-recap)
+
+# What's next
+
+November brought new products, developer tools, and improvements across Appwrite, giving developers more ways to build, deploy, and manage their applications.
+
+We'll continue improving the platform and introducing new capabilities as we head into the new year.
+
+For the latest releases, explore the [Appwrite Changelog](/changelog), or head to the [Appwrite Console](https://cloud.appwrite.io/) to try out what's new.

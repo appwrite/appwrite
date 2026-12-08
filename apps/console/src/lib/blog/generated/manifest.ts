@@ -17,6 +17,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "november-product-update-rust-mcp1-and-more",
+    "href": "/blog/post/november-product-update-rust-mcp1-and-more",
+    "title": "November product update: Rust, MCP1 and more",
+    "description": "See what's new in Appwrite: our move to Rust, MCP1, project environments, Appwrite Push, streaming responses, and more.",
+    "date": "2026-12-08",
+    "lastUpdated": "2026-12-08",
+    "timeToRead": 12,
+    "author": "aishwari",
+    "category": "products",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/november-product-update-rust-mcp1-and-more/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "migrate-from-plausible-to-appwrite-analytics",
     "href": "/blog/post/migrate-from-plausible-to-appwrite-analytics",
     "title": "How to migrate from Plausible to Appwrite Analytics",
