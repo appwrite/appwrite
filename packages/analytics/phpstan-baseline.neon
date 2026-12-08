@@ -1,0 +1,535 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Binary operation "\." between non\-falsy\-string and mixed results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:call\(\) has parameter \$headers with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:call\(\) has parameter \$params with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:call\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:call\(\) should return array\|string but returns mixed\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:flatten\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\:\:flatten\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Parameter \#1 \$json of function json_decode expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Parameter \#1 \$message of class Exception constructor expects string, string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Parameter \#2 \$value of method Utopia\\Fetch\\Client\:\:addHeader\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Parameter \$body of method Utopia\\Fetch\\Client\:\:fetch\(\) expects array\<mixed\>\|string\|null, array\|string\|false given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Adapter\:\:\$headers type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter.php
+
+		-
+			message: '#^Binary operation "\." between mixed and ''x'' results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Binary operation "\." between non\-falsy\-string and mixed results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Cannot access offset ''host'' on array\{scheme\?\: string, host\?\: string, port\?\: int\<0, 65535\>, user\?\: string, pass\?\: string, path\?\: string, query\?\: string, fragment\?\: string\}\|false\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Cannot access offset ''path'' on array\{scheme\?\: string, host\?\: string, port\?\: int\<0, 65535\>, user\?\: string, pass\?\: string, path\?\: string, query\?\: string, fragment\?\: string\}\|false\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Cannot access offset ''valid'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Cannot access offset 0 on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\GoogleAnalytics\:\:send\(\) should return bool but returns mixed\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Offset ''hitParsingResult'' might not exist on array\|string\.$#'
+			identifier: offsetAccess.notFound
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<array\|string\> given\.$#'
+			identifier: argument.type
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Adapter\:\:\$userAgent \(string\) on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.property
+			count: 2
+			path: src/Adapter/GoogleAnalytics.php
+
+		-
+			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
+			identifier: foreach.nonIterable
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Cannot access offset ''from'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Cannot access offset ''id'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 3
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Cannot access offset 0 on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\HubSpot\:\:accountExists\(\) should return bool\|int but returns mixed\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\HubSpot\:\:contactExists\(\) should return bool\|int but returns mixed\.$#'
+			identifier: return.type
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\HubSpot\:\:updateAccount\(\) has parameter \$fields with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Offset ''id'' might not exist on non\-empty\-array\|non\-falsy\-string\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Offset ''results'' might not exist on array\|string\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Offset ''total'' might not exist on non\-empty\-array\|non\-falsy\-string\.$#'
+			identifier: offsetAccess.notFound
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Parameter \#1 \$value of function count expects array\|Countable, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Adapter/HubSpot.php
+
+		-
+			message: '#^Binary operation "\." between ''Failed to send…'' and mixed results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Call to function is_null\(\) with array will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Call to function is_null\(\) with mixed will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\Mixpanel\:\:appendProperties\(\) has parameter \$properties with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\Mixpanel\:\:createProfile\(\) has parameter \$properties with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^PHPDoc tag @param references unknown parameter\: \$ip$#'
+			identifier: parameter.notFound
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between array and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Adapter/Mixpanel.php
+
+		-
+			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
+			identifier: foreach.nonIterable
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Binary operation "\." between ''/members/'' and mixed results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 2
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Binary operation "\." between non\-falsy\-string and mixed results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Call to function is_null\(\) with array will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Call to function is_null\(\) with array\<mixed\>\|string will always evaluate to false\.$#'
+			identifier: function.impossibleType
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Cannot access offset ''attributes'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Cannot access offset ''custom_title'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Cannot access offset ''id'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 3
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^PHPDoc tag @param references unknown parameter\: \$ip$#'
+			identifier: parameter.notFound
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Adapter\\Orbit\:\:\$dataOrigin is never read, only written\.$#'
+			identifier: property.onlyWritten
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between array and '''' will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Unreachable statement \- code above always terminates\.$#'
+			identifier: deadCode.unreachable
+			count: 1
+			path: src/Adapter/Orbit.php
+
+		-
+			message: '#^Cannot access offset ''value'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/Plausible.php
+
+		-
+			message: '#^Cannot access offset ''visitors'' on mixed\.$#'
+			identifier: offsetAccess.nonOffsetAccessible
+			count: 1
+			path: src/Adapter/Plausible.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Adapter\\Plausible\:\:\$headers type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/Plausible.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Adapter\\ReoDev\:\:setAllowedEventTypes\(\) has parameter \$types with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/ReoDev.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Adapter\\ReoDev\:\:\$allowedEventTypes type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Adapter/ReoDev.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Event\:\:getProps\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Event.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Event\:\:setProps\(\) has parameter \$props with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Event.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Event\:\:\$props \(array\<array\>\) does not accept array\<array\|string\>\.$#'
+			identifier: assign.propertyType
+			count: 1
+			path: src/Event.php
+
+		-
+			message: '#^Property Utopia\\Analytics\\Event\:\:\$props type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: src/Event.php
+
+		-
+			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, string\> given\.$#'
+			identifier: argument.type
+			count: 2
+			path: tests/Adapter/ReoDevTest.php
+
+		-
+			message: '#^Call to method PHPUnit\\Framework\\Assert\:\:assertTrue\(\) with true will always evaluate to true\.$#'
+			identifier: method.alreadyNarrowedType
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_create_account\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_create_account\(\) has parameter \$data with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_delete_account\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_delete_contact\(\) has no return type specified\.$#'
+			identifier: missingType.return
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_delete_contact\(\) has parameter \$data with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_get_account\(\) has parameter \$data with no type specified\.$#'
+			identifier: missingType.parameter
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_get_account\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_get_contact\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_sync_asociation\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_sync_asociation\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_update_account\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_update_account\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_update_contact\(\) has parameter \$data with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Method Utopia\\Analytics\\Tests\\E2E\\AnalyticsTest\:\:test_hub_spot_update_contact\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$accountId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:deleteAccount\(\) expects string, int\<min, \-1\>\|int\<1, max\>\|true given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$accountId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:deleteAccount\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$accountId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:syncAssociation\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 2
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$accountId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:updateAccount\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$contactId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:updateContact\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, array\|int\<1, max\>\|string\|null\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, list\<string\>\|string\|false\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$props of method Utopia\\Analytics\\Event\:\:setProps\(\) expects array\<array\>, array\<string, string\> given\.$#'
+			identifier: argument.type
+			count: 2
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#1 \$string of function md5 expects string, int\<1, max\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#2 \$contactId of method Utopia\\Analytics\\Adapter\\HubSpot\:\:syncAssociation\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 2
+			path: tests/E2E/AnalyticsTest.php
+
+		-
+			message: '#^Parameter \#2 \.\.\.\$arrays of function array_merge expects array, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/E2E/AnalyticsTest.php

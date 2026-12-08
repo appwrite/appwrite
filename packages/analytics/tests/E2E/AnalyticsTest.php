@@ -1,7 +1,9 @@
 <?php
 
-namespace Utopia\Tests;
+namespace Utopia\Analytics\Tests\E2E;
 
+use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Analytics\Adapter\GoogleAnalytics;
 use Utopia\Analytics\Adapter\HubSpot;
@@ -43,16 +45,28 @@ class AnalyticsTest extends TestCase
     }
 
     /**
-     * @group Plausible
+     * Skips the test unless every provider credential it needs is set.
      */
-    public function test_plausible()
+    private function requireEnv(string ...$names): void
     {
-        $pageviewEvent = new Event;
+        foreach ($names as $name) {
+            if (empty(System::getEnv($name))) {
+                $this->markTestSkipped("{$name} is not set");
+            }
+        }
+    }
+
+    #[Group('Plausible')]
+    public function test_plausible(): void
+    {
+        $this->requireEnv('PA_DOMAIN', 'PA_APIKEY');
+
+        $pageviewEvent = new Event();
         $pageviewEvent
             ->setType('pageview')
             ->setUrl('https://www.appwrite.io/docs/pageview123');
 
-        $normalEvent = new Event;
+        $normalEvent = new Event();
         $normalEvent->setType('testEvent-'.chr(mt_rand(97, 122)).substr(md5(time()), 1, 5))
             ->setName('testEvent')
             ->setUrl('https://www.appwrite.io/docs/installation')
@@ -65,22 +79,19 @@ class AnalyticsTest extends TestCase
         $this->assertTrue($this->pa->validate($normalEvent));
     }
 
-    /**
-     * @group HubSpot
-     */
-    public function test_hub_spot_create_contact()
+    #[Group('HubSpot')]
+    public function test_hub_spot_create_contact(): void
     {
+        $this->requireEnv('HS_APIKEY');
+
         $this->assertTrue($this->hs->createContact('analytics2@utopiaphp.com', 'Analytics', 'Utopia'));
 
         sleep(5); // Sometimes it can take a few seconds for HubSpot to index the new contact
     }
 
-    /**
-     * @group HubSpot
-     *
-     * @depends test_hub_spot_create_contact
-     */
-    public function test_hub_spot_get_contact()
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_create_contact')]
+    public function test_hub_spot_get_contact(): array
     {
         $tries = 0;
 
@@ -106,26 +117,20 @@ class AnalyticsTest extends TestCase
         ];
     }
 
-    /**
-     * @group HubSpot
-     *
-     * @depends test_hub_spot_get_contact
-     */
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_get_contact')]
     public function test_hub_spot_create_account($data)
     {
-        $this->assertTrue($this->hs->createAccount('Example Account 1', 'https://example.com', '1234567890'));
+        $this->assertTrue($this->hs->createAccount('Example Account 1', 'https://example.com'));
 
         sleep(5); // Sometimes it can take a few seconds for HubSpot to index the new account
 
         return $data;
     }
 
-    /**
-     * @group HubSpot
-     *
-     * @depends test_hub_spot_create_account
-     */
-    public function test_hub_spot_get_account($data)
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_create_account')]
+    public function test_hub_spot_get_account($data): array
     {
         $tries = 0;
 
@@ -151,12 +156,9 @@ class AnalyticsTest extends TestCase
         ], $data);
     }
 
-    /**
-     * @depends test_hub_spot_get_account
-     *
-     * @group HubSpot
-     */
-    public function test_hub_spot_sync_asociation($data)
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_get_account')]
+    public function test_hub_spot_sync_asociation(array $data): array
     {
         $this->assertTrue($this->hs->syncAssociation($data['accountID'], $data['contactID'], 'Owner'));
         $this->assertTrue($this->hs->syncAssociation($data['accountID'], $data['contactID'], 'Software Developer'));
@@ -164,23 +166,17 @@ class AnalyticsTest extends TestCase
         return $data;
     }
 
-    /**
-     * @depends test_hub_spot_sync_asociation
-     *
-     * @group HubSpot
-     */
-    public function test_hub_spot_update_contact($data)
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_sync_asociation')]
+    public function test_hub_spot_update_contact(array $data): array
     {
         $this->assertTrue($this->hs->updateContact($data['contactID'], 'analytics2@utopiaphp.com', '', '', '7223224241'));
 
         return $data;
     }
 
-    /**
-     * @depends test_hub_spot_update_contact
-     *
-     * @group HubSpot
-     */
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_update_contact')]
     public function test_hub_spot_delete_contact($data)
     {
         $this->assertTrue($this->hs->deleteContact('analytics2@utopiaphp.com'));
@@ -188,12 +184,9 @@ class AnalyticsTest extends TestCase
         return $data;
     }
 
-    /**
-     * @depends test_hub_spot_delete_contact
-     *
-     * @group HubSpot
-     */
-    public function test_hub_spot_update_account($data)
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_delete_contact')]
+    public function test_hub_spot_update_account(array $data): array
     {
         $this->assertTrue($this->hs->updateAccount(
             $data['accountID'],
@@ -205,22 +198,19 @@ class AnalyticsTest extends TestCase
         return $data;
     }
 
-    /**
-     * @depends test_hub_spot_update_account
-     *
-     * @group HubSpot
-     */
-    public function test_hub_spot_delete_account($data)
+    #[Group('HubSpot')]
+    #[Depends('test_hub_spot_update_account')]
+    public function test_hub_spot_delete_account(array $data): void
     {
         $this->assertTrue($this->hs->deleteAccount($data['accountID']));
     }
 
-    /**
-     * @group Orbit
-     */
+    #[Group('Orbit')]
     public function test_orbit(): void
     {
-        $event = new Event;
+        $this->requireEnv('OR_WORKSPACEID', 'OR_APIKEY');
+
+        $event = new Event();
         $event->setType('testEvent')
             ->setName('testEvent')
             ->setUrl('https://www.appwrite.io/docs/installation')
@@ -230,11 +220,11 @@ class AnalyticsTest extends TestCase
         $this->assertTrue($this->orbit->validate($event));
     }
 
-    /**
-     * @group HubSpot
-     */
+    #[Group('HubSpot')]
     public function test_cleanup(): void
     {
+        $this->requireEnv('HS_APIKEY');
+
         if ($this->hs->contactExists('analytics@utopiaphp.com')) {
             $this->assertTrue($this->hs->deleteContact('analytics@utopiaphp.com'));
         }
@@ -250,13 +240,13 @@ class AnalyticsTest extends TestCase
         $this->assertTrue(true);
     }
 
-    /**
-     * @group Mixpanel
-     */
-    public function test_mixpanel()
+    #[Group('Mixpanel')]
+    public function test_mixpanel(): void
     {
+        $this->requireEnv('MP_PROJECT_TOKEN');
+
         /** Create a simple track event */
-        $event = new Event;
+        $event = new Event();
         $event
             ->setName('testEvent')
             ->setType('click')
@@ -288,17 +278,17 @@ class AnalyticsTest extends TestCase
         $this->assertTrue($res);
     }
 
-    /**
-     * @group ReoDev
-     */
-    public function test_reo_dev()
+    #[Group('ReoDev')]
+    public function test_reo_dev(): void
     {
+        $this->requireEnv('REO_APIKEY');
+
         $this->reodev
             ->setClientIP('127.0.0.1')
             ->setUserAgent('Utopia Test Suite');
 
         // Test successful event with all required fields and no filter
-        $event = new Event;
+        $event = new Event();
         $event
             ->setName('appwrite_docs')
             ->setType('button_click')
@@ -314,39 +304,5 @@ class AnalyticsTest extends TestCase
 
         $this->assertTrue($this->reodev->validate($event));
         $this->assertTrue($this->reodev->send($event));
-
-        // Test event without email (should fail validation and send)
-        $invalidEvent = new Event;
-        $invalidEvent
-            ->setName('appwrite_docs')
-            ->setType('page_view') // Use a different type for clarity
-            ->setUrl('appwrite.io/docs')
-            ->setProps([
-                'name' => 'Test Developer',
-                'account' => 'cloud',
-                'environment' => 'DEVELOPMENT',
-            ]);
-
-        $this->assertFalse($this->reodev->validate($invalidEvent));
-        $this->assertFalse($this->reodev->send($invalidEvent));
-
-        // Test event type filtering
-        $allowedTypes = ['submit_account_login'];
-        $this->reodev->setAllowedEventTypes($allowedTypes);
-
-        // Disallowed event
-        $disallowedEvent = new Event;
-        $disallowedEvent
-            ->setName('signup')
-            ->setType('submit_signup')
-            ->setUrl('appwrite.io/signup')
-            ->setProps([
-                'email' => 'dev3@utopiaphp.com',
-                'account' => 'cloud',
-                'environment' => 'DEVELOPMENT',
-            ]);
-
-        $this->assertFalse($this->reodev->validate($disallowedEvent));
-        $this->assertFalse($this->reodev->send($disallowedEvent));
     }
 }

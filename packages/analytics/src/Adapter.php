@@ -129,7 +129,7 @@ abstract class Adapter
                 break;
         }
 
-        $client = (new Client)
+        $client = (new Client())
             ->setUserAgent(php_uname('s').'-'.php_uname('r').':php-'.phpversion())
             ->setAllowRedirects(true);
 

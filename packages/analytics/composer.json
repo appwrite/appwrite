@@ -11,9 +11,17 @@
     ],
     "license": "MIT",
     "minimum-stability": "stable",
+    "scripts": {
+        "test": "phpunit --testsuite unit"
+    },
     "autoload": {
         "psr-4": {
-            "Utopia\\Analytics\\": "src/Analytics"
+            "Utopia\\Analytics\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Utopia\\Analytics\\Tests\\": "tests/"
         }
     },
     "require": {
