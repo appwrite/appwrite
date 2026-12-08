@@ -4,8 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "bun run scripts/build.ts",
-    "build:node": "bun run generate:routes && bun run generate:github-stars && bun run generate:specs && bun run generate:cover-manifest && bun run generate:blog-manifest && rm -rf dist && FOR_SITES=true vite build && bun run prune:removed-blog-assets && bun run scripts/check-prerender-styles.ts && bun run generate:specs --copy && bun run generate:sitemap && bun run generate:docs-exports",
-    "check": "tsc --noEmit",
+    "build:node": "FOR_SITES=true bun run scripts/build.ts",
+    "check": "bun ./node_modules/typescript-native/bin/tsc --noEmit",
     "clean": "rm -rf .output dist node_modules/.vite .nitro .tanstack",
     "dev": "tsr generate && vite dev --port 3000",
     "e2e": "playwright test",
@@ -213,6 +213,7 @@
     "happy-dom": "^21.0.4",
     "prettier": "^3.5.3",
     "typescript": "^5.7.2",
+    "typescript-native": "npm:typescript@7.0.2",
     "typescript-eslint": "^8.50.0",
     "vite": "npm:rolldown-vite@7.3.1",
     "vite-plugin-devtools-json": "^1.0.0",

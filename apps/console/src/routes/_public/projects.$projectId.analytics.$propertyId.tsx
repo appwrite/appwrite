@@ -9,7 +9,8 @@ import {
 /**
  * Property layout: the tabs are child routes, like Sites and Functions.
  *
- *   /analytics/$propertyId           Analytics (index): metrics
+ *   /analytics/$propertyId           Overview (index): metrics
+ *   /analytics/$propertyId/releases  Releases (apps): version adoption
  *   /analytics/$propertyId/settings  Settings: the property only
  *
  * This loader fetches what every tab needs (project, then property), so
