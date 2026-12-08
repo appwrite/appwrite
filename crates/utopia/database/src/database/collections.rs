@@ -26,25 +26,33 @@ use crate::value::{Array, KeyRef, Str, Value};
 const STORED_COLLECTIONS_LIMIT: usize = 256;
 
 /// A collection [`Database::find_collection`] built from a definition slot's
-/// cached copy: the slot, the metadata's document type, the copy, and the
-/// collection (`None` for one of another tenant).
-type Built = (String, Option<String>, Array, Option<Collection>);
+/// cached copy: the slot, the metadata's document type, the shared-tables
+/// mode and tenant it was built under, the copy, and the collection (`None`
+/// for one of another tenant).
+type Built = (String, Option<String>, (bool, Value), Array, Option<Collection>);
 
 /// The collections found from cached definition copies, by the field of
 /// their slot.
 static BUILT: LazyLock<Mutex<Memo<Built>>> = LazyLock::new(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
 
 /// The collection built the last time slot `document_key` served the same
-/// copy for `field` with the metadata's document type `class`.
+/// copy for `field` with the metadata's document type `class`, under the
+/// same shared-tables mode and tenant `scope`.
 fn built_collection(
     field: &str,
     document_key: &str,
     class: &Option<String>,
+    scope: &(bool, Value),
     copy: &Array,
 ) -> Option<Option<Collection>> {
     let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
-    let (key, built_class, source, collection) = built.get(field)?;
-    (key == document_key && built_class == class && source.shares(copy)).then(|| collection.clone())
+    let (key, built_class, built_scope, source, collection) = built.get(field)?;
+    (key == document_key
+        && built_class == class
+        && built_scope.0 == scope.0
+        && built_scope.1.strict_eq(&scope.1)
+        && source.shares(copy))
+    .then(|| collection.clone())
 }
 
 /// Keeps the collection built from slot `document_key`'s `copy`.
@@ -52,10 +60,11 @@ fn keep_collection(
     field: String,
     document_key: String,
     class: Option<String>,
+    scope: (bool, Value),
     copy: Array,
     collection: Option<Collection>,
 ) {
-    BUILT.lock().unwrap_or_else(|e| e.into_inner()).insert(field, (document_key, class, copy, collection));
+    BUILT.lock().unwrap_or_else(|e| e.into_inner()).insert(field, (document_key, class, scope, copy, collection));
 }
 
 /// The keys of a collection definition `createCollection()` sets itself
@@ -299,9 +308,10 @@ impl Database {
         }
         let prefetched = self.prefetch_definition(collection).await?;
         let class = self.document_type(METADATA);
+        let scope = (self.inner.adapter.shared_tables(), self.inner.adapter.tenant());
         let stored = prefetched.as_ref().and_then(|p| p.stored_definition().map(|d| (p, d)));
         if let Some((slot, served)) = stored
-            && let Some(found) = built_collection(slot.field(), slot.document_key(), &class, &served.document)
+            && let Some(found) = built_collection(slot.field(), slot.document_key(), &class, &scope, &served.document)
         {
             let Some(mut definition) = found else { return Ok(None) };
             definition.set_cache_epoch(served.collection_epoch.clone());
@@ -312,7 +322,7 @@ impl Database {
         let (stored, epoch) = self.silent(self.read_definition(collection, prefetched)).await?;
         let definition = self.own_collection(stored)?;
         if let Some((field, document_key, source)) = built {
-            keep_collection(field, document_key, class, source, definition.clone());
+            keep_collection(field, document_key, class, scope, source, definition.clone());
         }
         let Some(mut definition) = definition else { return Ok(None) };
         definition.set_cache_epoch(epoch);
