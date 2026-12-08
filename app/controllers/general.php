@@ -1125,7 +1125,8 @@ Http::init()
             if (version_compare($requestFormat, '3.0.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
-        } else {
+        }
+        if (!$requestFormat || version_compare($requestFormat, '3.0.0', '>=')) {
             $request->addFilter(new RequestV28());
         }
 

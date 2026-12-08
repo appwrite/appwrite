@@ -938,8 +938,9 @@ fn v27(model: &str, params: &mut Map<String, Value>) {
     }
 }
 
-/// The filters `general.php` adds for a request without a response format: only `V28`, whose
-/// renamed params raw REST clients still send. Returns whether it changed `params`.
+/// The filters `general.php` adds for a request without an older response format (none sent, or
+/// the current one or newer): only `V28`, whose renamed params raw REST clients still send.
+/// Returns whether it changed `params`.
 pub fn unversioned(model: &str, params: &mut Map<String, Value>) -> bool {
     let before = params.clone();
     v28(model, params);
