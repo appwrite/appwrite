@@ -91,7 +91,9 @@ const merge = (base: unknown, overlay: unknown): unknown => {
   if (isObject(base) && isObject(overlay)) {
     const merged = { ...base }
     for (const [key, value] of Object.entries(overlay)) {
-      merged[key] = key in base ? merge(base[key], value) : value
+      // This branch's required list wins: a parameter it dropped stays only as optional.
+      merged[key] =
+        key in base && key !== 'required' ? merge(base[key], value) : value
     }
     return merged
   }
