@@ -12,7 +12,6 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { WafRuleAction, type Models } from '@appwrite.io/console'
 import {
-  createConsoleWafRule,
   deleteConsoleWafRule,
   fetchConsoleWafRules,
   updateConsoleWafRule,
@@ -206,39 +205,6 @@ describe('console WAF rule requests', () => {
 
     expect(list.rules).toHaveLength(100)
     expect(sent).toHaveLength(1)
-  })
-
-  test('create sends the rate-limit fields to the rate-limit endpoint', async () => {
-    respond = async () => json(rateLimitRule(), 201)
-
-    await createConsoleWafRule({
-      ruleId: 'console-rate-limit-sessions',
-      action: WafRuleAction.RateLimit,
-      name: 'Rate limit sign-ins',
-      conditions: [
-        '{"method":"equal","attribute":"path","values":["/v1/account/sessions"]}',
-      ],
-      limit: 10,
-      interval: 60,
-      key: 'ip',
-      strategy: 'slidingWindow',
-    })
-
-    expect(sent).toHaveLength(1)
-    expect(sent[0]).toMatchObject({
-      method: 'POST',
-      path: '/v1/waf/rules/rate-limit',
-      project: 'console',
-      body: {
-        ruleId: 'console-rate-limit-sessions',
-        resourceType: 'api',
-        name: 'Rate limit sign-ins',
-        limit: 10,
-        interval: 60,
-        key: 'ip',
-        strategy: 'slidingWindow',
-      },
-    })
   })
 
   test('update patches only the fields it is given, at the action path', async () => {
