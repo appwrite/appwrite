@@ -64,6 +64,10 @@ $server
                 $server->send([$connection], 'disconnect');
                 $server->close($connection, 1000);
                 break;
+            case 'close':
+                $server->send([$connection], 'close');
+                $server->close($connection, (int) $payload);
+                break;
         }
     })
     ->onRequest(function (Request $request, Response $response) use (&$connections, &$batchesSent): void {

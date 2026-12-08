@@ -15,9 +15,9 @@ use utopia_dsn::Error;
 use std::cell::OnceCell;
 
 use crate::argument::Int;
-use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
 use crate::libraries::Library;
+use crate::panic::guarded;
 use crate::string::{Bytes, PhpString, Shared};
 
 /// `dsn`: `Utopia\DSN\DSN`.
@@ -273,13 +273,13 @@ impl Dsn {
 pub fn retarget() {
     let ce = Dsn::get_metadata().ce();
     for (name, handler) in [
-        ("getscheme", get_scheme as FunctionHandler),
-        ("getuser", get_user),
-        ("getpassword", get_password),
-        ("gethost", get_host),
-        ("getport", get_port),
-        ("getpath", get_path),
-        ("getquery", get_query),
+        ("getscheme", guarded!(get_scheme)),
+        ("getuser", guarded!(get_user)),
+        ("getpassword", guarded!(get_password)),
+        ("gethost", guarded!(get_host)),
+        ("getport", guarded!(get_port)),
+        ("getpath", guarded!(get_path)),
+        ("getquery", guarded!(get_query)),
     ] {
         retarget::method(ce, name, handler);
     }
@@ -307,37 +307,37 @@ fn returned(retval: &mut Zval, value: Option<Shared>) {
     }
 }
 
-extern "C" fn get_scheme(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_scheme(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, Some(dsn.get_scheme()));
     }
 }
-extern "C" fn get_user(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_user(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, dsn.get_user());
     }
 }
-extern "C" fn get_password(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_password(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, dsn.get_password());
     }
 }
-extern "C" fn get_host(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_host(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, Some(dsn.get_host()));
     }
 }
-extern "C" fn get_port(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_port(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, dsn.get_port());
     }
 }
-extern "C" fn get_path(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_path(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, dsn.get_path());
     }
 }
-extern "C" fn get_query(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_query(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(dsn) = receiver(ex) {
         returned(retval, dsn.get_query());
     }

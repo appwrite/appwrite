@@ -63,10 +63,13 @@ final class S3StreamingTest extends TestCase
                 $body .= $chunk;
             });
             $headers = json_decode((string) file_get_contents($marker . '.headers'), true);
+            $this->assertIsArray($headers);
             $this->assertSame('abcdefgh', $body);
-            $this->assertSame('identity', $headers['accept-encoding']);
-            $this->assertStringContainsString('SignedHeaders=', $headers['authorization']);
-            $this->assertStringNotContainsString('accept-encoding', $headers['authorization']);
+            $this->assertSame('identity', $headers['accept-encoding'] ?? null);
+            $authorization = $headers['authorization'] ?? null;
+            $this->assertIsString($authorization);
+            $this->assertStringContainsString('SignedHeaders=', $authorization);
+            $this->assertStringNotContainsString('accept-encoding', $authorization);
         });
     }
 

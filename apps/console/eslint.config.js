@@ -39,6 +39,8 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'node_modules/**',
+      // Static files: the .ts files here are MPEG transport stream video segments.
+      'public/**',
       'scripts/**',
       'src/components/ui/**',
       'src/components/pages/projects/$projectId/shared/connect-snippets/**',
@@ -53,7 +55,15 @@ export default tseslint.config(
       'unused-imports': unusedImports,
     },
     rules: {
-      '@typescript-eslint/no-unused-vars': 'error',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
+        },
+      ],
       'unused-imports/no-unused-imports': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'no-irregular-whitespace': [

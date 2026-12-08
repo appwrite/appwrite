@@ -32,7 +32,7 @@ aes.workspace = true
 # random_bytes() and password_hash()'s salts.
 getrandom.workspace = true
 md-5.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash"] }
 sha2.workspace = true
 zeroize.workspace = true
 

@@ -205,6 +205,12 @@ class Action extends PlatformAction
             return false;
         }
 
+        // Appwrite's own rules belong to the console project, which is built from config and
+        // never stored in the projects collection, so the lookup below would read it as deleted
+        if ($projectId === 'console') {
+            throw new Exception(Exception::RULE_ALREADY_EXISTS);
+        }
+
         $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
         if (!$project->isEmpty() && !$this->hasOwnershipProof($rule)) {
             $this->refuseClaim($existingRule, $rule, $dbForPlatform, $authorization);

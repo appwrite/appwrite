@@ -112,7 +112,7 @@ class Jobs extends Action
      */
     private array $gates = [];
 
-    private static function userMessage(Document $deployment, JobArtifact $artifact): ?string
+    protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
         $code = $artifact->error?->code;
         if ($code === ErrorCode::DownloadHttpError && $deployment->getAttribute('type') === 'vcs') {
@@ -265,7 +265,7 @@ class Jobs extends Action
             if ($artifact?->status === 'failed'
                 && $statusBefore !== 'failed'
                 && !\in_array($artifact->artifactId, ['cache', 'manifest'], true)
-                && self::userMessage($deployment, $artifact) === null) {
+                && static::userMessage($deployment, $artifact) === null) {
                 Span::add('deployment.id', $deploymentId);
                 Span::add('artifact.id', $artifact->artifactId);
                 Span::add('artifact.type', $artifact->artifactType);
@@ -273,7 +273,7 @@ class Jobs extends Action
                 $failure = new PermanentFailure("Build artifact '{$artifact->artifactId}' failed: " . ($artifact->error->message ?? 'no error reported'), 500);
             }
 
-            if ($event->id !== '' && $cache->save($key, true) === false) {
+            if ($event->id !== '' && $cache->save($key, true, ttl: self::DEDUPE_TTL) === false) {
                 throw new \RuntimeException('Failed to record processed build callback.');
             }
         }, self::LOCK_TIMEOUT);
@@ -440,7 +440,7 @@ class Jobs extends Action
                 // A refused marker rolls back the append. Realtime runs after commit.
                 foreach ($events as $id) {
                     $marker = 'jobs-event-' . $project->getSequence() . '-' . $id;
-                    if ($cache->save($marker, true) === false) {
+                    if ($cache->save($marker, true, ttl: self::DEDUPE_TTL) === false) {
                         throw new \RuntimeException('Failed to record build log callback.');
                     }
                     $marked[] = $marker;
@@ -547,7 +547,7 @@ class Jobs extends Action
         Bus $bus,
     ): Document {
         $failed = $artifact->status === 'failed';
-        $message = self::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
+        $message = static::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
         if ($artifact->artifactId === 'manifest') {
             // A failed manifest degrades to an empty listing (detection
             // skipped), never a failed build.

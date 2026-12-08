@@ -1,5 +1,6 @@
 //! The API's metrics, under PHP's instrument names, and its slow-request log.
 
+use std::fmt::{self, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -129,8 +130,104 @@ pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pool
         database_ms = millis(database),
         other_ms = millis(other),
         connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
         "slow request"
     );
+}
+
+/// Logs a request dropped before it finished (the client gave up) once it ran past `threshold`,
+/// with the same split of its time as [`log_if_slow`].
+pub fn log_unfinished(
+    threshold: Duration,
+    total: Duration,
+    method: &str,
+    path: &str,
+    project: &str,
+    pools: &utopia_pools::Timings,
+) {
+    if threshold.is_zero() || total <= threshold {
+        return;
+    }
+    let wait = pools.wait();
+    tracing::warn!(
+        method,
+        path,
+        project,
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(pools.held().saturating_sub(wait)),
+        other_ms = millis(total.saturating_sub(pools.held())),
+        connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
+        "slow request dropped unfinished"
+    );
+}
+
+/// Each pool's share of a request's `connections`, `database_ms` and `pool_wait_ms`, as
+/// `console{connections:1,database_ms:2,pool_wait_ms:0},database_db_main{...}`, in the order
+/// the request first reached them: one value to a log parser, with no field of its own. A byte of a name
+/// other than a letter, a digit, `_`, `-` or `.` is percent-encoded. A
+/// share in milliseconds is the running total's growth, so the shares add up to the request's
+/// own field.
+struct ByPool<'a>(&'a [utopia_pools::PoolTimings]);
+
+impl fmt::Display for ByPool<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (mut database, mut wait) = (Duration::ZERO, Duration::ZERO);
+        for (i, pool) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            let (database_before, wait_before) = (millis(database), millis(wait));
+            database += pool.held().saturating_sub(pool.wait());
+            wait += pool.wait();
+            name(f, pool.name())?;
+            write!(
+                f,
+                "{{connections:{},database_ms:{},pool_wait_ms:{}}}",
+                pool.pops(),
+                millis(database) - database_before,
+                millis(wait) - wait_before,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Each kind of database call a request made on each pool, as
+/// `find@database_db_main{calls:2,ms:80,max_ms:50},getDocument@console{...}`, in the order the
+/// request first made them: the call's name (`find`, `count`, `getDocument`...), the pool, how
+/// many, their total time and the longest, each without the wait for its connection. Names only:
+/// never a value, a query or SQL.
+struct ByCall<'a>(&'a [utopia_pools::CallTimings]);
+
+impl fmt::Display for ByCall<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, call) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, call.event())?;
+            f.write_str("@")?;
+            name(f, call.pool())?;
+            write!(f, "{{calls:{},ms:{},max_ms:{}}}", call.calls(), millis(call.took()), millis(call.longest()))?;
+        }
+        Ok(())
+    }
+}
+
+/// A name, with each byte other than a letter, a digit, `_`, `-` or `.` percent-encoded.
+fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+            f.write_char(char::from(byte))?;
+        } else {
+            write!(f, "%{byte:02X}")?;
+        }
+    }
+    Ok(())
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -184,5 +281,84 @@ mod tests {
         HttpInstruments::new(&telemetry).ended(&served(None));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert!(durations[0].attributes.iter().all(|(k, _)| k != "http.route"));
+    }
+
+    #[test]
+    fn each_kind_of_call_is_named_with_its_pool_count_and_times() {
+        let ms = Duration::from_millis;
+        let calls = [
+            utopia_pools::CallTimings::new("database_db_main", "find", 2, ms(8213), ms(8100)),
+            utopia_pools::CallTimings::new("console db", "getDocument", 1, ms(3), ms(3)),
+        ];
+        assert_eq!(
+            ByCall(&calls).to_string(),
+            "find@database_db_main{calls:2,ms:8213,max_ms:8100},getDocument@console%20db{calls:1,ms:3,max_ms:3}"
+        );
+        assert_eq!(ByCall(&[]).to_string(), "");
+    }
+
+    #[test]
+    fn a_pool_s_share_splits_the_time_its_connections_were_held_from_the_wait_for_them() {
+        let pools = [utopia_pools::PoolTimings::new("console", 3, Duration::from_millis(5), Duration::from_millis(47))];
+        assert_eq!(ByPool(&pools).to_string(), "console{connections:3,database_ms:42,pool_wait_ms:5}");
+    }
+
+    #[test]
+    fn the_pools_shares_add_up_to_the_request_s_milliseconds() {
+        let share =
+            |name| utopia_pools::PoolTimings::new(name, 1, Duration::from_micros(600), Duration::from_micros(1300));
+        let pools = [share("console"), share("database_db_main"), share("database_db_other")];
+        assert_eq!(
+            ByPool(&pools).to_string(),
+            "console{connections:1,database_ms:0,pool_wait_ms:0},\
+             database_db_main{connections:1,database_ms:1,pool_wait_ms:1},\
+             database_db_other{connections:1,database_ms:1,pool_wait_ms:0}"
+        );
+        // 3 x 0.6 ms waited and 3 x 0.7 ms held: the request's own fields read 1 and 2.
+        assert_eq!(millis(Duration::from_micros(1800)), 1);
+        assert_eq!(millis(Duration::from_micros(2100)), 2);
+    }
+
+    #[test]
+    fn a_pool_s_name_stays_one_word() {
+        let share = |name| utopia_pools::PoolTimings::new(name, 1, Duration::ZERO, Duration::ZERO);
+        assert_eq!(
+            ByPool(&[share("my db={1},é%")]).to_string(),
+            "my%20db%3D%7B1%7D%2C%C3%A9%25{connections:1,database_ms:0,pool_wait_ms:0}"
+        );
+        assert_ne!(ByPool(&[share("db main")]).to_string(), ByPool(&[share("db_main")]).to_string());
+    }
+
+    #[utopia_async::test]
+    async fn a_request_s_pools_are_listed_in_the_order_it_reached_them() {
+        use utopia_pools::{Channel, Error, Pool, Timings};
+
+        let pool = |name| Pool::new(Channel::new(), name, 1, || async { Ok::<_, std::io::Error>(()) }, 1.0).unwrap();
+        let (console, project) = (pool("console"), pool("database_db_main"));
+        let timings = Arc::new(Timings::default());
+        assert_eq!(ByPool(&timings.pools()).to_string(), "");
+        timings
+            .clone()
+            .scope(async {
+                console.with(async |_: &()| Ok::<_, Error>(())).await.unwrap();
+                for _ in 0..2 {
+                    project
+                        .with(async |_: &()| {
+                            utopia_async::sleep(Duration::from_millis(20)).await;
+                            Ok::<_, Error>(())
+                        })
+                        .await
+                        .unwrap();
+                }
+            })
+            .await;
+
+        let listed = ByPool(&timings.pools()).to_string();
+        let (first, second) = listed.split_once("},").unwrap();
+        assert!(first.starts_with("console{connections:1,database_ms:"), "{listed}");
+        assert!(second.starts_with("database_db_main{connections:2,database_ms:"), "{listed}");
+        let database = second.split("database_ms:").nth(1).unwrap().split(',').next().unwrap();
+        assert!(database.parse::<u64>().unwrap() >= 40, "{listed}");
+        assert!(!listed.contains([' ', '=']), "{listed}");
     }
 }

@@ -6,6 +6,7 @@ An async RFC 5321/5322 SMTP client and MIME message builder for Rust, mirroring 
 
 - **SMTP client (`Client`)**: `EHLO` with `HELO` fallback, `STARTTLS` (with CVE-2011-0411 trailing-byte protection) and implicit TLS using `rustls` (`ring` + `webpki-roots`) with SNI/certificate `peer_name` verification, `AUTH PLAIN` (including RFC 4954 >512-byte two-step fallback) and `AUTH LOGIN`, `SIZE` / `SMTPUTF8`, bounded reply reading, bare CR/LF smuggling rejection, partial `RCPT TO` refusal tracking with `RSET`, post-dot `Error::Unconfirmed`, `noop`, `ping`, `reset`, and `close`.
 - **MIME builder (`Message`)**: automatic `multipart/alternative`, `multipart/related`, and `multipart/mixed` trees, RFC 2047 encoded words, RFC 6532 UTF-8 structured headers, RFC 2231 non-ASCII filenames with ASCII fallback and continuations, quoted-printable and base64 wire encodings, and zero-copy `bytes::Bytes` attachments.
+- **Host validation (`HostValidator`, `PublicHostname`, `RecursiveLookup`)**: recursive `A`/`AAAA` resolution via `utopia-dns` with `utopia-client` `PublicInternet` SSRF enforcement and semicolon-separated SMTP host parsing.
 
 ## Example
 

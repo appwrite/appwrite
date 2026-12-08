@@ -179,6 +179,12 @@ impl<A: Adapter + Resource, S: Idle<A>> Adapter for Pool<A, S> {
         self.done(c, r).await
     }
 
+    async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
+        let c = self.pop().await?;
+        let r = c.peek_versioned(key).await;
+        self.done(c, r).await
+    }
+
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {
         let c = self.pop().await?;
         let r = c.compare_and_swap(key, data, hash, version).await;

@@ -1,9 +1,4 @@
-import {
-  FlaskConical,
-  Gauge,
-  GitPullRequest,
-  type LucideIcon,
-} from 'lucide-react'
+import { FlaskConical, type LucideIcon } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,10 +23,7 @@ import { useT } from '@/lib/i18n/translate'
 import { useMarkExperimentsSeen } from '@/lib/react-query/hooks'
 import { parseExperimentsSeenAt, type UserPrefs } from '@/lib/user-prefs-keys'
 
-const EXPERIMENT_ICONS = {
-  alerts: Gauge,
-  reviews: GitPullRequest,
-} as const satisfies Record<Experiment['flag'], LucideIcon>
+const EXPERIMENT_ICONS: Partial<Record<Experiment['flag'], LucideIcon>> = {}
 
 export function ExperimentsPopover() {
   const t = useT()
@@ -91,7 +83,7 @@ export function ExperimentsPopover() {
         </div>
         <ul className="divide-y divide-border">
           {EXPERIMENTS.map((experiment) => {
-            const Icon = EXPERIMENT_ICONS[experiment.flag]
+            const Icon = EXPERIMENT_ICONS[experiment.flag] ?? FlaskConical
             return (
               <li
                 key={experiment.flag}

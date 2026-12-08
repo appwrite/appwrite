@@ -17,6 +17,8 @@ output=$(mktemp -d)
 trap 'rm -r "$output"' EXIT
 
 php --ri utopia > /dev/null
+# The stubs PHPStan reads in place of the registered classes, against those classes by reflection.
+_APP_EXTENSION_LIBRARIES=$all php "$tests/stubs.php" crates/extension/stubs
 php "$tests/canvas.php" > /dev/null
 # DSN has no PHP left to compare with: its getters (hand-written handlers) against the output
 # they gave through ext-php-rs.
@@ -165,80 +167,57 @@ for package in user-agent domains emails validators auth detector compression ba
     echo "== $package (no PHP)" >&2
     vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$package/tests"
 done
-# Database's four classes are the extension's by default, but utopia-php/database still ships them in
-# vendor/: its unit tests of them on the extension, and the corpus against the PHP classes, which
-# utopia.libraries without database brings back.
-echo "== database (against vendor/)" >&2
+# Libraries the extension serves by default although a PHP copy remains: their tests on the extension,
+# then their corpus on the PHP copy (which utopia.libraries without the library brings back), on the
+# extension, and with every switch on. Arguments: the library, where its PHP is, its test files.
+against() {
+    library=$1
+    echo "== $library (against $2)" >&2
+    shift 2
+    vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "$@"
+    php -d utopia.libraries="$(without "$library")" "$tests/$library.php" > "$output/$library.php.jsonl"
+    php "$tests/$library.php" > "$output/$library.rust.jsonl"
+    _APP_EXTENSION_LIBRARIES=$all php "$tests/$library.php" > "$output/$library.all.jsonl"
+    diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
+    diff "$output/$library.php.jsonl" "$output/$library.all.jsonl"
+    [ -s "$output/$library.rust.jsonl" ] || { echo "$library corpus printed nothing" >&2; exit 1; }
+}
+# Database's Id, Role, Permission and DateTime, which utopia-php/database still ships in vendor/.
 # shellcheck disable=SC2046
-vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
-    $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
-php -d utopia.libraries="$(without database)" "$tests/database.php" > "$output/database.php.jsonl"
-php "$tests/database.php" > "$output/database.rust.jsonl"
-_APP_EXTENSION_LIBRARIES=$all php "$tests/database.php" > "$output/database.all.jsonl"
-diff "$output/database.php.jsonl" "$output/database.rust.jsonl"
-diff "$output/database.php.jsonl" "$output/database.all.jsonl"
-[ -s "$output/database.rust.jsonl" ] || { echo "database corpus printed nothing" >&2; exit 1; }
-# Database's Key, Label and UID likewise, with the package's tests of them and of Roles and
-# Permissions, which build them; utopia.libraries without database-validators brings the PHP back.
-echo "== database-validators (against vendor/)" >&2
+against database vendor/ $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
+# Its Key, Label and UID, with the package's tests of them and of Roles and Permissions, which build them.
 # shellcheck disable=SC2046
-vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+against database-validators vendor/ \
     $(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions)
-php -d utopia.libraries="$(without database-validators)" "$tests/database-validators.php" \
-    > "$output/database-validators.php.jsonl"
-php "$tests/database-validators.php" > "$output/database-validators.rust.jsonl"
-_APP_EXTENSION_LIBRARIES=$all php "$tests/database-validators.php" > "$output/database-validators.all.jsonl"
-diff "$output/database-validators.php.jsonl" "$output/database-validators.rust.jsonl"
-diff "$output/database-validators.php.jsonl" "$output/database-validators.all.jsonl"
-[ -s "$output/database-validators.rust.jsonl" ] ||
-    { echo "database-validators corpus printed nothing" >&2; exit 1; }
-# Router likewise, but its PHP is packages/http's own, kept for the utopia-php/http mirror: Router's,
-# Route's and Http's tests (they register and match routes through it) on the extension, and the
-# corpus against Router.php, which utopia.libraries without http-router brings back.
-echo "== http-router (against PHP)" >&2
+# Router, whose PHP packages/http keeps for the utopia-php/http mirror: Router's, Route's and Http's
+# tests, which register and match routes through it.
 # shellcheck disable=SC2046
-vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php $(printf 'packages/http/tests/%sTest.php ' Router Route Http)
-php -d utopia.libraries="$(without http-router)" "$tests/http-router.php" > "$output/http-router.php.jsonl"
-php "$tests/http-router.php" > "$output/http-router.rust.jsonl"
-_APP_EXTENSION_LIBRARIES=$all php "$tests/http-router.php" > "$output/http-router.all.jsonl"
-diff "$output/http-router.php.jsonl" "$output/http-router.rust.jsonl"
-diff "$output/http-router.php.jsonl" "$output/http-router.all.jsonl"
-[ -s "$output/http-router.rust.jsonl" ] || { echo "http-router corpus printed nothing" >&2; exit 1; }
+against http-router PHP $(printf 'packages/http/tests/%sTest.php ' Router Route Http)
 # packages/query/tests/E2E needs MySQL, PostgreSQL, ClickHouse and MongoDB servers.
 echo "== query (no PHP)" >&2
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php --exclude-filter '\\E2E\\' packages/query/tests
 
-# Compression likewise: its corpus (malformed, truncated and concatenated frames, every level's
-# bytes, 64 MB inputs, reflection and subclasses) against the output pinned from the PHP classes.
-echo "== compression (pinned PHP output)" >&2
-php "$tests/compression.php" > "$output/compression.jsonl"
-diff "$tests/compression.expected.jsonl" "$output/compression.jsonl"
-php -d opcache.enable_cli=1 "$tests/compression.php" > "$output/compression.opcache.jsonl"
-diff "$tests/compression.expected.jsonl" "$output/compression.opcache.jsonl"
-
-# Balancer likewise: its corpus (reflection, every Option method, the algorithms over every kind of
-# array, filters, subclasses, Group's telemetry) against the output pinned from the PHP classes.
-echo "== balancer (pinned PHP output)" >&2
-php "$tests/balancer.php" > "$output/balancer.jsonl"
-diff "$tests/balancer.expected.jsonl" "$output/balancer.jsonl"
-php -d opcache.enable_cli=1 "$tests/balancer.php" > "$output/balancer.opcache.jsonl"
-diff "$tests/balancer.expected.jsonl" "$output/balancer.opcache.jsonl"
-
-# System likewise: its corpus (reflection, every method, getEnv over every kind of name, default and
-# argument, Swoole's coroutines) against the output pinned from the PHP class.
-echo "== system (pinned PHP output)" >&2
-php "$tests/system.php" > "$output/system.jsonl"
-diff "$tests/system.expected.jsonl" "$output/system.jsonl"
-php -d opcache.enable_cli=1 "$tests/system.php" > "$output/system.opcache.jsonl"
-diff "$tests/system.expected.jsonl" "$output/system.opcache.jsonl"
-
-# The email validators likewise: their corpus (reflection, 528 strings and every byte in seven
-# positions, 20,000 random strings, coercion, subclasses) against the output pinned from the PHP classes.
-echo "== emails-validators (pinned PHP output)" >&2
-php "$tests/emails-validators.php" > "$output/emails-validators.jsonl"
-diff "$tests/emails-validators.expected.jsonl" "$output/emails-validators.jsonl"
-php -d opcache.enable_cli=1 "$tests/emails-validators.php" > "$output/emails-validators.opcache.jsonl"
-diff "$tests/emails-validators.expected.jsonl" "$output/emails-validators.opcache.jsonl"
+# Libraries with no PHP left whose corpus is checked against the output pinned from the PHP classes
+# they replaced, with opcache off and on.
+pinned() {
+    echo "== $1 (pinned PHP output)" >&2
+    php "$tests/$1.php" > "$output/$1.jsonl"
+    diff "$tests/$1.expected.jsonl" "$output/$1.jsonl"
+    php -d opcache.enable_cli=1 "$tests/$1.php" > "$output/$1.opcache.jsonl"
+    diff "$tests/$1.expected.jsonl" "$output/$1.opcache.jsonl"
+}
+# Compression: malformed, truncated and concatenated frames, every level's bytes, 64 MB inputs,
+# reflection and subclasses.
+pinned compression
+# Balancer: reflection, every Option method, the algorithms over every kind of array, filters,
+# subclasses, Group's telemetry.
+pinned balancer
+# System: reflection, every method, getEnv over every kind of name, default and argument, Swoole's
+# coroutines.
+pinned system
+# The email validators: reflection, 528 strings and every byte in seven positions, 20,000 random
+# strings, coercion, subclasses.
+pinned emails-validators
 
 # Locale has no package to test, so its corpus is checked against the output pinned from the PHP
 # class it replaced (utopia-php/locale).

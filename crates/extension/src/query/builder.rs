@@ -33,7 +33,7 @@ use ext_php_rs::ffi::{zend_function, zend_hash_str_find};
 use ext_php_rs::flags::{ClassFlags, DataType};
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendCallable, ZendClassObject, ZendHashTable, ZendObject, Zval};
-use ext_php_rs::zend::{ClassEntry, ExecutorGlobals, ce};
+use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use php_std::types::KeyRef;
 use php_std::{ArrayKey as Key, Str};
 use utopia_query::builder::{
@@ -50,6 +50,7 @@ use super::schema::slot_of;
 use super::tokenizer::class;
 use super::value::{Arr, called_scope, case_method, clone_object, empty, enum_case, method_case, parts};
 use crate::argument::{Bool, Float, Int};
+use crate::classes::engine;
 use crate::emails::{Text as Bytes, construct, string, thrown};
 use crate::string::PhpString;
 
@@ -213,12 +214,34 @@ fn list(json: bool, values: &Array) -> PhpResult<Zval> {
     Ok(out)
 }
 
+/// Whether a query's values name columns (selections, groups, `exists()` attributes): a SQL
+/// dialect reads them as text, so they are widened going in and narrowed coming out, as the
+/// query's attribute is.
+fn names_columns(method: Method) -> bool {
+    matches!(method, Method::Select | Method::GroupBy | Method::Exists | Method::NotExists)
+}
+
+/// `values` with each string rewritten by `rewrite`.
+fn rewritten(values: &Array, rewrite: &impl Fn(&[u8]) -> Vec<u8>) -> Array {
+    values.map_values(|_, value| match value {
+        Value::Str(text) => Value::Str(Str::from(rewrite(text.as_bytes()))),
+        other => other.clone(),
+    })
+}
+
 /// The crate's query as a PHP `Query`, for an override that is handed one.
 fn query_object(json: bool, found: &Query) -> PhpResult<Zval> {
+    let narrowed;
+    let values = if !json && names_columns(found.method()) {
+        narrowed = rewritten(found.values(), &|text| narrow(&String::from_utf8_lossy(text)).into_owned());
+        &narrowed
+    } else {
+        found.values()
+    };
     let mut arguments = [
         string(found.method().as_str().as_bytes()),
         string(&bytes(json, found.attribute())),
-        list(json, found.values())?,
+        list(json, values)?,
         string(&bytes(json, found.alias())),
     ];
     let query = construct(class(QUERY)?, &mut arguments)?;
@@ -241,10 +264,33 @@ fn raised(error: &Error) -> PhpException {
     }
 }
 
+/// Frees the builder for other calls when the outermost one using it returns or unwinds.
+struct Release<'a>(&'a Cell<Option<*const ExecuteData>>);
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.0.set(None);
+    }
+}
+
+/// `work` for a call another coroutine's build is in the way of: the `Error`, and a builder
+/// of its own to run on, so that the one in use is not reached.
+#[cold]
+fn busy<D: Dialect, T>(work: impl FnOnce(&mut Builder<D>) -> T) -> T {
+    if !engine::has_exception() {
+        engine::error("Cannot use a builder while another coroutine is using it");
+    }
+    work(&mut Builder::new())
+}
+
 /// The builder a PHP object owns, and the pointer lent to it while an override runs.
 pub struct State<D: Dialect + Text> {
     own: NonNull<Builder<D>>,
     lent: Cell<*mut Builder<D>>,
+    /// The frame of the call using the builder while one is (null outside any call). Only a
+    /// call it makes may use the builder meanwhile: a coroutine that yields in an override
+    /// leaves the builder lent, and another one on the same thread must not reach it.
+    holder: Cell<Option<*const ExecuteData>>,
     /// Whether a JSON dialect was given a string that is not UTF-8: its statements then fail
     /// as `json_encode()` does.
     malformed: Cell<bool>,
@@ -292,6 +338,7 @@ impl<D: Dialect + Text> State<D> {
         State {
             own: NonNull::from(Box::leak(Box::new(builder))),
             lent: Cell::new(std::ptr::null_mut()),
+            holder: Cell::new(None),
             malformed: Cell::new(malformed),
             named: Cell::new(false),
             executor: RefCell::new(None),
@@ -303,6 +350,10 @@ impl<D: Dialect + Text> State<D> {
 
     /// A pointer to `property` as PHP holds it, for `$this->pendingQueries[] = $query` and the like.
     fn share(&self, property: Property) -> *mut Zval {
+        if self.foreign() {
+            // No pointer: PHP then writes through the property handlers, which change nothing.
+            return busy::<D, _>(|_| std::ptr::null_mut());
+        }
         let value = match property {
             Property::Bindings => self.bound().unwrap_or_else(|_| empty()),
             Property::PendingQueries => self.pending().unwrap_or_else(|_| empty()),
@@ -334,8 +385,26 @@ impl<D: Dialect + Text> State<D> {
         }
     }
 
-    /// Runs `work` on the builder: the one the crate lent when an override is running.
+    /// Whether another coroutine's call is using the builder: this one must then change nothing
+    /// the builder holds, the state around it included.
+    fn foreign(&self) -> bool {
+        self.holder.get().is_some_and(|holder| !holder.is_null() && !engine::on_stack(holder))
+    }
+
+    /// Runs `work` on the builder: the one the crate lent when an override is running. A call
+    /// from another coroutine while the builder is in use throws an `Error` instead, and its
+    /// work runs on a builder of its own that is then dropped.
     fn with<T>(&self, work: impl FnOnce(&mut Builder<D>) -> T) -> T {
+        if self.foreign() {
+            return busy(work);
+        }
+        let _held = match self.holder.get() {
+            Some(_) => None,
+            None => {
+                self.holder.set(Some(engine::frame()));
+                Some(Release(&self.holder))
+            }
+        };
         if self.touched.get() {
             self.absorb();
         }
@@ -354,7 +423,9 @@ impl<D: Dialect + Text> State<D> {
         // One that is not UTF-8 fails the statement; it is kept a character a byte, for a
         // step called on its own to hand the bytes back.
         String::from_utf8(bytes.to_vec()).unwrap_or_else(|error| {
-            self.malformed.set(true);
+            if !self.foreign() {
+                self.malformed.set(true);
+            }
             wide(error.as_bytes()).into_owned()
         })
     }
@@ -644,7 +715,10 @@ impl<D: Dialect + Text> State<D> {
     fn query(&self, zval: &Zval) -> PhpResult<Query> {
         let (method, attribute, values, alias, attribute_type, on_array) = parts(zval)
             .ok_or_else(|| PhpException::new(format!("A query must be of type {QUERY}"), 0, ce::type_error()))?;
-        let values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
+        let mut values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
+        if !D::JSON && names_columns(method) {
+            values = rewritten(&values, &|text| wide(text).into_owned().into_bytes());
+        }
         let mut query = Query::new(method, self.text(attribute), values, self.text(alias));
         query.set_attribute_type(self.text(attribute_type));
         query.set_on_array(on_array);
@@ -5896,6 +5970,9 @@ macro_rules! builder_class {
                 self_: &'a mut ZendClassObject<$class>,
                 executor: Callback<'_>,
             ) -> &'a mut ZendClassObject<$class> {
+                if self_.0.foreign() {
+                    return busy::<$dialect, _>(|_| self_);
+                }
                 *self_.0.executor.borrow_mut() = Some(executor.0.shallow_clone());
                 self_
             }

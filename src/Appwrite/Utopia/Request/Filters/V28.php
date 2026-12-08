@@ -7,14 +7,29 @@ use Appwrite\Utopia\Request\Filter;
 
 class V28 extends Filter
 {
-    // Convert 2.7.x params to 2.8.0
+    // Convert 2.7.x params to 3.0.0
     public function parse(array $content, string $model): array
     {
         return match ($model) {
             'monitors.createUsageMonitor',
             'monitors.updateUsageMonitor' => $this->parseCritical($content),
+            'account.createSession',
+            'account.updateRecoveryOTP' => $this->parseTokenId($content),
             default => $content,
         };
+    }
+
+    /**
+     * `tokenId` replaced `userId`. Older clients may send an account's ID in it, which `tokenId` still accepts.
+     */
+    protected function parseTokenId(array $content): array
+    {
+        if (\array_key_exists('userId', $content)) {
+            $content['tokenId'] ??= $content['userId'];
+            unset($content['userId']);
+        }
+
+        return $content;
     }
 
     /**

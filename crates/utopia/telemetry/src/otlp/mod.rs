@@ -1,14 +1,18 @@
 //! [`OpenTelemetry`]: the OpenTelemetry SDK's meter provider, exporting OTLP over HTTP.
 
+mod exporter;
+mod proto;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use opentelemetry::metrics::{Meter, MeterProvider as _};
 use opentelemetry::{InstrumentationScope, KeyValue};
-use opentelemetry_otlp::{MetricExporter, Protocol, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+
+pub use exporter::OtlpExporter;
 
 use crate::{
     Attributes, BoxFuture, Callback, Counter, Gauge, Histogram, Number, ObservableGauge, Observe, Record, Telemetry,
@@ -147,12 +151,7 @@ impl OpenTelemetry {
         service_name: &str,
         service_instance_id: &str,
     ) -> Result<Self, crate::Error> {
-        let exporter = MetricExporter::builder()
-            .with_http()
-            .with_protocol(Protocol::HttpBinary)
-            .with_endpoint(endpoint)
-            .build()
-            .map_err(|e| crate::Error::InvalidArgument(format!("Invalid telemetry endpoint '{endpoint}': {e}")))?;
+        let exporter = OtlpExporter::new(endpoint)?;
         Ok(Self::with_exporter(exporter, service_namespace, service_name, service_instance_id))
     }
 

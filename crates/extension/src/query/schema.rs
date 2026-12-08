@@ -104,9 +104,7 @@ impl Dialect for MongoDb {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // Strings and errors
-// ---------------------------------------------------------------------------------------
 
 /// PHP's bytes as the crate's text.
 fn inward(json: bool, bytes: &[u8]) -> PhpResult<String> {
@@ -219,9 +217,7 @@ fn backing(case: &Zval) -> Option<&str> {
     slots(case.object()?).get(1)?.str()
 }
 
-// ---------------------------------------------------------------------------------------
 // Blueprints
-// ---------------------------------------------------------------------------------------
 
 /// What a schema reads: a blueprint class, and its properties in the order they are read.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -602,9 +598,7 @@ fn partitioned<S: Dialect>(value: &Zval) -> PhpResult<Table<S>> {
     Ok(table)
 }
 
-// ---------------------------------------------------------------------------------------
 // Arguments
-// ---------------------------------------------------------------------------------------
 
 /// An argument that must be an object of one PHP class.
 macro_rules! object_argument {
@@ -703,9 +697,7 @@ fn built(json: bool, builder: &Zval) -> PhpResult<(Built, Zval)> {
     Ok((Built(query.unwrap_or_default()), bindings))
 }
 
-// ---------------------------------------------------------------------------------------
 // Statements
-// ---------------------------------------------------------------------------------------
 
 /// What every schema object holds: the executor its statements carry.
 #[derive(Default)]
