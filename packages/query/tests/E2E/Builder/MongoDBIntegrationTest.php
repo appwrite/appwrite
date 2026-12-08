@@ -415,6 +415,7 @@ class MongoDBIntegrationTest extends IntegrationTestCase
         $this->assertGreaterThan(0, \count($rows));
         // User 1 has orders of 29.99 + 49.99 = 79.98
         $user1 = array_first(\array_filter($rows, fn (array $r): bool => $r['user_id'] === 1));
+        $this->assertNotNull($user1);
         $this->assertEqualsWithDelta(79.98, $user1['total'], 0.01);
     }
 
