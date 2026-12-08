@@ -189,6 +189,53 @@ mod tests {
     }
 
     #[test]
+    fn plain_text_of_verification_recovery_and_invite_mails_carries_the_link() {
+        let translations: Value =
+            serde_json::from_str(include_str!("../../../app/config/locale/translations/en.json")).unwrap();
+        let text = |key: &str| translations[key].as_str().unwrap().to_owned();
+        let templates = ce_templates();
+        let url = "https://cloud.example.test/verify?userId=u1&secret=s3cr3t&expire=2026-12-31";
+
+        for (kind, extra) in [("verification", ""), ("recovery", ""), ("invitation", "team")] {
+            let inner = include_str!("../../../app/config/locale/templates/email-inner-base.tpl")
+                .replace("{{body}}", &text(&format!("emails.{kind}.body")))
+                .replace("{{hello}}", &escape_html(&text(&format!("emails.{kind}.hello"))))
+                .replace("{{footer}}", &escape_html(&text(&format!("emails.{kind}.footer"))))
+                .replace("{{thanks}}", &escape_html(&text(&format!("emails.{kind}.thanks"))))
+                .replace("{{buttonText}}", &escape_html(&text(&format!("emails.{kind}.buttonText"))))
+                .replace("{{signature}}", &escape_html(&text(&format!("emails.{kind}.signature"))));
+            let mut vars = BTreeMap::new();
+            vars.insert("user".to_owned(), "Ada".to_owned());
+            vars.insert("project".to_owned(), "Demo".to_owned());
+            vars.insert("redirect".to_owned(), url.to_owned());
+            if !extra.is_empty() {
+                vars.insert("team".to_owned(), "Core".to_owned());
+                vars.insert("owner".to_owned(), "Grace".to_owned());
+            }
+            let rendered = render_mail(
+                &templates,
+                &RenderInput {
+                    subject: &text(&format!("emails.{kind}.subject")),
+                    body: &inner,
+                    preview: &text(&format!("emails.{kind}.preview")),
+                    body_template: "",
+                    variables: &vars,
+                    host: "https://console.test",
+                    year: "2026",
+                },
+            )
+            .unwrap();
+
+            let plain = utopia_emails::html_to_text(&rendered.body);
+            println!("--- {kind} ---\n{plain}\n");
+            assert!(plain.contains(&format!(": {url}\n")), "{kind}: link missing in\n{plain}");
+            assert!(!plain.contains("&#") && !plain.contains("&amp;"), "{kind}: entity left");
+            assert!(!plain.contains('\u{200C}'), "{kind}: preheader padding left");
+            assert!(!plain.contains("\n\n\n"), "{kind}: blank lines not collapsed");
+        }
+    }
+
+    #[test]
     fn preloads_cloud_templates_from_rust_assets_without_clobbering_ce_base() {
         let root = std::env::temp_dir().join(format!("worker-mails-assets-{}", std::process::id()));
         let cloud_dir = root.join("app/config/cloud/templates");

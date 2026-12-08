@@ -483,25 +483,53 @@ pub fn format_address(email: &str, name: &str) -> String {
     }
 }
 
-/// Convert HTML into a readable plain-text fallback:
-/// - removes `<style>...</style>` and `<script>...</script>` blocks completely
-/// - inserts line breaks for block-level tags and `<br>`
-/// - preserves mathematical `<` comparisons (`1 < 2 and 3 > 2`)
-/// - decodes common HTML entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&#039;`, `&nbsp;`)
+/// Tags that start and end a paragraph of the plain-text rendering.
+const BLOCKS: &[&str] = &[
+    "p",
+    "div",
+    "tr",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "table",
+    "ul",
+    "ol",
+    "blockquote",
+    "section",
+    "header",
+    "footer",
+    "hr",
+    "pre",
+];
+
+/// Convert HTML into a readable plain-text fallback, as the PHP mailer did:
+/// - removes `<style>`, `<script>`, `<title>` and `<template>` blocks completely
+/// - puts each block on its own line, a blank line between blocks, and a line break for `<br>`
+/// - writes each link's address beside its text (`Confirm email: https://...`), or alone when it has none
+/// - decodes named, decimal and hex HTML entities
+/// - drops invisible preheader padding and collapses source whitespace the way a browser does
+/// - preserves mathematical `<` comparisons (`1 < 2 and 3 > 2`) and `<pre>` text as written
 pub fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let bytes = html.as_bytes();
     let mut i = 0;
+    let mut text_start = 0;
     let mut skip_until: Option<&'static str> = None;
+    let mut preformatted = 0usize;
+    let mut links: Vec<(usize, String)> = Vec::new();
 
     while i < bytes.len() {
         if let Some(close_tag) = skip_until {
-            if let Some(pos) = find_ascii_case_insensitive(&html[i..], close_tag) {
-                i += pos + close_tag.len();
-                skip_until = None;
-            } else {
-                break;
+            match find_ascii_case_insensitive(&html[i..], close_tag) {
+                Some(pos) => i += pos + close_tag.len(),
+                None => i = bytes.len(),
             }
+            text_start = i;
+            skip_until = None;
             continue;
         }
 
@@ -510,6 +538,8 @@ pub fn html_to_text(html: &str) -> String {
             && (next.is_ascii_alphabetic() || matches!(next, b'/' | b'!' | b'?'))
             && let Some(rel_end) = html[i..].find('>')
         {
+            push_text(&mut out, &html[text_start..i], preformatted > 0);
+
             let tag_inner = &html[i + 1..i + rel_end];
             let tag_name = tag_inner
                 .trim_start_matches('/')
@@ -519,30 +549,145 @@ pub fn html_to_text(html: &str) -> String {
                 .to_ascii_lowercase();
             let is_closing = tag_inner.starts_with('/');
 
-            if !is_closing && tag_name == "style" {
-                skip_until = Some("</style>");
-            } else if !is_closing && tag_name == "script" {
-                skip_until = Some("</script>");
-            } else if matches!(
-                tag_name.as_str(),
-                "br" | "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-            ) && (tag_name == "br" || is_closing)
-                && !out.ends_with('\n')
-                && !out.is_empty()
-            {
-                out.push('\n');
+            match (tag_name.as_str(), is_closing) {
+                ("style", false) => skip_until = Some("</style>"),
+                ("script", false) => skip_until = Some("</script>"),
+                ("title", false) => skip_until = Some("</title>"),
+                ("template", false) => skip_until = Some("</template>"),
+                ("br", _) => out.push('\n'),
+                ("a", false) => links.push((out.len(), attribute(tag_inner, "href").unwrap_or_default())),
+                ("a", true) => {
+                    if let Some((start, href)) = links.pop() {
+                        link(&mut out, start, href.trim());
+                    }
+                }
+                _ => {}
+            }
+
+            if matches!(tag_name.as_str(), "pre" | "textarea") {
+                preformatted = if is_closing { preformatted.saturating_sub(1) } else { preformatted + 1 };
+            }
+
+            if BLOCKS.contains(&tag_name.as_str()) {
+                out.push_str("\n\n");
             }
 
             i += rel_end + 1;
+            text_start = i;
             continue;
         }
 
-        let ch = html[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
+        i += html[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    push_text(&mut out, &html[text_start..], preformatted > 0);
+
+    // Blocks end a line; a single blank line between them keeps paragraphs apart.
+    let mut text = String::with_capacity(out.len());
+    for line in out.split('\n') {
+        let line = line.trim_matches(' ');
+        if !line.is_empty() || !text.ends_with("\n\n") {
+            text.push_str(line);
+            text.push('\n');
+        }
     }
 
-    decode_common_entities(&out).trim().to_owned()
+    // Preformatted lines are joined with a carriage return so the trim above leaves them alone.
+    text.trim().replace('\r', "\n")
+}
+
+/// Characters that take no space: preheader padding is built from these and spaces.
+fn is_invisible(ch: char) -> bool {
+    matches!(ch, '\u{00AD}' | '\u{034F}' | '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}')
+}
+
+/// Append a text run: decoded, with source whitespace collapsed to single spaces and runs of
+/// invisible padding dropped. Invisible characters between two visible ones (a ZWJ in an emoji,
+/// a ZWNJ in Persian) shape the text, so they stay.
+fn push_text(out: &mut String, raw: &str, preformatted: bool) {
+    if raw.is_empty() {
+        return;
+    }
+    let decoded = decode_entities(raw);
+    if preformatted {
+        out.push_str(&decoded.replace("\r\n", "\n").replace('\n', "\r"));
+        return;
+    }
+
+    let mut blank = String::new();
+    let mut visible = false;
+    for ch in decoded.chars() {
+        if ch.is_ascii_whitespace() || ch == '\u{00A0}' || is_invisible(ch) {
+            blank.push(ch);
+            continue;
+        }
+        if !blank.is_empty() {
+            if blank.chars().any(|c| !is_invisible(c)) {
+                out.push(' ');
+            } else if visible {
+                out.push_str(&blank);
+            }
+            blank.clear();
+        }
+        out.push(ch);
+        visible = true;
+    }
+    if blank.chars().any(|c| !is_invisible(c)) {
+        out.push(' ');
+    }
+}
+
+/// Replace a link's rendered text, which starts at `start`, with its text and address.
+fn link(out: &mut String, start: usize, href: &str) {
+    let label = out[start..].trim().to_owned();
+    if href.is_empty()
+        || href.starts_with('#')
+        || href.get(..11).is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
+        || href == label
+    {
+        return;
+    }
+    out.truncate(start);
+    if label.is_empty() {
+        out.push_str(href);
+    } else {
+        out.push_str(&label);
+        out.push_str(": ");
+        out.push_str(href);
+    }
+}
+
+/// Decoded value of attribute `name` in a tag's inner text (`a href="..." class=x`).
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let mut rest = tag.split_once(|c: char| c.is_ascii_whitespace())?.1;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '=').unwrap_or(rest.len());
+        let key = &rest[..end];
+        rest = rest[end..].trim_start();
+        let mut value = "";
+        if let Some(after) = rest.strip_prefix('=') {
+            let after = after.trim_start();
+            match after.chars().next() {
+                Some(quote @ ('"' | '\'')) => {
+                    let body = &after[1..];
+                    let close = body.find(quote).unwrap_or(body.len());
+                    value = &body[..close];
+                    rest = body.get(close + 1..).unwrap_or("");
+                }
+                _ => {
+                    let close = after.find(|c: char| c.is_ascii_whitespace()).unwrap_or(after.len());
+                    value = &after[..close];
+                    rest = &after[close..];
+                }
+            }
+        }
+        if key.eq_ignore_ascii_case(name) {
+            return Some(decode_entities(value));
+        }
+    }
 }
 
 fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
@@ -560,15 +705,68 @@ fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-fn decode_common_entities(input: &str) -> String {
-    input
-        .replace("&nbsp;", " ")
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+/// Decode `&name;`, `&#NNN;` and `&#xHH;` entities; anything unrecognised is left as written.
+fn decode_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        let decoded = rest.as_bytes()[1..]
+            .iter()
+            .take(11)
+            .position(|b| *b == b';')
+            .and_then(|semi| entity(&rest[1..=semi]).map(|ch| (ch, semi + 2)));
+        match decoded {
+            Some((ch, len)) => {
+                out.push(ch);
+                rest = &rest[len..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn entity(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => number.parse().ok()?,
+        };
+        return char::from_u32(code).filter(|ch| *ch != '\0');
+    }
+    Some(match name {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{00A0}',
+        "shy" => '\u{00AD}',
+        "zwnj" => '\u{200C}',
+        "zwj" => '\u{200D}',
+        "copy" => '©',
+        "reg" => '®',
+        "trade" => '™',
+        "hellip" => '…',
+        "mdash" => '—',
+        "ndash" => '–',
+        "lsquo" => '‘',
+        "rsquo" => '’',
+        "ldquo" => '“',
+        "rdquo" => '”',
+        "laquo" => '«',
+        "raquo" => '»',
+        "middot" => '·',
+        "bull" => '•',
+        "euro" => '€',
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -649,6 +847,34 @@ mod tests {
     #[test]
     fn html_to_text_strips_style_script_decodes_entities_and_preserves_math() {
         let html = "<style>body { color: red; }</style><script>alert(1)</script><p>Hello&nbsp;Ada &amp; Bob</p><p>1 < 2 and 3 > 2</p>";
-        assert_eq!(html_to_text(html), "Hello Ada & Bob\n1 < 2 and 3 > 2");
+        assert_eq!(html_to_text(html), "Hello Ada & Bob\n\n1 < 2 and 3 > 2");
+    }
+
+    #[test]
+    fn html_to_text_writes_link_addresses_beside_their_text() {
+        let html = "<p><a href=\"https://a.test/v?x=1&amp;y=2\" class=button>Confirm  email</a></p>\
+            <p><a href='https://b.test'>https://b.test</a> <a href=\"https://c.test\"><img alt=\"\"></a></p>\
+            <p><a href=\"#top\">Top</a> <a href=\"JavaScript:void(0)\">Run</a> <a>Bare</a></p>";
+        assert_eq!(
+            html_to_text(html),
+            "Confirm email: https://a.test/v?x=1&y=2\n\nhttps://b.test https://c.test\n\nTop Run Bare"
+        );
+    }
+
+    #[test]
+    fn html_to_text_decodes_numeric_entities_and_drops_preheader_padding() {
+        let padding = "&#x200C;&nbsp;".repeat(48);
+        let html = format!(
+            "<div>Verify your email.\n  <div>{padding}</div></div><p>Preview{padding}</p>\
+             <p>&#8217;&#x2014;&hellip; caf&#233; &bogus; & &#xZZ;</p>\
+             <p>\u{1F468}\u{200D}\u{1F469} \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}</p>\
+             <pre>a\n  b</pre><p>Thanks,\n    <br/>\n    Team</p>"
+        );
+        assert_eq!(
+            html_to_text(&html),
+            "Verify your email.\n\nPreview\n\n\u{2019}\u{2014}\u{2026} caf\u{E9} &bogus; & &#xZZ;\n\n\
+             \u{1F468}\u{200D}\u{1F469} \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}\n\n\
+             a\n  b\n\nThanks,\nTeam"
+        );
     }
 }
