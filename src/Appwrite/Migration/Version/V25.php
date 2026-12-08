@@ -779,6 +779,15 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
+                case 'messages':
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'providers');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"providers\" in collection {$id}: {$th->getMessage()}");
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
                 case 'certificates':
                     // The certificate's expiry and its provider's renewal state, shown on proxy rules.
                     // Attributes that exist are skipped, and a console without the collection has

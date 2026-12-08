@@ -408,6 +408,7 @@ return [
             Attribute::datetime(key: 'deliveredAt'),
             Attribute::string(key: 'deliveryErrors', size: 65535, array: true),
             Attribute::integer(key: 'deliveredTotal', default: 0),
+            Attribute::string(key: 'providers', size: 128, default: [], array: true),
             Attribute::string(key: 'search', size: 16384, default: '', filters: ['messageSearch']),
         ],
         'indexes' => [
