@@ -214,6 +214,7 @@ impl State {
             .with_engines(engines)
             .with_shadow(shadow.clone())
             .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
+            .with_platform_cache_writer_timeout(hooks.platform_cache_writer_timeout())
             .with_project_hooks(hooks.project_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
