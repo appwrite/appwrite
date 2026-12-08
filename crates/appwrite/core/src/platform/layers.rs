@@ -81,8 +81,7 @@ where
 /// before anything else runs ([`crate::shadow`]), unless the request may
 /// be a dry run of a write ([`crate::shadow::may_dry_run`]), which
 /// [`super::lifecycle::run`] decides once it knows the route; otherwise the
-/// inner service answers, unless a long read of the request was shed
-/// ([`crate::shadow::shedding`]): then the answer is [`shed`].
+/// inner service answers.
 #[derive(Clone)]
 pub(super) struct ShadowLayer {
     state: Arc<State>,
@@ -111,47 +110,98 @@ pub(super) struct ShadowOnly<S> {
 impl<S> Service<Request> for ShadowOnly<S>
 where
     S: Service<Request, Response = Response, Error = Infallible>,
-    S::Future: Send + 'static,
 {
     type Response = Response;
     type Error = Infallible;
-    type Future = Either<
-        Ready<Result<Response, Infallible>>,
-        Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>,
-    >;
+    type Future = Either<Ready<Result<Response, Infallible>>, S::Future>;
 
     fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
         self.inner.poll_ready(context)
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        if !self.state.is_shadow() {
-            return Either::Right(Either::Left(self.inner.call(request)));
-        }
-        if !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
+        if self.state.is_shadow() && !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
             return Either::Left(ready(Ok(shadow_refusal(&self.state))));
         }
-        Either::Right(Either::Right(Box::pin(unless_shed(self.inner.call(request)))))
+        Either::Right(self.inner.call(request))
     }
 }
 
-/// A shadow request's `response`, unless a long read of it was shed while it ran: then [`shed`],
-/// whatever the route made of the failure.
+/// In shadow mode, answers a request a long read of which was shed
+/// ([`crate::shadow::shedding`]) with [`shed`], whatever the route made of the failure. Inside
+/// [`TelemetryLayer`], so the request metrics record the status sent.
+#[derive(Clone)]
+pub(super) struct ShedLayer {
+    shadow: bool,
+}
+
+impl ShedLayer {
+    pub(super) fn new(shadow: bool) -> Self {
+        Self { shadow }
+    }
+}
+
+impl<S> Layer<S> for ShedLayer {
+    type Service = Shed<S>;
+
+    fn layer(&self, inner: S) -> Shed<S> {
+        Shed { inner, shadow: self.shadow }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Shed<S> {
+    inner: S,
+    shadow: bool,
+}
+
+impl<S> Service<Request> for Shed<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        if !self.shadow {
+            return Either::Left(self.inner.call(request));
+        }
+        Either::Right(Box::pin(unless_shed(self.inner.call(request))))
+    }
+}
+
+/// A shadow request's `response`, unless a long read of it was shed while it ran: then [`shed`]
+/// of it, whatever the route made of the failure.
 async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response: F) -> Result<Response, Infallible> {
     match crate::shadow::shedding(response).await {
-        (Ok(_), true) => Ok(shed()),
+        (Ok(response), true) => Ok(shed(&response)),
         (response, _) => response,
     }
 }
 
 /// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
-/// without a body, which the API counts as an `overload` and does not compare.
-pub(super) fn shed() -> Response {
-    let mut response = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
-    response.set("cache-control", "no-cache, no-store, must-revalidate");
-    response.set("expires", "0");
-    response.set("pragma", "no-cache");
-    response
+/// without a body, which the API counts as an `overload` and does not compare. It keeps the
+/// headers of the route's `response` (CORS, security), and is never cached.
+pub(super) fn shed(response: &Response) -> Response {
+    let mut shed = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
+    for (name, values) in response.headers().iter() {
+        if name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("content-type") {
+            continue;
+        }
+        for value in values {
+            shed.add_header(name, value.clone());
+        }
+    }
+    shed.set("cache-control", "no-cache, no-store, must-revalidate");
+    shed.set("expires", "0");
+    shed.set("pragma", "no-cache");
+    shed
 }
 
 /// Shadow mode's 405 for a request it does not serve.
@@ -443,12 +493,20 @@ mod tests {
             let shadow = shadow.clone();
             let response = unless_shed(async move {
                 shadow.shed("database_db_main", "find");
-                Ok(Response::json_bytes(status, "{}"))
+                let mut response = Response::json_bytes(status, "{}");
+                response.set("access-control-allow-origin", "https://example.com");
+                Ok(response)
             })
             .await
             .unwrap();
             assert_eq!(response.status_code(), 503, "after a {status}");
             assert_eq!(response.staged().map(|b| b.len()), Some(0), "after a {status}");
+            assert_eq!(
+                response.header_line("access-control-allow-origin").as_deref(),
+                Some("https://example.com"),
+                "the route's headers are kept"
+            );
+            assert_eq!(response.header_line("cache-control").as_deref(), Some("no-cache, no-store, must-revalidate"));
         }
         assert_eq!(shadow.shed_total(), 2);
 
