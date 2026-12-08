@@ -22,6 +22,16 @@
 //! Every refusal is logged (`rust_shadow_write_blocked`) and counted in
 //! [`Shadow`]: in shadow mode a refusal is a bug in the skips above.
 //!
+//! # Long reads and the pools
+//!
+//! A shadow process's lists and counts (`find`, `count`, `sum`) hold at most half of each
+//! database pool's connections ([`lane`], [`LANE_SHARE`]): a read by id, and anything else,
+//! always has the other half. A long read that finds the half taken for [`LANE_WAIT`] is shed:
+//! it fails without running, and the request it is part of is answered with the server's busy
+//! answer, a 503 without a body, whatever the route made of the failure ([`shedding`]). The API
+//! counts that answer as an `overload`, not a difference. Each shed read is counted in
+//! [`Shadow::shed_total`] and logged (`rust_shadow_shed`). A live process has no lanes.
+//!
 //! # Dry runs of writes
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
@@ -110,6 +120,8 @@
 //! as counters:
 //!
 //! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
+//! * `shadow.reads.shed` {`method`: `find`, `count` or `sum`, `pool`}: the long reads shed
+//!   ([`lane`]);
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -178,6 +190,9 @@ pub struct Shadow {
     cache: AtomicU64,
     publish: AtomicU64,
     metric: RwLock<Option<Counter>>,
+    /// Long reads shed ([`lane`]).
+    shed: AtomicU64,
+    shed_metric: RwLock<Option<Counter>>,
 }
 
 impl Shadow {
@@ -204,6 +219,30 @@ impl Shadow {
     pub fn set_telemetry(&self, telemetry: &dyn Telemetry) {
         let counter = telemetry.counter("shadow.writes.blocked", Some("{write}"), None);
         *self.metric.write().unwrap_or_else(|e| e.into_inner()) = Some(counter);
+        let shed = telemetry.counter("shadow.reads.shed", Some("{read}"), None);
+        *self.shed_metric.write().unwrap_or_else(|e| e.into_inner()) = Some(shed);
+    }
+
+    /// Counts and logs a long read of `pool` ([`lane`]) shed, and marks the request it is part
+    /// of to be answered as shed ([`shedding`]).
+    pub fn shed(&self, pool: &str, method: &'static str) {
+        let total = self.shed.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(metric) = &*self.shed_metric.read().unwrap_or_else(|e| e.into_inner()) {
+            metric.add(1, &[("method", Value::from(method)), ("pool", Value::from(pool))]);
+        }
+        let _ = SHEDDING.try_with(|shed| shed.store(true, Ordering::Relaxed));
+        tracing::warn!(
+            metric = "rust_shadow_shed",
+            pool,
+            method,
+            total,
+            "shadow mode shed a long read: the pool's share for long reads stayed taken"
+        );
+    }
+
+    /// The long reads shed so far ([`Shadow::shed`]).
+    pub fn shed_total(&self) -> u64 {
+        self.shed.load(Ordering::Relaxed)
     }
 
     /// Counts and logs a refused side effect; `what` names it.
@@ -302,6 +341,39 @@ pub fn wait(value: &str) -> Duration {
 /// running holds a customer database's connection for nobody.
 pub fn statement_timeout() -> Duration {
     wait(&utopia_system::env_or("_APP_RUST_SHADOW_TIMEOUT", "")) + STATEMENT_MARGIN
+}
+
+/// The share of each database pool a shadow process's long reads (`find`, `count`, `sum`) may
+/// hold: one in [`LANE_SHARE`] of its connections, at least one.
+pub const LANE_SHARE: usize = 2;
+/// How long a shadow process's long read waits for the pool's share before it is shed. A read
+/// by id never waits for the share, so it is not bounded by it.
+pub const LANE_WAIT: Duration = Duration::from_millis(250);
+
+/// The lane of a shadow process's pool `pool` of `size` connections: its long reads hold at most
+/// [`LANE_SHARE`] of it, and one that waits [`LANE_WAIT`] for a slot is shed and counted in
+/// `shadow` ([`Shadow::shed`]).
+pub fn lane(shadow: Arc<Shadow>, pool: &str, size: usize) -> utopia_database::adapter::pool::Lane {
+    let pool = pool.to_owned();
+    utopia_database::adapter::pool::Lane::new(size / LANE_SHARE, LANE_WAIT)
+        .on_shed(move |method| shadow.shed(&pool, method))
+}
+
+utopia_async::task_local! {
+    static SHEDDING: Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Runs a shadow request's `future`, answering also whether a long read of it was shed
+/// ([`Shadow::shed`]) while it ran.
+pub async fn shedding<F: Future>(future: F) -> (F::Output, bool) {
+    let shed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let output = SHEDDING.scope(shed.clone(), future).await;
+    (output, shed.load(Ordering::Relaxed))
+}
+
+/// Whether a long read of the current request was shed ([`shedding`]).
+pub fn was_shed() -> bool {
+    SHEDDING.try_with(|shed| shed.load(Ordering::Relaxed)).unwrap_or(false)
 }
 
 /// The server options of a shadow process: a request stops when the API's copy leaves
@@ -1088,6 +1160,28 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A shadow pool's long reads hold half of it, one slot at least.
+    #[test]
+    fn a_lane_is_half_the_pool() {
+        let shadow = Arc::new(Shadow::default());
+        assert_eq!(lane(shadow.clone(), "database_db_main", 24).size(), 12);
+        assert_eq!(lane(shadow.clone(), "database_db_main", 3).size(), 1);
+        assert_eq!(lane(shadow, "console", 1).size(), 1);
+    }
+
+    /// A shed read is counted, and marks only the request it was part of.
+    #[utopia_async::test]
+    async fn a_shed_read_marks_its_request() {
+        let shadow = Arc::new(Shadow::default());
+        shadow.shed("console", "count");
+        assert!(!was_shed(), "outside a request");
+        let ((), shed) = shedding(async { shadow.shed("database_db_main", "find") }).await;
+        assert!(shed);
+        let ((), shed) = shedding(async {}).await;
+        assert!(!shed);
+        assert_eq!(shadow.shed_total(), 2);
+    }
 
     /// The API's wait, read as `Shadow\Transport::timeout()` reads `_APP_RUST_SHADOW_TIMEOUT`.
     #[test]

@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
-use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::pool::{Lane, Pool, Pooled};
 use utopia_database::adapter::sql::Engine;
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
@@ -60,9 +60,14 @@ pub struct Connections {
 
 impl Connections {
     /// A database adapter drawing connections from this pool, under
-    /// `hostname`: the hostname is part of the cache keys.
-    fn adapter(&self, hostname: &str) -> Arc<dyn Adapter> {
+    /// `hostname`: the hostname is part of the cache keys. With `lane`, its long reads hold
+    /// the lane's share of the pool at most ([`Lane`]).
+    fn adapter(&self, hostname: &str, lane: Option<&Lane>) -> Arc<dyn Adapter> {
         let adapter = Pool::new(self.pool.clone());
+        let adapter = match lane {
+            Some(lane) => adapter.with_lane(lane.clone()),
+            None => adapter,
+        };
         adapter.set_hostname(hostname);
         Arc::new(adapter)
     }
@@ -83,6 +88,8 @@ pub struct Databases {
     hostname: String,
     /// Shadow mode: every database refuses writes.
     guard: Option<Arc<WriteGuard>>,
+    /// Shadow mode: the lane of each pool, by name ([`crate::shadow::lane`]).
+    lanes: HashMap<String, Lane>,
     /// The hostname of a pool's adapter, where it is not the pool's name
     /// ([`Databases::with_hostnames`]).
     hostnames: HashMap<String, String>,
@@ -123,6 +130,7 @@ impl Databases {
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
             guard: None,
+            lanes: HashMap::new(),
             hostnames: HashMap::new(),
             engines: HashMap::new(),
             platform_hooks: Vec::new(),
@@ -188,10 +196,18 @@ impl Databases {
     }
 
     /// The databases of a shadow process: each refuses every write
-    /// ([`WriteGuard`]), and no statement runs past [`crate::shadow::statement_timeout`].
+    /// ([`WriteGuard`]), no statement runs past [`crate::shadow::statement_timeout`], and the
+    /// long reads of each pool hold its lane's share of it at most ([`crate::shadow::lane`]).
     pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
-        if shadow.is_some() {
+        if let Some(shadow) = &shadow {
             self.timeout = shadow_timeout(self.timeout, crate::shadow::statement_timeout());
+            self.lanes = self
+                .pools
+                .iter()
+                .map(|(name, connections)| {
+                    (name.clone(), crate::shadow::lane(shadow.clone(), name, connections.pool.size()))
+                })
+                .collect();
         }
         self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
         self
@@ -216,7 +232,8 @@ impl Databases {
         let connections =
             self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
         let hostname = self.hostnames.get(name).map_or(name, String::as_str);
-        let database = self.database_on(connections.adapter(hostname), authorization, project, buffer)?;
+        let adapter = connections.adapter(hostname, self.lanes.get(name));
+        let database = self.database_on(adapter, authorization, project, buffer)?;
         database.set_database(SCHEMA);
         // One request holds at most half the pool, its own connection included.
         database.set_fan_out((connections.pool.size() / 2).saturating_sub(1));
@@ -515,6 +532,24 @@ mod tests {
             let cap = (crate::shadow::statement_timeout()).as_millis() as i64;
             assert_eq!(timeout(&shadow), cap);
             assert!(cap < 15_000);
+        });
+    }
+
+    /// A shadow process's databases give every pool a lane of half its connections; a live
+    /// process's give none.
+    #[test]
+    fn a_shadow_process_gives_each_pool_a_lane() {
+        filters::tests::serial(async {
+            let live = databases().await.with_shadow(None);
+            assert!(live.lanes.is_empty());
+            let shadow = databases().await.with_shadow(Some(Arc::new(Shadow::default())));
+            let mut lanes: Vec<_> = shadow.lanes.iter().map(|(name, lane)| (name.as_str(), lane.size())).collect();
+            lanes.sort();
+            assert_eq!(lanes, [("console", 1), ("database_db_main", 1)]);
+            // Reads still run through the lane: a free slot is taken and given back.
+            let platform = shadow.platform(Databases::unchecked()).unwrap();
+            platform.find("projects", vec![], utopia_database::PermissionType::Read).await.ok();
+            assert!(shadow.lanes.values().all(|lane| lane.free() == lane.size()));
         });
     }
 

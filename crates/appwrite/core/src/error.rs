@@ -282,6 +282,11 @@ impl From<utopia_database::Error> for Error {
     #[track_caller]
     fn from(err: utopia_database::Error) -> Self {
         use utopia_database::Kind;
+        if utopia_database::adapter::pool::Lane::is_shed(&err) {
+            // A shadow process's long read, shed: counted and logged as such
+            // ([`crate::shadow::Shadow::shed`]), and its request answered as shed.
+            return Error::internal(err.message().to_owned());
+        }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
         }
