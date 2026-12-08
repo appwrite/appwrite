@@ -208,6 +208,7 @@ pub(crate) static MESSAGE: Model = Model {
         optional(datetime("deliveredAt")),
         optional(array(string("deliveryErrors"))),
         integer("deliveredTotal", 0),
+        array(rule("providers", "string", Default::List)),
         rule("data", "json", Default::List),
         rule("status", "enum", Default::Str("draft")),
     ],
@@ -462,7 +463,7 @@ mod tests {
         ]);
         assert_eq!(
             encode(&output(&MESSAGE, &message).unwrap()),
-            r#"{"$id":"m1","$createdAt":"","$updatedAt":"","providerType":"email","topics":[],"users":[],"targets":["t1"],"scheduledAt":null,"deliveredAt":null,"deliveryErrors":[],"deliveredTotal":0,"data":[],"status":"draft"}"#
+            r#"{"$id":"m1","$createdAt":"","$updatedAt":"","providerType":"email","topics":[],"users":[],"targets":["t1"],"scheduledAt":null,"deliveredAt":null,"deliveryErrors":[],"deliveredTotal":0,"providers":[],"data":[],"status":"draft"}"#
         );
         let missing = document(&[("$id", Value::from("m2"))]);
         assert_eq!(

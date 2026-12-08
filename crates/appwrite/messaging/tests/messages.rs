@@ -27,6 +27,7 @@ async fn messages_hide_a_push_image_url_without_files_read() {
             "deliveredAt",
             "deliveryErrors",
             "deliveredTotal",
+            "providers",
             "data",
             "status"
         ]
@@ -38,6 +39,7 @@ async fn messages_hide_a_push_image_url_without_files_read() {
     let push = get(&platform, "/v1/messaging/messages/m2", &headers).await;
     assert!(push.body["scheduledAt"].is_null(), "{}", push.body);
     assert_eq!(push.body["deliveredAt"], "2026-01-02T03:04:05.678+00:00");
+    assert_eq!(push.body["providers"], serde_json::json!(["apns"]));
     assert_eq!(push.body["data"]["image"], serde_json::json!({ "bucketId": "b1", "fileId": "f1" }));
     let reader = support::key(&["messages.read", "files.read"]);
     let push = get(&platform, "/v1/messaging/messages/m2", &[("x-appwrite-key", reader.as_str())]).await;

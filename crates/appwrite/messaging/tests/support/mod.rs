@@ -245,6 +245,7 @@ async fn project_collections(db: &Database) {
         Attribute::datetime("deliveredAt"),
         Attribute::string("deliveryErrors", 1024).array(true),
         Attribute::integer("deliveredTotal"),
+        Attribute::string("providers", 128).array(true),
         Attribute::string("search", 16384),
     ];
     let topics = vec![
@@ -489,6 +490,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         ("deliveredAt", Value::from("2026-01-02 03:04:05.678")),
         ("deliveryErrors", strings(&["Failed to send message to target tg3: expired"])),
         ("deliveredTotal", Value::Int(3)),
+        ("providers", strings(&["apns"])),
         ("search", Value::from("m2 Ping")),
     ];
     for (id, fields) in [("m1", &email[..]), ("m2", &push[..])] {
