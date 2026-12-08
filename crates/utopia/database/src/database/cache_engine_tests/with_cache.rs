@@ -639,12 +639,17 @@ fn a_cached_document_past_its_time_to_live_is_recomputed() {
         let adapter = crate::database::observed::Observed::memory();
         adapter.add_capability(crate::capability::Capability::IndexTtl);
         let database = reports(adapter, memory_cache(), None, None, false).await;
-        database.create_index(COLLECTION, Index::ttl("expiry", "publishedAt", 1).unwrap()).await.unwrap();
-        let now = crate::value::string(crate::datetime::now());
+        // Published half an hour ago: live under an hour's TTL, expired under a minute's, whatever the load.
+        let published = crate::datetime::Timestamp::now().add_seconds(-1800).format();
+        database.create_index(COLLECTION, Index::ttl("expiry", "publishedAt", 3600).unwrap()).await.unwrap();
         database
             .create_document(
                 COLLECTION,
-                doc(vec![("$id", Value::from("q3")), ("title", Value::from("Q3")), ("publishedAt", now)]),
+                doc(vec![
+                    ("$id", Value::from("q3")),
+                    ("title", Value::from("Q3")),
+                    ("publishedAt", crate::value::string(published)),
+                ]),
             )
             .await
             .unwrap();
@@ -653,7 +658,8 @@ fn a_cached_document_past_its_time_to_live_is_recomputed() {
         cached(&database, &calls, find()).await.unwrap();
         cached(&database, &calls, find()).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        std::thread::sleep(std::time::Duration::from_secs(2));
+        database.delete_index(COLLECTION, "expiry").await.unwrap();
+        database.create_index(COLLECTION, Index::ttl("expiry", "publishedAt", 60).unwrap()).await.unwrap();
         cached(&database, &calls, find()).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 2, "a cached document past its time to live is not served");
     });

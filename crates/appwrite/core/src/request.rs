@@ -66,6 +66,9 @@ pub async fn apply(
     if format < Version(2, 0, 0) {
         v27(model, params);
     }
+    if format < Version(3, 0, 0) {
+        v28(model, params);
+    }
     Ok(())
 }
 
@@ -935,6 +938,26 @@ fn v27(model: &str, params: &mut Map<String, Value>) {
     }
 }
 
+/// The filters `general.php` adds for a request without an older response format (none sent, or
+/// the current one or newer): only `V28`, whose renamed params raw REST clients still send.
+/// Returns whether it changed `params`.
+pub fn unversioned(model: &str, params: &mut Map<String, Value>) -> bool {
+    let before = params.clone();
+    v28(model, params);
+    *params != before
+}
+
+/// `V28::parse()`: `tokenId` replaced `userId`. Older clients may send an account's ID in it,
+/// which `tokenId` still accepts.
+fn v28(model: &str, params: &mut Map<String, Value>) {
+    if matches!(model, "account.createSession" | "account.updateRecoveryOTP")
+        && let Some(user_id) = params.remove("userId")
+        && !isset(params, "tokenId")
+    {
+        params.insert("tokenId".to_owned(), user_id);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -978,6 +1001,24 @@ mod tests {
         let mut map = params(value);
         apply(format, model, &mut map, None).await.unwrap();
         Value::Object(map)
+    }
+
+    #[test]
+    fn unversioned_renames_user_id_to_token_id() {
+        let mut p = params(json!({"userId": "u1", "secret": "s"}));
+        assert!(unversioned("account.createSession", &mut p));
+        assert_eq!(Value::Object(p), json!({"tokenId": "u1", "secret": "s"}));
+
+        let mut p = params(json!({"tokenId": "t1", "userId": "u1", "secret": "s"}));
+        assert!(unversioned("account.updateRecoveryOTP", &mut p));
+        assert_eq!(Value::Object(p), json!({"tokenId": "t1", "secret": "s"}));
+
+        let mut p = params(json!({"tokenId": "t1", "secret": "s"}));
+        assert!(!unversioned("account.createSession", &mut p));
+
+        let mut p = params(json!({"userId": "u1"}));
+        assert!(!unversioned("users.get", &mut p));
+        assert_eq!(Value::Object(p), json!({"userId": "u1"}));
     }
 
     #[utopia_async::test]

@@ -6,7 +6,7 @@ use Appwrite\Alert\Severity;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filter;
 
-// Convert 2.8.0 Data format to 2.7.1 format
+// Convert 3.0.0 Data format to 2.7.1 format
 class V30 extends Filter
 {
     /**

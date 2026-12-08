@@ -667,7 +667,7 @@ final class AbuseTest extends Scope
         $this->assertSame(201, $user['headers']['status-code']);
 
         $guess = [
-            'userId' => $user['body']['$id'],
+            'tokenId' => $user['body']['$id'],
             'secret' => '000000',
             'password' => 'password-' . \bin2hex(\random_bytes(4)),
         ];
@@ -701,7 +701,7 @@ final class AbuseTest extends Scope
         $this->assertSame(201, $user['headers']['status-code']);
 
         $guess = [
-            'userId' => $user['body']['$id'],
+            'tokenId' => $user['body']['$id'],
             'secret' => '000000',
         ];
 

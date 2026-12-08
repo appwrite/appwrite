@@ -4,8 +4,13 @@ import { useUsageFilters } from '@/components/pages/projects/$projectId/usage/us
 import { pageTitle } from '@/lib/utils/page-title'
 import { listSearchSchema } from '@/lib/table-filters'
 import {
+  organizationPlanQueryOptions,
+  projectQueryOptions,
+} from '@/lib/react-query/hooks'
+import {
   getDefaultUsageCategoryId,
   isValidUsageCategory,
+  planSupportsAI,
 } from '@/components/pages/projects/$projectId/usage/usage-nav'
 
 export const Route = createFileRoute(
@@ -13,21 +18,39 @@ export const Route = createFileRoute(
 )({
   validateSearch: listSearchSchema,
   beforeLoad: ({ params }) => {
+    if (!isValidUsageCategory(params.categoryId)) {
+      throw redirectToDefaultCategory(params.projectId)
+    }
+  },
+  loader: async ({ params, context }) => {
     const { projectId, categoryId } = params
-    if (!isValidUsageCategory(categoryId)) {
-      throw redirect({
-        to: '/projects/$projectId/usage/$categoryId',
-        params: {
-          projectId,
-          categoryId: getDefaultUsageCategoryId(),
-        },
-        replace: true,
-      })
+    if (categoryId !== 'ai') return
+    // The AI page opens only for a plan with the AI service; see
+    // `planSupportsAI`. The project layout has already loaded the project.
+    const { queryClient } = context
+    const plan = await queryClient
+      .ensureQueryData(projectQueryOptions(projectId))
+      .then((project) =>
+        queryClient.ensureQueryData(
+          organizationPlanQueryOptions(project.teamId),
+        ),
+      )
+      .catch(() => null)
+    if (!planSupportsAI(plan)) {
+      throw redirectToDefaultCategory(projectId)
     }
   },
   head: () => ({ meta: [{ title: pageTitle('Usage') }] }),
   component: UsageCategoryPage,
 })
+
+function redirectToDefaultCategory(projectId: string) {
+  return redirect({
+    to: '/projects/$projectId/usage/$categoryId',
+    params: { projectId, categoryId: getDefaultUsageCategoryId() },
+    replace: true,
+  })
+}
 
 function UsageCategoryPage() {
   const { projectId, categoryId } = Route.useParams()

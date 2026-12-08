@@ -52,7 +52,19 @@ class Workerman extends Adapter
 
     public function close(int $connection, int $code): void
     {
-        TcpConnection::$connections[$connection]->close();
+        $tcp = TcpConnection::$connections[$connection] ?? null;
+        if (!$tcp instanceof TcpConnection) {
+            return;
+        }
+
+        if (!$this->isCloseCode($code)) {
+            $tcp->close();
+            return;
+        }
+
+        // An unmasked close frame (FIN + opcode 0x8) whose two-byte payload is the code,
+        // sent raw so the protocol does not wrap it in a text frame.
+        $tcp->close("\x88\x02" . \pack('n', $code), true);
     }
 
     public function onStart(callable $callback): self

@@ -1,119 +1,65 @@
-//! `OpenTelemetry`: aggregates measurements in memory and exports them as
-//! OTLP/protobuf through a [`Transport`].
+//! [`OpenTelemetry`]: the OpenTelemetry SDK's meter provider, exporting OTLP over HTTP.
 
+mod exporter;
 mod proto;
-mod transport;
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
-pub use transport::{HttpTransport, Transport};
+use opentelemetry::metrics::{Meter, MeterProvider as _};
+use opentelemetry::{InstrumentationScope, KeyValue};
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+
+pub use exporter::OtlpExporter;
 
 use crate::{
-    Attributes, BoxFuture, Callback, Counter, Gauge, Histogram, Number, ObservableGauge, Observation, Observe,
-    OwnedAttributes, Record, Telemetry, UpDownCounter, Value,
+    Attributes, BoxFuture, Callback, Counter, Gauge, Histogram, Number, ObservableGauge, Observe, Record, Telemetry,
+    UpDownCounter, Value,
 };
-use proto::Message;
 
-/// The bucket boundaries of a histogram created without its own.
-///
-/// PHP: the OpenTelemetry SDK's default for explicit-bucket histograms.
+/// The PHP SDK's default explicit-bucket boundaries.
 const DEFAULT_BOUNDARIES: [f64; 10] = [0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 250.0, 500.0, 1000.0];
 
-/// The semantic conventions version the resource attributes follow.
 const SCHEMA_URL: &str = "https://opentelemetry.io/schemas/1.32.0";
 
-/// The instrumentation scope every metric is reported under.
 const SCOPE: &str = "cloud";
 
-/// The OpenTelemetry backend: instruments aggregate in memory (cumulative
-/// sums, explicit-bucket histograms, last-value gauges) and
-/// [`Telemetry::collect`] exports everything as one OTLP request.
-///
-/// Instruments are registered on their first measurement, so an instrument
-/// that never records is never exported, and metrics without data points
-/// (an observable gauge whose callbacks reported nothing) are left out: a
-/// collector such as Prometheus rejects a whole request over one of them.
-/// When nothing is left, nothing is sent. Gauges carry no start time.
+/// How often what was recorded is exported.
+pub const EXPORT_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Instruments on an [`SdkMeterProvider`] whose periodic reader exports every
+/// [`EXPORT_INTERVAL`], under a resource of `service.namespace`, `service.name` and
+/// `service.instance.id`.
 ///
 /// ```
-/// use std::sync::{Arc, Mutex};
+/// use utopia_telemetry::{OpenTelemetry, Telemetry, Value};
 ///
-/// use utopia_telemetry::{BoxFuture, Error, OpenTelemetry, Telemetry, Transport, Value};
-///
-/// /// Keeps the payloads instead of sending them.
-/// #[derive(Default)]
-/// struct Capture(Mutex<Vec<Vec<u8>>>);
-///
-/// impl Transport for Capture {
-///     fn content_type(&self) -> &str {
-///         "application/x-protobuf"
-///     }
-///
-///     fn send(&self, payload: Vec<u8>) -> BoxFuture<'_, Result<Vec<u8>, Error>> {
-///         self.0.lock().unwrap().push(payload);
-///         Box::pin(async { Ok(Vec::new()) })
-///     }
-///
-///     fn shutdown(&self) -> bool {
-///         true
-///     }
-/// }
-///
-/// let capture = Arc::new(Capture::default());
-/// let telemetry = OpenTelemetry::with_transport("edge", "edge-databases", "instance", capture.clone());
+/// let telemetry = OpenTelemetry::new("http://collector:4318/v1/metrics", "edge", "edge-databases", "instance")?;
 /// telemetry.counter("http.requests", Some("{request}"), None).add(1, &[("route", Value::from("/v1/health"))]);
-///
-/// let exported = utopia_async::Runtime::new()?.block_on(telemetry.collect());
-/// assert!(exported);
-/// assert_eq!(capture.0.lock().unwrap().len(), 1);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # Ok::<(), utopia_telemetry::Error>(())
 /// ```
 ///
 /// ```php
-/// use OpenTelemetry\Contrib\Otlp\ContentTypes;
-/// use OpenTelemetry\SDK\Common\Export\TransportInterface;
-/// use OpenTelemetry\SDK\Common\Future\CancellationInterface;
-/// use OpenTelemetry\SDK\Common\Future\CompletedFuture;
-/// use OpenTelemetry\SDK\Common\Future\FutureInterface;
 /// use Utopia\Telemetry\Adapter\OpenTelemetry;
 ///
-/// $capture = new class () implements TransportInterface {
-///     public array $payloads = [];
-///     public function contentType(): string { return ContentTypes::PROTOBUF; }
-///     public function send(string $payload, ?CancellationInterface $cancellation = null): FutureInterface
-///     {
-///         $this->payloads[] = $payload;
-///         return new CompletedFuture(null);
-///     }
-///     public function shutdown(?CancellationInterface $cancellation = null): bool { return true; }
-///     public function forceFlush(?CancellationInterface $cancellation = null): bool { return true; }
-/// };
-///
-/// $telemetry = new OpenTelemetry('http://localhost:4318/v1/metrics', 'edge', 'edge-databases', 'instance', $capture);
+/// $telemetry = new OpenTelemetry('http://collector:4318/v1/metrics', 'edge', 'edge-databases', 'instance');
 /// $telemetry->createCounter('http.requests', '{request}')->add(1, ['route' => '/v1/health']);
-///
-/// var_dump($telemetry->collect()); // bool(true)
-/// echo count($capture->payloads), "\n"; // 1
 /// ```
 ///
-/// PHP: `Utopia\Telemetry\Adapter\OpenTelemetry`, with its
-/// `OpenTelemetry\MetricExporter` wrapper.
+/// PHP: `Utopia\Telemetry\Adapter\OpenTelemetry`.
 #[derive(Clone)]
 pub struct OpenTelemetry {
     inner: Arc<Inner>,
 }
 
 struct Inner {
-    transport: Arc<dyn Transport>,
-    resource: OwnedAttributes,
-    /// Instruments by kind and name: creating one twice returns the first.
+    provider: SdkMeterProvider,
+    meter: Meter,
+    /// Runs the async gauge callbacks, which may need its I/O, from the reader's thread.
+    runtime: Option<utopia_async::Handle>,
     instruments: Mutex<Vec<(Kind, String, Instrument)>>,
-    /// Streams in the order they were registered (first measurement).
-    streams: Mutex<Vec<Arc<Stream>>>,
-    /// Held while a collect exports, so overlapping collects (a timer tick
-    /// still exporting when shutdown flushes) run one at a time.
-    collecting: utopia_async::sync::Mutex<()>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -134,371 +80,173 @@ enum Instrument {
     ObservableGauge(ObservableGauge),
 }
 
-/// What a stream needs to describe its metric.
-struct Meta {
-    kind: Kind,
-    name: String,
-    unit: String,
-    description: String,
-    boundaries: Vec<f64>,
-}
-
-/// One registered instrument and what it aggregated.
-struct Stream {
-    meta: Meta,
-    start: u64,
-    state: Mutex<State>,
-}
-
-#[derive(Clone)]
-struct Summary {
-    count: u64,
-    sum: Number,
-    min: f64,
-    max: f64,
-    buckets: Vec<u64>,
-}
-
-enum State {
-    /// Sums and last values, by attribute set in order of first appearance.
-    Numbers(Vec<(OwnedAttributes, Number)>),
-    Histogram(Vec<(OwnedAttributes, Summary)>),
-    Observable(Vec<Callback>),
-}
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
-}
-
-fn same(owned: &OwnedAttributes, attributes: Attributes<'_>) -> bool {
-    owned.len() == attributes.len() && owned.iter().zip(attributes).all(|((k, v), (k2, v2))| k == k2 && v == v2)
-}
-
-/// A synchronous instrument: registers its stream on the first measurement.
-struct Lazy {
-    inner: Arc<Inner>,
-    meta: Mutex<Option<Meta>>,
-    stream: OnceLock<Arc<Stream>>,
-}
-
-impl Lazy {
-    fn stream(&self) -> &Arc<Stream> {
-        self.stream.get_or_init(|| {
-            let meta = lock(&self.meta).take().expect("an instrument registers once");
-            let state = match meta.kind {
-                Kind::Histogram => State::Histogram(Vec::new()),
-                Kind::ObservableGauge => State::Observable(Vec::new()),
-                _ => State::Numbers(Vec::new()),
-            };
-            let stream = Arc::new(Stream { meta, start: now(), state: Mutex::new(state) });
-            lock(&self.inner.streams).push(stream.clone());
-            stream
-        })
+fn key_value(key: &str, value: &Value<'_>) -> KeyValue {
+    let key = key.to_owned();
+    match value {
+        Value::Str(s) => KeyValue::new(key, s.to_string()),
+        Value::Int(i) => KeyValue::new(key, *i),
+        Value::Float(f) => KeyValue::new(key, *f),
+        Value::Bool(b) => KeyValue::new(key, *b),
     }
 }
 
-impl Record for Lazy {
+fn key_values(attributes: Attributes<'_>) -> Vec<KeyValue> {
+    attributes.iter().map(|(k, v)| key_value(k, v)).collect()
+}
+
+struct Sum(opentelemetry::metrics::Counter<f64>);
+struct UpDown(opentelemetry::metrics::UpDownCounter<f64>);
+struct Distribution(opentelemetry::metrics::Histogram<f64>);
+struct LastValue(opentelemetry::metrics::Gauge<f64>);
+
+impl Record for Sum {
     fn record(&self, value: Number, attributes: Attributes<'_>) {
-        let stream = self.stream();
-        let mut state = lock(&stream.state);
-        match &mut *state {
-            State::Numbers(series) => {
-                let last = stream.meta.kind == Kind::Gauge;
-                match series.iter_mut().find(|(a, _)| same(a, attributes)) {
-                    Some((_, n)) => *n = if last { value } else { *n + value },
-                    None => {
-                        series.push((crate::to_owned(attributes), if last { value } else { Number::Int(0) + value }))
-                    }
-                }
-            }
-            State::Histogram(series) => {
-                let index = match series.iter().position(|(a, _)| same(a, attributes)) {
-                    Some(i) => i,
-                    None => {
-                        let buckets = vec![0; stream.meta.boundaries.len() + 1];
-                        let summary = Summary {
-                            count: 0,
-                            sum: Number::Int(0),
-                            min: f64::INFINITY,
-                            max: f64::NEG_INFINITY,
-                            buckets,
-                        };
-                        series.push((crate::to_owned(attributes), summary));
-                        series.len() - 1
-                    }
-                };
-                let summary = &mut series[index].1;
-                let x = value.as_f64();
-                let bucket = stream.meta.boundaries.iter().take_while(|b| **b < x).count();
-                summary.count += 1;
-                summary.sum = summary.sum + value;
-                summary.min = if x <= summary.min {
-                    x
-                } else if summary.min <= x {
-                    summary.min
-                } else {
-                    f64::NAN
-                };
-                summary.max = if x >= summary.max {
-                    x
-                } else if summary.max >= x {
-                    summary.max
-                } else {
-                    f64::NAN
-                };
-                summary.buckets[bucket] += 1;
-            }
-            State::Observable(_) => {}
-        }
+        self.0.add(value.as_f64(), &key_values(attributes));
     }
 }
 
-impl Observe for Lazy {
+impl Record for UpDown {
+    fn record(&self, value: Number, attributes: Attributes<'_>) {
+        self.0.add(value.as_f64(), &key_values(attributes));
+    }
+}
+
+impl Record for Distribution {
+    fn record(&self, value: Number, attributes: Attributes<'_>) {
+        self.0.record(value.as_f64(), &key_values(attributes));
+    }
+}
+
+impl Record for LastValue {
+    fn record(&self, value: Number, attributes: Attributes<'_>) {
+        self.0.record(value.as_f64(), &key_values(attributes));
+    }
+}
+
+/// One SDK observable gauge per name; every callback added reports into it.
+struct Observed {
+    callbacks: Arc<Mutex<Vec<Callback>>>,
+    _gauge: opentelemetry::metrics::ObservableGauge<f64>,
+}
+
+impl Observe for Observed {
     fn observe(&self, callback: Callback) {
-        let stream = self.stream();
-        if let State::Observable(callbacks) = &mut *lock(&stream.state) {
-            callbacks.push(callback);
-        }
+        lock(&self.callbacks).push(callback);
     }
 }
 
 impl OpenTelemetry {
-    /// A backend exporting to the OTLP/HTTP `endpoint`
-    /// (`http://collector:4318/v1/metrics`) through an [`HttpTransport`],
-    /// reporting under a resource named by `service_namespace`,
-    /// `service_name` and `service_instance_id`.
+    /// Exports to the OTLP/HTTP `endpoint` (`http://collector:4318/v1/metrics`).
     ///
     /// Fails with [`crate::Error::InvalidArgument`] when the endpoint is not a URL.
     ///
-    /// PHP: `new OpenTelemetry($endpoint, $serviceNamespace, $serviceName,
-    /// $serviceInstanceId)`.
+    /// PHP: `new OpenTelemetry($endpoint, $serviceNamespace, $serviceName, $serviceInstanceId)`.
     pub fn new(
         endpoint: &str,
         service_namespace: &str,
         service_name: &str,
         service_instance_id: &str,
     ) -> Result<Self, crate::Error> {
-        let transport = HttpTransport::new(endpoint)?;
-        Ok(Self::with_transport(service_namespace, service_name, service_instance_id, Arc::new(transport)))
+        let exporter = OtlpExporter::new(endpoint)?;
+        Ok(Self::with_exporter(exporter, service_namespace, service_name, service_instance_id))
     }
 
-    /// A backend exporting through `transport`.
-    ///
-    /// PHP: the constructor's `$transport` argument (the endpoint is then
-    /// unused).
-    pub fn with_transport(
+    /// Exports through `exporter`.
+    pub fn with_exporter(
+        exporter: impl PushMetricExporter,
         service_namespace: &str,
         service_name: &str,
         service_instance_id: &str,
-        transport: Arc<dyn Transport>,
     ) -> Self {
-        let resource = vec![
-            ("service.namespace".to_owned(), Value::from(service_namespace.to_owned())),
-            ("service.name".to_owned(), Value::from(service_name.to_owned())),
-            ("service.instance.id".to_owned(), Value::from(service_instance_id.to_owned())),
-        ];
+        let resource = Resource::builder_empty()
+            .with_schema_url(
+                [
+                    KeyValue::new("service.namespace", service_namespace.to_owned()),
+                    KeyValue::new("service.name", service_name.to_owned()),
+                    KeyValue::new("service.instance.id", service_instance_id.to_owned()),
+                ],
+                SCHEMA_URL,
+            )
+            .build();
+        let provider = SdkMeterProvider::builder()
+            .with_resource(resource)
+            .with_reader(PeriodicReader::builder(exporter).with_interval(EXPORT_INTERVAL).build())
+            .build();
+        let meter = provider.meter_with_scope(InstrumentationScope::builder(SCOPE).build());
         OpenTelemetry {
             inner: Arc::new(Inner {
-                transport,
-                resource,
+                provider,
+                meter,
+                runtime: utopia_async::Handle::current(),
                 instruments: Mutex::new(Vec::new()),
-                streams: Mutex::new(Vec::new()),
-                collecting: utopia_async::sync::Mutex::new(()),
             }),
         }
     }
 
-    /// The transport exports go through.
-    pub fn transport(&self) -> &Arc<dyn Transport> {
-        &self.inner.transport
+    /// Exports what is left and stops the reader. Returns whether the export succeeded.
+    pub fn shutdown(&self) -> bool {
+        self.inner.provider.shutdown().is_ok()
     }
 
-    fn instrument(
-        &self,
-        kind: Kind,
-        name: &str,
-        unit: Option<&str>,
-        description: Option<&str>,
-        boundaries: Option<&[f64]>,
-        wrap: impl FnOnce(Arc<Lazy>) -> Instrument,
-    ) -> Instrument {
+    fn instrument(&self, kind: Kind, name: &str, create: impl FnOnce(&Meter) -> Instrument) -> Instrument {
         let mut instruments = lock(&self.inner.instruments);
         if let Some((_, _, i)) = instruments.iter().find(|(k, n, _)| *k == kind && n == name) {
             return i.clone();
         }
-        let meta = Meta {
-            kind,
-            name: name.to_owned(),
-            unit: unit.unwrap_or_default().to_owned(),
-            description: description.unwrap_or_default().to_owned(),
-            boundaries: boundaries.map_or_else(|| DEFAULT_BOUNDARIES.to_vec(), <[f64]>::to_vec),
-        };
-        let lazy = Arc::new(Lazy { inner: self.inner.clone(), meta: Mutex::new(Some(meta)), stream: OnceLock::new() });
-        let instrument = wrap(lazy);
+        let instrument = create(&self.inner.meter);
         instruments.push((kind, name.to_owned(), instrument.clone()));
         instrument
     }
+}
 
-    /// The OTLP `ExportMetricsServiceRequest` for everything recorded so far,
-    /// `None` when no metric has a data point.
-    async fn request(&self) -> Option<Vec<u8>> {
-        let streams: Vec<Arc<Stream>> = lock(&self.inner.streams).clone();
-        let time = now();
-        let mut metrics = Message::default();
-        let mut any = false;
-        for stream in streams {
-            let observed = {
-                let callbacks = match &*lock(&stream.state) {
-                    State::Observable(callbacks) => Some(callbacks.clone()),
-                    _ => None,
-                };
-                match callbacks {
-                    Some(callbacks) => {
-                        let mut series: Vec<(OwnedAttributes, Number)> = Vec::new();
-                        for callback in callbacks {
-                            for Observation { value, attributes } in callback().await {
-                                match series.iter_mut().find(|(a, _)| *a == attributes) {
-                                    Some((_, n)) => *n = value,
-                                    None => series.push((attributes, value)),
-                                }
-                            }
-                        }
-                        Some(series)
-                    }
-                    None => None,
-                }
-            };
-            let state = lock(&stream.state);
-            let meta = &stream.meta;
-            let encoded = match (&*state, observed) {
-                (_, Some(series)) => gauge(&series, time),
-                (State::Numbers(series), None) if meta.kind == Kind::Gauge => gauge(series, time),
-                (State::Numbers(series), None) => sum(series, meta.kind == Kind::Counter, stream.start, time),
-                (State::Histogram(series), None) => histogram(series, &meta.boundaries, stream.start, time),
-                (State::Observable(_), None) => None,
-            };
-            if let Some((field, data)) = encoded {
-                any = true;
-                metrics.message(2, |m| {
-                    m.string(1, &meta.name);
-                    m.string(2, &meta.description);
-                    m.string(3, &meta.unit);
-                    m.bytes(field, &data.0);
-                });
-            }
-        }
-        if !any {
-            return None;
-        }
-        let mut request = Message::default();
-        request.message(1, |rm| {
-            rm.message(1, |resource| {
-                for (k, v) in &self.inner.resource {
-                    resource.key_value(1, k, v);
-                }
-            });
-            rm.message(2, |sm| {
-                sm.message(1, |scope| scope.string(1, SCOPE));
-                sm.0.extend_from_slice(&metrics.0);
-            });
-            rm.string(3, SCHEMA_URL);
-        });
-        Some(request.0)
+/// Runs `future` from the reader's thread, on `runtime` when there is one.
+fn wait<T>(runtime: Option<&utopia_async::Handle>, future: BoxFuture<'static, T>) -> T {
+    match runtime {
+        Some(runtime) => runtime.block_on(future),
+        None => futures_executor::block_on(future),
     }
 }
 
-fn number_point(m: &mut Message, attributes: &OwnedAttributes, value: Number, start: u64, time: u64) {
-    m.message(1, |p| {
-        for (k, v) in attributes {
-            p.key_value(7, k, v);
+macro_rules! described {
+    ($builder:expr, $unit:expr, $description:expr) => {{
+        let mut builder = $builder;
+        if let Some(unit) = $unit.filter(|u: &&str| !u.is_empty()) {
+            builder = builder.with_unit(unit.to_owned());
         }
-        p.fixed64(2, start);
-        p.fixed64(3, time);
-        match value {
-            Number::Int(i) => p.sfixed64(6, i),
-            Number::Float(f) => p.double(4, f),
+        if let Some(description) = $description.filter(|d: &&str| !d.is_empty()) {
+            builder = builder.with_description(description.to_owned());
         }
-    });
-}
-
-/// A `Gauge` (field 5 of `Metric`), without start times.
-fn gauge(series: &[(OwnedAttributes, Number)], time: u64) -> Option<(u64, Message)> {
-    if series.is_empty() {
-        return None;
-    }
-    let mut data = Message::default();
-    for (attributes, value) in series {
-        number_point(&mut data, attributes, *value, 0, time);
-    }
-    Some((5, data))
-}
-
-/// A cumulative `Sum` (field 7 of `Metric`).
-fn sum(series: &[(OwnedAttributes, Number)], monotonic: bool, start: u64, time: u64) -> Option<(u64, Message)> {
-    if series.is_empty() {
-        return None;
-    }
-    let mut data = Message::default();
-    for (attributes, value) in series {
-        number_point(&mut data, attributes, *value, start, time);
-    }
-    data.uint(2, 2);
-    data.uint(3, u64::from(monotonic));
-    Some((7, data))
-}
-
-/// A cumulative explicit-bucket `Histogram` (field 9 of `Metric`).
-fn histogram(series: &[(OwnedAttributes, Summary)], bounds: &[f64], start: u64, time: u64) -> Option<(u64, Message)> {
-    let mut data = Message::default();
-    let mut any = false;
-    for (attributes, summary) in series.iter().filter(|(_, s)| s.count > 0) {
-        any = true;
-        data.message(1, |p| {
-            for (k, v) in attributes {
-                p.key_value(9, k, v);
-            }
-            p.fixed64(2, start);
-            p.fixed64(3, time);
-            p.fixed64(4, summary.count);
-            p.double(5, summary.sum.as_f64());
-            p.packed_fixed64(6, &summary.buckets);
-            p.packed_double(7, bounds);
-            p.double(11, summary.min);
-            p.double(12, summary.max);
-        });
-    }
-    if !any {
-        return None;
-    }
-    data.uint(2, 2);
-    Some((9, data))
+        builder
+    }};
 }
 
 impl Telemetry for OpenTelemetry {
-    /// A cumulative monotonic sum.
     fn counter(&self, name: &str, unit: Option<&str>, description: Option<&str>) -> Counter {
-        match self.instrument(Kind::Counter, name, unit, description, None, |l| Instrument::Counter(Counter::new(l))) {
+        let created = self.instrument(Kind::Counter, name, |meter| {
+            let counter = described!(meter.f64_counter(name.to_owned()), unit, description).build();
+            Instrument::Counter(Counter::new(Arc::new(Sum(counter))))
+        });
+        match created {
             Instrument::Counter(c) => c,
             _ => unreachable!("instruments are cached by kind"),
         }
     }
 
-    /// A cumulative non-monotonic sum.
     fn up_down_counter(&self, name: &str, unit: Option<&str>, description: Option<&str>) -> UpDownCounter {
-        match self.instrument(Kind::UpDownCounter, name, unit, description, None, |l| {
-            Instrument::UpDownCounter(UpDownCounter::new(l))
-        }) {
+        let created = self.instrument(Kind::UpDownCounter, name, |meter| {
+            let counter = described!(meter.f64_up_down_counter(name.to_owned()), unit, description).build();
+            Instrument::UpDownCounter(UpDownCounter::new(Arc::new(UpDown(counter))))
+        });
+        match created {
             Instrument::UpDownCounter(c) => c,
             _ => unreachable!("instruments are cached by kind"),
         }
     }
 
-    /// An explicit-bucket histogram (default boundaries 0, 5, 10, 25, 50,
-    /// 75, 100, 250, 500 and 1000).
     fn histogram(
         &self,
         name: &str,
@@ -506,41 +254,62 @@ impl Telemetry for OpenTelemetry {
         description: Option<&str>,
         boundaries: Option<&[f64]>,
     ) -> Histogram {
-        match self.instrument(Kind::Histogram, name, unit, description, boundaries, |l| {
-            Instrument::Histogram(Histogram::new(l))
-        }) {
+        let created = self.instrument(Kind::Histogram, name, |meter| {
+            let boundaries = boundaries.map_or_else(|| DEFAULT_BOUNDARIES.to_vec(), <[f64]>::to_vec);
+            let histogram =
+                described!(meter.f64_histogram(name.to_owned()), unit, description).with_boundaries(boundaries).build();
+            Instrument::Histogram(Histogram::new(Arc::new(Distribution(histogram))))
+        });
+        match created {
             Instrument::Histogram(h) => h,
             _ => unreachable!("instruments are cached by kind"),
         }
     }
 
-    /// A last-value gauge.
     fn gauge(&self, name: &str, unit: Option<&str>, description: Option<&str>) -> Gauge {
-        match self.instrument(Kind::Gauge, name, unit, description, None, |l| Instrument::Gauge(Gauge::new(l))) {
+        let created = self.instrument(Kind::Gauge, name, |meter| {
+            let gauge = described!(meter.f64_gauge(name.to_owned()), unit, description).build();
+            Instrument::Gauge(Gauge::new(Arc::new(LastValue(gauge))))
+        });
+        match created {
             Instrument::Gauge(g) => g,
             _ => unreachable!("instruments are cached by kind"),
         }
     }
 
-    /// The observable gauge `name`, registered on its first callback.
     fn observable_gauge(&self, name: &str, unit: Option<&str>, description: Option<&str>) -> ObservableGauge {
-        match self.instrument(Kind::ObservableGauge, name, unit, description, None, |l| {
-            Instrument::ObservableGauge(ObservableGauge::new(l))
-        }) {
+        let runtime = self.inner.runtime.clone();
+        let created = self.instrument(Kind::ObservableGauge, name, |meter| {
+            let callbacks: Arc<Mutex<Vec<Callback>>> = Arc::default();
+            let reported = callbacks.clone();
+            let gauge = described!(meter.f64_observable_gauge(name.to_owned()), unit, description)
+                .with_callback(move |observer| {
+                    let callbacks: Vec<Callback> = lock(&reported).clone();
+                    for callback in callbacks {
+                        for observation in wait(runtime.as_ref(), callback()) {
+                            let attributes: Vec<KeyValue> =
+                                observation.attributes.iter().map(|(k, v)| key_value(k, v)).collect();
+                            observer.observe(observation.value.as_f64(), &attributes);
+                        }
+                    }
+                })
+                .build();
+            Instrument::ObservableGauge(ObservableGauge::new(Arc::new(Observed { callbacks, _gauge: gauge })))
+        });
+        match created {
             Instrument::ObservableGauge(g) => g,
             _ => unreachable!("instruments are cached by kind"),
         }
     }
 
-    /// Runs the observable gauges' callbacks and sends every metric with a
-    /// data point in one request; `false` when the transport fails.
-    /// Overlapping calls run one at a time.
+    /// Exports now. Returns whether the export succeeded.
     fn collect(&self) -> BoxFuture<'_, bool> {
+        let provider = self.inner.provider.clone();
         Box::pin(async move {
-            let _collecting = self.inner.collecting.lock().await;
-            match self.request().await {
-                None => true,
-                Some(payload) => self.inner.transport.send(payload).await.is_ok(),
+            if utopia_async::Handle::current().is_some() {
+                utopia_async::spawn_blocking(move || provider.force_flush().is_ok()).await.unwrap_or(false)
+            } else {
+                provider.force_flush().is_ok()
             }
         })
     }
@@ -548,50 +317,111 @@ impl Telemetry for OpenTelemetry {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
+    use opentelemetry_sdk::metrics::{InMemoryMetricExporter, Temporality};
 
     use super::*;
-    use crate::Telemetry;
+    use crate::Observation;
 
-    /// Counts sends, and the most that were in flight at once.
-    #[derive(Default)]
-    struct Slow {
-        sending: AtomicUsize,
-        overlapping: AtomicUsize,
-        sent: AtomicUsize,
+    fn telemetry() -> (OpenTelemetry, InMemoryMetricExporter) {
+        let exporter = InMemoryMetricExporter::default();
+        (OpenTelemetry::with_exporter(exporter.clone(), "edge", "edge-databases", "instance"), exporter)
     }
 
-    impl Transport for Slow {
-        fn content_type(&self) -> &str {
-            "application/x-protobuf"
-        }
-
-        fn send(&self, _payload: Vec<u8>) -> BoxFuture<'_, Result<Vec<u8>, crate::Error>> {
-            Box::pin(async move {
-                let now = self.sending.fetch_add(1, Ordering::SeqCst) + 1;
-                self.overlapping.fetch_max(now, Ordering::SeqCst);
-                utopia_async::sleep(std::time::Duration::from_millis(50)).await;
-                self.sending.fetch_sub(1, Ordering::SeqCst);
-                self.sent.fetch_add(1, Ordering::SeqCst);
-                Ok(Vec::new())
-            })
-        }
-
-        fn shutdown(&self) -> bool {
-            true
-        }
+    fn exported(telemetry: &OpenTelemetry, exporter: &InMemoryMetricExporter) -> Vec<ResourceMetrics> {
+        assert!(futures_executor::block_on(telemetry.collect()));
+        exporter.get_finished_metrics().unwrap()
     }
 
-    #[utopia_async::test]
-    async fn overlapping_collects_export_one_at_a_time() {
-        let transport = Arc::new(Slow::default());
-        let telemetry = OpenTelemetry::with_transport("namespace", "service", "instance", transport.clone());
-        telemetry.counter("counter", None, None).add(1, &[]);
+    fn metric<'a>(exported: &'a [ResourceMetrics], name: &str) -> &'a Metric {
+        exported
+            .iter()
+            .flat_map(|r| r.scope_metrics())
+            .flat_map(|s| s.metrics())
+            .find(|m| m.name() == name)
+            .unwrap_or_else(|| panic!("{name} was not exported"))
+    }
 
-        let (first, second) = utopia_async::join!(telemetry.collect(), telemetry.collect());
+    #[test]
+    fn exports_under_the_service_s_resource_and_php_s_scope() {
+        let (telemetry, exporter) = telemetry();
+        telemetry.counter("http.requests", Some("{request}"), None).add(2, &[("route", Value::from("/v1/health"))]);
+        let exported = exported(&telemetry, &exporter);
+        let resource = exported[0].resource();
+        for (key, value) in
+            [("service.namespace", "edge"), ("service.name", "edge-databases"), ("service.instance.id", "instance")]
+        {
+            let found = resource.get(&opentelemetry::Key::from_static_str(key)).map(|v| v.to_string());
+            assert_eq!(found.as_deref(), Some(value));
+        }
+        assert_eq!(exported[0].scope_metrics().next().unwrap().scope().name(), "cloud");
+        let counter = metric(&exported, "http.requests");
+        assert_eq!(counter.unit(), "{request}");
+        let AggregatedMetrics::F64(MetricData::Sum(sum)) = counter.data() else { panic!("not a sum") };
+        assert!(sum.is_monotonic());
+        assert_eq!(sum.temporality(), Temporality::Cumulative);
+        assert_eq!(sum.data_points().next().unwrap().value(), 2.0);
+    }
 
-        assert!(first && second);
-        assert_eq!(transport.sent.load(Ordering::SeqCst), 2);
-        assert_eq!(transport.overlapping.load(Ordering::SeqCst), 1);
+    #[test]
+    fn a_histogram_without_boundaries_takes_php_s_default() {
+        let (telemetry, exporter) = telemetry();
+        telemetry.histogram("latency", Some("ms"), None, None).record(7, &[]);
+        let exported = exported(&telemetry, &exporter);
+        let AggregatedMetrics::F64(MetricData::Histogram(histogram)) = metric(&exported, "latency").data() else {
+            panic!("not a histogram")
+        };
+        let point = histogram.data_points().next().unwrap();
+        assert_eq!(point.bounds().collect::<Vec<_>>(), DEFAULT_BOUNDARIES.to_vec());
+        assert_eq!(point.count(), 1);
+    }
+
+    #[test]
+    fn one_instrument_per_name_and_kind() {
+        let (telemetry, exporter) = telemetry();
+        telemetry.up_down_counter("active", None, None).add(1, &[]);
+        telemetry.up_down_counter("active", None, None).add(-1, &[]);
+        let exported = exported(&telemetry, &exporter);
+        let AggregatedMetrics::F64(MetricData::Sum(sum)) = metric(&exported, "active").data() else { panic!() };
+        assert!(!sum.is_monotonic());
+        assert_eq!(sum.data_points().next().unwrap().value(), 0.0);
+    }
+
+    #[test]
+    fn every_callback_of_an_observable_gauge_reports_its_own_series() {
+        let (telemetry, exporter) = telemetry();
+        for pool in ["console", "database_db_main"] {
+            telemetry.observable_gauge("pool.connection.idle.count", None, None).observe(move |observer| {
+                observer.observe(Number::Int(3), &[("pool", Value::from(pool))]);
+            });
+        }
+        let exported = exported(&telemetry, &exporter);
+        let AggregatedMetrics::F64(MetricData::Gauge(gauge)) = metric(&exported, "pool.connection.idle.count").data()
+        else {
+            panic!("not a gauge")
+        };
+        assert_eq!(gauge.data_points().count(), 2);
+    }
+
+    #[test]
+    fn an_async_callback_runs_on_the_runtime_the_backend_was_made_in() {
+        let runtime = utopia_async::Runtime::new().unwrap();
+        let (telemetry, exporter) = runtime.block_on(async { telemetry() });
+        telemetry.observable_gauge("queue.depth", None, None).observe_async(|| async {
+            // A timer needs the runtime's driver.
+            utopia_async::sleep(Duration::from_millis(1)).await;
+            vec![Observation { value: Number::Int(5), attributes: Vec::new() }]
+        });
+        let exported = exported(&telemetry, &exporter);
+        let AggregatedMetrics::F64(MetricData::Gauge(gauge)) = metric(&exported, "queue.depth").data() else {
+            panic!("not a gauge")
+        };
+        assert_eq!(gauge.data_points().next().unwrap().value(), 5.0);
+    }
+
+    #[test]
+    fn an_endpoint_that_is_not_a_url_is_refused() {
+        let error = OpenTelemetry::new("not a url", "edge", "edge-databases", "instance").err().unwrap();
+        assert_eq!(error.php_class(), "InvalidArgumentException");
     }
 }
