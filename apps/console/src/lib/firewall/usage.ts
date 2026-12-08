@@ -12,6 +12,7 @@ import {
 import {
   FIREWALL_CONDITION_ATTRIBUTES,
   FIREWALL_CONDITION_OPERATORS,
+  conditionDraftValues,
   isConditionDraftComplete,
   isNoValueOperator,
   isOperatorAllowedForAttribute,
@@ -276,7 +277,10 @@ export function isUnestimableFirewallCondition(
 ): boolean {
   return (
     toUsageAttribute(draft.attribute) == null ||
-    UNESTIMABLE_OPERATORS.has(draft.operator)
+    UNESTIMABLE_OPERATORS.has(draft.operator) ||
+    // "Contains any of" has no single usage filter, and filters combine with AND.
+    (draft.operator === 'contains' &&
+      conditionDraftValues(draft.value).length > 1)
   )
 }
 
@@ -324,18 +328,29 @@ export function listUnestimableFirewallConditionLabels(
 export const FIREWALL_USAGE_CONDITION_QUERY_LIMIT = 8
 
 /**
- * True when the rule has more estimable conditions than the usage query limit,
- * in which case `buildFirewallConditionUsageQueries` would drop the excess and
- * the estimate would describe a less restrictive rule.
+ * True when the rule's estimable conditions need more usage queries than the
+ * limit, in which case `buildFirewallConditionUsageQueries` would drop the
+ * excess and the estimate would describe a less restrictive rule. A "none of"
+ * condition takes one query per value.
  */
 export function exceedsFirewallUsageConditionLimit(
   conditions: FirewallConditionDraft[],
 ): boolean {
-  const estimable = conditions.filter(
-    (draft) =>
-      isConditionDraftComplete(draft) && !isUnestimableFirewallCondition(draft),
-  ).length
-  return estimable > FIREWALL_USAGE_CONDITION_QUERY_LIMIT
+  const queries = conditions
+    .filter(
+      (draft) =>
+        isConditionDraftComplete(draft) &&
+        !isUnestimableFirewallCondition(draft),
+    )
+    .reduce(
+      (total, draft) =>
+        total +
+        (draft.operator === 'notEqual'
+          ? conditionDraftValues(draft.value).length
+          : 1),
+      0,
+    )
+  return queries > FIREWALL_USAGE_CONDITION_QUERY_LIMIT
 }
 
 /**
@@ -351,7 +366,7 @@ export function buildFirewallConditionUsageQueries(
   for (const draft of conditions) {
     const attribute = toUsageAttribute(draft.attribute)
     if (!attribute) continue
-    if (UNESTIMABLE_OPERATORS.has(draft.operator)) continue
+    if (isUnestimableFirewallCondition(draft)) continue
 
     if (isNoValueOperator(draft.operator)) {
       queries.push(
@@ -360,12 +375,17 @@ export function buildFirewallConditionUsageQueries(
           : Query.isNull(attribute),
       )
     } else {
-      const value = draft.value.trim()
-      if (value.length === 0) continue
+      const values = conditionDraftValues(draft.value)
+      if (values.length === 0) continue
+      // Operators that read one value keep only the first line.
+      const value = values[0]
 
       switch (draft.operator) {
         case 'notEqual':
-          queries.push(Query.notEqual(attribute, value))
+          // "None of": usage filters combine with AND, one per value.
+          for (const each of values) {
+            queries.push(Query.notEqual(attribute, each))
+          }
           break
         case 'contains':
           queries.push(Query.contains(attribute, value))
@@ -377,6 +397,11 @@ export function buildFirewallConditionUsageQueries(
           queries.push(Query.endsWith(attribute, value))
           break
         case 'equal':
+          // "Any of": usage's equal takes a list (e.g. status ["200", "201"]).
+          queries.push(
+            Query.equal(attribute, values.length > 1 ? values : value),
+          )
+          break
         default:
           queries.push(Query.equal(attribute, value))
           break
