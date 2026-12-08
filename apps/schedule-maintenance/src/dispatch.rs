@@ -1,10 +1,55 @@
 //! What the scheduler runs and what it publishes: one schedule on the cycle's grid, each due
 //! moment a message on the maintenance queue.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use utopia_schedule::{BoxError, Entry, Interval, Occurrence, Row, Source};
 
-use crate::cycle::Cycle;
+/// How a period is split into slices: every project of the cohort is maintained once per period,
+/// one slice per interval.
+///
+/// A period under two intervals gives a single slot, so each run reaches every project of the
+/// cohort. `Appwrite\Maintenance\Cycle`, whose slots the maintenance worker reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cycle {
+    /// Seconds between two slots.
+    pub interval: i64,
+    /// How many slots the period holds.
+    pub slots: i64,
+}
+
+impl Cycle {
+    /// The longest a slot waits for the next one, in seconds.
+    const INTERVAL: i64 = 300;
+
+    /// The cycle of a `period` of at least one second.
+    pub fn new(period: i64) -> Self {
+        let interval = period.clamp(1, Self::INTERVAL);
+        Self { interval, slots: (period / interval).max(1) }
+    }
+
+    /// Seconds until the slots come round again.
+    pub fn seconds(&self) -> i64 {
+        self.slots * self.interval
+    }
+
+    /// The time between two slots.
+    pub fn every(&self) -> Duration {
+        Duration::from_secs(self.interval.unsigned_abs())
+    }
+
+    /// The whole cycle.
+    pub fn length(&self) -> Duration {
+        Duration::from_secs(self.seconds().unsigned_abs())
+    }
+
+    /// The slot a due moment (Unix seconds) owns. Slots follow the epoch grid, so every replica
+    /// agrees on it.
+    pub fn slot(&self, due: i64) -> i64 {
+        due.div_euclid(self.interval).rem_euclid(self.slots)
+    }
+}
 
 /// One schedule firing every interval of the cycle on the epoch grid, so every replica agrees on
 /// which slot a moment is. `Appwrite\Schedule\Source\Maintenance`.
@@ -86,11 +131,27 @@ mod tests {
     use time::macros::datetime;
     use utopia_schedule::{Error, MemoryStore, Options, Scheduler, TestClock};
 
-    use super::{Dispatcher, Slots};
-    use crate::cycle::Cycle;
+    use super::{Cycle, Dispatcher, Slots};
 
     /// 2026-08-18 03:00:00 UTC, a slot boundary.
     const THREE: i64 = 1_787_022_000;
+
+    #[test]
+    fn a_period_is_cut_into_slots_of_at_most_five_minutes() {
+        // period => (interval, slots, seconds): a remainder is dropped, under two intervals is one slot.
+        for (period, expected) in
+            [(604_800, (300, 2016, 604_800)), (1000, (300, 3, 900)), (599, (300, 1, 300)), (60, (60, 1, 60))]
+        {
+            let cycle = Cycle::new(period);
+            assert_eq!((cycle.interval, cycle.slots, cycle.seconds()), expected, "{period}");
+        }
+    }
+
+    #[test]
+    fn consecutive_moments_own_consecutive_slots_and_wrap() {
+        let cycle = Cycle::new(900);
+        assert_eq!([0, 300, 600, 900, 1200].map(|due| cycle.slot(due)), [0, 1, 2, 0, 1]);
+    }
 
     #[test]
     fn a_message_is_what_the_maintenance_worker_reads() {
