@@ -435,6 +435,17 @@ class V25 extends Migration
                             Console::warning("Failed to create attribute \"{$attribute}\" in collection {$id}: {$th->getMessage()}");
                         }
                     }
+                    // Added for active teams
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'accessedAt');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"accessedAt\" in collection {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
+                    }
 
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
