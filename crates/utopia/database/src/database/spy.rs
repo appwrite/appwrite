@@ -108,6 +108,7 @@ pub(crate) struct Spy {
     calls: Mutex<Vec<String>>,
     added: Mutex<Vec<Capability>>,
     removed: Mutex<Vec<Capability>>,
+    latency: Mutex<Option<std::time::Duration>>,
 }
 
 impl Spy {
@@ -120,7 +121,15 @@ impl Spy {
             calls: Mutex::new(Vec::new()),
             added: Mutex::new(Vec::new()),
             removed: Mutex::new(Vec::new()),
+            latency: Mutex::new(None),
         })
+    }
+
+    /// Makes every `getDocument()` and `find()` of a collection other than the metadata take
+    /// `latency` longer, as a round trip to a distant server does (the collection definitions
+    /// are cached, as they are next to such a server).
+    pub(crate) fn delay(&self, latency: std::time::Duration) {
+        *self.latency.lock().unwrap() = Some(latency);
     }
 
     /// A spy over a new Memory adapter.
@@ -190,6 +199,13 @@ impl Spy {
         };
         if let Some(work) = work {
             work.await;
+        }
+        let latency = *self.latency.lock().unwrap();
+        if let Some(latency) = latency
+            && matches!(seen.method, "getDocument" | "find")
+            && seen.name != Some(crate::database::METADATA)
+        {
+            utopia_async::sleep(latency).await;
         }
         self.calls.lock().unwrap().push(seen.method.to_owned());
         self.run(seen)

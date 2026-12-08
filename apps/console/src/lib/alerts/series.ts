@@ -13,6 +13,7 @@ import type {
   AlertResourceType,
 } from '@/lib/appwrite/monitors'
 import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
@@ -393,6 +394,7 @@ export async function fetchAlertSeries(
         : 0
   const fetchStart = start - lead * plan.bucket * 1000
 
+  assertProjectUsageReadable(projectId)
   const usage = sdk.forProject(projectId).usage
   const responses: (Models.UsageEventList | Models.UsageGaugeList)[] =
     await Promise.all(

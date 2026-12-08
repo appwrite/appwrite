@@ -23,7 +23,7 @@ export const Route = createFileRoute('/_marketing/affiliates')({
     });
     return { ...seo, scripts: [getMarketingFaqScript(affiliatesFaqItems)] };
   },
-  loader: async ({ context }) => {},
+  loader: async () => {},
   component: AffiliatesPage,
 })
 

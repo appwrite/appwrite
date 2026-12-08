@@ -234,6 +234,10 @@ impl Relationships {
     /// (`READ_CONCURRENCY`).
     pub const READ_CONCURRENCY: usize = 4;
 
+    /// The most relationships of one level a population reads at the same
+    /// time (not in PHP, which reads them one after the other).
+    pub const RELATIONSHIPS_AT_ONCE: usize = 2;
+
     /// A hook (`new Relationships($prepare)`).
     pub fn new(prepare: bool) -> Self {
         Relationships {
@@ -366,15 +370,16 @@ impl Relationships {
     /// Runs one read per chunk and returns their documents in chunk order
     /// (`readChunks()`). Several reads run at the same time only on a pooled
     /// adapter (its `read_concurrency()` above one), at most as many as
-    /// [`Relationships::READ_CONCURRENCY`] and the pool allow; each starts
+    /// [`Relationships::READ_CONCURRENCY`], the pool and `width` allow; each starts
     /// from its caller's authorization, relationship and silence state (the
     /// caller's snapshot), and a failure stops the reads not started yet.
     async fn read_chunks<'a>(
         &self,
         database: &Database,
         reads: Vec<BoxFuture<'a, Result<Vec<Document>>>>,
+        width: usize,
     ) -> Result<Vec<Document>> {
-        let concurrency = self.read_concurrency(database, reads.len());
+        let concurrency = self.read_concurrency(database, reads.len()).min(width);
         let chunks: Vec<Vec<Document>> = if concurrency > 1 {
             let snapshot = database.snapshot();
             let mut pending = reads.into_iter();

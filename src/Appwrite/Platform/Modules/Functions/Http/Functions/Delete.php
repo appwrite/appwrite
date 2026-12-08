@@ -4,7 +4,9 @@ namespace Appwrite\Platform\Modules\Functions\Http\Functions;
 
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
+use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\SDK\AuthType;
@@ -65,6 +67,7 @@ class Delete extends Base
             ->inject('queueForEvents')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('publisherForStatsResources')
             ->callback($this->action(...));
     }
 
@@ -75,7 +78,8 @@ class Delete extends Base
         DeletePublisher $publisherForDeletes,
         Event $queueForEvents,
         Database $dbForPlatform,
-        Authorization $authorization
+        Authorization $authorization,
+        StatsResourcesPublisher $publisherForStatsResources
     ) {
         $function = $dbForProject->getDocument('functions', $functionId);
 
@@ -103,6 +107,14 @@ class Delete extends Base
             project: $queueForEvents->getProject(),
             type: DELETE_TYPE_DOCUMENT,
             document: $function,
+        ));
+
+        // The hourly sweep skips deleted resources, so zero the gauge or its last size keeps counting for 24h.
+        $publisherForStatsResources->enqueue(new StatsResourcesMessage(
+            project: $queueForEvents->getProject(),
+            gauges: [
+                ['metric' => METRIC_STORAGE, 'value' => 0, 'service' => 'functions', 'resourceType' => 'function', 'resourceId' => $function->getId()],
+            ],
         ));
 
         $queueForEvents->setParam('functionId', $function->getId());
