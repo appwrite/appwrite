@@ -20,6 +20,7 @@ use Utopia\Database\Index;
 use Utopia\Database\PDO;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Pools\Group;
 
 abstract class Migration
 {
@@ -37,6 +38,8 @@ abstract class Migration
     protected mixed $getProjectDB;
 
     protected PDO $pdo;
+
+    protected ?Group $pools = null;
 
     /**
      * @var array<string, string>
@@ -176,6 +179,13 @@ abstract class Migration
     public function setPDO(PDO $pdo): self
     {
         $this->pdo = $pdo;
+
+        return $this;
+    }
+
+    public function setPools(Group $pools): self
+    {
+        $this->pools = $pools;
 
         return $this;
     }

@@ -64,6 +64,7 @@ class Migrate extends Action
 
         /** @var Migration $migration */
         $migration = new $class();
+        $migration->setPools($register->get('pools'));
 
         // Disable subquery filters that reference new schema columns not yet migrated
         $subQueries = [
