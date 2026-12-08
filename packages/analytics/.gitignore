@@ -2,3 +2,4 @@
 /.idea/
 *.cache
 .env
+composer.lock
