@@ -37,6 +37,11 @@ class V25 extends Migration
 
         Console::info('Migrating documents');
         $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
+
+        if ($this->project->getSequence() === 'console') {
+            Console::info('Expiring build callback markers');
+            $this->expireJobMarkers();
+        }
     }
 
     /**
@@ -1046,6 +1051,35 @@ class V25 extends Migration
             $this->dbForProject->purgeCachedCollection($id);
             $this->dbForProject->purgeCachedDocument(Database::METADATA, $id);
         }
+    }
+
+    /**
+     * Up to 2.7.5 the jobs worker saved its jobs-event-* dedupe markers without a TTL, so Redis
+     * kept every one. Give those the hour the worker reads them for (Jobs::DEDUPE_TTL).
+     * Self-hosted cache and lock pools share one Redis; the lock pool hands out the raw client.
+     */
+    private function expireJobMarkers(): void
+    {
+        if ($this->pools === null) {
+            return;
+        }
+
+        $this->pools->get('lock')->use(function (\Redis $redis): void {
+            $redis->setOption(\Redis::OPT_SCAN, \Redis::SCAN_RETRY);
+            $iterator = null;
+            $count = 0;
+
+            while (($keys = $redis->scan($iterator, 'jobs-event-*', 1000)) !== false) {
+                foreach ($keys as $key) {
+                    if ($redis->ttl($key) === -1) {
+                        $redis->expire($key, 3600);
+                        $count++;
+                    }
+                }
+            }
+
+            Console::log("Expired {$count} build callback markers");
+        });
     }
 
     /**
