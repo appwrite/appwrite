@@ -159,6 +159,8 @@ class Create extends Action
             throw new Exception(Exception::USER_PASSWORD_PWNED);
         }
 
+        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
+
         $passwordHistory = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;
         $hash = $proofForPassword->hash($password);
         $emailMetadata = [
@@ -199,84 +201,83 @@ class Create extends Action
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
         }
 
-        $userId = $userId == 'unique()' ? Id::unique() : $userId;
-        $account = new Document([
-            '$id' => $userId,
-            '$permissions' => [
-                Permission::read(Role::any()),
-                Permission::update(Role::user($userId)),
-                Permission::delete(Role::user($userId)),
-            ],
-            'email' => $email,
-            'emailVerification' => false,
-            'status' => true,
-            'password' => $hash,
-            'passwordHistory' => $passwordHistory > 0 ? [$hash] : [],
-            'passwordUpdate' => DateTime::now(),
-            'hash' => $proofForPassword->getHash()->getName(),
-            'hashOptions' => $proofForPassword->getHash()->getOptions(),
-            'registration' => DateTime::now(),
-            'reset' => false,
-            'name' => $name,
-            'mfa' => false,
-            'prefs' => new \stdClass(),
-            'sessions' => null,
-            'tokens' => null,
-            'memberships' => null,
-            'authenticators' => null,
-            'search' => implode(' ', [$userId, $email, $name]),
-            'accessedAt' => DateTime::now(),
-            'emailCanonical' => $emailMetadata['emailCanonical'],
-            'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
-            'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
-            'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
-            'emailIsFree' => $emailMetadata['emailIsFree'],
-            'passwordPwned' => $passwordPwned,
-        ]);
-
-        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$account, true]);
-
         try {
-            $account = $authorization->skip(fn () => $dbForProject->createDocument('users', $account));
+            $userId = $userId == 'unique()' ? Id::unique() : $userId;
+
+            // With a session, $user is the caller: clear it so the new account inherits nothing
+            foreach (\array_keys($user->getArrayCopy()) as $key) {
+                $user->removeAttribute($key);
+            }
+
+            $user->setAttributes([
+                '$id' => $userId,
+                '$permissions' => [
+                    Permission::read(Role::any()),
+                    Permission::update(Role::user($userId)),
+                    Permission::delete(Role::user($userId)),
+                ],
+                'email' => $email,
+                'emailVerification' => false,
+                'status' => true,
+                'password' => $hash,
+                'passwordHistory' => $passwordHistory > 0 ? [$hash] : [],
+                'passwordUpdate' => DateTime::now(),
+                'hash' => $proofForPassword->getHash()->getName(),
+                'hashOptions' => $proofForPassword->getHash()->getOptions(),
+                'registration' => DateTime::now(),
+                'reset' => false,
+                'name' => $name,
+                'mfa' => false,
+                'prefs' => new \stdClass(),
+                'sessions' => null,
+                'tokens' => null,
+                'memberships' => null,
+                'authenticators' => null,
+                'search' => implode(' ', [$userId, $email, $name]),
+                'accessedAt' => DateTime::now(),
+                'emailCanonical' => $emailMetadata['emailCanonical'],
+                'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
+                'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
+                'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
+                'emailIsFree' => $emailMetadata['emailIsFree'],
+                'passwordPwned' => $passwordPwned,
+            ]);
+
+            $user->removeAttribute('$sequence');
+            $user = $authorization->skip(fn () => $dbForProject->createDocument('users', $user));
             try {
                 $target = $authorization->skip(fn () => $dbForProject->createDocument('targets', new Document([
                     '$permissions' => [
-                        Permission::read(Role::user($account->getId())),
-                        Permission::update(Role::user($account->getId())),
-                        Permission::delete(Role::user($account->getId())),
+                        Permission::read(Role::user($user->getId())),
+                        Permission::update(Role::user($user->getId())),
+                        Permission::delete(Role::user($user->getId())),
                     ],
-                    'userId' => $account->getId(),
-                    'userInternalId' => $account->getSequence(),
+                    'userId' => $user->getId(),
+                    'userInternalId' => $user->getSequence(),
                     'providerType' => MESSAGE_TYPE_EMAIL,
                     'identifier' => $email,
                 ])));
-                $account->setAttribute('targets', [...$account->getAttribute('targets', []), $target]);
+                $user->setAttribute('targets', [...$user->getAttribute('targets', []), $target]);
             } catch (Duplicate) {
                 $existingTarget = $dbForProject->findOne('targets', [
                     Query::equal('identifier', [$email]),
                 ]);
                 if (!$existingTarget->isEmpty()) {
-                    $account->setAttribute('targets', $existingTarget, SetType::Append);
+                    $user->setAttribute('targets', $existingTarget, SetType::Append);
                 }
             }
 
-            $dbForProject->purgeCachedDocument('users', $account->getId());
+            $dbForProject->purgeCachedDocument('users', $user->getId());
         } catch (Duplicate) {
             throw new Exception(Exception::USER_ALREADY_EXISTS);
         }
 
-        // Shutdown hooks (audits) read the injected user: replace the caller's attributes with the new account's
-        foreach (\array_keys($user->getArrayCopy()) as $key) {
-            $user->removeAttribute($key);
-        }
-        $user->setAttributes($account->getArrayCopy());
-
         $authorization->removeRole(Role::guests()->toString());
-        $authorization->addRole(Role::user($account->getId())->toString());
+        $authorization->addRole(Role::user($user->getId())->toString());
         $authorization->addRole(Role::users()->toString());
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
-            ->dynamic($account, Response::MODEL_ACCOUNT);
+            ->dynamic($user, Response::MODEL_ACCOUNT);
     }
 }
