@@ -446,6 +446,59 @@ final class StorageCustomServerTest extends Scope
         $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], $headers);
     }
 
+    public function testCreateBucketZeroFileSize(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        /**
+         * Test for SUCCESS
+         */
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', $headers, [
+            'bucketId' => Id::unique(),
+            'name' => 'Zero File Size',
+            'maximumFileSize' => 0,
+        ]);
+        $this->assertSame(201, $bucket['headers']['status-code']);
+        $this->assertSame(0, $bucket['body']['maximumFileSize']);
+
+        $bucketId = $bucket['body']['$id'];
+
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge($headers, [
+            'content-type' => 'multipart/form-data',
+        ]), [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile(realpath(__DIR__ . '/../../../resources/logo.png'), 'image/png', 'logo.png'),
+        ]);
+        $this->assertSame(201, $file['headers']['status-code']);
+
+        $bucket = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucketId, $headers, [
+            'name' => 'Zero File Size',
+            'maximumFileSize' => 1000000,
+        ]);
+        $this->assertSame(200, $bucket['headers']['status-code']);
+
+        $bucket = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucketId, $headers, [
+            'name' => 'Zero File Size',
+            'maximumFileSize' => 0,
+        ]);
+        $this->assertSame(200, $bucket['headers']['status-code']);
+        $this->assertSame(0, $bucket['body']['maximumFileSize']);
+
+        /**
+         * Test for FAILURE
+         */
+        $bucket = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucketId, $headers, [
+            'name' => 'Zero File Size',
+            'maximumFileSize' => -1,
+        ]);
+        $this->assertSame(400, $bucket['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucketId, $headers);
+    }
+
     public function testUpdateBucketDescription(): void
     {
         $headers = array_merge([
