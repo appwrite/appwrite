@@ -213,8 +213,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             id: 'init5-day4-monitors-announce',
             typeLabel: 'Blog',
             title: 'Introducing Appwrite Monitors',
-            href: '/init',
-            actionLabel: 'Coming soon',
+            href: '/blog/post/introducing-appwrite-monitors',
+            actionLabel: 'Read article',
           },
           {
             id: 'init5-day4-monitors-product',
@@ -222,6 +222,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             title: 'Appwrite Monitors',
             href: '/products/monitors',
             actionLabel: 'View product',
+          },
+          {
+            id: 'init5-day4-monitors-docs',
+            typeLabel: 'Docs',
+            title: 'Appwrite Monitors documentation',
+            href: '/docs/products/monitors',
+            actionLabel: 'Visit docs',
           },
         ],
       },
@@ -241,8 +248,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             id: 'init5-day4-beep-announce',
             typeLabel: 'Blog',
             title: 'Introducing Appwrite Beep',
-            href: '/init',
-            actionLabel: 'Coming soon',
+            href: '/blog/post/introducing-appwrite-beep',
+            actionLabel: 'Read article',
           },
           {
             id: 'init5-day4-beep-product',
@@ -250,6 +257,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             title: 'Appwrite Beep',
             href: '/products/beep',
             actionLabel: 'View product',
+          },
+          {
+            id: 'init5-day4-beep-docs',
+            typeLabel: 'Docs',
+            title: 'Appwrite Beep documentation',
+            href: '/docs/tooling/beep',
+            actionLabel: 'Visit docs',
           },
         ],
       },
@@ -288,8 +302,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         id: 'init5-day5-announce',
         typeLabel: 'Blog',
         title: 'Introducing Appwrite Reviews',
-        href: '/init',
-        actionLabel: 'Coming soon',
+        href: '/blog/post/introducing-appwrite-reviews',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day5-product',
@@ -297,6 +311,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Appwrite Reviews',
         href: '/products/reviews',
         actionLabel: 'View product',
+      },
+      {
+        id: 'init5-day5-docs',
+        typeLabel: 'Docs',
+        title: 'Appwrite Reviews documentation',
+        href: '/docs/products/reviews',
+        actionLabel: 'Visit docs',
       },
       {
         id: 'init5-day5-recap',
@@ -314,10 +335,12 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     surprise: true,
     dateLabel: 'DECEMBER 5',
     weekdayLabel: 'SATURDAY, DECEMBER 5',
+    films: [film('6b140302c0f813a014bb', 'TablesDB')],
     title: "What's next for TablesDB",
-    description: 'Joins, aggregates and grouping, all in one query.',
+    description:
+      'Joins, aggregates and grouping in one query, and faster on every engine.',
     longDescription:
-      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB.',
+      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB. And it is faster on every engine: filtering by thousands of IDs is up to 28× faster, and writing a thousand rows at once takes about half the time.',
     icon: Table2,
     visual: {
       mockVisualId: 'tablesdb',
@@ -334,9 +357,9 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
       {
         id: 'init5-day6-announce',
         typeLabel: 'Blog',
-        title: "What's next for TablesDB",
-        href: '/init',
-        actionLabel: 'Coming soon',
+        title: 'Announcing joins and aggregations in TablesDB',
+        href: '/blog/post/announcing-tablesdb-joins-and-aggregations',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day6-docs',
@@ -404,8 +427,8 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 6,
     platform: 'reddit',
     title: 'Init 5 AMA',
-    startsAt: '2026-12-05T10:00:00-08:00',
-    href: 'https://www.reddit.com/r/appwrite/',
+    startsAt: '2026-12-05T05:30:00-08:00',
+    href: 'https://www.reddit.com/r/appwrite/s/xXay2c2gjK',
   },
 ]
 

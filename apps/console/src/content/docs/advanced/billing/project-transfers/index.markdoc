@@ -110,10 +110,23 @@ Appwrite checks both organizations before it moves a project, whether it's a dir
 The project moves as a whole. It stays in the same region, keeps its ID and API endpoint, and all of its data stays in place:
 
 - Databases, storage, Auth users, functions, sites, messaging, and every other resource in the project.
-- API keys, platforms, and custom domains. Apps and integrations keep working without changes.
-- Git connections of the project's functions and sites.
+- Platforms and custom domains.
+- API keys and Git connections, when you [move the project directly](#move). A claimed transfer link removes them, see [what a claimed link removes](#claim-removes).
 - Site deployment screenshots.
 - The project's environments. An environment can't be transferred on its own, and the receiving organization's plan has to allow all of them.
+
+## What a claimed link removes {% #claim-removes %}
+
+A transfer link hands the project to someone outside your organization, so claiming it removes the credentials the previous owner set up for the project:
+
+- **API keys.** Every API key of the project is deleted, because the previous owner may still hold them. Apps and integrations that use those keys stop working until the new owner creates keys and updates them.
+- **Git connections.** The project's Git installations are removed, because they act with the previous owner's GitHub, GitLab, Gitea, or Bitbucket account and reach its other repositories too. Functions and sites keep their active deployment and its domains, but are disconnected from their repositories: pushes and pull requests no longer create deployments or previews, and the repository, branch, and root directory settings are cleared. Redeploying an earlier Git deployment fails until a repository is connected again.
+
+After claiming, the new owner connects their own Git account in the project's **Settings** and reconnects each function and site to its repository. If the repository belongs to the previous owner, they need to give the new owner access to it first, for example by transferring the repository. The previous owner's GitHub App stays installed on their GitHub account; they can uninstall it there if no other project uses it.
+
+A [direct move](#move) keeps API keys and Git connections, since you own both organizations.
+
+## What doesn't move {% #what-doesnt-move %}
 
 These don't move:
 

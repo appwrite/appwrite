@@ -8,6 +8,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, Result};
 use crate::macros::backed_enum;
@@ -202,6 +203,15 @@ impl Codec for Callback {
 #[derive(Clone, Default)]
 pub struct Registry {
     codecs: Vec<(String, Arc<dyn Codec>, String)>,
+    /// Changes with every registration, never back to an earlier value: equal
+    /// versions are equal codecs (`0` is empty).
+    version: u64,
+}
+
+/// A version no filter registry had before.
+pub(crate) fn next_version() -> u64 {
+    static VERSIONS: AtomicU64 = AtomicU64::new(1);
+    VERSIONS.fetch_add(1, Ordering::Relaxed)
 }
 
 impl fmt::Debug for Registry {
@@ -233,6 +243,7 @@ impl Registry {
             Some(entry) => *entry = (name, codec, signature),
             None => self.codecs.push((name, codec, signature)),
         }
+        self.version = next_version();
         Ok(self)
     }
 
@@ -255,5 +266,10 @@ impl Registry {
     /// Whether no codec is registered.
     pub fn is_empty(&self) -> bool {
         self.codecs.is_empty()
+    }
+
+    /// What the codecs are at: the same until a codec is registered.
+    pub(crate) fn version(&self) -> u64 {
+        self.version
     }
 }

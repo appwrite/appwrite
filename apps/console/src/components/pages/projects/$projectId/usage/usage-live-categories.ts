@@ -166,9 +166,9 @@ export const AUTH_USAGE_CATEGORY: AuthUsageCategory = {
   label: 'Auth',
   icon: 'Users',
   description:
-    'Authentication metrics including monthly active users, phone OTP usage, and sign-up activity.',
+    'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.',
   metrics: [
-    { id: 'mau', name: 'Monthly active users' },
+    { id: 'mau', name: 'Active users' },
     { id: 'otp', name: 'OTP attempts' },
     { id: 'signups', name: 'Sign-ups' },
   ],
@@ -495,6 +495,39 @@ export function buildVideosUsageCategoryMetrics(): UsageCategory['metrics'] {
     name: metric.name,
     description: '',
     unit: units[metric.id] ?? 'count',
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
+export type AIUsageCategory = {
+  id: 'ai'
+  label: 'AI'
+  icon: 'Sparkles'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const AI_USAGE_CATEGORY: AIUsageCategory = {
+  id: 'ai',
+  label: 'AI',
+  icon: 'Sparkles',
+  description:
+    'AI requests and the tokens they used, with breakdowns by status and by model.',
+  metrics: [
+    { id: 'requests', name: 'Requests' },
+    { id: 'input-tokens', name: 'Input tokens' },
+    { id: 'output-tokens', name: 'Output tokens' },
+  ],
+}
+
+export function buildAIUsageCategoryMetrics(): UsageCategory['metrics'] {
+  return AI_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: metric.id === 'requests' ? 'requests' : 'tokens',
     currentValue: 0,
     quota: null,
     timeSeries: [],
