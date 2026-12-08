@@ -702,7 +702,7 @@ export async function approveExternalDeployments(
   installationId: string,
   repositoryId: string,
   providerPullRequestId: string,
-): Promise<{}> {
+) {
   if (
     !projectId ||
     !installationId ||

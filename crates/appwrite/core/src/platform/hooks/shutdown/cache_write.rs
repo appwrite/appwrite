@@ -10,15 +10,16 @@ use std::path::Path;
 
 use bytes::Bytes;
 use md5::{Digest, Md5};
+use php_std::json::Flags;
 use php_std::sort::{SortFlags, ksort};
 use php_std::{Array, ArrayKey, Str};
 use serde_json::{Map, Value};
 use utopia_cache::{Cache, Filesystem};
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Kind};
 
 use super::Job;
 use crate::database::Databases;
-use crate::datetime;
 use crate::platform::Labels;
 
 /// `APP_CACHE_BUSTER`.
@@ -172,7 +173,7 @@ impl Entry {
     pub(super) async fn write(&self, db: &Database, root: &Path, project: &str) {
         let cache = Cache::new(Filesystem::new(root.join(format!("app-{project}"))));
         let signature = hex::encode(Md5::digest(&self.payload));
-        let now = datetime::now();
+        let now = Timestamp::now();
         let mut log = db.get_document("cache", &self.key, Vec::new(), false).await.unwrap_or_default();
         if log.is_empty() {
             let mut document = Document::default();
@@ -180,7 +181,7 @@ impl Entry {
             document.put("resource", text(self.resource.as_deref()));
             document.put("resourceType", text(self.resource_type.as_deref()));
             document.put("mimeType", utopia_database::Value::from(self.mime_type.as_str()));
-            document.put("accessedAt", datetime::value(&now));
+            document.put("accessedAt", now.into());
             document.put("signature", utopia_database::Value::from(signature.as_str()));
             match db.create_document("cache", document).await {
                 Ok(_) => {
@@ -197,11 +198,11 @@ impl Entry {
                 }
             }
         }
-        let accessed = datetime::of(log.get("accessedAt"));
-        let stale = accessed.is_none_or(|at| datetime::add_seconds(now, -UPDATE) > at);
+        let accessed = Timestamp::of(log.get("accessedAt"));
+        let stale = accessed.is_none_or(|at| now.add_seconds(-UPDATE) > at);
         if stale {
             let mut update = Document::default();
-            update.put("accessedAt", datetime::value(&now));
+            update.put("accessedAt", now.into());
             if let Err(e) = db.update_document("cache", log.id(), update).await {
                 tracing::warn!(error = %e, "cache entry update failed");
             }
@@ -234,11 +235,11 @@ fn text(value: Option<&str>) -> utopia_database::Value {
     value.map(utopia_database::Value::from).unwrap_or(utopia_database::Value::Null)
 }
 
-/// `Appwrite\Reference\Renderer::render()` over the cache's context: each
+/// `Appwrite\Reference\Renderer::render()` over a hook's context: each
 /// `{namespace.key}` is the value of `key` in `request` (the route's
 /// params) or `response` (the payload, also every other namespace's
 /// fallback); a missing key leaves its placeholder.
-fn render(template: &str, request: &Map<String, Value>, response: &Map<String, Value>) -> String {
+pub(super) fn render(template: &str, request: &Map<String, Value>, response: &Map<String, Value>) -> String {
     if !template.contains('{') {
         return template.to_owned();
     }
@@ -260,7 +261,7 @@ fn render(template: &str, request: &Map<String, Value>, response: &Map<String, V
             Value::Bool(true) => "1".to_owned(),
             Value::Bool(false) | Value::Null => String::new(),
             Value::Number(n) => n.to_string(),
-            other => crate::json::to_string(other),
+            other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
         out = out.replace(&format!("{{{reference}}}"), &value);
     }
@@ -385,7 +386,7 @@ mod tests {
         assert_eq!(text("mimeType"), "image/png");
         assert_eq!(text("signature"), hex::encode(Md5::digest(b"first")));
         let accessed = text("accessedAt");
-        assert!(datetime::parse(&accessed).is_some());
+        assert!(Timestamp::parse(&accessed).is_some());
 
         entry(b"second").write(&db, &root, "p1").await;
         assert_eq!(std::fs::read(&file).unwrap(), b"second");
@@ -397,12 +398,12 @@ mod tests {
         );
 
         let mut old = Document::default();
-        old.put("accessedAt", datetime::value(&datetime::add_seconds(datetime::now(), -UPDATE - 60)));
+        old.put("accessedAt", Timestamp::now().add_seconds(-UPDATE - 60).into());
         db.update_document("cache", &key, old).await.unwrap();
         entry(b"first").write(&db, &root, "p1").await;
         let log = db.get_document("cache", &key, Vec::new(), false).await.unwrap();
-        let refreshed = datetime::of(log.get("accessedAt")).unwrap();
-        assert!(refreshed > datetime::add_seconds(datetime::now(), -60));
+        let refreshed = Timestamp::of(log.get("accessedAt")).unwrap();
+        assert!(refreshed > Timestamp::now().add_seconds(-60));
         assert_eq!(std::fs::read(&file).unwrap(), b"first");
         let _ = std::fs::remove_dir_all(&root);
     }

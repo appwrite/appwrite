@@ -1,5 +1,14 @@
 # Change Log
 
+## 28.19.1
+
+* Fixed: `pull functions` and `pull sites` keep the directories they create inside the project
+* Fixed: `pull functions` and `pull sites` resolve a path saved in `appwrite.json` the same way `push` does
+
+## 28.19.0
+
+* Added: `zero --name` names the new project; without it the project is called "Zero project"
+
 ## 28.18.1
 
 * Fixed: a request that cannot connect no longer prints its query, so `zero status` keeps the claim code private

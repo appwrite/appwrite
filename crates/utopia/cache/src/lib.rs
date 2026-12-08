@@ -68,6 +68,7 @@ mod adapter;
 mod breaker;
 mod cache;
 mod codec;
+mod decoded;
 mod envelope;
 mod error;
 #[cfg(feature = "memcached")]

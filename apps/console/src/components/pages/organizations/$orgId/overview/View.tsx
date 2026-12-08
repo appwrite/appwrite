@@ -117,6 +117,13 @@ import { OrgMemberContextMenu } from './_components/OrgMemberContextMenu'
 import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
+import { UsageLimits } from './_components/UsageLimits'
+import { UPGRADE_ENTRY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
+import {
+  NewProjectCard,
+  NEW_PROJECT_CARD_MAX_PROJECTS,
+} from './_components/NewProjectCard'
 import {
   ProjectListCardFooter,
   ProjectListCardMain} from './_components/ProjectListCardContent'
@@ -1999,6 +2006,20 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     !showProjectsLoading &&
     pinnedProjects.length === 0 &&
     displayedProjectsByTeam.length === 0
+  // Free organizations get a condensed view of their plan limits beside the
+  // list. Paid plans bill per project and have no org-wide caps to show.
+  // The upgrade experiment shows it to two of its three variants.
+  const upgradeVariant = useAbTestVariant(
+    UPGRADE_ENTRY_TEST,
+    (account as { $id?: string } | null | undefined)?.$id,
+  )
+  const showUsageLimits =
+    canShowOrgBillingNav(access, features) &&
+    selectedOrg?.plan === 'free' &&
+    !!organizationPlan &&
+    organizationPlan.usagePerProject !== true &&
+    !showsFirstRunProjectsEmptyState &&
+    getUpgradeEntryPoints(upgradeVariant).column
   const isFirstProject = activeProjectsTotalData?.total === 0
 
   // Signup no longer creates a project, so an organization without one opens
@@ -2027,6 +2048,41 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     showsFirstRunProjectsEmptyState,
     zeroAccount,
   ])
+
+  // Organizations with only a few projects get a project-sized card at the
+  // end of the grid: create another project, or upgrade at the plan's limit.
+  const projectsPlanLimit = Number(
+    organizationPlan?.addons?.projects?.limit ??
+      organizationPlan?.addons?.projects?.planIncluded,
+  )
+  const showNewProjectCard =
+    !!orgId &&
+    !projectsSearchActive &&
+    !showProjectsLoading &&
+    !showsFirstRunProjectsEmptyState &&
+    !showProjectsLockedAlert &&
+    canManageProjects &&
+    !zeroAccount &&
+    totalProjectsCount > 0 &&
+    totalProjectsCount < NEW_PROJECT_CARD_MAX_PROJECTS
+  // Rows share the tallest height, so a card wrapping to its own row still
+  // matches the project cards.
+  const newProjectCardGridClassName = cn(
+    RESOURCE_CARD_GRID_CLASSNAME,
+    'auto-rows-fr',
+  )
+  const newProjectCard =
+    showNewProjectCard && orgId ? (
+      <NewProjectCard
+        orgId={orgId}
+        limit={Number.isNaN(projectsPlanLimit) ? null : projectsPlanLimit}
+        used={totalProjectsCount}
+        onCreate={() => setCreateProjectDialogOpen(true)}
+      />
+    ) : null
+  // All projects pinned: the card ends the pinned grid instead.
+  const newProjectCardInPinned =
+    !!newProjectCard && displayedProjectsByTeam.length === 0
 
   const showProjectUsageCharts =
     features.usageStats ||
@@ -2762,6 +2818,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-reached-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2776,6 +2833,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-approaching-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2790,7 +2848,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('member-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2847,6 +2909,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                   to="/upgrade"
                                   search={{ orgId: orgId! }}
                                   className="font-medium underline hover:no-underline"
+                                  {...analyticsAttrs('project-limit-link-upgrade')}
                                 >
                                   {t('Upgrade')}
                                 </Link>{' '}
@@ -2860,7 +2923,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('project-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2909,6 +2976,18 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                     {/* Projects Content */}
                     {!activeProjectsError && (
                       <>
+                        {/* Toolbar and list form their own container so they fit beside the usage column */}
+                        <div
+                          className={cn(
+                            showUsageLimits &&
+                              'flex flex-col gap-6 @[1024px]:flex-row @[1024px]:items-start',
+                          )}
+                        >
+                        <div
+                          className={cn(
+                            showUsageLimits && '@container min-w-0 flex-1',
+                          )}
+                        >
                         {/* Toolbar: Search + Filters + Create */}
                         {!showsFirstRunProjectsEmptyState && (
                         <div className="mb-4 flex items-center gap-3">
@@ -3078,7 +3157,13 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       }
                                     />
                                   ) : (
-                                  <div className={RESOURCE_CARD_GRID_CLASSNAME}>
+                                  <div
+                                    className={
+                                      newProjectCardInPinned
+                                        ? newProjectCardGridClassName
+                                        : RESOURCE_CARD_GRID_CLASSNAME
+                                    }
+                                  >
                                     {pinnedProjects.map((project, index) => {
                                       const isDragActive =
                                         canReorderPinned &&
@@ -3293,6 +3378,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                         </ProjectContextMenu>
                                       )
                                     })}
+                                    {newProjectCardInPinned && newProjectCard}
                                   </div>
                                   )}
                                 </div>
@@ -3340,7 +3426,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       />
                                     ) : (
                                     <div
-                                      className={RESOURCE_CARD_GRID_CLASSNAME}
+                                      className={
+                                        newProjectCard
+                                          ? newProjectCardGridClassName
+                                          : RESOURCE_CARD_GRID_CLASSNAME
+                                      }
                                     >
                                       {projects.map((project) => {
                                         const canPin =
@@ -3462,6 +3552,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                           </ProjectContextMenu>
                                         )
                                       })}
+                                      {newProjectCard}
                                     </div>
                                     )}
                                   </div>
@@ -3538,6 +3629,15 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                               )}
                           </>
                         )}
+                        </div>
+                        {showUsageLimits && orgId && (
+                          <UsageLimits
+                            orgId={orgId}
+                            projectsCount={totalProjectsCount}
+                            className="w-full shrink-0 @[1024px]:w-[280px]"
+                          />
+                        )}
+                        </div>
                       </>
                     )}
                   </>

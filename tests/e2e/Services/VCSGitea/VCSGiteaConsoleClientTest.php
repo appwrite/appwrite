@@ -717,7 +717,43 @@ final class VCSGiteaConsoleClientTest extends Scope
     {
         $projectId ??= $this->getProject()['$id'];
         $headers ??= $this->getHeaders();
+        $consoleUrl = $this->settingsUrl($projectId);
+        $callbackQuery = $this->authorizeGiteaHelper($projectId, $headers, $username, $password, $redirects);
 
+        $callback = $this->client->call(Client::METHOD_GET, '/vcs/gitea/callback', \array_merge([
+            'x-appwrite-project' => $projectId,
+        ], $headers), [
+            'code' => $callbackQuery['code'],
+            'state' => $callbackQuery['state'],
+        ], true, false);
+
+        $this->assertEquals(301, $callback['headers']['status-code']);
+        $this->assertEquals($consoleUrl, $callback['headers']['location'] ?? '');
+
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', \array_merge([
+            'x-appwrite-project' => $projectId,
+        ], $headers));
+
+        $this->assertEquals(200, $installations['headers']['status-code']);
+        $this->assertGreaterThanOrEqual(1, $installations['body']['total']);
+
+        foreach ($installations['body']['installations'] as $installation) {
+            if ($installation['provider'] === 'gitea') {
+                return $installation;
+            }
+        }
+
+        $this->fail('Gitea installation not found in listInstallations.');
+    }
+
+    /**
+     * Start a Gitea authorization and grant it, up to the redirect to the callback, without completing it.
+     *
+     * @param array<string, string> $headers
+     * @return array{code: string, state: string}
+     */
+    private function authorizeGiteaHelper(string $projectId, array $headers, string $username = self::GITEA_USERNAME, string $password = self::GITEA_PASSWORD, bool $redirects = true): array
+    {
         // Each dance starts from a fresh jar; Gitea reuses session cookies, so
         // a stale jar would silently keep the previous user logged in.
         /** @var array<string, string> $cookies */
@@ -789,30 +825,7 @@ final class VCSGiteaConsoleClientTest extends Scope
         $this->assertNotEmpty($callbackQuery['code'] ?? '');
         $this->assertNotEmpty($callbackQuery['state'] ?? '');
 
-        $callback = $this->client->call(Client::METHOD_GET, '/vcs/gitea/callback', \array_merge([
-            'x-appwrite-project' => $projectId,
-        ], $headers), [
-            'code' => $callbackQuery['code'],
-            'state' => $callbackQuery['state'],
-        ], true, false);
-
-        $this->assertEquals(301, $callback['headers']['status-code']);
-        $this->assertEquals($consoleUrl, $callback['headers']['location'] ?? '');
-
-        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', \array_merge([
-            'x-appwrite-project' => $projectId,
-        ], $headers));
-
-        $this->assertEquals(200, $installations['headers']['status-code']);
-        $this->assertGreaterThanOrEqual(1, $installations['body']['total']);
-
-        foreach ($installations['body']['installations'] as $installation) {
-            if ($installation['provider'] === 'gitea') {
-                return $installation;
-            }
-        }
-
-        $this->fail('Gitea installation not found in listInstallations.');
+        return ['code' => (string) $callbackQuery['code'], 'state' => (string) $callbackQuery['state']];
     }
 
     // Client does not persist cookies between calls, so carry them manually and never follow redirects
@@ -1681,6 +1694,174 @@ final class VCSGiteaConsoleClientTest extends Scope
             'x-appwrite-mode' => 'admin',
             'x-appwrite-project' => $projectId ?? $tenant['projectId'],
         ];
+    }
+
+    public function testClaimedTransferDisconnectsInstallation(): void
+    {
+        $owner = $this->createTenantHelper();
+        $claimer = $this->createTenantHelper();
+        $projectId = $owner['projectId'];
+        $installationId = $this->createInstallationHelper($projectId, $owner['headers'])['$id'];
+
+        $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+            'name' => 'transfer-' . \uniqid(),
+            'auto_init' => true,
+            'default_branch' => 'main',
+            'private' => false,
+        ]);
+        $this->assertEquals(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $this->getTenantHeaders($owner), [
+            'functionId' => Id::unique(),
+            'name' => 'Transferred function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'installationId' => $installationId,
+            'providerRepositoryId' => (string) $repository['body']['id'],
+            'providerBranch' => 'main',
+            'providerRootDirectory' => 'functions/hello',
+        ]);
+        $this->assertEquals(201, $function['headers']['status-code'], \json_encode($function['body']));
+        $functionId = $function['body']['$id'];
+
+        $ownerConsole = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $owner['session'],
+            'x-appwrite-project' => 'console',
+        ];
+
+        /**
+         * Test for SUCCESS - a direct move keeps the Git connections, as its owner owns both organizations
+         */
+        $team = $this->createTeamFixture($ownerConsole, [
+            'teamId' => Id::unique(),
+            'name' => 'VCS Tenant Second Team',
+        ]);
+        $this->assertEquals(200, $team['headers']['status-code']);
+        $teamId = $team['body']['$id'];
+
+        $move = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', $ownerConsole, [
+            'teamId' => $teamId,
+        ]);
+        $this->assertEquals(200, $move['headers']['status-code'], \json_encode($move['body']));
+
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $this->getTenantHeaders($owner));
+        $this->assertEquals(200, $installation['headers']['status-code']);
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $this->getTenantHeaders($owner));
+        $this->assertEquals(200, $function['headers']['status-code']);
+        $this->assertSame($installationId, $function['body']['installationId']);
+
+        /**
+         * Test for SUCCESS - claiming a transfer link removes them, as they act with the previous owner's Git account
+         */
+        $transfer = $this->client->call(Client::METHOD_POST, '/organization/transfers', \array_merge($ownerConsole, [
+            'x-appwrite-organization' => $teamId,
+        ]), [
+            'projectId' => $projectId,
+        ]);
+        $this->assertEquals(201, $transfer['headers']['status-code'], \json_encode($transfer['body']));
+
+        $claim = $this->client->call(Client::METHOD_PATCH, '/organization/transfers/' . $transfer['body']['$id'] . '/status', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $claimer['session'],
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $claimer['teamId'],
+        ], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertEquals(200, $claim['headers']['status-code'], \json_encode($claim['body']));
+        $this->assertSame($claimer['teamId'], $claim['body']['teamId']);
+
+        $claimerHeaders = $this->getTenantHeaders($claimer, $projectId);
+
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $claimerHeaders);
+        $this->assertEquals(200, $installations['headers']['status-code']);
+        $this->assertSame(0, $installations['body']['total']);
+
+        /**
+         * Test for FAILURE - the previous owner's installation no longer reaches its repositories
+         */
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $claimerHeaders);
+        $this->assertEquals(404, $installation['headers']['status-code']);
+        $this->assertEquals('installation_not_found', $installation['body']['type']);
+
+        $repositories = $this->client->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationId . '/providerRepositories', $claimerHeaders, [
+            'type' => 'runtime',
+        ]);
+        $this->assertEquals(404, $repositories['headers']['status-code']);
+        $this->assertEquals('installation_not_found', $repositories['body']['type']);
+
+        // The function stays, disconnected from its repository by the deletes worker
+        $this->assertEventually(function () use ($functionId, $claimerHeaders) {
+            $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $claimerHeaders);
+            $this->assertEquals(200, $function['headers']['status-code']);
+            $this->assertSame('', $function['body']['installationId']);
+            $this->assertSame('', $function['body']['providerRepositoryId']);
+            $this->assertSame('', $function['body']['providerBranch']);
+            $this->assertSame('', $function['body']['providerRootDirectory']);
+        }, 30000, 500);
+    }
+
+    public function testClaimedTransferRejectsPendingAuthorization(): void
+    {
+        $owner = $this->createTenantHelper();
+        $claimer = $this->createTenantHelper();
+        $projectId = $owner['projectId'];
+
+        // The previous owner starts connecting Gitea and grants it, but the callback has not run yet
+        $pending = $this->authorizeGiteaHelper($projectId, $owner['headers']);
+
+        $ownerConsole = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $owner['session'],
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $owner['teamId'],
+        ];
+
+        $transfer = $this->client->call(Client::METHOD_POST, '/organization/transfers', $ownerConsole, [
+            'projectId' => $projectId,
+        ]);
+        $this->assertEquals(201, $transfer['headers']['status-code'], \json_encode($transfer['body']));
+
+        $claim = $this->client->call(Client::METHOD_PATCH, '/organization/transfers/' . $transfer['body']['$id'] . '/status', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $claimer['session'],
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $claimer['teamId'],
+        ], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertEquals(200, $claim['headers']['status-code'], \json_encode($claim['body']));
+
+        /**
+         * Test for FAILURE - the authorization completes after the claim, and must not reconnect the previous owner's account
+         */
+        // As the browser arrives from Gitea: the console session, with no project of its own. A request scoped
+        // to the moved project would be refused before the callback runs, which hides the check under test.
+        $callback = $this->client->call(Client::METHOD_GET, '/vcs/gitea/callback', [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $owner['session'],
+            'x-appwrite-project' => 'console',
+        ], [
+            'code' => $pending['code'],
+            'state' => $pending['state'],
+        ], true, false);
+
+        $this->assertEquals(301, $callback['headers']['status-code'], \json_encode($callback['body']));
+        $location = (string) ($callback['headers']['location'] ?? '');
+        $this->assertStringStartsWith($this->settingsUrl($projectId), $location);
+        // Refused either by the project read, which the previous owner's roles no longer pass, or, when the
+        // callback loaded the project before the claim committed, by the locked membership check before the write
+        $this->assertStringContainsString('error=', $location);
+
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $this->getTenantHeaders($claimer, $projectId));
+        $this->assertEquals(200, $installations['headers']['status-code']);
+        $this->assertSame(0, $installations['body']['total']);
     }
 
     public function testListRepositoriesRejectsForeignInstallation(): void

@@ -184,7 +184,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc1",
                     ":_tenant": 7
@@ -217,7 +217,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "nope",
                     ":_tenant": 7
@@ -232,7 +232,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"title\", \"count\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" IN (?) AND \"table_main\"._tenant IN (?)",
+                "q": "SELECT \"title\", \"count\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND \"table_main\"._tenant IN (?)",
                 "b": [
                     "doc1",
                     7
@@ -258,7 +258,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant) FOR UPDATE",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant) FOR UPDATE",
                 "b": {
                     ":_uid": "doc2",
                     ":_tenant": 7
@@ -290,7 +290,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"title\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" IN (?) AND \"table_main\"._tenant IN (?) FOR UPDATE",
+                "q": "SELECT \"title\", \"_uid\", \"_id\", \"_permissions\", \"_createdAt\", \"_updatedAt\" FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND \"table_main\"._tenant IN (?) FOR UPDATE",
                 "b": [
                     "doc2",
                     7
@@ -314,7 +314,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT \"_uid\", \"_id\" FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" IN (?, ?) AND _tenant IN (?)",
+                "q": "SELECT \"_uid\", \"_id\" FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?, ?) AND _tenant IN (?)",
                 "b": [
                     "doc1",
                     "doc4",
@@ -1689,7 +1689,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc1b",
                     ":_tenant": 7
@@ -1763,7 +1763,7 @@
         "statements": [
             {
                 "op": "document_increase",
-                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" IN (?) AND _tenant IN (?)",
+                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND _tenant IN (?)",
                 "b": [
                     "2024-04-04 00:00:00.000",
                     3,
@@ -1780,7 +1780,7 @@
         "statements": [
             {
                 "op": "document_decrease",
-                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" IN (?) AND (\"count\" <= ? OR \"count\" IS NULL) AND (\"count\" >= ? OR \"count\" IS NULL) AND _tenant IN (?)",
+                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"count\" = COALESCE(\"count\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND (\"count\" <= ? OR \"count\" IS NULL) AND (\"count\" >= ? OR \"count\" IS NULL) AND _tenant IN (?)",
                 "b": [
                     "2024-04-05 00:00:00.000",
                     -1,
@@ -1799,7 +1799,7 @@
         "statements": [
             {
                 "op": "document_increase",
-                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"price\" = COALESCE(\"price\", 0) + ? WHERE \"_uid\" IN (?) AND \"price\" <= ? AND \"price\" >= ? AND _tenant IN (?)",
+                "q": "UPDATE \"bdocs_postgres_shared\".\"ns_docs\" SET \"_updatedAt\" = ?, \"price\" = COALESCE(\"price\", 0) + ? WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND \"price\" <= ? AND \"price\" >= ? AND _tenant IN (?)",
                 "b": [
                     "2024-04-05 00:00:00.000",
                     1.5,
@@ -2100,7 +2100,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc5",
                     ":_tenant": 7
@@ -2108,7 +2108,7 @@
             },
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc6",
                     ":_tenant": 7
@@ -2116,7 +2116,7 @@
             },
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc8",
                     ":_tenant": 7
@@ -2186,7 +2186,7 @@
         "statements": [
             {
                 "op": "document_delete",
-                "q": "DELETE FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" IN (?) AND _tenant IN (?)",
+                "q": "DELETE FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND _tenant IN (?)",
                 "b": [
                     "doc4",
                     7
@@ -2201,7 +2201,7 @@
         "statements": [
             {
                 "op": "document_delete",
-                "q": "DELETE FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" IN (?) AND _tenant IN (?)",
+                "q": "DELETE FROM \"bdocs_postgres_shared\".\"ns_docs\" WHERE \"_uid\" COLLATE utf8_ci_ai IN (?) AND _tenant IN (?)",
                 "b": [
                     "doc4",
                     7
@@ -4553,7 +4553,7 @@
         "statements": [
             {
                 "op": "document_read",
-                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "q": "SELECT * FROM \"bdocs_postgres_shared\".\"ns_docs\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
                 "b": {
                     ":_uid": "doc2",
                     ":_tenant": 7

@@ -35,6 +35,7 @@ import {
   Menu,
   Globe,
   Shield,
+  Sparkles,
   type LucideIcon,
 } from '@/lib/icons'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
@@ -86,6 +87,7 @@ import {
   getUsageCategories,
   getUsageCategoryIdFromPathname,
   getUsageNavGroups,
+  planSupportsAI,
   resolveUsageCategoryId,
   type UsageNavGroup,
 } from './usage-nav'
@@ -144,6 +146,7 @@ const iconMap: Record<string, LucideIcon> = {
   AppWindow,
   Globe,
   Video: VIDEOS_PRODUCT_ICON,
+  Sparkles,
 }
 
 interface UsageLayoutProps {
@@ -661,9 +664,10 @@ function UsageLayoutContent({
 
   const categories = useMemo(() => getUsageCategories(plan), [plan])
   const showVideos = Boolean(features.videos)
+  const showAI = planSupportsAI(organizationPlan)
   const navGroups = useMemo(
-    () => getUsageNavGroups(plan, { videos: showVideos }),
-    [plan, showVideos],
+    () => getUsageNavGroups(plan, { videos: showVideos, ai: showAI }),
+    [plan, showVideos, showAI],
   )
   const activeCategoryData = findUsageCategory(categories, categoryId)
   const isRequestsCategory = categoryId === 'requests'
