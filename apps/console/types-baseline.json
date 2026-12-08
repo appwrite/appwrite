@@ -704,6 +704,11 @@
   "src/components/pages/projects/$projectId/shared/ProjectConnectDialogContext.tsx": {
     "TS2345: Argument of type 'unknown' is not assignable to parameter of type 'undefined | { prefs?: Record<string, unknown> | undefined; }'.": 1
   },
+  "src/components/pages/projects/$projectId/shared/ServiceHeader.tsx": {
+    "TS2322: Type 'Record<string, string> | undefined' is not assignable to type 'ParamsReducerFn<RouterCore<Route<Register, any, \"/\", \"/\", string, \"__root__\", undefined, {}, MyRouterContext, AnyContext, ({ location }: BeforeLoadContextOptions<Register, any, undefined, {}, MyRouterContext, AnyContext, \"__root__\", unknown, undefined>) => void, {}, () => Promise<{ currentUser: null; }>, RootRouteChildren, FileRouteTypes, unknown, unknown, undefined>, \"never\", false, RouterHistory, Record<string, any>>, \"PATH\", string, string | undefined> | true | undefined'.": 2,
+    "TS2322: Type 'Record<string, string>' is not assignable to type 'ParamsReducerFn<RouterCore<Route<Register, any, \"/\", \"/\", string, \"__root__\", undefined, {}, MyRouterContext, AnyContext, ({ location }: BeforeLoadContextOptions<Register, any, undefined, {}, MyRouterContext, AnyContext, \"__root__\", unknown, undefined>) => void, {}, () => Promise<{ currentUser: null; }>, RootRouteChildren, FileRouteTypes, unknown, unknown, undefined>, \"never\", false, RouterHistory, Record<string, any>>, \"PATH\", string, string | undefined> | true | undefined'.": 1,
+    "TS2322: Type 'unknown' is not assignable to type 'string | undefined'.": 3
+  },
   "src/components/pages/projects/$projectId/sites/Deployments.tsx": {
     "TS18046: 'deployment' is of type 'unknown'.": 6
   },

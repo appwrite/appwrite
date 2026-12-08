@@ -17,7 +17,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { RefreshButton } from '@/components/global/shared/RefreshButton'
-import { Link, type LinkProps } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   SERVICE_HEADER_CONTAINER,
   SERVICE_HEADER_TITLE_CONTAINER,
@@ -201,8 +201,8 @@ function ServiceHeaderCreateButton({
     return (
       <Button variant="brandCta" asChild className={createButtonClassName}>
         <Link
-          to={createTo as LinkProps['to']}
-          params={createParams as LinkProps['params']}
+          to={createTo as unknown}
+          params={createParams}
           aria-label={createLabel}
           {...analytics}
         >
@@ -350,9 +350,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
             return (
               <Link
                 key={tab.id}
-                to={tab.to as LinkProps['to']}
-                params={tab.params as LinkProps['params']}
-                search={tab.search as LinkProps['search']}
+                to={tab.to as unknown}
+                params={tab.params}
+                search={tab.search as never}
                 replace
                 onMouseDown={(e) => e.preventDefault()}
                 role="tab"
@@ -492,9 +492,9 @@ export const ServiceHeader = forwardRef<ServiceHeaderRef, ServiceHeaderProps>(
                     return (
                       <Link
                         key={tab.id}
-                        to={tab.to as LinkProps['to']}
-                        params={tab.params as LinkProps['params']}
-                        search={tab.search as LinkProps['search']}
+                        to={tab.to as unknown}
+                        params={tab.params}
+                        search={tab.search as never}
                         replace
                         onMouseDown={(e) => e.preventDefault()}
                         role="tab"
