@@ -14,13 +14,6 @@ import { analyticsPropertyQueryOptions } from '@/lib/react-query/hooks'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/analytics/$propertyId/releases',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.property?.name ?? 'Property', 'Analytics'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
 
@@ -37,6 +30,13 @@ export const Route = createFileRoute(
     }
     return property ? { property } : undefined
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.property?.name ?? 'Property', 'Analytics'),
+      },
+    ],
+  }),
   component: PropertyReleasesPage,
 })
 
