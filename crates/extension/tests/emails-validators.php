@@ -1,8 +1,9 @@
 <?php
 
-// Parity corpus for packages/emails' validators (Utopia\Emails\Validator\*): diff its stdout on the
-// extension (`emails-validators` switched on) and on the PHP classes in packages/emails (off, the
-// default).
+// Parity corpus for packages/emails' validators (Utopia\Emails\Validator\*). The PHP classes are
+// gone, so it runs on the utopia extension's and its stdout is diffed against
+// emails-validators.expected.jsonl, what it printed on the PHP classes (appwrite/appwrite main
+// ef387da2b9) before they were removed: every line must match.
 
 require __DIR__ . '/../../../vendor/autoload.php';
 
@@ -15,23 +16,13 @@ use Utopia\Validator\Validator;
 
 const CLASSES = [Email::class, EmailCorporate::class, EmailDomain::class, EmailLocal::class, EmailNotDisposable::class];
 
-$internal = (new ReflectionClass(Email::class))->isInternal();
-fwrite(STDERR, 'Utopia\\Emails\\Validator: ' . ($internal ? 'utopia extension' : 'PHP') . PHP_EOL);
-// A run meant for the extension that gets the PHP classes would compare PHP with PHP and pass.
-$libraries = array_filter(array_map(trim(...), explode(',', (string) ini_get('utopia.libraries'))), fn (string $name): bool => $name !== '');
-$switched = array_map(trim(...), explode(',', (string) getenv('_APP_EXTENSION_LIBRARIES')));
-$requested = $libraries === [] ? in_array('emails-validators', $switched, true) : in_array('emails-validators', $libraries, true);
-if ($internal !== $requested) {
-    fwrite(STDERR, 'emails-validators is ' . ($requested ? '' : 'not ') . 'switched on, but the other implementation loaded' . PHP_EOL);
-    exit(1);
-}
 foreach (CLASSES as $class) {
-    if ((new ReflectionClass($class))->isInternal() !== $internal) {
-        fwrite(STDERR, $class . ' is not from the same implementation as Email' . PHP_EOL);
+    if (!(new ReflectionClass($class))->isInternal()) {
+        fwrite(STDERR, $class . ' is not the utopia extension\'s: this corpus checks the extension against pinned PHP output' . PHP_EOL);
         exit(1);
     }
 }
-// The PHP classes parse with the extension's Email and Domain: what the Rust classes must match.
+// The PHP classes parsed with the extension's Email and Domain: what the pinned output was made with.
 if (!(new ReflectionClass(\Utopia\Emails\Email::class))->isInternal() || !(new ReflectionClass(\Utopia\Domains\Domain::class))->isInternal()) {
     fwrite(STDERR, 'Utopia\\Emails\\Email and Utopia\\Domains\\Domain are the extension\'s' . PHP_EOL);
     exit(1);
@@ -115,9 +106,35 @@ function outcome(callable $run): array
     return $result;
 }
 
+/** $line with this file's path as `(file)` and its line numbers as `(line)`, so the pinned output survives edits to it. */
+function unplaced(string $line): string
+{
+    $out = '';
+    $at = 0;
+    while (($found = strpos($line, __FILE__, $at)) !== false) {
+        $out .= substr($line, $at, $found - $at) . '(file)';
+        $at = $found + strlen(__FILE__);
+        foreach ([':', ' on line '] as $separator) {
+            $digits = strspn($line, '0123456789', $at + strlen($separator));
+            if (substr($line, $at, strlen($separator)) !== $separator || $digits === 0) {
+                continue;
+            }
+            $out .= $separator . '(line)';
+            $at += strlen($separator) + $digits;
+            while (substr($line, $at, 2) === '}:' && ($digits = strspn($line, '0123456789', $at + 2)) > 0) {
+                $out .= '}:(line)';
+                $at += 2 + $digits;
+            }
+            break;
+        }
+    }
+
+    return $out . substr($line, $at);
+}
+
 function emit(string $case, array $result): void
 {
-    echo json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE), PHP_EOL;
+    echo unplaced((string) json_encode([$case, $result], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)), PHP_EOL;
 }
 
 function check(string $case, callable $run): void
@@ -669,14 +686,12 @@ check('Appwrite param', function () {
     return $results;
 });
 
-if ($internal) {
-    $differences = [];
-    // A closure cannot be bound to the scope of an internal class.
-    $differences['bind'] = @Closure::bind(fn () => 1, new Email(), Email::class) === null;
-    // An internal class has no file.
-    $differences['file'] = (new ReflectionClass(Email::class))->getFileName() === false;
-    if (in_array(false, $differences, true)) {
-        fwrite(STDERR, 'a known difference changed: ' . json_encode($differences) . PHP_EOL);
-        exit(1);
-    }
+$differences = [];
+// A closure cannot be bound to the scope of an internal class.
+$differences['bind'] = @Closure::bind(fn () => 1, new Email(), Email::class) === null;
+// An internal class has no file.
+$differences['file'] = (new ReflectionClass(Email::class))->getFileName() === false;
+if (in_array(false, $differences, true)) {
+    fwrite(STDERR, 'a known difference changed: ' . json_encode($differences) . PHP_EOL);
+    exit(1);
 }

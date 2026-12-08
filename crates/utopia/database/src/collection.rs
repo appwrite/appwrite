@@ -5,7 +5,7 @@
 //! `Collection\Update`.
 
 use std::ops::Deref;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::attribute::Attribute;
 use crate::document::{self, Document, SetType};
@@ -58,8 +58,8 @@ pub struct Update {
 #[derive(Debug, Clone, Default)]
 pub struct Collection {
     document: Document,
-    attributes: OnceLock<Result<Vec<Attribute>>>,
-    indexes: OnceLock<Result<Vec<Index>>>,
+    attributes: Arc<OnceLock<Result<Vec<Attribute>>>>,
+    indexes: Arc<OnceLock<Result<Vec<Index>>>>,
     /// The document cache epoch the definition was read with (PHP keeps it
     /// in a `WeakMap` keyed by the definition object); never compared.
     cache_epoch: Option<String>,
@@ -89,8 +89,8 @@ impl Collection {
     fn of(document: Document) -> Self {
         Collection {
             document: document.with_class(CLASS),
-            attributes: OnceLock::new(),
-            indexes: OnceLock::new(),
+            attributes: Arc::default(),
+            indexes: Arc::default(),
             cache_epoch: None,
         }
     }
@@ -218,8 +218,8 @@ impl Collection {
     /// The definition document, mutably; the attribute and index models
     /// are read again on their next use.
     pub fn document_mut(&mut self) -> &mut Document {
-        self.attributes = OnceLock::new();
-        self.indexes = OnceLock::new();
+        self.attributes = Arc::default();
+        self.indexes = Arc::default();
         &mut self.document
     }
 
@@ -278,9 +278,9 @@ impl Collection {
 
     fn forget(&mut self, key: &str) {
         if key == ATTRIBUTES {
-            self.attributes = OnceLock::new();
+            self.attributes = Arc::default();
         } else if key == INDEXES {
-            self.indexes = OnceLock::new();
+            self.indexes = Arc::default();
         }
     }
 

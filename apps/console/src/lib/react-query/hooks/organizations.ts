@@ -1,4 +1,5 @@
 import { registerProjectRegionsFromProjects } from '@/lib/project-region'
+import { registerProjectStatuses } from '@/lib/usage/paused-projects'
 /**
  * React Query hooks for Organizations
  *
@@ -29,7 +30,10 @@ import {
   START_PLAN_ID,
 } from '@/lib/pricing/start-plan'
 import { confirmPayment, confirmSetup } from '@/lib/utils/stripe'
-import { resolveStripeProviderMethodId } from '@/lib/billing/addons'
+import {
+  resolveStripeProviderMethodId,
+  SELF_HOSTED_PLAN_ID,
+} from '@/lib/billing/addons'
 import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
@@ -172,7 +176,7 @@ function isMultiTenancyEnabled(): boolean {
 
 function createSelfHostedOrganizationPlan(): OrganizationPlan {
   return {
-    $id: 'self-hosted',
+    $id: SELF_HOSTED_PLAN_ID,
     name: 'Self-hosted',
     desc: 'Self-hosted Appwrite installation',
     order: 0,
@@ -895,6 +899,7 @@ export async function fetchOrganizationProjects(
     // Project-scoped SDK calls resolve their endpoint from this map; without
     // it every list and delete for a non-default region hits the wrong host.
     registerProjectRegionsFromProjects(response.projects ?? [])
+    registerProjectStatuses(response.projects)
     return {
       projects: response.projects || [],
       total: response.total || 0,
