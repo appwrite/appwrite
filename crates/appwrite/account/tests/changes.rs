@@ -347,15 +347,24 @@ async fn a_recovery_code_resets_the_password() {
     assert_eq!(mails[0]["template"], "otp-recovery");
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
 
-    let renamed = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
-    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], renamed).await;
-    assert_eq!(answer.status, 400, "{}", answer.body);
     // An older SDK's userId is renamed to tokenId by the request filter.
     let reset = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
     let legacy = [("x-appwrite-response-format", "2.7.2")];
     let answer = stack.send("PUT", "/v1/account/recovery/otp", &legacy, reset).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let new = json!({"email": "neo@example.com", "password": "battery staple horse"});
+    assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);
+
+    // A REST call without a response format may still send userId.
+    drain(&stack).await;
+    let answer = stack.send("POST", "/v1/account/recovery/otp", &[], json!({"email": "neo@example.com"})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let token_id = answer.body["$id"].as_str().unwrap().to_owned();
+    let code = stack.queued("v1-mails").await[0]["variables"]["otp"].as_str().unwrap().to_owned();
+    let reset = json!({"userId": token_id, "secret": code, "password": "correct horse battery"});
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], reset).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let new = json!({"email": "neo@example.com", "password": "correct horse battery"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);
     remove_databases("recovery_code");
 }
