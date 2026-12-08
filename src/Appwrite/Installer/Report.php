@@ -121,8 +121,10 @@ final readonly class Report
     }
 
     /**
-     * Analytics event for the report, named after its action. It carries no
-     * name, email, domain or IP: those stay in the installations payload.
+     * Analytics event for the report, named after its action. Its props carry
+     * no name, email, domain or IP: those stay in the installations payload.
+     * Appwrite Analytics still sees the sending host's address, from which it
+     * derives the location and a daily-salted visitor hash without storing it.
      */
     public function event(): Event
     {
