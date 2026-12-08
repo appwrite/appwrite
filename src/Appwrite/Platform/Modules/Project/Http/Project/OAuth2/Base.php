@@ -28,6 +28,11 @@ abstract class Base extends Action
     use HTTP;
 
     /**
+     * Most native client IDs a provider with native sign-in accepts.
+     */
+    public const NATIVE_CLIENT_IDS_MAX = 20;
+
+    /**
      * Provider ID used in paths, database keys and event labels.
      *
      * @return string e.g. 'github', 'discord', 'figma'

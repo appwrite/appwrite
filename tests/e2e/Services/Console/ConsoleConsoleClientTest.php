@@ -119,7 +119,9 @@ final class ConsoleConsoleClientTest extends Scope
         $this->assertSame(1, $parameters['microsoft']['prompt']['max']);
         $this->assertSame(1, $parameters['discord']['prompt']['max']);
         $this->assertSame(3, $parameters['google']['prompt']['max']);
-        $this->assertSame(0, $parameters['google']['nativeClientIds']['max']);
+        $this->assertSame(20, $parameters['google']['nativeClientIds']['max']);
+        $this->assertSame(20, $parameters['apple']['nativeClientIds']['max']);
+        $this->assertSame(0, $parameters['microsoft']['tenant']['max']);
         $this->assertEquals('integer', $parameters['oidc']['maxAge']['type']);
         $this->assertEquals('array', $parameters['google']['nativeClientIds']['type']);
         $this->assertEquals([], $parameters['google']['nativeClientIds']['values']);
