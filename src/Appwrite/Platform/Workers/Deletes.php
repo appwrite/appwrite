@@ -445,7 +445,7 @@ class Deletes extends Action
                 break;
             case DELETE_TYPE_MAINTENANCE:
                 $this->deleteExpiredTargets($project, $getProjectDB, $mqtt);
-                $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, $executionsRetentionCount, $executionStore);
+                $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, executionStore: $executionStore);
                 $this->deleteExpiredSessions($project, $getProjectDB);
                 $this->deleteExpiredDevices($project, $getProjectDB);
                 $this->deleteExpiredTokens($project, $getProjectDB);
@@ -455,7 +455,7 @@ class Deletes extends Action
                 $this->deleteExpiredPushLedger($project, $getProjectDB);
                 $this->deleteExpiredUploads($project, $getProjectDB, $deviceForFiles, $locks, $uploads);
                 $this->deleteExpiredDistributionArtifacts($dbForPlatform, $project, $getProjectDB, $deviceForDistribution, $distributionBuilds, $locks);
-                $this->deleteOldDeployments($dbForPlatform, $publisherForDeletes, $project, $getProjectDB, $deploymentRetention);
+                $this->deleteComputeRetention($dbForPlatform, $publisherForDeletes, $project, $getProjectDB, $deploymentRetention, $executionsRetentionCount, $executionStore);
                 $this->updateProcessingMigrations($project, $getProjectDB);
                 $this->abortStaleRenditions($project, $getProjectDB, $telemetry);
                 $this->abortStaleCaptions($project, $getProjectDB, $telemetry);
@@ -963,8 +963,19 @@ class Deletes extends Action
         }
     }
 
-    private function deleteOldDeployments(Database $dbForPlatform, DeletePublisher $publisherForDeletes, Document $project, callable $getProjectDB, Retention $retention): void
-    {
+    /**
+     * Scans functions and sites once per maintenance run to enforce both per-resource execution
+     * count limits and deployment retention policies.
+     */
+    private function deleteComputeRetention(
+        Database $dbForPlatform,
+        DeletePublisher $publisherForDeletes,
+        Document $project,
+        callable $getProjectDB,
+        Retention $retention,
+        ?int $executionsRetentionCount = 0,
+        ?Store $executionStore = null,
+    ): void {
         if ($project->getId() === 'console') {
             return;
         }
@@ -974,41 +985,113 @@ class Deletes extends Action
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
 
-        $removalCallback = function (Document $resource) use ($dbForPlatform, $dbForProject, $publisherForDeletes, $project, $retention) {
-            $requested = (int) $resource->getAttribute('deploymentRetention', 0);
-
-            if ($requested === 0 && $retention->days === 0 && $retention->maxDays === 0 && $retention->maxCount === 0) {
-                return;
+        $callback = function (Document $resource) use (
+            $dbForPlatform,
+            $dbForProject,
+            $publisherForDeletes,
+            $project,
+            $getProjectDB,
+            $retention,
+            $executionsRetentionCount,
+            $executionStore,
+        ): void {
+            if ($executionsRetentionCount > 0 && $executionStore !== null) {
+                $this->deleteExecutionsByLimit(
+                    $project,
+                    $getProjectDB,
+                    $executionsRetentionCount,
+                    $resource->getSequence(),
+                    $resource->getCollection(),
+                    $executionStore,
+                );
             }
 
-            $now = new \DateTime();
+            $this->deleteResourceDeployments(
+                $dbForPlatform,
+                $dbForProject,
+                $publisherForDeletes,
+                $project,
+                $resource,
+                $retention,
+            );
+        };
 
-            $resourceQueries = [
-                Query::equal('resourceInternalId', [$resource->getSequence()]),
-                Query::equal('resourceType', [$resource->getCollection()]),
-            ];
+        foreach ([RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES] as $collection) {
+            $this->listByGroup(
+                $collection,
+                [],
+                $dbForProject,
+                $callback,
+            );
+        }
+    }
 
-            try {
-                $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+    private function deleteResourceDeployments(
+        Database $dbForPlatform,
+        Database $dbForProject,
+        DeletePublisher $publisherForDeletes,
+        Document $project,
+        Document $resource,
+        Retention $retention,
+    ): void {
+        $requested = (int) $resource->getAttribute('deploymentRetention', 0);
 
-                foreach ($retention->passes(
-                    $dbForProject,
-                    $resourceQueries,
-                    $requested,
-                    $now,
-                    function () use ($dbForPlatform, $dbForProject, $project, &$resource, $resourceQueries): array {
-                        $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+        if ($requested === 0 && $retention->days === 0 && $retention->maxDays === 0 && $retention->maxCount === 0) {
+            return;
+        }
 
-                        return $this->deploymentRetentionQueries(
-                            $dbForPlatform,
-                            $dbForProject,
-                            $project,
-                            $resource,
-                            $resourceQueries,
-                        );
-                    },
-                ) as $pass) {
-                    $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+        $now = new \DateTime();
+
+        $resourceQueries = [
+            Query::equal('resourceInternalId', [$resource->getSequence()]),
+            Query::equal('resourceType', [$resource->getCollection()]),
+        ];
+
+        try {
+            /** @var list<Query>|null $countQueries */
+            $countQueries = null;
+
+            foreach ($retention->passes(
+                $dbForProject,
+                $resourceQueries,
+                $requested,
+                $now,
+                function () use ($dbForPlatform, $dbForProject, $project, &$resource, $resourceQueries, &$countQueries): array {
+                    $refreshed = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+                    if (!$refreshed->isEmpty()) {
+                        $resource = $refreshed;
+                    }
+
+                    return $countQueries = $this->deploymentRetentionQueries(
+                        $dbForPlatform,
+                        $dbForProject,
+                        $project,
+                        $resource,
+                        $resourceQueries,
+                    );
+                },
+            ) as $pass) {
+                if ($pass->reason === Reason::Count && $countQueries !== null) {
+                    $queries = $countQueries;
+                } else {
+                    // Probe the project DB before querying platform rules: when no non-active
+                    // deployment matches the age window, no rule lookup or deletion is needed.
+                    $probeQueries = $resourceQueries;
+                    $activeDeploymentId = $resource->getAttribute('deploymentId', '');
+                    if ($activeDeploymentId !== '') {
+                        $probeQueries[] = Query::notEqual('$id', $activeDeploymentId);
+                    }
+
+                    if ($dbForProject->findOne('deployments', [...$probeQueries, ...$pass->queries, Query::select(['$id'])])->isEmpty()) {
+                        continue;
+                    }
+
+                    $refreshed = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+                    if ($refreshed->isEmpty()) {
+                        return;
+                    }
+                    $resource = $refreshed;
+
                     $queries = $this->deploymentRetentionQueries(
                         $dbForPlatform,
                         $dbForProject,
@@ -1016,27 +1099,13 @@ class Deletes extends Action
                         $resource,
                         $resourceQueries,
                     );
-
-                    $this->retireDeployments($pass->reason, [...$queries, ...$pass->queries], $retention, $resource, $dbForProject, $publisherForDeletes, $project);
                 }
-            } catch (Throwable $th) {
-                Console::error("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
+
+                $this->retireDeployments($pass->reason, [...$queries, ...$pass->queries], $retention, $resource, $dbForProject, $publisherForDeletes, $project);
             }
-        };
-
-        $this->listByGroup(
-            'functions',
-            [],
-            $dbForProject,
-            $removalCallback
-        );
-
-        $this->listByGroup(
-            'sites',
-            [],
-            $dbForProject,
-            $removalCallback
-        );
+        } catch (Throwable $th) {
+            Console::error("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
+        }
     }
 
     /**
@@ -1046,17 +1115,24 @@ class Deletes extends Action
      *
      * @return list<string>
      */
-    private function deploymentIdsProtectedFromRetention(Database $dbForPlatform, Database $dbForProject, Document $project, Document $resource): array
-    {
+    private function deploymentIdsProtectedFromRetention(
+        Database $dbForPlatform,
+        Database $dbForProject,
+        Document $project,
+        Document $resource,
+    ): array {
         $kept = [];
         $activeDeploymentId = $resource->getAttribute('deploymentId', '');
         if ($activeDeploymentId !== '') {
             $kept[] = $activeDeploymentId;
         }
 
+        /** @var array<string, true> $checkedBranches */
+        $checkedBranches = [];
         $this->listByGroup(
             'rules',
             [
+                Query::select([...$this->selects, 'deploymentId', 'deploymentVcsProviderBranch']),
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('type', ['deployment']),
                 Query::equal('trigger', ['manual']),
@@ -1064,16 +1140,17 @@ class Deletes extends Action
                 Query::equal('deploymentResourceInternalId', [$resource->getSequence()]),
             ],
             $dbForPlatform,
-            function (Document $rule) use (&$kept, $dbForProject, $resource): void {
+            function (Document $rule) use (&$kept, &$checkedBranches, $dbForProject, $resource): void {
                 $deploymentId = $rule->getAttribute('deploymentId', '');
                 if ($deploymentId !== '') {
                     $kept[] = $deploymentId;
                 }
 
                 $branch = $rule->getAttribute('deploymentVcsProviderBranch', '');
-                if ($branch === '') {
+                if ($branch === '' || isset($checkedBranches[$branch])) {
                     return;
                 }
+                $checkedBranches[$branch] = true;
 
                 $branchDeployment = $dbForProject->findOne('deployments', [
                     Query::equal('resourceType', [$resource->getCollection()]),
@@ -1805,10 +1882,7 @@ class Deletes extends Action
             return;
         }
 
-        /** @var Database $dbForProject */
-        $dbForProject = $getProjectDB($project);
-
-        /* delete log for a given $resourceInternalId  */
+        /* delete log for a given $resourceInternalId */
         $delete = function (string $resourceInternalId, string $resourceType) use ($executionsRetentionCount, $executionStore, $project) {
             $cutoffTime = $executionStore->retentionCutoff(
                 $project->getId(),
@@ -1826,17 +1900,21 @@ class Deletes extends Action
         if (!empty($resourceInternalId)) {
             // fast path, no need to list anything!
             $delete($resourceInternalId, $resourceType);
-        } else {
-            foreach ([RESOURCE_TYPE_SITES, RESOURCE_TYPE_FUNCTIONS] as $type) {
-                $this->listByGroup(
-                    collection: $type,
-                    queries: [Query::select(['$id', '$sequence'])],
-                    database: $dbForProject,
-                    callback: function (Document $resource) use ($delete, $type) {
-                        $delete($resource->getSequence(), $type);
-                    }
-                );
-            }
+            return;
+        }
+
+        /** @var Database $dbForProject */
+        $dbForProject = $getProjectDB($project);
+
+        foreach ([RESOURCE_TYPE_SITES, RESOURCE_TYPE_FUNCTIONS] as $type) {
+            $this->listByGroup(
+                collection: $type,
+                queries: [Query::select(['$id', '$sequence'])],
+                database: $dbForProject,
+                callback: function (Document $resource) use ($delete, $type) {
+                    $delete($resource->getSequence(), $type);
+                }
+            );
         }
     }
 
@@ -1898,9 +1976,28 @@ class Deletes extends Action
     {
         Console::info('Delete expired tokens');
 
+        /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
+        $collection = $dbForProject->findCollection('tokens');
+        if ($collection === null) {
+            return;
+        }
+
         $expire = DateTime::format(new \DateTime());
 
+        foreach ($collection->indexes() as $index) {
+            if (($index->attributes[0] ?? null) === 'expire') {
+                $this->deleteByGroup('tokens', [
+                    Query::select([...$this->selects, 'expire']),
+                    Query::lessThan('expire', $expire),
+                    Query::orderAsc('expire'),
+                    Query::orderAsc(),
+                ], $dbForProject);
+                return;
+            }
+        }
+
+        // Fallback for databases that have not received `_key_expire` yet and only have {`type`, `expire`}.
         $types = [
             TOKEN_TYPE_LOGIN,
             TOKEN_TYPE_VERIFICATION,
@@ -1914,9 +2011,6 @@ class Deletes extends Action
             TOKEN_TYPE_VERIFICATION_OTP,
             TOKEN_TYPE_RECOVERY_OTP,
         ];
-
-        // Current index is on {`type`, `expire`}
-        // Should be changed to {`expire`}
 
         foreach ($types as $type) {
             $this->deleteByGroup('tokens', [

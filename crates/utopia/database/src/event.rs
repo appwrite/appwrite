@@ -224,20 +224,33 @@ pub enum Domain {
     DocumentAggregated { collection: String, rows: Vec<Array> },
     /// `Event\Document\Created`.
     DocumentCreated { collection: String, document: Document },
-    /// `Event\Document\BatchCreated`.
-    DocumentBatchCreated { collection: String, count: i64 },
+    /// `Event\Document\BatchCreated`. Rust only: `ids`, the documents created, in order, and
+    /// `written`, each as it was written.
+    DocumentBatchCreated { collection: String, count: i64, ids: Vec<String>, written: Vec<Written> },
     /// `Event\Document\Updated`.
     DocumentUpdated { collection: String, document: Document },
-    /// `Event\Document\BatchUpdated`.
-    DocumentBatchUpdated { collection: String, count: i64 },
+    /// `Event\Document\BatchUpdated`. Rust only: `ids`, the documents updated, in order, and
+    /// `written`, each as it was written.
+    DocumentBatchUpdated { collection: String, count: i64, ids: Vec<String>, written: Vec<Written> },
     /// `Event\Document\Upserted`.
     DocumentUpserted { collection: String, document: Document, created: bool },
-    /// `Event\Document\BatchUpserted` (`count` is `created + updated`).
-    DocumentBatchUpserted { collection: String, created: i64, updated: i64, count: i64 },
+    /// `Event\Document\BatchUpserted` (`count` is `created + updated`). Rust only:
+    /// `created_ids` and `updated_ids`, the documents it created and those it updated, in order,
+    /// and `written`, every document as it was written, created and updated interleaved as they
+    /// were.
+    DocumentBatchUpserted {
+        collection: String,
+        created: i64,
+        updated: i64,
+        count: i64,
+        created_ids: Vec<String>,
+        updated_ids: Vec<String>,
+        written: Vec<Written>,
+    },
     /// `Event\Document\Deleted`.
     DocumentDeleted { collection: String, document: Document },
-    /// `Event\Document\BatchDeleted`.
-    DocumentBatchDeleted { collection: String, count: i64 },
+    /// `Event\Document\BatchDeleted`. Rust only: `ids`, the documents deleted, in order.
+    DocumentBatchDeleted { collection: String, count: i64, ids: Vec<String> },
     /// `Event\Document\Increased`.
     DocumentIncreased { collection: String, document: Document, attribute: String },
     /// `Event\Document\Decreased`.
@@ -250,10 +263,55 @@ pub enum Domain {
     DocumentPurged { collection: String, id: String },
 }
 
+/// A document a batch wrote, as the batch's event names it: its id, its `$updatedAt` as a read
+/// returns it (`DateTime::formatTz()`; empty when it has none), and whether the write created it.
+/// Rust only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    /// `$id`.
+    pub id: String,
+    /// `$updatedAt`.
+    pub updated_at: String,
+    /// Whether no document was stored under its id before the write.
+    pub created: bool,
+}
+
+impl Written {
+    /// `document` as a batch wrote it.
+    pub fn of(document: &crate::Document, created: bool) -> Written {
+        Written {
+            id: document.id().to_owned(),
+            updated_at: crate::datetime::format_tz(document.updated_at()).unwrap_or_default(),
+            created,
+        }
+    }
+}
+
 impl Domain {
     /// `Event\Document\BatchUpserted`, its count the sum of the others.
     pub fn document_batch_upserted(collection: impl Into<String>, created: i64, updated: i64) -> Domain {
-        Domain::DocumentBatchUpserted { collection: collection.into(), created, updated, count: created + updated }
+        Domain::document_batch_upserted_ids(collection, created, updated, Vec::new(), Vec::new(), Vec::new())
+    }
+
+    /// `Event\Document\BatchUpserted` naming the documents it created and updated, and each as
+    /// it was written.
+    pub fn document_batch_upserted_ids(
+        collection: impl Into<String>,
+        created: i64,
+        updated: i64,
+        created_ids: Vec<String>,
+        updated_ids: Vec<String>,
+        written: Vec<Written>,
+    ) -> Domain {
+        Domain::DocumentBatchUpserted {
+            collection: collection.into(),
+            created,
+            updated,
+            count: created + updated,
+            created_ids,
+            updated_ids,
+            written,
+        }
     }
 
     /// The event (`$event->event`).

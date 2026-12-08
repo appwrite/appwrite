@@ -9,6 +9,7 @@ import {
 import { queryOptions } from '@tanstack/react-query'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk, setProjectRegion } from '@/lib/appwrite/sdk'
+import { registerProjectStatus } from '@/lib/usage/paused-projects'
 import {
   DEFAULT_PASSWORD_STRENGTH_POLICY,
   type PasswordStrengthPolicy,
@@ -349,6 +350,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   } catch (error) {
     const { fetchOrganizations } = await import(
@@ -385,6 +387,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   }
 }

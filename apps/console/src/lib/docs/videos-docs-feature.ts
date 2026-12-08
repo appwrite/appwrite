@@ -15,11 +15,12 @@ export function isVideosDocsPathname(pathname: string): boolean {
 export function isVideosDocsHref(href: string): boolean {
   const path = href.split(/[?#]/, 2)[0] ?? href
   return (
-    path === '/docs/products/videos' || path.startsWith('/docs/products/videos/')
+    path === '/docs/products/videos' ||
+    path.startsWith('/docs/products/videos/')
   )
 }
 
-/** Videos docs follow the `videos` flag: on for Cloud, off on self-hosted. */
+/** Videos docs follow the `videos` flag: on for Cloud and self-hosted. */
 export function isVideosDocsEnabled(): boolean {
   return getActiveProfileFeatures().videos
 }

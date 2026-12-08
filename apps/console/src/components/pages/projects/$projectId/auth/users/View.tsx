@@ -4,14 +4,12 @@ import {
   useParams,
   useLocation,
   useNavigate,
-  Link,
 } from '@tanstack/react-router'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
 import { formatPrefValue, formatPrefsForEditor } from '@/lib/prefs-value'
 import {
-  ArrowLeft,
   CheckCircle2,
   X,
   Trash2,
@@ -109,7 +107,6 @@ import {
   useUpdateUserPhoneVerification,
   useUpdateUserMFA,
   useDeleteUserMFAAuthenticator,
-  useDeleteUserMembership,
   useCreateUserTarget,
   useDeleteUserSession,
   useDeleteAllUserSessions,

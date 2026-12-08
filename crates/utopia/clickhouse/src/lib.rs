@@ -258,6 +258,39 @@ impl Client {
         self.send_with_retries(&statement.query, "application/x-ndjson", body.into()).await
     }
 
+    /// Runs a read query and returns ClickHouse's response body. `sql` is sent as the request
+    /// body; each `(name, value)` of `params` fills the query parameter `{name:Type}`
+    /// (`param_<name>=<value>`). Reads are never retried.
+    pub async fn select(&self, sql: &str, params: &[(String, String)]) -> Result<Bytes> {
+        let mut query: Vec<(String, &str)> = Vec::with_capacity(params.len() + self.settings.len());
+        for (name, value) in params {
+            query.push((format!("param_{name}"), value.as_str()));
+        }
+        for (key, value) in &self.settings {
+            query.push((key.clone(), value.as_str()));
+        }
+        let outcome = self
+            .http
+            .post("")
+            .query(&query)
+            .header("content-type", "text/plain; charset=utf-8")
+            .header("X-ClickHouse-Database", self.database())
+            .body(Bytes::from(sql.to_owned()))
+            .send()
+            .await;
+        let response = match outcome {
+            Ok(response) => response,
+            Err(HttpError::Timeout(_)) => return Err(Error::Timeout(self.timeout)),
+            Err(error) => return Err(Error::Http(error.to_string())),
+        };
+        let status = response.status().as_u16();
+        let body = response.into_body();
+        if !(200..300).contains(&status) {
+            return Err(Error::Server { status, body: String::from_utf8_lossy(&body).into_owned() });
+        }
+        Ok(body)
+    }
+
     async fn send_with_retries(&self, sql: &str, content_type: &str, body: Bytes) -> Result<()> {
         for wait in &self.retries {
             match self.send_once(sql, content_type, body.clone()).await {
@@ -455,6 +488,24 @@ mod tests {
         let invalid = Client::from_dsn("clickhouse://localhost:8123/123bad").unwrap_err();
         assert!(matches!(invalid, Error::Dsn(_)));
         assert!(matches!(client.with_database("123bad"), Err(Error::Dsn(_))));
+    }
+
+    #[tokio::test]
+    async fn select_sends_the_sql_as_body_and_binds_parameters() {
+        let (port, requests) = server(&[200, 500]).await;
+        let client = Client::from_dsn(&format!("clickhouse://appwrite:secret@127.0.0.1:{port}/appwrite")).unwrap();
+        let params = [("p0".to_owned(), "a b".to_owned())];
+        client.select("SELECT {p0:String} FORMAT JSON", &params).await.unwrap();
+        {
+            let requests = requests.lock().unwrap();
+            let request = &requests[0];
+            let request_line = request.lines().next().unwrap();
+            assert!(request_line.starts_with("POST /?param_p0=a%20b "), "{request_line}");
+            assert!(request.contains("x-clickhouse-database: appwrite\r\n"), "{request}");
+            assert!(request.ends_with("\r\n\r\nSELECT {p0:String} FORMAT JSON"), "{request}");
+        }
+        let error = client.select("SELECT 1", &[]).await.unwrap_err();
+        assert!(matches!(error, Error::Server { status: 500, .. }), "{error:?}");
     }
 
     #[tokio::test]
