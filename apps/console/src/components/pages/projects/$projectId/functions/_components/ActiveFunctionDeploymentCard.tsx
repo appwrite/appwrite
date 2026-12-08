@@ -963,7 +963,10 @@ export function ActiveFunctionDeploymentCard({
               </RadioGroup>
               {hasUnavailableSpecifications(specifications) ? (
                 <div className="mt-3">
-                  <SpecificationsUpgradeNote orgId={project?.teamId} />
+                  <SpecificationsUpgradeNote
+                    orgId={project?.teamId}
+                    analytics="function-deployment-spec-upgrade"
+                  />
                 </div>
               ) : null}
             </div>

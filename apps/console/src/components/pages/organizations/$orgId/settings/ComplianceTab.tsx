@@ -5,6 +5,7 @@ import {
   type SettingsCardItem,
 } from '@/components/global/shared/settings-search/SettingsCardsList'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
+import { useContactSalesVisibility } from '@/hooks/use-contact-sales-visibility'
 import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { SOC2_SETTINGS_KEYWORDS } from '@/lib/settings-search/org-settings-cards'
 import { getDpaDownloadUrl } from '@/lib/legal/dpa'
@@ -20,6 +21,7 @@ export function ComplianceTab() {
   const t = useT()
   const params = useParams({ strict: false })
   const organizationId = params.orgId as string | undefined
+  const showContactSales = useContactSalesVisibility(organizationId)
 
   const cards: SettingsCardItem[] = [
     {
@@ -130,13 +132,15 @@ export function ComplianceTab() {
               </p>
             </div>
           </div>
-          <div className="px-6 py-4 border-t border-border bg-muted/30">
-            <Button variant="outline" size="sm" className="h-9 text-[13px]" asChild>
-              <ContactSalesLink source="compliance" orgId={organizationId}>
-                {t('Contact sales')}
-              </ContactSalesLink>
-            </Button>
-          </div>
+          {showContactSales && (
+            <div className="px-6 py-4 border-t border-border bg-muted/30">
+              <Button variant="outline" size="sm" className="h-9 text-[13px]" asChild>
+                <ContactSalesLink source="compliance" orgId={organizationId}>
+                  {t('Contact sales')}
+                </ContactSalesLink>
+              </Button>
+            </div>
+          )}
         </div>
       ),
     },

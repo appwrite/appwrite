@@ -1407,8 +1407,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Reviews': 'Appwrite Reviews のご紹介',
   'One more thing': 'One more thing',
   "What's next for TablesDB": 'TablesDB の次の一歩',
-  'Joins, aggregates and grouping, all in one query.':
-    '結合、集計、グループ化をひとつのクエリで。',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    '結合、集計、グループ化をひとつのクエリで。どのエンジンでも、より速く。',
   'Init has one more thing to show you.':
     'Init にはもうひとつお見せしたいものがあります。',
   'Check back when the countdown ends.':
