@@ -156,7 +156,7 @@ class Create extends Action
             $siteSizeLimit = $plan['deploymentSize'] * 1000 * 1000;
         }
 
-        $fileExt = new FileExt([FileExt::TYPE_GZIP]);
+        $fileExt = new FileExt([FileExt::TYPE_GZIP, FileExt::TYPE_TAR]);
         $fileSizeValidator = new FileSize($siteSizeLimit);
         $upload = new Upload();
 
