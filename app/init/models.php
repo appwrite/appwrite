@@ -283,6 +283,7 @@ use Appwrite\Utopia\Response\Model\Video;
 use Appwrite\Utopia\Response\Model\VideoCaption;
 use Appwrite\Utopia\Response\Model\VideoCodec;
 use Appwrite\Utopia\Response\Model\VideoProfile;
+use Appwrite\Utopia\Response\Model\VideoProvider;
 use Appwrite\Utopia\Response\Model\VideoRendition;
 use Appwrite\Utopia\Response\Model\Webhook;
 
@@ -312,6 +313,7 @@ Response::setModel(new BaseList('Resource Tokens List', Response::MODEL_RESOURCE
 Response::setModel(new BaseList('Videos List', Response::MODEL_VIDEO_LIST, 'videos', Response::MODEL_VIDEO));
 Response::setModel(new BaseList('Video Codecs List', Response::MODEL_VIDEO_CODEC_LIST, 'codecs', Response::MODEL_VIDEO_CODEC));
 Response::setModel(new BaseList('Video Profiles List', Response::MODEL_VIDEO_PROFILE_LIST, 'profiles', Response::MODEL_VIDEO_PROFILE));
+Response::setModel(new BaseList('Video Providers List', Response::MODEL_VIDEO_PROVIDER_LIST, 'providers', Response::MODEL_VIDEO_PROVIDER));
 Response::setModel(new BaseList('Video Renditions List', Response::MODEL_VIDEO_RENDITION_LIST, 'renditions', Response::MODEL_VIDEO_RENDITION));
 Response::setModel(new BaseList('Video Captions List', Response::MODEL_VIDEO_CAPTION_LIST, 'captions', Response::MODEL_VIDEO_CAPTION));
 Response::setModel(new BaseList('Teams List', Response::MODEL_TEAM_LIST, 'teams', Response::MODEL_TEAM));
@@ -656,6 +658,7 @@ Response::setModel(new ReviewRepository());
 Response::setModel(new Video());
 Response::setModel(new VideoCodec());
 Response::setModel(new VideoProfile());
+Response::setModel(new VideoProvider());
 Response::setModel(new VideoRendition());
 Response::setModel(new VideoCaption());
 

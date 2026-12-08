@@ -65,6 +65,8 @@
         "project.read",
         "project.videos.profiles.read",
         "project.videos.profiles.write",
+        "project.videos.providers.read",
+        "project.videos.providers.write",
         "project.write",
         "providers.read",
         "providers.write",

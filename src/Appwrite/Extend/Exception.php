@@ -414,6 +414,17 @@ class Exception extends \Exception
     public const string VIDEO_THUMBNAIL_NOT_FOUND = 'video_thumbnail_not_found';
     public const string VIDEO_TIMELINES_NOT_FOUND = 'video_timelines_not_found';
     public const string VIDEO_TIMELINE_IN_PROGRESS = 'video_timeline_in_progress';
+    public const string VIDEO_PROVIDER_NOT_FOUND = 'video_provider_not_found';
+    public const string VIDEO_PROVIDER_ALREADY_EXISTS = 'video_provider_already_exists';
+    public const string VIDEO_PROVIDER_INCORRECT_TYPE = 'video_provider_incorrect_type';
+    public const string VIDEO_PROVIDER_MISSING_CREDENTIALS = 'video_provider_missing_credentials';
+    public const string VIDEO_PROVIDER_CONFLICT = 'video_provider_conflict';
+    public const string VIDEO_PROTECTION_OUTPUT_UNSUPPORTED = 'video_protection_output_unsupported';
+    public const string VIDEO_PROTECTION_UNAVAILABLE = 'video_protection_unavailable';
+    public const string VIDEO_PROTECTION_IN_USE = 'video_protection_in_use';
+    public const string VIDEO_KEY_NOT_FOUND = 'video_key_not_found';
+    public const string VIDEO_LICENSE_NOT_VALID = 'video_license_not_valid';
+    public const string VIDEO_LICENSE_FAILED = 'video_license_failed';
 
     /** GraphqQL */
     public const string GRAPHQL_NO_QUERY = 'graphql_no_query';

@@ -81,6 +81,16 @@ return [
             "Access to create, update, and delete the project's video encode profiles",
         "category" => "Project",
     ],
+    "project.videos.providers.read" => [
+        "description" =>
+            "Access to read the project's video DRM providers. Their credentials are never returned",
+        "category" => "Project",
+    ],
+    "project.videos.providers.write" => [
+        "description" =>
+            "Access to connect, update, and remove the project's video DRM providers",
+        "category" => "Project",
+    ],
     "project.oauth2.read" => [
         "description" =>
             "Access to read project's OAuth2 configuration.",
