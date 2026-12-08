@@ -4,6 +4,7 @@ import { Query } from '@appwrite.io/console'
 import {
   Area,
   AreaChart,
+  CartesianGrid,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -46,7 +47,7 @@ const INSTALLS_COLOR = 'var(--chart-brand)'
 const UPDATES_COLOR = 'var(--chart-2)'
 
 /** Body height shared with the Push notifications card beside it. */
-export const MOBILE_CARD_BODY_CLASS = 'h-[320px]'
+export const MOBILE_CARD_BODY_CLASS = 'h-[360px]'
 
 type InstallsPanelProps = {
   projectId: string
@@ -228,6 +229,11 @@ export function InstallsPanel({
                       data={data}
                       margin={{ top: 4, right: 4, bottom: 0, left: 4 }}
                     >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--border)"
+                        vertical={false}
+                      />
                       <defs>
                         <linearGradient
                           id={gradientId}

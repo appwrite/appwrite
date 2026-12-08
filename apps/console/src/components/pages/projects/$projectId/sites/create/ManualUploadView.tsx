@@ -122,7 +122,6 @@ export function ManualUploadView() {
     if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   const handleFileSelect = (files: FileList | null) => {
@@ -212,7 +211,7 @@ export function ManualUploadView() {
         outputDirectory: outputDirectory || undefined,
         adapter: defaults.adapter || undefined,
         fallbackFile:
-          defaults.adapter === 'static' ? fallbackFile || undefined : undefined,
+          defaults.adapter !== 'ssr' ? fallbackFile || undefined : undefined,
         analytics: features.analytics && analytics,
       })
       createdSiteId = site.$id

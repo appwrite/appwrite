@@ -1203,7 +1203,7 @@ export function CreateDatabaseWizardView({
                         {requiresUpgrade ? (
                           <p className="text-[12px] leading-5 text-muted-foreground">
                             {t('Not available on your current plan.')}{' '}
-                            <UpgradePlanLink orgId={project?.teamId} />{' '}
+                            <UpgradePlanLink orgId={project?.teamId} analytics="database-wizard-type-upgrade" />{' '}
                             {t('to unlock this database type.')}
                           </p>
                         ) : (
@@ -1362,7 +1362,7 @@ export function CreateDatabaseWizardView({
                           className="px-4 py-8 text-center text-[13px] text-muted-foreground"
                         >
                           {t('Not available on your current plan.')}{' '}
-                          <UpgradePlanLink orgId={project?.teamId} />{' '}
+                          <UpgradePlanLink orgId={project?.teamId} analytics="database-wizard-spec-upgrade" />{' '}
                           {t('to unlock this database type.')}
                         </TableCell>
                       </TableRow>
@@ -1432,7 +1432,10 @@ export function CreateDatabaseWizardView({
             </div>
             {hasLockedDatabaseSpecifications(selectableSpecs) && (
               <div className="mt-3">
-                <SpecificationsUpgradeNote orgId={project?.teamId} />
+                <SpecificationsUpgradeNote
+                  orgId={project?.teamId}
+                  analytics="database-wizard-spec-note-upgrade"
+                />
               </div>
             )}
           </section>

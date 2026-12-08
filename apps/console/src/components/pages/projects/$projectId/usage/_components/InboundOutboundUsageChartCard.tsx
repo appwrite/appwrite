@@ -21,7 +21,6 @@ import {
 } from '@/lib/usage/bandwidth-events'
 import { OVERVIEW_CHART_HEIGHT } from '../../overview/chart-panel'
 import {
-  USAGE_CHART_MARGIN,
   USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
 } from '@/lib/usage/chart-layout'
 import {
@@ -36,6 +35,12 @@ import { UsageMetricCardFooter, UsageMetricCardShell } from './UsageMetricCard'
 import { UsageSectionChartError } from './UsageSectionChartError'
 import { UsageChartBrushReferenceArea } from './UsageChartBrushReferenceArea'
 import { UsageChartRefreshingOverlay } from './UsageChartRefreshingOverlay'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+} from './UsageChartThreshold'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 
 const metricHeaderClass =
   'mt-2 min-h-[52px] flex flex-wrap items-baseline gap-x-2 gap-y-1'
@@ -98,6 +103,8 @@ type InboundOutboundUsageChartCardProps = {
   formatTotal: (value: number) => string
   formatValue: (value: number) => string
   onRetry?: () => void
+  /** Monitor metric of the stacked total; draws a threshold where the page allows it. */
+  monitorMetric?: AlertMetric
 }
 
 export function InboundOutboundUsageChartCard({
@@ -119,6 +126,7 @@ export function InboundOutboundUsageChartCard({
   formatTotal,
   formatValue,
   onRetry,
+  monitorMetric,
 }: InboundOutboundUsageChartCardProps) {
   const t = useT()
   const { dateRange, chartInterval, onDateRangeChange } = useUsageFilters()
@@ -157,9 +165,20 @@ export function InboundOutboundUsageChartCard({
     () => resolveBandwidthDualChartDisplay(chartData),
     [chartData],
   )
+  // A monitor watches the stacked total: inbound and outbound together.
+  const totals = useMemo(
+    () => chartData.map((point) => ({ value: point.total })),
+    [chartData],
+  )
+  const threshold = useUsageChartThreshold({
+    metric: monitorMetric,
+    points: totals,
+    chartInterval,
+  })
+  const axisMax = threshold.axisMax ?? bandwidthAxisMax
   const yAxisTickFormatter = useMemo(
-    () => createCompactBytesAxisTickFormatter(bandwidthAxisMax),
-    [bandwidthAxisMax],
+    () => createCompactBytesAxisTickFormatter(axisMax),
+    [axisMax],
   )
   const bandwidthYAxisDomain = useMemo(
     () =>
@@ -271,7 +290,7 @@ export function InboundOutboundUsageChartCard({
                 <ResponsiveContainer {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}>
                   <AreaChart
                     data={chartData}
-                  margin={USAGE_CHART_MARGIN}
+                  margin={threshold.margin}
                   {...chartProps}
                 >
                   <defs>
@@ -314,7 +333,7 @@ export function InboundOutboundUsageChartCard({
                   </defs>
                   <CartesianGrid
                     strokeDasharray="3 3"
-                    stroke="hsl(var(--border))"
+                    stroke="var(--border)"
                     vertical={false}
                   />
                   <UsageChartXAxis
@@ -324,7 +343,8 @@ export function InboundOutboundUsageChartCard({
                   />
                   <UsageChartYAxis
                     tickFormatter={yAxisTickFormatter}
-                    domain={bandwidthYAxisDomain}
+                    domain={threshold.yAxis?.domain ?? bandwidthYAxisDomain}
+                    ticks={threshold.yAxis?.ticks}
                   />
                   <Tooltip
                     cursor={!isSelecting}
@@ -411,9 +431,13 @@ export function InboundOutboundUsageChartCard({
                     left={brushLeft}
                     right={brushRight}
                   />
+                  {threshold.enabled ? (
+                    <UsageChartThresholdLine threshold={threshold} />
+                  ) : null}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <UsageChartThresholdHandle threshold={threshold} />
             </UsageChartRefreshingOverlay>
           </ChartArea>
         )}

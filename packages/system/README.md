@@ -8,7 +8,7 @@
 
 Utopia System library is a simple and lite library to obtain information about the host's system, and provides an easy way to detect on which CPU architecture your code is running. This library is aiming to be as simple and easy to learn and use. This library is maintained by the [Appwrite team](https://appwrite.io).
 
-Although this library is part of the [Utopia Framework](https://github.com/utopia-php/framework) project it is dependency free and can be used as standalone with any other PHP project or framework.
+Although this library is part of the [Utopia Framework](https://github.com/utopia-php/framework) project, it can be used as standalone with any other PHP project or framework that loads the `utopia` extension — see [System requirements](#system-requirements).
 
 ## Getting started
 
@@ -37,7 +37,11 @@ echo System::isX86(); // bool
 
 ## System requirements
 
-Utopia Framework requires PHP 8.0 or later. We recommend using the latest PHP version whenever possible.
+Utopia System requires PHP 8.4 or later and the `utopia` extension (`ext-utopia`, built from
+[`crates/extension`](https://github.com/appwrite/appwrite/tree/main/crates/extension) in
+appwrite/appwrite). `Utopia\System\System` comes from the extension; this package holds its
+signatures for static analysis and editors (`stubs/`) and the tests. 0.11.x is the last release with
+the class in PHP.
 
 ## Supported methods
 

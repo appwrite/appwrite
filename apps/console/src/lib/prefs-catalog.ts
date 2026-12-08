@@ -37,6 +37,7 @@ import {
   USER_PREFS_KEY_CLI_SHELL_SESSIONS_PREFIX,
   USER_PREFS_KEY_CLI_SHELL_SESSIONS_SIDEBAR_WIDTH_PX,
   USER_PREFS_KEY_COMMUNITY_SUPPORT,
+  USER_PREFS_KEY_ONBOARDING,
   USER_PREFS_KEY_CONNECT_PROJECT_TAB,
   USER_PREFS_KEY_CONSOLE_IMPERSONATION_RECENT,
   USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT,
@@ -47,7 +48,6 @@ import {
   USER_PREFS_KEY_FEATURE_NOTIFICATIONS,
   USER_PREFS_KEY_DISMISSED_BANNERS,
   USER_PREFS_KEY_EXPERIMENTS_SEEN_AT,
-  USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS,
   USER_PREFS_KEY_FIREWALL_TRAFFIC_LIVE,
   USER_PREFS_KEY_FUNCTIONS_LIST_VIEW_MODE,
   USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY,
@@ -149,10 +149,11 @@ export const PREFS_CATALOG: readonly PrefsCatalogEntry[] = [
   {
     id: 'agentsDismissedProjectIds',
     scope: 'account',
-    key: USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS,
+    key: 'console.agents.dismissedProjectIds',
     description:
-      'Project IDs where the Agents landing was dismissed (JSON string array).',
+      'Project IDs where the removed Agents landing was dismissed (JSON string array).',
     category: 'Account',
+    legacy: true,
   },
   {
     id: 'premiumGeoOverviewDismissedProjectIds',
@@ -661,6 +662,14 @@ export const PREFS_CATALOG: readonly PrefsCatalogEntry[] = [
     scope: 'account',
     key: USER_PREFS_KEY_COMMUNITY_SUPPORT,
     description: 'Community support wizard state (JSON).',
+    category: 'Community',
+  },
+  {
+    id: 'onboarding',
+    scope: 'account',
+    key: USER_PREFS_KEY_ONBOARDING,
+    description:
+      'Onboarding flow after sign-up: progress, answers, and the project it set up (JSON).',
     category: 'Community',
   },
 

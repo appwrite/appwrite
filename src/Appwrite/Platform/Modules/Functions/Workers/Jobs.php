@@ -112,7 +112,7 @@ class Jobs extends Action
      */
     private array $gates = [];
 
-    private static function userMessage(Document $deployment, JobArtifact $artifact): ?string
+    protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
         $code = $artifact->error?->code;
         if ($code === ErrorCode::DownloadHttpError && $deployment->getAttribute('type') === 'vcs') {
@@ -265,7 +265,7 @@ class Jobs extends Action
             if ($artifact?->status === 'failed'
                 && $statusBefore !== 'failed'
                 && !\in_array($artifact->artifactId, ['cache', 'manifest'], true)
-                && self::userMessage($deployment, $artifact) === null) {
+                && static::userMessage($deployment, $artifact) === null) {
                 Span::add('deployment.id', $deploymentId);
                 Span::add('artifact.id', $artifact->artifactId);
                 Span::add('artifact.type', $artifact->artifactType);
@@ -547,7 +547,7 @@ class Jobs extends Action
         Bus $bus,
     ): Document {
         $failed = $artifact->status === 'failed';
-        $message = self::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
+        $message = static::userMessage($deployment, $artifact) ?? self::INTERNAL_ERROR_MESSAGE;
         if ($artifact->artifactId === 'manifest') {
             // A failed manifest degrades to an empty listing (detection
             // skipped), never a failed build.
@@ -851,7 +851,8 @@ class Jobs extends Action
             $adapter = $site->getAttribute('adapter', '');
             $update['adapter'] = $detection->getName();
             if (empty($adapter)) {
-                $update['fallbackFile'] = $detection->getFallbackFile() ?? '';
+                $fallbackFile = (string) $site->getAttribute('fallbackFile', '');
+                $update['fallbackFile'] = $fallbackFile !== '' ? $fallbackFile : ($detection->getFallbackFile() ?? '');
             }
             if ($adapter === 'ssr' && $detection->getName() === 'static') {
                 return [$deployment, 'Adapter mismatch. Detected: ' . $detection->getName() . ' does not match with the set adapter: ' . $adapter];

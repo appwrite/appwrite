@@ -19,10 +19,9 @@ export const TOPOLOGY_SERVICES = {
     'appwrite-worker-builds',
     'appwrite-worker-jobs',
     'appwrite-worker-screenshots',
+    'appwrite-worker-videos',
     'appwrite-worker-certificates',
-    'appwrite-worker-executions',
     'appwrite-worker-functions',
-    'appwrite-worker-mails',
     'appwrite-worker-notifications',
     'appwrite-worker-messaging',
     'appwrite-worker-migrations',
@@ -52,7 +51,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'traefik',
     block: `  traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
@@ -128,6 +127,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-functions:/storage/functions:rw
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
     depends_on:
       - redis
       - \${_APP_DB_HOST:-postgresql}
@@ -188,6 +189,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
@@ -244,10 +247,13 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
+      - _APP_STORAGE_CACHE_PERCENT
       - _APP_COMPUTE_SIZE_LIMIT
       - _APP_COMPUTE_BUILD_SIZE_LIMIT
       - _APP_FUNCTIONS_TIMEOUT
       - _APP_SITES_TIMEOUT
+      - _APP_COMPUTE_STREAMING
       - _APP_COMPUTE_BUILD_TIMEOUT
       - _APP_COMPUTE_CPUS
       - _APP_COMPUTE_MEMORY
@@ -271,6 +277,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
       - _APP_MAINTENANCE_RETENTION_SCHEDULES
+      - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_MAINTENANCE_RETENTION_ALERTS
       - _APP_SMS_PROVIDER
       - _APP_SMS_FROM
@@ -388,6 +395,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPTIONS_ROUTER_PROTECTION
       - _APP_CONSOLE_HOSTNAMES
       - _APP_REALTIME_TAIL_RATE
+      - _APP_REALTIME_BOOT_TIMEOUT
       - _APP_LIMIT_REALTIME_SUBSCRIPTIONS
       - _APP_LIMIT_REALTIME_CHANNELS
       - _APP_LIMIT_REALTIME_QUERIES
@@ -507,6 +515,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -530,7 +540,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
       # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=83
+      - _APP_WORKER_MAX_COROUTINES=84
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
@@ -590,6 +600,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DOCKER_HUB_USERNAME
@@ -633,6 +644,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SMTP_HOST
@@ -648,6 +661,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MIGRATION_HOST
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -739,6 +756,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -762,7 +781,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
       # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=83
+      - _APP_WORKER_MAX_COROUTINES=84
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
@@ -770,6 +789,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
@@ -821,6 +841,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DOCKER_HUB_USERNAME
@@ -864,6 +885,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SMTP_HOST
@@ -879,6 +902,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MIGRATION_HOST
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -907,6 +934,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -930,7 +959,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
       # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=83
+      - _APP_WORKER_MAX_COROUTINES=84
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
@@ -938,6 +967,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
@@ -989,6 +1019,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DOCKER_HUB_USERNAME
@@ -1032,6 +1063,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SMTP_HOST
@@ -1047,6 +1080,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MIGRATION_HOST
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -1075,6 +1112,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -1098,7 +1137,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STATS_RESOURCES_INTERVAL
       - _APP_WORKERS_NUM=1
       # Pool sizing only (sum of per-queue caps). Each queue keeps its own maxCoroutines in PHP; databases and maintenance stay at 1.
-      - _APP_WORKER_MAX_COROUTINES=83
+      - _APP_WORKER_MAX_COROUTINES=84
       - _APP_WORKER_PER_CORE
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
@@ -1106,6 +1145,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
+      - _APP_CERTIFICATES_PROVIDER
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
       - _APP_DB_PORT
@@ -1157,6 +1197,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_DOCKER_HUB_USERNAME
@@ -1200,6 +1241,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_SMTP_HOST
@@ -1215,6 +1258,10 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MIGRATION_HOST
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
+      - _APP_MAINTENANCE_RETENTION_RENDITION
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_SPECIFICATION
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -1521,6 +1568,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-sites:/storage/sites:rw
       - appwrite-builds:/storage/builds:rw
       - appwrite-certificates:/storage/certificates:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
       - appwrite-imports:/storage/imports:rw
     environment:
       - _APP_ENV
@@ -1530,6 +1579,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_CONNECTIONS_DB_EXECUTIONS
       - _APP_POOL_SIZE_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
+      - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=8
       - _APP_WORKER_PER_CORE
@@ -1570,6 +1620,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
+      - _APP_CONNECTIONS_STORAGE_CACHE
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_EXECUTOR_SECRET
@@ -1884,6 +1935,81 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - host.docker.internal:host-gateway`,
   },
   {
+    name: 'appwrite-worker-videos',
+    block: `  appwrite-worker-videos:
+    entrypoint: worker-videos
+    logging:
+      driver: json-file
+      options:
+        max-file: "5"
+        max-size: 10m
+    container_name: appwrite-worker-videos
+    image: appwrite/appwrite:2.7.2
+    networks:
+      - appwrite
+    volumes:
+      - appwrite-uploads:/storage/uploads:rw
+      - appwrite-videos:/storage/videos:rw
+      - appwrite-videos-tmp:/storage/videos-tmp:rw
+    depends_on:
+      - redis
+      - \${_APP_DB_HOST:-postgresql}
+    environment:
+      - _APP_ENV
+      - _APP_MEMORY_LIMIT
+      - _APP_WORKERS_NUM=1
+      # Transcoding is CPU-bound, so a single coroutine per worker avoids
+      # oversubscribing cores with concurrent ffmpeg processes.
+      - _APP_WORKER_MAX_COROUTINES=1
+      - _APP_WORKER_PER_CORE
+      - _APP_POOL_ADAPTER
+      - _APP_LOGGING_CONFIG
+      - _APP_OPENSSL_KEY_V1
+      - _APP_OPENSSL_KEY_V2
+      - _APP_OPENSSL_KEY_CURRENT
+      - _APP_OPENSSL_KEY_OLDEST
+      - _APP_DOMAIN
+      - _APP_OPTIONS_FORCE_HTTPS
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
+      - _APP_DB_ADAPTER
+      - _APP_DB_HOST
+      - _APP_DB_PORT
+      - _APP_DB_SCHEMA
+      - _APP_DB_USER
+      - _APP_DB_PASS
+      - _APP_DATABASE_SHARED_TABLES
+      - _APP_STORAGE_DEVICE
+      - _APP_STORAGE_S3_ACCESS_KEY
+      - _APP_STORAGE_S3_SECRET
+      - _APP_STORAGE_S3_REGION
+      - _APP_STORAGE_S3_BUCKET
+      - _APP_STORAGE_S3_ENDPOINT
+      - _APP_STORAGE_S3_PATH_STYLE
+      - _APP_STORAGE_DO_SPACES_ACCESS_KEY
+      - _APP_STORAGE_DO_SPACES_SECRET
+      - _APP_STORAGE_DO_SPACES_REGION
+      - _APP_STORAGE_DO_SPACES_BUCKET
+      - _APP_STORAGE_BACKBLAZE_ACCESS_KEY
+      - _APP_STORAGE_BACKBLAZE_SECRET
+      - _APP_STORAGE_BACKBLAZE_REGION
+      - _APP_STORAGE_BACKBLAZE_BUCKET
+      - _APP_STORAGE_LINODE_ACCESS_KEY
+      - _APP_STORAGE_LINODE_SECRET
+      - _APP_STORAGE_LINODE_REGION
+      - _APP_STORAGE_LINODE_BUCKET
+      - _APP_STORAGE_WASABI_ACCESS_KEY
+      - _APP_STORAGE_WASABI_SECRET
+      - _APP_STORAGE_WASABI_REGION
+      - _APP_STORAGE_WASABI_BUCKET
+      - _APP_VIDEOS_ENCODE_TIMEOUT
+      - _APP_VIDEOS_THREADS
+      - _APP_VIDEOS_SPECIFICATION
+      - _APP_MIGRATION_HOST`,
+  },
+  {
     name: 'appwrite-worker-certificates',
     block: `  appwrite-worker-certificates:
     entrypoint: worker-certificates
@@ -1940,6 +2066,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     name: 'appwrite-worker-executions',
     block: `  appwrite-worker-executions:
     entrypoint: worker-executions
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
@@ -1951,35 +2078,19 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite
     depends_on:
       - redis
-      - \${_APP_DB_HOST:-postgresql}
+      - clickhouse
     environment:
       - _APP_ENV
+      - _APP_VERSION
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_LOGGING_CONFIG
+      - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
-      - _APP_USAGE_PASS
       - _APP_CONNECTIONS_DB_USAGE
       - _APP_CONNECTIONS_DB_EXECUTIONS
-      - _APP_POOL_SIZE_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
-      - _APP_WORKERS_NUM=1
-      - _APP_WORKER_MAX_COROUTINES=8
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_REDIS_HOST
-      - _APP_REDIS_PORT
-      - _APP_REDIS_USER
-      - _APP_REDIS_PASS
-      - _APP_DB_ADAPTER
-      - _APP_DB_HOST
-      - _APP_DB_PORT
-      - _APP_DB_SCHEMA
-      - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_CONNECTIONS_QUEUE_EXECUTIONS`,
   },
   {
     name: 'appwrite-worker-functions',
@@ -2036,6 +2147,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     name: 'appwrite-worker-mails',
     block: `  appwrite-worker-mails:
     entrypoint: worker-mails
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
@@ -2047,43 +2159,39 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite
     depends_on:
       - redis
-      - \${_APP_DB_HOST:-postgresql}
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_DNS
       - _APP_ALLOWED_INTERNAL_ADDRESSES
-      - _APP_ENV
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=6
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
+      - _APP_CONSOLE_DOMAIN
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
-      - _APP_DB_HOST
-      - _APP_DB_PORT
-      - _APP_DB_SCHEMA
-      - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_DB_ADAPTER
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_MAILS
+      - _APP_CONNECTIONS_CACHE
+      - _APP_MAILS_QUEUE_NAME
       - _APP_SMTP_HOST
       - _APP_SMTP_PORT
       - _APP_SMTP_SECURE
       - _APP_SMTP_USERNAME
       - _APP_SMTP_PASSWORD
+      - _APP_RESEND_API_KEY
+      - _APP_RUST_ASSETS
+      - _APP_MAILS_TEMPLATES_DIR
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DOMAIN
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_LOGGING_SERVICE_IDENTIFIER`,
   },
   {
     name: 'appwrite-worker-notifications',
@@ -2116,6 +2224,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
+      - _APP_NOTIFICATIONS_PUSH_FCM
+      - _APP_NOTIFICATIONS_PUSH_FCM_KEY
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
       - _APP_REDIS_HOST
@@ -2318,6 +2428,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MAINTENANCE_RETENTION_AUDIT
       - _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE
       - _APP_MAINTENANCE_RETENTION_SCHEDULES
+      - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_MAINTENANCE_RETENTION_ALERTS
       - _APP_MAINTENANCE_START_TIME
       - _APP_DATABASE_SHARED_TABLES`,
@@ -2515,14 +2626,14 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - 8.8.8.8`,
   },
   {
-    name: 'appwrite-hansi',
-    block: `  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+    name: 'appwrite-reviews',
+    block: `  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with \`--profile reviews\`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
@@ -2531,6 +2642,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     restart: unless-stopped
     # A stopped review is not redelivered for about a day, so a running one gets time to finish.
     stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - appwrite
     depends_on:
@@ -2545,7 +2659,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=\${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=\${_APP_REVIEWS_VERIFY_MODEL:-\${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=\${_APP_REVIEWS_AI_GATEWAY_KEY}`,
+      - HANSI_AI_SECRET=\${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=\${_APP_REVIEWS_AI_BASE_URL}`,
   },
   {
     name: 'appwrite-autogravity',
@@ -2630,7 +2745,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
         max-file: "5"
         max-size: 10m
     stop_signal: SIGINT
-    image: openruntimes/executor:1.3.1
+    image: openruntimes/executor:1.3.10
     restart: unless-stopped
     networks:
       - appwrite
@@ -2678,7 +2793,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     # One image carrying every orchestrator control plane. Appwrite drives the
     # jobs plane today; the per-plane images exist for Kubernetes, where each
     # scales, fails and gets RBAC on its own.
-    image: ghcr.io/open-runtimes/orchestrator/orchestrator:4.0.0
+    image: ghcr.io/open-runtimes/orchestrator/orchestrator:5.0.0
     restart: unless-stopped
     user: root
     networks:
@@ -2691,6 +2806,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       # names; both name the network the workload containers join.
       - ORCHESTRATOR_NETWORK=appwrite
       - DOCKER_NETWORK=appwrite
+      # The key appwrite authenticates with; v5 refuses to start without one.
+      - API_KEY=\${_APP_JOBS_SECRET}
+      - ALLOWED_VOLUMES=\${_APP_BUILDS_VOLUME:-appwrite-builds}
       - ARTIFACT_ENDPOINT=http://orchestrator:8080
       - S3_ENDPOINT=\${_APP_STORAGE_S3_ENDPOINT:-}
       - S3_REGION=\${_APP_STORAGE_S3_REGION:-us-east-1}
@@ -2733,7 +2851,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'mongodb',
     block: `  mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
@@ -2741,6 +2859,11 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
         max-file: "5"
         max-size: 10m
     restart: unless-stopped
+    # WiredTiger keeps a file open per collection and index; dedicated projects make thousands.
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
     networks:
       - appwrite
     volumes:
@@ -2901,6 +3024,12 @@ export const COMPOSE_VOLUMES: Array<{ name: string; block: string }> = [
   { name: 'appwrite-config', block: '  appwrite-config: null' },
   { name: 'appwrite-models', block: '  appwrite-models: null' },
   {
+    name: 'appwrite-videos',
+    block: `  appwrite-videos: null
+  # Scratch for source download + ffmpeg; swap this volume for block storage later.`,
+  },
+  { name: 'appwrite-videos-tmp', block: '  appwrite-videos-tmp: null' },
+  {
     name: 'openruntimes-node-modules-cache',
     block: '  openruntimes-node-modules-cache: null',
   },
@@ -2913,6 +3042,8 @@ _APP_OPENSSL_KEY_V1=your-secret-key
 _APP_NOTIFICATIONS_TRACKING_SECRET=your-secret-key
 _APP_NOTIFICATIONS_PUSH_APNS=mock://request-catcher-webhook:5000/mock-push
 _APP_NOTIFICATIONS_PUSH_APNS_KEY=
+_APP_NOTIFICATIONS_PUSH_FCM=mock://request-catcher-webhook:5000/mock-fcm
+_APP_NOTIFICATIONS_PUSH_FCM_KEY=
 _APP_RULES_FORMAT=md5
 _APP_SYSTEM_RESPONSE_FORMAT=
 _APP_TRUSTED_HEADERS=x-forwarded-for
@@ -2923,6 +3054,7 @@ _APP_WORKER_MAX_COROUTINES=1
 _APP_MEMORY_LIMIT=512M
 _APP_WORKER_SCREENSHOTS_ROUTER=http://appwrite
 _APP_REALTIME_TAIL_RATE=50
+_APP_REALTIME_BOOT_TIMEOUT=30
 _APP_COMPRESSION_ENABLED=enabled
 _APP_COMPRESSION_MIN_SIZE_BYTES=1024
 _APP_DOMAIN=appwrite.test
@@ -3010,6 +3142,8 @@ _APP_STORAGE_WASABI_ACCESS_KEY=
 _APP_STORAGE_WASABI_SECRET=
 _APP_STORAGE_WASABI_REGION=eu-central-1
 _APP_STORAGE_WASABI_BUCKET=
+_APP_CONNECTIONS_STORAGE_CACHE=
+_APP_STORAGE_CACHE_PERCENT=100
 _APP_SYSTEM_EMAIL_NAME=Appwrite
 _APP_SYSTEM_EMAIL_ADDRESS=noreply@appwrite.io
 _APP_SYSTEM_TEAM_EMAIL=team@appwrite.io
@@ -3040,6 +3174,7 @@ _APP_FUNCTIONS_TIMEOUT=900
 _APP_FUNCTIONS_CREATION_ABUSE_LIMIT=5000
 _APP_SITES_RUNTIMES=static-1,node-22
 _APP_SITES_TIMEOUT=60
+_APP_COMPUTE_STREAMING=enabled
 _APP_EXECUTOR_HOST=http://exc1/v1
 _APP_EXECUTOR_SECRET=your-secret-key
 _APP_EXECUTOR_IMAGES=openruntimes/node:v5-22,openruntimes/static:v5-1
@@ -3051,7 +3186,8 @@ _APP_JOBS_ENDPOINT=http://appwrite
 _APP_REVIEWS_SECRET=
 _APP_REVIEWS_MODEL=
 _APP_REVIEWS_VERIFY_MODEL=
-_APP_REVIEWS_AI_GATEWAY_KEY=
+_APP_REVIEWS_AI_KEY=
+_APP_REVIEWS_AI_BASE_URL=
 _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
 _APP_DOCKER_HUB_USERNAME=
 _APP_DOCKER_HUB_PASSWORD=
@@ -3064,6 +3200,9 @@ _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE=15778800
 _APP_MAINTENANCE_RETENTION_CACHE=2592000
 _APP_MAINTENANCE_RETENTION_EXECUTION=1209600
 _APP_MAINTENANCE_RETENTION_SCHEDULES=86400
+_APP_MAINTENANCE_RETENTION_RENDITION=43200
+_APP_VIDEOS_ENCODE_TIMEOUT=21600
+_APP_VIDEOS_THREADS=4
 _APP_MAINTENANCE_RETENTION_ALERTS=7776000
 _APP_USAGE_STATS=enabled
 _APP_USAGE_PASS=appwrite
@@ -3217,6 +3356,24 @@ if [ ! -e "$INIT_MARKER" ]; then
   wait "$INIT_SERVER"
   echo "MongoDB data directory initialised."
 fi
+
+# Raise FCV to the running release once primary, as the next MongoDB upgrade requires.
+(
+  until mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --quiet --eval '
+    if (!db.adminCommand({hello: 1}).isWritablePrimary) {
+      quit(1);
+    }
+    const release = db.version().split(".").slice(0, 2).join(".");
+    const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
+    if (fcv.version !== release || fcv.targetVersion) {
+      if (!db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true}).ok) {
+        quit(1);
+      }
+    }
+  ' > /dev/null 2>&1; do
+    sleep 10
+  done
+) &
 
 # Use MongoDB's standard entrypoint with our command
 exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --keyFile "$KEYFILE_PATH"

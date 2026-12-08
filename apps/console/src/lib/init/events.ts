@@ -43,7 +43,6 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
     startDate: '2026-08-31',
     endDate: '2026-09-04',
     status: 'active',
-    featured: true,
     presenceEnabled: true,
     tickets: INIT_JULY_2026_TICKET_CONFIG,
     primaryCta: {
@@ -206,11 +205,12 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
     dateRangeLabel: 'NOVEMBER 30 - DECEMBER 4',
     headline: 'Init returns November 30 - December 4',
     description:
-      'Init is back, and this one is electric: five days, a new reveal every day, live streams, and giveaways. November 30 - December 4.',
+      'Init is back, and this one is electric: five days, a new reveal every day, live Discord events, and giveaways. November 30 - December 4.',
     startDate: '2026-11-30',
     endDate: '2026-12-04',
     // 'active' lets the status follow the dates: upcoming, then live, then past.
     status: 'active',
+    featured: true,
     presenceEnabled: true,
     tickets: INIT_NOV_2026_TICKET_CONFIG,
     primaryCta: {
@@ -231,8 +231,9 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
       },
     },
     liveBanner: {
-      title: 'Init 5 launch stream',
-      href: INIT_YOUTUBE_CHANNEL_HREF,
+      title: 'Init 5 launch event',
+      href: '/discord',
+      actionLabel: 'Join event',
     },
     onlineCount: 0,
     hiddenOnlineCount: 0,
@@ -260,12 +261,12 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
     prizes: INIT_NOV_2026_PRIZES,
     releaseAvailability: {
       unlockDay: 5,
-      sectionTitle: 'Cloud and Self-host ship with Init.',
+      sectionTitle: 'Cloud and Self-host are live.',
       sectionDescription:
-        'Init 5 features will roll out on Appwrite Cloud during launch week. Self-host availability will be announced per feature.',
-      lockedTitle: 'Cloud ships daily during Init week.',
+        'Every Init 5 feature is live on Appwrite Cloud, and Community Edition ships them all for self-hosting.',
+      lockedTitle: 'Cloud ships daily. Self-host lands when Init wraps.',
       lockedDescription:
-        'Each Init 5 feature goes live on Cloud on its launch day. Self-host timing will be shared in each announcement.',
+        'Each Init 5 feature goes live on Appwrite Cloud on its launch day. Community Edition ships every feature for self-hosting at the end of Init week.',
       cloud: {
         title: 'Appwrite Cloud',
         availabilityLabel: 'Live each Init day',
@@ -276,9 +277,9 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
       },
       selfHosted: {
         title: 'Community Edition',
-        availabilityLabel: 'Per feature',
+        availabilityLabel: 'End of Init week',
         description:
-          'Self-host availability will be shared in each Init 5 announcement.',
+          'Self-host every Init 5 feature on your own infrastructure.',
         ctaLabel: 'Installation docs',
         href: '/docs/advanced/self-hosting',
       },
@@ -310,18 +311,18 @@ export const LAUNCH_EVENTS: LaunchEvent[] = [
     promoBanner: {
       before:
         'Join us on our biggest Init ever. 5 days, 5 new product launches. It will be electric.',
-      during: 'Init 5 is live. Catch today\'s reveal and the launch stream.',
-      after: 'Init 5 is a wrap. Explore every launch and rewatch the streams.',
+      during:
+        "Init 5 is live. Catch today's reveal and join the launch event on Discord.",
+      after: 'Init 5 is a wrap. Explore every launch from the week.',
     },
     recap: {
       headline: 'Init recap',
       description:
-        'Five days of Init 5 launches are in the books. Rewatch sessions and explore every announcement from November 30 - December 4.',
-      bannerMessage:
-        'Init November 30 - December 4 has ended. Browse the full recap below.',
+        'Five days of Init 5 launches and one more thing are in the books. Explore every announcement.',
+      bannerMessage: 'Init 5 has ended. Browse the full recap below.',
       introTitle: 'Everything we shipped',
       introDescription:
-        'From Appwrite Analytics and Videos to Appwrite Zero, Monitors, Beep, and Reviews. Explore the full launch timeline.',
+        'From Appwrite Analytics and Videos to Appwrite Zero, Monitors, Beep, Reviews, and what is next for TablesDB. Explore the full launch timeline.',
       getInvolvedSectionTitle: 'Keep exploring',
       getInvolved: [
         {

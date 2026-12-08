@@ -61,8 +61,8 @@ struct Driver {
     /// The string code (a SQLSTATE such as `HY000`) the error was built
     /// with (`$state`).
     state: Option<String>,
-    /// The driver's own error code of a [`Kind::Pdo`] error
-    /// (`PDOException::$errorInfo[1]`, such as MySQL's `2006`).
+    /// The engine's own error number of a [`Kind::Driver`] error (MySQL's
+    /// `2006`, SQLite's `19`; PHP's `PDOException::$errorInfo[1]`).
     code: Option<i64>,
     /// The server's error labels of a [`Kind::Mongo`] error
     /// (`Utopia\Mongo\Exception::getErrorLabels()`).
@@ -130,8 +130,10 @@ pub enum Kind {
     Type,
     /// `Exception\Unique`: a unique index is violated (a [`Kind::Duplicate`]).
     Unique,
-    /// `PDOException`: a driver error the adapter does not map.
-    Pdo,
+    /// A database driver's error the adapter does not map: its SQLSTATE
+    /// ([`Error::state`]) and the engine's error number
+    /// ([`Error::driver_code`]). PHP's adapters raise these as `PDOException`.
+    Driver,
     /// `TypeError`, raised by the engine on a wrong argument type.
     TypeError,
     /// `ValueError`, raised by the engine on a wrong argument value.
@@ -213,7 +215,7 @@ impl Kind {
             Kind::Truncate => "Utopia\\Database\\Exception\\Truncate",
             Kind::Type => "Utopia\\Database\\Exception\\Type",
             Kind::Unique => "Utopia\\Database\\Exception\\Unique",
-            Kind::Pdo => "PDOException",
+            Kind::Driver => "PDOException",
             Kind::TypeError => "TypeError",
             Kind::ValueError => "ValueError",
             Kind::Json => "JsonException",
@@ -263,7 +265,7 @@ impl Kind {
             Kind::Truncate,
             Kind::Type,
             Kind::Unique,
-            Kind::Pdo,
+            Kind::Driver,
             Kind::TypeError,
             Kind::ValueError,
             Kind::Json,
@@ -306,7 +308,7 @@ impl Kind {
             | Kind::Limit
             | Kind::Relationship => Some(Kind::Schema),
             Kind::Database
-            | Kind::Pdo
+            | Kind::Driver
             | Kind::TypeError
             | Kind::ValueError
             | Kind::Json
@@ -531,6 +533,24 @@ impl From<php_std::EngineError> for Error {
             _ => Kind::Exception,
         };
         Error::new(kind, e.message)
+    }
+}
+
+#[cfg(feature = "engine")]
+impl From<utopia_cache::Error> for Error {
+    /// A cache failure, which PHP lets through as the cache's exception.
+    fn from(e: utopia_cache::Error) -> Self {
+        let kind = match e.php_class() {
+            "RedisException" => Kind::Redis,
+            "Utopia\\Cache\\Exception\\Unavailable" => Kind::CacheUnavailable,
+            "RuntimeException" => Kind::Runtime,
+            "InvalidArgumentException" => Kind::InvalidArgument,
+            "JsonException" => Kind::Json,
+            "Error" => Kind::Error,
+            "TypeError" => Kind::TypeError,
+            _ => Kind::Exception,
+        };
+        Error::new(kind, e.to_string())
     }
 }
 

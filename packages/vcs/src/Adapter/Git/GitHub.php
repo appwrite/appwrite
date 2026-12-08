@@ -38,8 +38,10 @@ class GitHub extends Git
      */
     public const GITHUB_APP_JWT_EXPIRY = 60 * 9;
 
+    #[\Override]
     protected string $endpoint = 'https://api.github.com';
 
+    #[\Override]
     protected string $accessToken = '';
 
     protected string $jwtToken;
@@ -51,6 +53,7 @@ class GitHub extends Git
      *
      * @var array<string, string>
      */
+    #[\Override]
     protected $headers = ['content-type' => 'application/json'];
 
     public function __construct(protected Cache $cache)
@@ -348,6 +351,29 @@ class GitHub extends Git
             'items' => $repositoriesInRequestedPage,
             'total' => \count($repositories),
         ];
+    }
+
+    /**
+     * How many repositories the installation covers, as its own token lists them.
+     *
+     * @throws Exception
+     */
+    public function getInstallationRepositoryCount(): int
+    {
+        $response = $this->call(self::METHOD_GET, '/installation/repositories', ['Authorization' => "Bearer $this->accessToken"], [
+            'per_page' => 1,
+        ]);
+
+        $responseHeaders = $response['headers'] ?? [];
+        $statusCode = \is_array($responseHeaders) ? ($responseHeaders['status-code'] ?? 0) : 0;
+        $statusCode = \is_int($statusCode) ? $statusCode : 0;
+        $responseBody = $response['body'] ?? [];
+
+        if ($statusCode >= 400 || !\is_array($responseBody) || !\is_int($responseBody['total_count'] ?? null)) {
+            throw new Exception("Failed to count installation repositories: HTTP {$statusCode}", $statusCode);
+        }
+
+        return $responseBody['total_count'];
     }
 
     public function getInstallationRepository(string $repositoryName): array

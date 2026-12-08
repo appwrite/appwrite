@@ -785,6 +785,13 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   '(Blocked)': '(ブロック済み)',
   'Resuming…': '再開中…',
   'Restore project': 'プロジェクトを復元',
+  'Restoring project': 'プロジェクトを復元しています',
+  'Project restored': 'プロジェクトを復元しました',
+  'Opening your project.': 'プロジェクトを開いています。',
+  'Verifying access': 'アクセスを確認中',
+  'Lifting the pause': '一時停止を解除中',
+  'Reopening API access': 'API アクセスを再開中',
+  'Loading project data': 'プロジェクトデータを読み込み中',
   'Budget limit reached': '予算上限に達しました',
   'Back to organization': '組織に戻る',
   'Back to console': 'コンソールに戻る',
@@ -1461,4 +1468,73 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'プロジェクトを組織に引き継げるのは、その組織のオーナーだけです。受け取るには、あなたがオーナーとなる組織を作成してください。',
   'Until the project is claimed, the site opens on any device under a Powered by Appwrite Zero banner.':
     'プロジェクトを引き継ぐまで、サイトはどの端末でも Powered by Appwrite Zero のバナー付きで開けます。',
+  // Single sign-on (/sso)
+  'Sign in with SSO': 'SSO でサインイン',
+  'This organization requires single sign-on. Sign in with SSO to continue.':
+    'この組織ではシングルサインオンが必須です。続行するには SSO でサインインしてください。',
+  'Taking you to your identity provider...':
+    'ID プロバイダーに移動しています...',
+  'Taking you to {provider}...': '{provider} に移動しています...',
+  'Finish signing in with your identity provider.':
+    'ID プロバイダーでサインインを完了してください。',
+  'Choose how to sign in': 'サインイン方法を選択',
+  'Use a different email': '別のメールアドレスを使用',
+  'Work email': '勤務先のメールアドレス',
+  'Continuing...': '続行しています...',
+  "Single sign-on isn't set up for {domain}.":
+    '{domain} ではシングルサインオンが設定されていません。',
+  'Sign in with email and password': 'メールアドレスとパスワードでサインイン',
+  'Failed to look up single sign-on for this email':
+    'このメールアドレスのシングルサインオンを確認できませんでした',
+  'Back to the Console': 'コンソールに戻る',
+  'Go to your account': 'アカウントに移動',
+  'Signed in as {email}.': '{email} でサインインしています。',
+  "Single sign-on for your organization isn't set up correctly. Contact your administrator.":
+    '組織のシングルサインオンが正しく設定されていません。管理者に連絡してください。',
+  'This sign-in was started in another browser or took too long. Start again.':
+    'このサインインは別のブラウザーで開始されたか、時間がかかりすぎました。最初からやり直してください。',
+  'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.':
+    'シングルサインオンを完了できませんでした。最初からやり直してください。繰り返し発生する場合は管理者に連絡してください。',
+  'This identity provider is not available.':
+    'この ID プロバイダーは利用できません。',
+  'Single sign-on could not finish. Start again from the sign-in page.':
+    'シングルサインオンを完了できませんでした。サインインページから最初からやり直してください。',
+  'Single sign-on for your organization is not working right now. Contact your administrator.':
+    '組織のシングルサインオンは現在利用できません。管理者に連絡してください。',
+  'Enter your work email to continue with single sign-on.':
+    'シングルサインオンで続行するには、勤務先のメールアドレスを入力してください。',
+  "Your identity provider returned an email that isn't on a domain your organization verified. Sign in with your work email account.":
+    'ID プロバイダーから返されたメールアドレスは、組織が検証したドメインのものではありません。勤務先のメールアカウントでサインインしてください。',
+  "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
+    'ID プロバイダーからメールアドレスが共有されませんでした。メールアドレスを Appwrite に提供するよう管理者に依頼してください。',
+  'Why are you deleting your account?':
+    'アカウントを削除する理由は何ですか？',
+  'This permanently deletes your account. It cannot be undone.':
+    'アカウントが完全に削除されます。この操作は元に戻せません。',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'プロフィール、セッション、サインイン方法が削除されます。',
+  'You lose access to your organization.':
+    '組織にアクセスできなくなります。',
+  'You lose access to {count} organizations.':
+    '{count} 件の組織にアクセスできなくなります。',
+  'Deleted accounts cannot be recovered.':
+    '削除したアカウントは復元できません。',
+  'Checking your organizations...':
+    '組織を確認しています...',
+  'Organizations you\'re the only owner of':
+    'あなたが唯一のオーナーである組織',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'アカウントを削除しても、これらの組織は削除されません。オーナー不在のまま残り、組織や請求を誰も管理できなくなります。先に組織を削除するか、別のメンバーをオーナーにしてください。',
+  'Keeps billing after your account is deleted.':
+    'アカウント削除後も請求が続きます。',
+  'Downgrade':
+    'ダウングレード',
+  'Downgrade or delete paid organizations first':
+    '先に有料の組織をダウングレードまたは削除してください',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
+  "Couldn't check your organizations":
+    '組織を確認できませんでした',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
 }

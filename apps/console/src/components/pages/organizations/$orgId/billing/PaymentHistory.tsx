@@ -1,7 +1,13 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Download, Eye, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Download, Eye, ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { type Invoice } from '@/lib/utils/mock-data'
 import { formatCurrency, formatDate } from './utils'
 import {
@@ -378,6 +384,20 @@ function InvoiceRow({
 
   const rowBusy = isViewing || isDownloading
 
+  const statusLabel = {
+    paid: t('Paid'),
+    pending: t('Pending'),
+    due: t('Due'),
+    overdue: t('Overdue'),
+    failed: t('Failed'),
+    cancelled: t('Cancelled'),
+    abandoned: t('Abandoned'),
+    requires_authentication: t('Action required'),
+    processing: t('Processing'),
+    refunded: t('Refunded'),
+    disputed: t('Disputed'),
+  }[invoice.status]
+
   return (
     <tr className="hover:bg-accent/50 transition-colors">
       <td className="px-6 py-3">
@@ -391,16 +411,39 @@ function InvoiceRow({
         </span>
       </td>
       <td className="px-6 py-3">
-        <Badge
-          variant={getInvoiceStatusBadgeVariant(invoice.status)}
-          className="text-[10px] capitalize shrink-0"
-        >
-          {invoice.status === 'requires_authentication'
-            ? t('Action required')
-            : invoice.status === 'abandoned'
-              ? t('Abandoned')
-              : invoice.status}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          <Badge
+            variant={getInvoiceStatusBadgeVariant(invoice.status)}
+            className="text-[10px] shrink-0"
+          >
+            {statusLabel}
+          </Badge>
+          {/* A processing charge has left the card but the bank has not settled it yet
+              (Indian cards wait about 26 hours for the pre-debit notice). Paying again
+              would not help, so the row explains the wait instead of offering a retry. */}
+          {invoice.status === 'processing' && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    tabIndex={0}
+                    aria-label={t('About processing payments')}
+                    className="inline-flex"
+                  >
+                    <Info className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-64">
+                  <p className="text-[12px]">
+                    {t(
+                      'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.',
+                    )}
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+        </div>
       </td>
       <td className="px-6 py-3 text-end">
         <span className="text-[13px] font-medium text-foreground">

@@ -10,6 +10,7 @@ use Appwrite\Alert\Escalation;
 use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Events;
 use Appwrite\Alert\Meter;
+use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Quantity;
 use Appwrite\Alert\Schedules;
 use Appwrite\Alert\Severity;
@@ -20,12 +21,15 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Alert as AlertMessage;
 use Appwrite\Event\Message\Notification as NotificationMessage;
+use Appwrite\Event\Message\Usage as UsageMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Platform\Action;
 use Appwrite\Usage\Connection;
+use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Database\Documents\User;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -41,8 +45,8 @@ use Utopia\Usage\Tenant;
 /**
  * Measures one monitor, compares it with its threshold and records the result
  * on the monitor and on the alert it opens while firing. Every change of state
- * fires a project event (`monitors.[monitorId].alerts.[alertId].firing` or
- * `.resolved`) for webhooks, functions and realtime. The organization's members
+ * fires a project event (`monitors.[monitorId].alerts.[alertId].create` or
+ * `.update`) for webhooks, functions and realtime. The organization's members
  * holding a role its `notify` names are notified by email, by push and in the console:
  * on entering `firing` (at most once per cooldown) and on returning to `ok`. A monitor
  * with an escalation notifies the escalation's steps instead, one after another
@@ -70,6 +74,7 @@ class Alerts extends Action
             ->inject('publisherForFunctions')
             ->inject('queueForRealtime')
             ->inject('platform')
+            ->inject('publisherForUsage')
             ->callback($this->action(...));
     }
 
@@ -88,6 +93,7 @@ class Alerts extends Action
         FunctionPublisher $publisherForFunctions,
         Realtime $queueForRealtime,
         array $platform,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $payload = AlertMessage::fromArray($message->getPayload());
         if ($payload->alertId !== '') {
@@ -116,6 +122,7 @@ class Alerts extends Action
 
             return;
         }
+        Span::add('monitor.id', $monitor->getAttribute('monitorId') ?: $monitor->getId());
         if (!$monitor->getAttribute('enabled', false) || $monitor->getAttribute('projectInternalId') !== (string) $project->getSequence()) {
             return;
         }
@@ -142,7 +149,7 @@ class Alerts extends Action
             return;
         }
 
-        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject);
+        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject, $publisherForUsage);
     }
 
     /**
@@ -152,6 +159,8 @@ class Alerts extends Action
      * cooldown since the last notification allows (on entering firing, or later
      * while it keeps firing), and of the resolution only if of the firing.
      * Editions that measure monitors outside a project's usage call this with their value.
+     * Each transition is counted as the project's `alerts.fired` or `alerts.resolved`
+     * usage for the monitor, unless no usage publisher is passed.
      *
      * @param array<string, mixed> $platform
      */
@@ -168,6 +177,7 @@ class Alerts extends Action
         Realtime $queueForRealtime,
         array $platform,
         ?Database $dbForProject = null,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $comparator = Comparator::from((string) $monitor->getAttribute('comparator'));
         $matches = $comparator->matches($value, (float) $monitor->getAttribute('threshold'));
@@ -282,6 +292,20 @@ class Alerts extends Action
         }
 
         $dbForPlatform->updateDocument('monitors', $monitor->getId(), $changes);
+
+        // Counted once the new state is stored, so a retry that finds the transition again does not count it twice.
+        if (!$alert->isEmpty() && $status !== $previous) {
+            $publisherForUsage?->enqueue(new UsageMessage(
+                project: $project,
+                metrics: (new UsageContext())
+                    ->setService('alerts')
+                    ->setResourceType('monitor')
+                    ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
+                    ->setResourceInternalId((string) $monitor->getSequence())
+                    ->addMetric($status === Status::Firing ? METRIC_ALERTS_FIRED : METRIC_ALERTS_RESOLVED, 1)
+                    ->getMetrics(),
+            ));
+        }
     }
 
     /**
@@ -305,7 +329,7 @@ class Alerts extends Action
                 '$id' => $alertId,
                 '$permissions' => [],
                 'name' => (string) $monitor->getAttribute('name'),
-                'monitorId' => $monitor->getId(),
+                'monitorId' => $monitor->getAttribute('monitorId') ?: $monitor->getId(),
                 'monitorInternalId' => (string) $monitor->getSequence(),
                 'teamId' => (string) $project->getAttribute('teamId', ''),
                 'teamInternalId' => (string) $project->getAttribute('teamInternalId', ''),
@@ -325,7 +349,7 @@ class Alerts extends Action
                 'value' => $value,
                 'peak' => $value,
                 'notifications' => 0,
-                'search' => \implode(' ', \array_filter([$alertId, $monitor->getId(), (string) $monitor->getAttribute('name'), (string) $monitor->getAttribute('metric')])),
+                'search' => \implode(' ', \array_filter([$alertId, $monitor->getAttribute('monitorId') ?: $monitor->getId(), (string) $monitor->getAttribute('name'), (string) $monitor->getAttribute('metric')])),
             ]));
         } catch (Duplicate) {
             return $dbForPlatform->getDocument('monitorAlerts', $alertId);
@@ -361,8 +385,8 @@ class Alerts extends Action
     }
 
     /**
-     * Fires the alert's project event, `monitors.[monitorId].alerts.[alertId].firing`
-     * or `.resolved`, with the alert as its payload: to the project's webhooks,
+     * Fires the alert's project event, `monitors.[monitorId].alerts.[alertId].create`
+     * when it opens or `.update` when it resolves, with the alert as its payload: to the project's webhooks,
      * the functions that listen to it, and realtime. A monitor outside a project,
      * which has no webhooks or functions, fires none.
      */
@@ -509,7 +533,7 @@ class Alerts extends Action
             'since' => $alert->isEmpty() ? null : new \DateTimeImmutable($alert->getCreatedAt()),
             'cooldown' => (int) $monitor->getAttribute('cooldown', 0),
             // The monitor's drawer, which pauses it from its header.
-            'pauseUrl' => $consoleUrl . $this->path($project) . '/monitors?monitor=' . $monitor->getId(),
+            'pauseUrl' => $consoleUrl . $this->path($project) . '/monitors?monitor=' . ($monitor->getAttribute('monitorId') ?: $monitor->getId()),
         ];
 
         foreach ($members as [$user]) {
@@ -534,7 +558,7 @@ class Alerts extends Action
                 $recipients[] = ['address' => (string) $user->getAttribute('email'), 'channel' => NOTIFICATION_TYPE_EMAIL, ...$resource];
             }
 
-            $token = $unsubscribe->token($user->getId(), $monitor->getId(), $type);
+            $token = $unsubscribe->token($user->getId(), $monitor->getAttribute('monitorId') ?: $monitor->getId(), $type, Monitors::scope($monitor));
             $email = new Email(...$notice, timeZone: $this->timeZone($user));
 
             $this->publish($publisherForNotifications, new NotificationMessage(
@@ -563,6 +587,8 @@ class Alerts extends Action
                     'List-Unsubscribe' => '<' . $endpoint . '/console/alerts/unsubscribe?project=console&token=' . \urlencode($token) . '>',
                     'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
                 ],
+                // The resolution replies to the firing in the member's inbox.
+                thread: $alert->isEmpty() ? [] : $email->thread($alert->getId()),
                 // What the member's devices show; the resolved push replaces the firing one by its tag.
                 push: [
                     'title' => static::pushTitle($status, (string) $alert->getAttribute('severity'), (string) $monitor->getAttribute('name'), $projectName),
@@ -576,7 +602,7 @@ class Alerts extends Action
                         'severity' => $alert->getAttribute('severity') ?: Severity::Warning->value,
                         'status' => $status === Status::Firing ? State::Firing->value : State::Resolved->value,
                         'alertId' => $alert->getId(),
-                        'monitorId' => $monitor->getId(),
+                        'monitorId' => $monitor->getAttribute('monitorId') ?: $monitor->getId(),
                         'organizationId' => (string) $project->getAttribute('teamId', ''),
                         'projectId' => $project->getId(),
                         'url' => $notice['url'],
@@ -613,7 +639,9 @@ class Alerts extends Action
             return;
         }
 
-        $monitor = $dbForPlatform->getDocument('monitors', (string) $alert->getAttribute('monitorId'));
+        $monitor = $dbForPlatform->findOne('monitors', [
+            Query::equal('$sequence', [(string) $alert->getAttribute('monitorInternalId')]),
+        ]);
         if ($alert->getAttribute('status') !== State::Firing->value || $alert->getAttribute('acknowledgedAt') !== null || $monitor->isEmpty()) {
             $escalations->stop($alert);
 

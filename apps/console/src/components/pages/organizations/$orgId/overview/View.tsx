@@ -28,8 +28,10 @@ import {
   Eye,
   CreditCard,
   Settings,
+  Blocks,
   KeyRound,
   Handshake,
+  LockKeyhole,
   BellRing,
   Pin,
   PinOff} from '@/lib/icons'
@@ -49,7 +51,6 @@ import {
   activeProjectsQueryOptions,
   activeProjectsTotalQueryOptions,
   projectsByIdsQueryOptions,
-  deleteOrganization,
   organizationMembershipsQueryOptions,
   mapOrganizationMembershipsToTeamMembers,
   consoleTeamQueryOptions,
@@ -70,11 +71,12 @@ import {
   useResendMembershipInvite,
   useUpdateMembershipRole,
   useRemoveTeamMember,
+  useOrganizationEmailDomains,
+  useOrganizationSSOProviders,
   syncConsoleAccountAfterMutation,
   updateAccountPrefs,
   mapProjectToListItem,
-  useProjectListRequestsUsage,
-  formatProjectNameForDisplay} from '@/lib/react-query/hooks'
+  useProjectListRequestsUsage} from '@/lib/react-query/hooks'
 import {
   parsePinnedProjectIds,
   buildPinnedProjectIdsPrefs,
@@ -87,6 +89,7 @@ import {
   resolveFallbackOrganizationIdFromList,
 } from '@/lib/organization-overview-prefetch'
 import { USER_PREFS_KEY_ORGANIZATION } from '@/lib/user-prefs-keys'
+import { isSSORequiredError, redirectToRequiredSSO } from '@/lib/sso-required'
 import {
   canSeeProjects,
   canShowProjectSettings,
@@ -98,7 +101,9 @@ import {
   canAccessOrgSettingsBilling,
   canAccessOrgSettingsCompliance,
   canShowOrgApiKeysSettings,
+  canShowOrgSsoSettings,
   canShowOrgOAuthAppsSettings,
+  canShowOrgInstalledAppsSettings,
   getFirstAllowedOrgSettingsPath,
   canInviteOrgMember,
   canCreateProject,
@@ -109,8 +114,16 @@ import {
   canShowOrgComplianceNav,
   canSwitchOrganizations} from '@/lib/console-access-checks'
 import { OrgMemberContextMenu } from './_components/OrgMemberContextMenu'
+import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
+import { UsageLimits } from './_components/UsageLimits'
+import { UPGRADE_ENTRY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
+import {
+  NewProjectCard,
+  NEW_PROJECT_CARD_MAX_PROJECTS,
+} from './_components/NewProjectCard'
 import {
   ProjectListCardFooter,
   ProjectListCardMain} from './_components/ProjectListCardContent'
@@ -139,8 +152,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogHeader,
-  DialogTitle,
-  DialogTrigger} from '@/components/ui/dialog'
+  DialogTitle} from '@/components/ui/dialog'
 import {
   Tooltip,
   TooltipContent,
@@ -191,7 +203,10 @@ import { View as DomainsView } from '../domains/View'
 import { useOrganizationDomainsPlanLimit } from '../domains/_components/useOrganizationDomainsPlanLimit'
 import { View as MarketplaceView } from '../marketplace/View'
 import { View as OrgAppsView } from '../apps/View'
+import { InstalledApps } from '../settings/InstalledApps'
 import { Partners } from '../settings/Partners'
+import { SingleSignOn } from '../settings/SingleSignOn'
+import { useSSOAddonGate } from '@/components/global/shared/sso/SSOCardHelpers'
 import { Escalations } from '../settings/Escalations'
 import { EnterpriseSuccessManager } from '@/components/pages/projects/$projectId/shared/EnterpriseSuccessManager'
 import { Pagination } from '@/components/global/shared/Pagination'
@@ -214,7 +229,10 @@ import { CreateOrganizationDialog } from './CreateOrganization'
 import { CreateProjectDialog } from './CreateProjectDialog'
 import { useCreateOrganization } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { isUsageStatsCapabilityResolved } from '@/lib/console-profiles'
+import {
+  getActiveProfileFeatures,
+  isUsageStatsCapabilityResolved,
+} from '@/lib/console-profiles'
 import { SettingsLayoutShell } from '@/components/global/shared/settings-search/SettingsLayoutShell'
 import {
   SettingsCardsList,
@@ -240,11 +258,16 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
-import { GripVertical } from 'lucide-react'
+import { GripVertical, TriangleAlert } from 'lucide-react'
+import {
+  getVerifiedEmailDomains,
+  isInternalEmail,
+} from '@/lib/email-domain-affiliation'
 import { useServiceListViewMode } from '@/hooks/use-service-list-view-mode'
 import { ServiceListViewToggle } from '@/components/pages/projects/$projectId/shared/ServiceListViewToggle'
 import { useT } from '@/lib/i18n/translate'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 
 /** Organization routes the overview navigates between; keeps `navigate` and `Link` typed. */
 type OrgRoutePath =
@@ -256,7 +279,9 @@ type OrgRoutePath =
   | '/organizations/$orgId/settings/billing'
   | '/organizations/$orgId/settings/compliance'
   | '/organizations/$orgId/settings/oauth-apps'
+  | '/organizations/$orgId/settings/installations'
   | '/organizations/$orgId/settings/partners'
+  | '/organizations/$orgId/settings/sso'
   | '/organizations/$orgId/settings/escalations'
 import { analyticsAttrs, getOrgTabAnalyticsAction } from '@/lib/analytics-actions'
 
@@ -335,6 +360,21 @@ function OrgRoleBadge({ role }: { role: string }) {
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden />
       {t(label)}
+    </Badge>
+  )
+}
+
+/** Single sign-on preview: a member whose email is not on a verified domain. */
+function ExternalMemberBadge() {
+  const t = useT()
+  return (
+    <Badge
+      variant="warning"
+      className="text-[11px] font-medium px-2 py-0.5 shrink-0"
+      title={t('Email not on a verified domain')}
+    >
+      <TriangleAlert aria-hidden />
+      {t('External')}
     </Badge>
   )
 }
@@ -604,7 +644,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     return 'projects'
   }, [tabProp, resolvedPathname, isDomainDetailRoute, isAppDetailRoute])
 
-  // Settings sub-tab (when on settings): 'overview' | 'members' | 'billing' | 'compliance' | 'oauth-apps' | 'partners'
+  // Settings sub-tab (when on settings): 'overview' | 'members' | 'billing' | 'compliance' | 'oauth-apps' | 'installations' | 'partners' | 'sso'
   const settingsSubTab = useMemo(() => {
     const pathParts = resolvedPathname.split('/').filter(Boolean)
     const orgIndex = pathParts.findIndex((part) => part === 'organizations')
@@ -614,7 +654,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       if (subTab === 'billing') return 'billing'
       if (subTab === 'compliance') return 'compliance'
       if (subTab === 'oauth-apps') return 'oauth-apps'
+      if (subTab === 'installations') return 'installations'
       if (subTab === 'partners') return 'partners'
+      if (subTab === 'sso') return 'sso'
       if (subTab === 'escalations') return 'escalations'
       return 'overview'
     }
@@ -672,6 +714,16 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
               keywords: ['oauth', 'sso', 'apps', 'login']},
           ]
         : []),
+      ...(canShowOrgInstalledAppsSettings(access, features)
+        ? [
+            {
+              id: 'installations',
+              label: t('Installed apps'),
+              to: '/organizations/$orgId/settings/installations',
+              icon: Blocks,
+              keywords: ['installed', 'apps', 'installations', 'marketplace', 'uninstall']},
+          ]
+        : []),
       ...(features.orgApiKeys
         ? [
             {
@@ -680,6 +732,16 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
               to: '/organizations/$orgId/settings/partners',
               icon: Handshake,
               keywords: ['partners', 'api', 'keys', 'credentials', 'partners keys']},
+          ]
+        : []),
+      ...(features.sso
+        ? [
+            {
+              id: 'sso',
+              label: t('Single sign-on'),
+              to: '/organizations/$orgId/settings/sso',
+              icon: LockKeyhole,
+              keywords: ['sso', 'single sign-on', 'domains', 'identity providers']},
           ]
         : []),
       ...(features.alerts
@@ -704,8 +766,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
             return canAccessOrgSettingsCompliance(access)
           if (item.id === 'oauth-apps')
             return canShowOrgOAuthAppsSettings(access, features)
+          if (item.id === 'installations')
+            return canShowOrgInstalledAppsSettings(access, features)
           if (item.id === 'partners')
             return canShowOrgApiKeysSettings(access, features)
+          if (item.id === 'sso') return canShowOrgSsoSettings(access, features)
           return true
         })
       : allNavItems
@@ -724,6 +789,8 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
 
   // Top-level tab vs role: default index is "projects" in the URL, but hidden tabs (e.g. billing-only) must land on first allowed tab
   useEffect(() => {
+    // Leaving or deleting this org goes through `/` instead.
+    if (leavingOrganizationRef.current) return
     if (
       !features.orgRoles ||
       !orgId ||
@@ -788,10 +855,14 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   }, [features.billing, navigate, supportsMultiTenancy])
   const [createProjectDialogOpen, setCreateProjectDialogOpen] = useState(false)
   const [deleteOrgDialogOpen, setDeleteOrgDialogOpen] = useState(false)
-  const [deleteOrgConfirmation, setDeleteOrgConfirmation] = useState('')
 
   // Redirect from disabled settings sub-tabs (feature flags or role-based)
   useEffect(() => {
+    // Leaving or deleting this org goes through `/` instead.
+    if (leavingOrganizationRef.current) return
+    // Experiments switched on in this browser reach `features` one render late,
+    // so a link straight to their tab would bounce; read them as they are now.
+    const showSso = canShowOrgSsoSettings(access, getActiveProfileFeatures())
     if (settingsSubTab === 'billing' && !features.billing) {
       navigate({
         to: '/organizations/$orgId/settings',
@@ -803,7 +874,10 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       (settingsSubTab === 'compliance' && !features.compliance) ||
       (settingsSubTab === 'oauth-apps' &&
         !canShowOrgOAuthAppsSettings(access, features)) ||
+      (settingsSubTab === 'installations' &&
+        !canShowOrgInstalledAppsSettings(access, features)) ||
       (settingsSubTab === 'partners' && !features.orgApiKeys) ||
+      (settingsSubTab === 'sso' && !showSso) ||
       (settingsSubTab === 'escalations' && !features.alerts)
     ) {
       navigate({
@@ -822,8 +896,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
           canAccessOrgSettingsCompliance(access)) ||
         (settingsSubTab === 'oauth-apps' &&
           canShowOrgOAuthAppsSettings(access, features)) ||
+        (settingsSubTab === 'installations' &&
+          canShowOrgInstalledAppsSettings(access, features)) ||
         (settingsSubTab === 'partners' &&
           canShowOrgApiKeysSettings(access, features)) ||
+        (settingsSubTab === 'sso' && showSso) ||
         settingsSubTab === 'escalations'
       if (!allowed) {
         const firstAllowed = getFirstAllowedOrgSettingsPath(
@@ -850,7 +927,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
         'settings/billing': '/organizations/$orgId/settings/billing',
         'settings/compliance': '/organizations/$orgId/settings/compliance',
         'settings/oauth-apps': '/organizations/$orgId/settings/oauth-apps',
+        'settings/installations': '/organizations/$orgId/settings/installations',
         'settings/partners': '/organizations/$orgId/settings/partners',
+        'settings/sso': '/organizations/$orgId/settings/sso',
         'settings/escalations':
           '/organizations/$orgId/settings/escalations',
       } as const satisfies Record<string, OrgRoutePath>
@@ -1092,7 +1171,6 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   useEffect(() => {
     if (selectedOrg) {
       setOrgName(selectedOrg.name)
-      setDeleteOrgConfirmation('')
       // Reset pagination when org changes
       setRequestedPage(1)
       setDisplayedPage(1)
@@ -1275,33 +1353,6 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       toast.error(error.message || t('Failed to update organization name'))
     }})
 
-  // Mutation to delete organization
-  const deleteOrgMutation = useMutation({
-    mutationFn: async (orgIdToDelete: string) => {
-      await deleteOrganization(orgIdToDelete)
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['organizations', 'console'] })
-      toast.success(t('Organization deleted successfully'))
-      setDeleteOrgDialogOpen(false)
-      setDeleteOrgConfirmation('')
-
-      const remainingOrgs = organizations.filter(
-        (org: Organization) => org.$id !== orgId,
-      )
-      if (remainingOrgs.length > 0) {
-        navigate({
-          to: '/organizations/$orgId',
-          params: { orgId: remainingOrgs[0].$id },
-          replace: true})
-      } else {
-        navigate({ to: '/', replace: true })
-      }
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || t('Failed to delete organization'))
-    }})
-
   // Mutation to create organization
   const createOrgMutation = useCreateOrganization()
 
@@ -1335,7 +1386,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   const updateTeamPrefsMutation = useUpdateConsoleTeamPrefs(orgTeamId)
 
   /** While searching, list API must include pinned rows if they match; pinned section is hidden in the UI. */
-  const projectsSearchActive = Boolean(searchQuery.trim())
+  // Search the API once typing pauses, not on every keystroke.
+  const debouncedSearchQuery = useDebouncedValue(searchQuery.trim(), 300)
+  const projectsSearchActive = Boolean(debouncedSearchQuery)
   const listExcludePinnedIds = projectsSearchActive ? undefined : pinnedIds
 
   const { data: pinnedProjectsData } = useQuery({
@@ -1362,7 +1415,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       orgTeamId,
       requestedPage - 1,
       urlProjectsLimit,
-      searchQuery,
+      debouncedSearchQuery,
       listExcludePinnedIds,
       restrictToProjectIds,
     ),
@@ -1375,7 +1428,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
         orgTeamId,
         displayedPage - 1,
         urlProjectsLimit,
-        searchQuery,
+        debouncedSearchQuery,
         listExcludePinnedIds,
         restrictToProjectIds,
       ),
@@ -1406,7 +1459,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
   useEffect(() => {
     setRequestedPage(1)
     setDisplayedPage(1)
-  }, [searchQuery])
+  }, [debouncedSearchQuery])
 
   useEffect(() => {
     setPinnedDragOverIndex(null)
@@ -1815,6 +1868,29 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       mapOrganizationMembershipsToTeamMembers(displayedMembershipsRaw, orgId),
     [displayedMembershipsRaw, orgId],
   )
+  // Single sign-on preview: flag External members once the org has a verified domain.
+  const { domains: emailDomains } = useOrganizationEmailDomains(
+    canShowOrgSsoSettings(access, features) ? orgId : null,
+  )
+  const verifiedEmailDomains = useMemo(
+    () => getVerifiedEmailDomains(emailDomains),
+    [emailDomains],
+  )
+  // Single sign-on needs the organization's Single sign-on add-on: its
+  // settings tab says so while the add-on is not active.
+  const ssoNeedsAddon = useSSOAddonGate(
+    { scope: 'organization', organizationId: orgId },
+    canShowOrgSsoSettings(access, features),
+  ).locked
+  // A member on a verified domain joins again through an enabled provider:
+  // removing them here does not keep them out.
+  const { providers: ssoProviders } = useOrganizationSSOProviders(
+    canShowOrgSsoSettings(access, features) ? orgId : null,
+  )
+  const ssoRejoinsSelectedMember =
+    selectedMember?.status !== 'pending' &&
+    ssoProviders.some((provider) => provider.enabled) &&
+    isInternalEmail(selectedMember?.userEmail, verifiedEmailDomains)
   // Projects named by any member's project-specific roles on this page.
   // Resolved by id rather than read off the org's project list, which is
   // paginated and searched and so will not contain most of them.
@@ -1930,6 +2006,20 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     !showProjectsLoading &&
     pinnedProjects.length === 0 &&
     displayedProjectsByTeam.length === 0
+  // Free organizations get a condensed view of their plan limits beside the
+  // list. Paid plans bill per project and have no org-wide caps to show.
+  // The upgrade experiment shows it to two of its three variants.
+  const upgradeVariant = useAbTestVariant(
+    UPGRADE_ENTRY_TEST,
+    (account as { $id?: string } | null | undefined)?.$id,
+  )
+  const showUsageLimits =
+    canShowOrgBillingNav(access, features) &&
+    selectedOrg?.plan === 'free' &&
+    !!organizationPlan &&
+    organizationPlan.usagePerProject !== true &&
+    !showsFirstRunProjectsEmptyState &&
+    getUpgradeEntryPoints(upgradeVariant).column
   const isFirstProject = activeProjectsTotalData?.total === 0
 
   // Signup no longer creates a project, so an organization without one opens
@@ -1958,6 +2048,41 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     showsFirstRunProjectsEmptyState,
     zeroAccount,
   ])
+
+  // Organizations with only a few projects get a project-sized card at the
+  // end of the grid: create another project, or upgrade at the plan's limit.
+  const projectsPlanLimit = Number(
+    organizationPlan?.addons?.projects?.limit ??
+      organizationPlan?.addons?.projects?.planIncluded,
+  )
+  const showNewProjectCard =
+    !!orgId &&
+    !projectsSearchActive &&
+    !showProjectsLoading &&
+    !showsFirstRunProjectsEmptyState &&
+    !showProjectsLockedAlert &&
+    canManageProjects &&
+    !zeroAccount &&
+    totalProjectsCount > 0 &&
+    totalProjectsCount < NEW_PROJECT_CARD_MAX_PROJECTS
+  // Rows share the tallest height, so a card wrapping to its own row still
+  // matches the project cards.
+  const newProjectCardGridClassName = cn(
+    RESOURCE_CARD_GRID_CLASSNAME,
+    'auto-rows-fr',
+  )
+  const newProjectCard =
+    showNewProjectCard && orgId ? (
+      <NewProjectCard
+        orgId={orgId}
+        limit={Number.isNaN(projectsPlanLimit) ? null : projectsPlanLimit}
+        used={totalProjectsCount}
+        onCreate={() => setCreateProjectDialogOpen(true)}
+      />
+    ) : null
+  // All projects pinned: the card ends the pinned grid instead.
+  const newProjectCardInPinned =
+    !!newProjectCard && displayedProjectsByTeam.length === 0
 
   const showProjectUsageCharts =
     features.usageStats ||
@@ -2074,8 +2199,8 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
               nextOrgId,
               page,
               urlProjectsLimit,
-              searchQuery,
-              searchQuery.trim() ? undefined : nextPinnedIds,
+              debouncedSearchQuery,
+              debouncedSearchQuery ? undefined : nextPinnedIds,
               nextProjectScope,
             ),
           ),
@@ -2121,7 +2246,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       features.orgRoles,
       queryClient,
       requestedPage,
-      searchQuery,
+      debouncedSearchQuery,
       urlProjectsLimit,
     ],
   )
@@ -2143,7 +2268,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       billing: '/organizations/$orgId/settings/billing',
       compliance: '/organizations/$orgId/settings/compliance',
       'oauth-apps': '/organizations/$orgId/settings/oauth-apps',
+      installations: '/organizations/$orgId/settings/installations',
       partners: '/organizations/$orgId/settings/partners',
+      sso: '/organizations/$orgId/settings/sso',
       'escalations':
         '/organizations/$orgId/settings/escalations',
     } as const satisfies Record<string, OrgRoutePath>
@@ -2159,6 +2286,12 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     try {
       await prefetchOrganizationSwitchData(org.$id)
     } catch (error) {
+      // The organization requires single sign-on: sign in through it and come
+      // back to it. Stay here, and keep the preference, until then.
+      if (isSSORequiredError(error)) {
+        redirectToRequiredSSO(route.replace('$orgId', org.$id))
+        return
+      }
       console.warn('Failed to prefetch organization switch data:', error)
     }
 
@@ -2685,6 +2818,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-reached-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2699,6 +2833,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-approaching-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2713,7 +2848,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('member-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2770,6 +2909,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                   to="/upgrade"
                                   search={{ orgId: orgId! }}
                                   className="font-medium underline hover:no-underline"
+                                  {...analyticsAttrs('project-limit-link-upgrade')}
                                 >
                                   {t('Upgrade')}
                                 </Link>{' '}
@@ -2783,7 +2923,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('project-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2832,6 +2976,18 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                     {/* Projects Content */}
                     {!activeProjectsError && (
                       <>
+                        {/* Toolbar and list form their own container so they fit beside the usage column */}
+                        <div
+                          className={cn(
+                            showUsageLimits &&
+                              'flex flex-col gap-6 @[1024px]:flex-row @[1024px]:items-start',
+                          )}
+                        >
+                        <div
+                          className={cn(
+                            showUsageLimits && '@container min-w-0 flex-1',
+                          )}
+                        >
                         {/* Toolbar: Search + Filters + Create */}
                         {!showsFirstRunProjectsEmptyState && (
                         <div className="mb-4 flex items-center gap-3">
@@ -3001,7 +3157,13 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       }
                                     />
                                   ) : (
-                                  <div className={RESOURCE_CARD_GRID_CLASSNAME}>
+                                  <div
+                                    className={
+                                      newProjectCardInPinned
+                                        ? newProjectCardGridClassName
+                                        : RESOURCE_CARD_GRID_CLASSNAME
+                                    }
+                                  >
                                     {pinnedProjects.map((project, index) => {
                                       const isDragActive =
                                         canReorderPinned &&
@@ -3216,6 +3378,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                         </ProjectContextMenu>
                                       )
                                     })}
+                                    {newProjectCardInPinned && newProjectCard}
                                   </div>
                                   )}
                                 </div>
@@ -3263,7 +3426,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       />
                                     ) : (
                                     <div
-                                      className={RESOURCE_CARD_GRID_CLASSNAME}
+                                      className={
+                                        newProjectCard
+                                          ? newProjectCardGridClassName
+                                          : RESOURCE_CARD_GRID_CLASSNAME
+                                      }
                                     >
                                       {projects.map((project) => {
                                         const canPin =
@@ -3385,6 +3552,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                           </ProjectContextMenu>
                                         )
                                       })}
+                                      {newProjectCard}
                                     </div>
                                     )}
                                   </div>
@@ -3461,6 +3629,15 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                               )}
                           </>
                         )}
+                        </div>
+                        {showUsageLimits && orgId && (
+                          <UsageLimits
+                            orgId={orgId}
+                            projectsCount={totalProjectsCount}
+                            className="w-full shrink-0 @[1024px]:w-[280px]"
+                          />
+                        )}
+                        </div>
                       </>
                     )}
                   </>
@@ -3469,7 +3646,20 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                 {activeTab === 'settings' && (
                   <SettingsLayoutShell
                     navItems={orgSettingsNavItems.map((item) =>
-                      item.id === 'billing' &&
+                      item.id === 'sso' && ssoNeedsAddon
+                        ? {
+                            ...item,
+                            // Set up with the Single sign-on add-on
+                            endAdornment: (
+                              <Badge
+                                variant="processing"
+                                className="px-1.5 py-0 text-[10px]"
+                              >
+                                {t('Add-on')}
+                              </Badge>
+                            ),
+                          }
+                        : item.id === 'billing' &&
                       (showProjectsLockedAlert || showFailedInvoiceOrgAlert)
                         ? {
                             ...item,
@@ -3514,8 +3704,12 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                       <ComplianceTab />
                     ) : settingsSubTab === 'oauth-apps' ? (
                       <OrgAppsView />
+                    ) : settingsSubTab === 'installations' ? (
+                      <InstalledApps />
                     ) : settingsSubTab === 'partners' ? (
                       <Partners />
+                    ) : settingsSubTab === 'sso' ? (
+                      <SingleSignOn />
                     ) : settingsSubTab === 'escalations' ? (
                       <Escalations />
                     ) : settingsSubTab === 'members' ? (
@@ -3715,6 +3909,14 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                                         {t('Pending')}
                                                       </Badge>
                                                     )}
+                                                    {verifiedEmailDomains.size >
+                                                      0 &&
+                                                      !isInternalEmail(
+                                                        member.userEmail,
+                                                        verifiedEmailDomains,
+                                                      ) && (
+                                                        <ExternalMemberBadge />
+                                                      )}
                                                   </div>
                                                   <div className="mt-0.5">
                                                     <p className="truncate text-[12px] text-muted-foreground">
@@ -4286,167 +4488,29 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       </div>
 
                                       <div className="px-6 py-4 border-t border-destructive/20 bg-destructive/5">
-                                        <Dialog
-                                          open={deleteOrgDialogOpen}
-                                          onOpenChange={setDeleteOrgDialogOpen}
+                                        <Button
+                                          variant="destructive"
+                                          size="sm"
+                                          className="h-9 text-[13px]"
+                                          disabled={!selectedOrg}
+                                          onClick={() =>
+                                            setDeleteOrgDialogOpen(true)
+                                          }
                                         >
-                                          <DialogTrigger asChild>
-                                            <Button
-                                              variant="destructive"
-                                              size="sm"
-                                              className="h-9 text-[13px]"
-                                            >
-                                              {t('Delete organization')}
-                                            </Button>
-                                          </DialogTrigger>
-                                          <DialogContent className="sm:max-w-md p-0">
-                                            <DialogHeader className="px-6 pt-6 text-start">
-                                              <DialogTitle>
-                                                {t('Delete organization')}
-                                              </DialogTitle>
-                                              <DialogDescription className="text-[13px] mt-2">
-                                                {t(
-                                                  'Are you sure you want to delete',
-                                                )}{' '}
-                                                {selectedOrg && (
-                                                  <span className="font-medium text-foreground">
-                                                    {selectedOrg.name}
-                                                  </span>
-                                                )}{' '}
-                                                {t(
-                                                  'and all its projects, databases, and files? This action cannot be undone.',
-                                                )}
-                                              </DialogDescription>
-                                            </DialogHeader>
-                                            <div className="border-t border-border" />
-                                            <div className="px-6 pb-4 pt-0">
-                                              <div className="rounded-lg border border-border bg-muted/50 p-3 mb-4 mt-2">
-                                                {selectedOrg && (
-                                                  <div className="flex items-center gap-3">
-                                                    <TeamAvatar
-                                                      teamId={selectedOrg.$id}
-                                                      name={selectedOrg.name}
-                                                      size="sm"
-                                                    />
-                                                    <div>
-                                                      <p className="text-[13px] font-medium text-foreground">
-                                                        {selectedOrg.name}
-                                                      </p>
-                                                      <p className="text-[11px] text-muted-foreground">
-                                                        {membershipsTotal}{' '}
-                                                        {membershipsTotal !== 1
-                                                          ? t('members')
-                                                          : t('member')}{' '}
-                                                        {t('will lose access')}{' '}
-                                                        •{' '}
-                                                        {activeProjectsTotal}{' '}
-                                                        {activeProjectsTotal !==
-                                                        1
-                                                          ? t('projects')
-                                                          : t('project')}{' '}
-                                                        {t('will be deleted')}
-                                                      </p>
-                                                    </div>
-                                                  </div>
-                                                )}
-                                              </div>
-                                              {activeProjects.length > 0 && (
-                                                <div className="mb-4">
-                                                  <p className="text-[12px] text-muted-foreground">
-                                                    {t(
-                                                      'Projects that will be deleted:',
-                                                    )}{' '}
-                                                    {activeProjects
-                                                      .slice(0, 5)
-                                                      .map((project, index) => (
-                                                        <span key={project.$id}>
-                                                          {index > 0 && ', '}
-                                                          <span
-                                                            className="font-medium text-foreground"
-                                                            title={project.name}
-                                                          >
-                                                            {formatProjectNameForDisplay(
-                                                              project.name,
-                                                            )}
-                                                          </span>
-                                                        </span>
-                                                      ))}
-                                                    {activeProjectsTotal >
-                                                      5 && (
-                                                      <span>
-                                                        {' '}
-                                                        and{' '}
-                                                        {activeProjectsTotal -
-                                                          5}{' '}
-                                                        more
-                                                      </span>
-                                                    )}
-                                                  </p>
-                                                </div>
-                                              )}
-
-                                              <label className="text-[13px] text-muted-foreground">
-                                                {t('Type')}{' '}
-                                                {selectedOrg && (
-                                                  <span className="font-mono font-medium text-foreground bg-muted px-1.5 py-0.5 rounded">
-                                                    {selectedOrg.name}
-                                                  </span>
-                                                )}{' '}
-                                                {t('to confirm')}
-                                              </label>
-                                              <Input
-                                                value={deleteOrgConfirmation}
-                                                onChange={(e) =>
-                                                  setDeleteOrgConfirmation(
-                                                    e.target.value,
-                                                  )
-                                                }
-                                                placeholder={t(
-                                                  'Enter organization name',
-                                                )}
-                                                className="mt-2 h-9 border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-red-500/50 focus:ring-0"
-                                              />
-                                            </div>
-
-                                            <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                                              <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-9 text-[13px]"
-                                                onClick={() => {
-                                                  setDeleteOrgDialogOpen(false)
-                                                  setDeleteOrgConfirmation('')
-                                                }}
-                                              >
-                                                {t('Cancel')}
-                                              </Button>
-                                              <Button
-                                                variant="destructive"
-                                                size="sm"
-                                                className="h-9 text-[13px]"
-                                                disabled={
-                                                  !selectedOrg ||
-                                                  deleteOrgConfirmation !==
-                                                    selectedOrg.name ||
-                                                  deleteOrgMutation.isPending
-                                                }
-                                                onClick={() => {
-                                                  if (
-                                                    selectedOrg &&
-                                                    deleteOrgConfirmation ===
-                                                      selectedOrg.name
-                                                  ) {
-                                                    deleteOrgMutation.mutate(
-                                                      selectedOrg.$id,
-                                                    )
-                                                  }
-                                                }}
-                                              >
-                                                {t('Delete')}
-                                              </Button>
-                                            </div>
-                                          </DialogContent>
-                                        </Dialog>
+                                          {t('Delete organization')}
+                                        </Button>
+                                        {selectedOrg && (
+                                          <DeleteOrganization
+                                            open={deleteOrgDialogOpen}
+                                            onOpenChange={
+                                              setDeleteOrgDialogOpen
+                                            }
+                                            organizationId={selectedOrg.$id}
+                                            onDeleted={() => {
+                                              leavingOrganizationRef.current = true
+                                            }}
+                                          />
+                                        )}
                                       </div>
                                     </div>
                                   )} satisfies SettingsCardItem,
@@ -4750,6 +4814,13 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                   {t(
                     'from the team? They will lose access to all organization resources.',
                   )}
+                  {ssoRejoinsSelectedMember ? (
+                    <span className="mt-2 block">
+                      {t(
+                        'They can join again by signing in with single sign-on. To keep them out, remove them at your identity provider too.',
+                      )}
+                    </span>
+                  ) : null}
                 </>
               )}
             </DialogDescription>

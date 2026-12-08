@@ -17,7 +17,8 @@ use Appwrite\Utopia\Database\Documents\User;
  * holding that engine.
  *
  * `metrics` are keyed by the usage metric name the project's usage charts
- * read. Each has the name notifications show, the unit its threshold is
+ * read; a total a chart adds up from several series, such as GB-hours, has a
+ * name of its own and lists them under `sum`. Each has the name notifications show, the unit its threshold is
  * written in and its `kind`: a `counter` is summed over the monitor's window,
  * a `gauge` is its latest sample, and `growth` is how much a gauge rose over
  * the window. `resources` maps each resource type
@@ -96,6 +97,18 @@ return [
                 'project' => [],
             ],
         ],
+        // Inbound and outbound together, as the bandwidth chart stacks them.
+        'network.bandwidth' => [
+            'label' => 'Bandwidth',
+            'kind' => 'counter',
+            'unit' => 'bytes',
+            'resources' => [
+                'project' => ['sum' => [
+                    ['metric' => METRIC_NETWORK_INBOUND],
+                    ['metric' => METRIC_NETWORK_OUTBOUND],
+                ]],
+            ],
+        ],
         METRIC_EXECUTIONS => [
             'label' => 'Executions',
             'kind' => 'counter',
@@ -116,6 +129,58 @@ return [
                 'site' => ['resourceType' => 'site', 'id' => 'resourceId'],
             ],
         ],
+        // Each execution row is a function's or a site's, so a type's total
+        // reads its own series without a filter.
+        \str_replace('{resourceType}', 'functions', METRIC_RESOURCE_TYPE_EXECUTIONS) => [
+            'label' => 'Function executions',
+            'kind' => 'counter',
+            'unit' => 'executions',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        \str_replace('{resourceType}', 'sites', METRIC_RESOURCE_TYPE_EXECUTIONS) => [
+            'label' => 'Site executions',
+            'kind' => 'counter',
+            'unit' => 'executions',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        // GB-hours as the compute charts total them: executions and builds together.
+        'compute.mbSeconds' => [
+            'label' => 'GB-hours',
+            'kind' => 'counter',
+            'unit' => 'mbSeconds',
+            'resources' => [
+                'project' => ['sum' => [
+                    ['metric' => METRIC_EXECUTIONS_MB_SECONDS],
+                    ['metric' => METRIC_BUILDS_MB_SECONDS],
+                ]],
+            ],
+        ],
+        'functions.mbSeconds' => [
+            'label' => 'Function GB-hours',
+            'kind' => 'counter',
+            'unit' => 'mbSeconds',
+            'resources' => [
+                'project' => ['sum' => [
+                    ['metric' => \str_replace('{resourceType}', 'functions', METRIC_RESOURCE_TYPE_EXECUTIONS_MB_SECONDS), 'resourceType' => 'function'],
+                    ['metric' => \str_replace('{resourceType}', 'functions', METRIC_RESOURCE_TYPE_BUILDS_MB_SECONDS), 'resourceType' => 'function'],
+                ]],
+            ],
+        ],
+        'sites.mbSeconds' => [
+            'label' => 'Site GB-hours',
+            'kind' => 'counter',
+            'unit' => 'mbSeconds',
+            'resources' => [
+                'project' => ['sum' => [
+                    ['metric' => \str_replace('{resourceType}', 'sites', METRIC_RESOURCE_TYPE_EXECUTIONS_MB_SECONDS), 'resourceType' => 'site'],
+                    ['metric' => \str_replace('{resourceType}', 'sites', METRIC_RESOURCE_TYPE_BUILDS_MB_SECONDS), 'resourceType' => 'site'],
+                ]],
+            ],
+        ],
         METRIC_REALTIME_CONNECTIONS => [
             'label' => 'Concurrent connections',
             // Sampled by the stats-resources task from the open/close deltas;
@@ -124,6 +189,27 @@ return [
             'unit' => 'connections',
             'resources' => [
                 'project' => [],
+            ],
+        ],
+        // The realtime server meters these for the whole project, untagged on some editions.
+        METRIC_REALTIME_CONNECTIONS_MESSAGES_SENT => [
+            'label' => 'Realtime messages sent',
+            'kind' => 'counter',
+            'unit' => 'messages',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        // Inbound and outbound together, as the realtime bandwidth chart stacks them.
+        'realtime.bandwidth' => [
+            'label' => 'Realtime bandwidth',
+            'kind' => 'counter',
+            'unit' => 'bytes',
+            'resources' => [
+                'project' => ['sum' => [
+                    ['metric' => METRIC_REALTIME_INBOUND],
+                    ['metric' => METRIC_REALTIME_OUTBOUND],
+                ]],
             ],
         ],
         METRIC_WEBHOOKS_SENT => [
@@ -138,6 +224,15 @@ return [
             'label' => 'Webhook events failed',
             'kind' => 'counter',
             'unit' => 'events',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        // The sweep records one count for the project, untagged on some editions.
+        METRIC_WEBHOOKS => [
+            'label' => 'Webhooks',
+            'kind' => 'gauge',
+            'unit' => 'webhooks',
             'resources' => [
                 'project' => [],
             ],
@@ -183,6 +278,24 @@ return [
             'unit' => 'operations',
             'resources' => [
                 'project' => ['engines' => true],
+                'database' => ['engines' => true, 'resourceType' => 'database', 'id' => 'resourceId'],
+            ],
+        ],
+        METRIC_COLLECTIONS => [
+            'label' => 'Collections',
+            'kind' => 'gauge',
+            'unit' => 'collections',
+            'resources' => [
+                'project' => ['engines' => true, 'resourceType' => 'project'],
+                'database' => ['engines' => true, 'resourceType' => 'database', 'id' => 'resourceId'],
+            ],
+        ],
+        METRIC_DOCUMENTS => [
+            'label' => 'Documents',
+            'kind' => 'gauge',
+            'unit' => 'documents',
+            'resources' => [
+                'project' => ['engines' => true, 'resourceType' => 'project'],
                 'database' => ['engines' => true, 'resourceType' => 'database', 'id' => 'resourceId'],
             ],
         ],
@@ -246,12 +359,63 @@ return [
                 'project' => [],
             ],
         ],
+        // The sweep records one count for the project, untagged on some editions.
+        METRIC_TOPICS => [
+            'label' => 'Topics',
+            'kind' => 'gauge',
+            'unit' => 'topics',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
         METRIC_AVATARS_SCREENSHOTS_GENERATED => [
             'label' => 'Screenshots generated',
             'kind' => 'counter',
             'unit' => 'screenshots',
             'resources' => [
                 'project' => [],
+            ],
+        ],
+        // The videos worker meters each settled rendition on its video, tagged by internal ID only.
+        METRIC_RENDITIONS_SUCCESS => [
+            'label' => 'Renditions encoded',
+            'kind' => 'counter',
+            'unit' => 'renditions',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        METRIC_RENDITIONS_FAILED => [
+            'label' => 'Failed renditions',
+            'kind' => 'counter',
+            'unit' => 'renditions',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        // Encoding is metered on the shared execution GB-hours, tagged as a video's.
+        'videos.mbSeconds' => [
+            'label' => 'Video encoding GB-hours',
+            'kind' => 'counter',
+            'unit' => 'mbSeconds',
+            'resources' => [
+                'project' => ['metric' => METRIC_EXECUTIONS_MB_SECONDS, 'resourceType' => 'video'],
+            ],
+        ],
+        METRIC_VIDEOS => [
+            'label' => 'Videos',
+            'kind' => 'gauge',
+            'unit' => 'videos',
+            'resources' => [
+                'project' => [],
+            ],
+        ],
+        METRIC_VIDEOS_STORAGE => [
+            'label' => 'Video storage',
+            'kind' => 'gauge',
+            'unit' => 'bytes',
+            'resources' => [
+                'project' => ['resourceType' => 'project'],
             ],
         ],
     ],

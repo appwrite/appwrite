@@ -1,5 +1,3 @@
-/// <reference path="../prismjs-components.d.ts" />
-
 /**
  * The one Prism instance shared by CodeBlock and blog fence highlighting.
  *

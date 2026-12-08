@@ -26,8 +26,10 @@ import {
   useAnalyticsEvents,
   useAnalyticsProperty,
   useAnalyticsLinkedSite,
+  useAnalyticsReleases,
   useAnalyticsStats,
   getLast24HoursAnalyticsRange,
+  ANALYTICS_APP_VERSION_PROP,
   useOrganizationScopes,
   useRefreshAnalyticsProperty,
   useProject,
@@ -73,6 +75,8 @@ import {
 import { EventsPanel } from '../_components/EventsPanel'
 import { GoalSummary, GoalsPanel } from '../_components/GoalsPanel'
 import { SaveGoal } from '../_components/SaveGoal'
+import { ReleasesPanel } from '../_components/ReleasesPanel'
+import { VersionFilter } from '../_components/VersionFilter'
 import { TrafficSplit } from '../_components/TrafficSplit'
 import { CompareControl, compareModeLabel } from '../_components/CompareControl'
 import {
@@ -84,6 +88,7 @@ import {
 import {
   analyticsFilterColumns,
   analyticsFiltersFromMap,
+  analyticsPropFilterAttribute,
   equalFilterEntry,
   trafficKindFilterEntry,
   trafficKindOfFilterKey,
@@ -134,12 +139,16 @@ type DimensionPanel =
   | 'models'
   | 'installs'
   | 'push'
+  | 'releases'
 
 const HUMANS_ONLY = trafficKindFilterEntry('human')
 const MOBILE_DEFAULT_FILTER_QUERY = mapToQueryParam(
   new Map([[HUMANS_ONLY.key, HUMANS_ONLY.query]]),
 )
 const NO_FILTERS_QUERY = encodeURIComponent('[]')
+const VERSION_ATTRIBUTE = analyticsPropFilterAttribute(
+  ANALYTICS_APP_VERSION_PROP,
+)
 
 // Overview, custom events, users and event properties apply to every type. Mobile
 // apps have no referrers or crawlers, but do have test devices; agents only
@@ -162,6 +171,7 @@ const PANELS_BY_TYPE: Record<
     'installs',
     'split',
     'push',
+    'releases',
     'pages',
     'locations',
     'technology',
@@ -390,6 +400,57 @@ export function View({
     panels.has('models'),
   )
 
+  // ── Releases (mobile) ──
+  // Without the version filter itself, or picking a version would hide the rest.
+  const releaseFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute !== VERSION_ATTRIBUTE),
+    [filters],
+  )
+  const filteredVersion =
+    [...filterMap.keys()]
+      .filter((key) => key.c === VERSION_ATTRIBUTE && key.o === 'equal')
+      .map((key) => String(key.v))[0] ?? null
+  const { releases, isLoading: releasesLoading } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    range,
+    releaseFilters,
+    panels.has('releases'),
+  )
+  // Read back to the property's creation, so a version shipped before the
+  // range keeps its first-seen date and its place in the release order. Only the
+  // humans filter (which drops test devices) applies: a country or screen filter
+  // would otherwise reorder releases and move their markers.
+  const historyFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute === 'trafficType'),
+    [filters],
+  )
+  const historyRange = useMemo(
+    () => ({
+      startAt:
+        propertyCreatedAt &&
+        new Date(propertyCreatedAt).getTime() <
+          new Date(range.startAt).getTime()
+          ? new Date(propertyCreatedAt).toISOString()
+          : range.startAt,
+      endAt: range.endAt,
+    }),
+    [propertyCreatedAt, range],
+  )
+  const { releases: releaseHistory } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    historyRange,
+    historyFilters,
+    panels.has('releases'),
+  )
+  const { stats: releaseStats } = useAnalyticsStats(
+    projectId,
+    panels.has('releases') ? propertyId : null,
+    range,
+    releaseFilters,
+  )
+
   // Hourly buckets are capped at 31 days and daily buckets need more than a
   // day, same rules as the Usage charts.
   const resolvedInterval = resolveAnalyticsChartInterval(
@@ -546,21 +607,19 @@ export function View({
     [goalId, onGoalChange, canWrite],
   )
 
-  // Custom events close a web page, where the empty state carries the how-to
-  // CTA; an app's own events lead, ahead of its screen and lifecycle numbers.
+  // Custom events and goals close the page on web and mobile alike: a new site
+  // or app has none yet, and the empty state carries the how-to CTA, while the
+  // automatic cards above have data from the first visit or install.
   const eventsPanel = (
-    // Full width when it leads a mobile property; beside Goals on the web.
-    <div className={isMobile ? 'lg:col-span-2' : undefined}>
-      <EventsPanel
-        projectId={projectId}
-        propertyId={propertyId}
-        range={range}
-        events={events}
-        isLoading={eventsLoading}
-        property={property}
-        onOpenSetup={() => setInstallOpen(true)}
-      />
-    </div>
+    <EventsPanel
+      projectId={projectId}
+      propertyId={propertyId}
+      range={range}
+      events={events}
+      isLoading={eventsLoading}
+      property={property}
+      onOpenSetup={() => setInstallOpen(true)}
+    />
   )
 
   const breakdownCount = [...panels].filter(
@@ -569,7 +628,8 @@ export function View({
       panel !== 'eventProps' &&
       panel !== 'models' &&
       panel !== 'installs' &&
-      panel !== 'push',
+      panel !== 'push' &&
+      panel !== 'releases',
   ).length
 
   if (!property && !propertyLoading) {
@@ -635,6 +695,11 @@ export function View({
                   onApplyQuery={filtersContext.onApplySavedFilterQuery}
                   teamId={project?.teamId}
                 />
+              }
+              rightContent={
+                panels.has('releases') ? (
+                  <VersionFilter releases={releaseHistory} />
+                ) : undefined
               }
               beforeRefreshButtons={
                 <>
@@ -734,6 +799,7 @@ export function View({
                 showUsers={showUsersPanel}
                 type={resolvedType}
                 canAnnotate={canWrite}
+                releases={panels.has('releases') ? releaseHistory : undefined}
               />
 
               <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
@@ -746,7 +812,6 @@ export function View({
                 of its visible tab, and every card has a fixed body height
                 so switching tabs never shifts the grid. */}
                 <div className="grid gap-4 lg:grid-cols-2">
-                  {isMobile ? eventsPanel : null}
                   {/* App lifecycle and push engagement, side by side: two
                   different stories from the mobile SDK's automatic events. */}
                   {panels.has('installs') ? (
@@ -767,6 +832,17 @@ export function View({
                       interval={resolvedInterval}
                       comparisonRange={comparisonRange ?? null}
                     />
+                  ) : null}
+                  {panels.has('releases') ? (
+                    <div className="lg:col-span-2">
+                      <ReleasesPanel
+                        releases={releases}
+                        history={releaseHistory}
+                        activeUsers={releaseStats?.visitors}
+                        isLoading={releasesLoading}
+                        filteredVersion={filteredVersion}
+                      />
+                    </div>
                   ) : null}
                   {/* Channels, referrers and UTM campaigns in one card. */}
                   {panels.has('sources') ? (
@@ -857,20 +933,18 @@ export function View({
                       />
                     </div>
                   ) : null}
-                  {isMobile ? null : eventsPanel}
-                  <div className={isMobile ? 'lg:col-span-2' : undefined}>
-                    <GoalsPanel
-                      projectId={projectId}
-                      propertyId={propertyId}
-                      range={range}
-                      onManage={() =>
-                        navigate({
-                          to: '/projects/$projectId/analytics/$propertyId/settings',
-                          params: { projectId, propertyId },
-                        })
-                      }
-                    />
-                  </div>
+                  {eventsPanel}
+                  <GoalsPanel
+                    projectId={projectId}
+                    propertyId={propertyId}
+                    range={range}
+                    onManage={() =>
+                      navigate({
+                        to: '/projects/$projectId/analytics/$propertyId/settings',
+                        params: { projectId, propertyId },
+                      })
+                    }
+                  />
                 </div>
               </div>
             </div>

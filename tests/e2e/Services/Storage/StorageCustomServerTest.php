@@ -155,6 +155,49 @@ final class StorageCustomServerTest extends Scope
         $this->assertEquals('image/png', $cached['headers']['content-type']);
     }
 
+    public function testGetFilePreviewWithAutomaticGravityFailure(): void
+    {
+        if (System::getEnv('_APP_AUTOGRAVITY_HOST', '') === '') {
+            $this->markTestSkipped('Autogravity is not configured');
+        }
+
+        $bucketId = $this->setupBucket()['bucketId'];
+
+        // A valid header with damaged pixel data: the preview reads the header, Autogravity rejects the image.
+        $canvas = \imagecreatetruecolor(2400, 1920);
+        $this->assertNotFalse($canvas);
+        \ob_start();
+        \imagepng($canvas);
+        $png = (string) \ob_get_clean();
+        $pixels = \str_repeat('x', 512);
+        $source = \substr($png, 0, 33)
+            . \pack('N', \strlen($pixels)) . 'IDAT' . $pixels . \pack('N', \crc32('IDAT' . $pixels))
+            . \pack('N', 0) . 'IEND' . \pack('N', \crc32('IEND'));
+
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile('data://image/png;base64,' . \base64_encode($source), 'image/png', 'damaged.png'),
+        ]);
+
+        $this->assertEquals(201, $file['headers']['status-code']);
+
+        $preview = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $file['body']['$id'] . '/preview', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'width' => 120,
+            'height' => 320,
+            'gravity' => 'auto',
+            'output' => 'png',
+        ]);
+
+        $this->assertEquals(500, $preview['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_SERVER_ERROR, $preview['body']['type']);
+    }
+
     public function testFilePreviewCacheStore(): void
     {
         $project = $this->getProject(true);
@@ -200,7 +243,7 @@ final class StorageCustomServerTest extends Scope
         $this->assertSame(1, $stored());
 
         // At 100 percent the entry is on the device, not the filesystem.
-        if ($connection !== '' && System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0') === '100') {
+        if ($connection !== '' && System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100') === '100') {
             $this->assertCount(1, $devices[1]->listFiles($devices[1]->getRoot())->files);
         }
 
@@ -229,7 +272,7 @@ final class StorageCustomServerTest extends Scope
     public function testFilePreviewCacheSplitsKeysByPercent(): void
     {
         [$headers, $filesystem, $device] = $this->getCacheFixture();
-        $percent = (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0');
+        $percent = (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100');
 
         ['path' => $path, 'entries' => $entries] = $this->warmPreviewCache($headers, $filesystem, $device);
         $onDevice = $this->getCacheKeys($device);
@@ -500,7 +543,7 @@ final class StorageCustomServerTest extends Scope
      */
     private function getCacheFixture(): array
     {
-        if (System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '') === '' || System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0') === '0') {
+        if (System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '') === '' || System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100') === '0') {
             $this->markTestSkipped('Needs keys routed to a cache device');
         }
 
@@ -1766,39 +1809,78 @@ final class StorageCustomServerTest extends Scope
             $this->assertEquals(1, $file['body']['chunksUploaded']);
         }
 
-        $this->withFactory(function ($factory) use ($bucketId, $idleId): void {
-            $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
-            $bucket = $dbForProject->getDocument('buckets', $bucketId);
+        $projectId = $this->getProject()['$id'];
+        $pendingKey = 'uploads:pending:' . $projectId;
+        $scannedKey = 'uploads:scanned:' . $projectId;
 
-            $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $idleId, new Document([
-                '$updatedAt' => DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION - 3600),
-            ])));
+        $idle = function (string $fileId) use ($bucketId): void {
+            $this->withFactory(function ($factory) use ($bucketId, $fileId): void {
+                $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+                $bucket = $dbForProject->getDocument('buckets', $bucketId);
+
+                $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, new Document([
+                    '$updatedAt' => DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION - 3600),
+                ])));
+            });
+        };
+
+        $maintain = function (string $fileId) use ($bucketId): void {
+            $stdout = '';
+            $stderr = '';
+            $code = Console::execute((new Command('docker'))->argument('exec')->argument('appwrite')->argument('maintenance')->argument('--type=trigger'), '', $stdout, $stderr);
+            $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
+
+            $this->assertEventually(function () use ($bucketId, $fileId) {
+                $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $this->getProject()['$id'],
+                ], $this->getHeaders()));
+                $this->assertEquals(404, $file['headers']['status-code']);
+            }, 30000, 1000);
+        };
+
+        // The upload tracked its bucket, and with the full scan already claimed only tracked buckets are checked.
+        $this->withRedis(function (\Redis $redis) use ($bucketId, $pendingKey, $scannedKey): void {
+            $this->assertContains($bucketId, $redis->sMembers($pendingKey));
+            $redis->set($scannedKey, '1', ['ex' => APP_STORAGE_UPLOAD_RETENTION]);
         });
-
-        $stdout = '';
-        $stderr = '';
-        $code = Console::execute((new Command('docker'))->argument('exec')->argument('appwrite')->argument('maintenance')->argument('--type=trigger'), '', $stdout, $stderr);
-        $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
-
-        $this->assertEventually(function () use ($bucketId, $idleId) {
-            $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $idleId, array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-            ], $this->getHeaders()));
-            $this->assertEquals(404, $file['headers']['status-code']);
-        }, 30000, 1000);
+        $idle($idleId);
+        $maintain($idleId);
 
         $file = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $activeId, array_merge([
             'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-project' => $projectId,
         ], $this->getHeaders()));
         $this->assertEquals(200, $file['headers']['status-code']);
         $this->assertEquals(1, $file['body']['chunksUploaded']);
+        $this->withRedis(fn (\Redis $redis) => $this->assertContains($bucketId, $redis->sMembers($pendingKey), 'a bucket with an upload in progress stays tracked'));
+
+        // A lost hint is caught by the full scan once its claim lapses.
+        $this->withRedis(fn (\Redis $redis) => $redis->del($pendingKey, $scannedKey));
+        $idle($activeId);
+        $maintain($activeId);
 
         // The aborted upload starts over from its first chunk under the same ID.
         $file = $upload($idleId);
         $this->assertEquals(201, $file['headers']['status-code']);
         $this->assertEquals(1, $file['body']['chunksUploaded']);
+    }
+
+    /**
+     * @param callable(\Redis): mixed $callback
+     */
+    private function withRedis(callable $callback): void
+    {
+        $run = function () use ($callback): void {
+            global $register;
+            $register->get('pools')->get('lock')->use($callback);
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $run();
+        } else {
+            run($run);
+        }
     }
 
     /**

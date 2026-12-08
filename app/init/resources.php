@@ -37,8 +37,10 @@ use Appwrite\Network\Validator\DeploymentHostname;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Storage\Config\StorageCacheControl;
+use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Screenshots\Client as ScreenshotsClient;
+use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Vcs\Factory as VcsFactory;
@@ -297,9 +299,10 @@ $container->set('usageConnection', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
 
     $connection = System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection);
     if ($connection === '') {
@@ -323,9 +326,10 @@ $container->set('executionStore', function (): ExecutionStore {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -350,9 +354,10 @@ $container->set('logs', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -441,7 +446,14 @@ $container->set('cache', function (Registry $register, Telemetry $telemetry) {
 
 $container->set('cacheControlForStorage', fn () => fn (StorageCacheControl $config): string => \sprintf('private, max-age=%d', $config->maxAge));
 
+// Cloud replaces this with a Fastly purge of the video Surrogate-Key.
+// Self-hosted has no CDN in front of playback, so the default does nothing.
+$container->set('purgeVideoSegmentCache', fn () => new SegmentCache());
+
+
 $container->set('locks', fn (Group $pools) => Locks::using($pools), ['pools']);
+
+$container->set('uploads', fn (Group $pools) => new Uploads(fn (callable $callback): mixed => $pools->get('lock')->use($callback)), ['pools']);
 
 // The lease spans the callback; throwing from it makes the pool reconnect the socket.
 $container->set('timelimit', fn (Group $pools) => fn (string $key, int $limit, int $seconds, callable $callback): mixed => $pools->get('abuse')->use(

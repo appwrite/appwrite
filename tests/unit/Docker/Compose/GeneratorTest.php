@@ -86,7 +86,7 @@ final class GeneratorTest extends TestCase
     {
         $compose = $this->render();
 
-        $this->assertArrayNotHasKey('appwrite-hansi', $compose['services']);
+        $this->assertArrayNotHasKey('appwrite-reviews', $compose['services']);
     }
 
     public function testAddsReviewsWhenEnabled(): void
@@ -95,8 +95,11 @@ final class GeneratorTest extends TestCase
             'reviews' => true,
         ]);
 
-        $this->assertArrayHasKey('appwrite-hansi', $compose['services']);
-        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-hansi']);
+        $this->assertArrayHasKey('appwrite-reviews', $compose['services']);
+        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-reviews']);
+        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('host.docker.internal:host-gateway', $compose['services']['appwrite-reviews']['extra_hosts']);
     }
 
     public function testKeepsMongoInitFiles(): void
@@ -182,6 +185,48 @@ final class GeneratorTest extends TestCase
             '--maxmemory-samples',
             '5',
         ], $postgresql['services']['redis']['command']);
+    }
+
+    public function testOrchestratorRequiresTheJobsSecret(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('API_KEY=${_APP_JOBS_SECRET}', $orchestrator['environment'], 'The orchestrator must authenticate callers with the jobs secret');
+
+        $image = \explode('@', $orchestrator['image'])[0];
+        $separator = \strrpos($image, ':');
+
+        $this->assertNotFalse($separator, 'The orchestrator image has no tag');
+
+        $tag = \substr($image, $separator + 1);
+
+        $this->assertSame(2, \substr_count($tag, '.'), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\ctype_digit(\str_replace('.', '', $tag)), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\version_compare($tag, '5.0.0', '>='), "Orchestrator {$tag} is older than 5.0.0");
+    }
+
+    public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
+    }
+
+    public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
+    {
+        $compose = $this->render();
+
+        $image = $compose['services']['openruntimes-executor']['image'];
+        $this->assertIsString($image);
+
+        $separator = \strrpos($image, ':');
+        $this->assertNotFalse($separator, "Executor image {$image} has no tag");
+
+        $tag = \substr($image, $separator + 1);
+        $this->assertTrue(
+            \version_compare($tag, '1.3.10', '>='),
+            "Executor {$tag} follows symlinks when it deletes runtime temp directories; 1.3.10 or later is required",
+        );
     }
 
     /**

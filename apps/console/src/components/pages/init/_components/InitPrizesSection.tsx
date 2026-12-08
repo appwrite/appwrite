@@ -123,7 +123,7 @@ function DailyPrizeCell({
   const meta = PLATFORM_META[giveaway.platform]
   const resolvedHref = useInitHref(giveaway.href)
   const presenceHandlers = usePrizePresenceHandlers(
-    buildInitViewingDailyPrizeActivity(giveaway.day, giveaway.prizeDescription),
+    buildInitViewingDailyPrizeActivity(giveaway),
   )
   const shellClass = cn(
     'group flex h-full min-h-0 min-w-0 flex-col transition-colors hover:bg-accent/15',
@@ -208,19 +208,18 @@ function GrandPrizeCell({
   className?: string
 }) {
   const platformMeta = grandPrize.platform ? PLATFORM_META[grandPrize.platform] : null
+  const resolvedHref = useInitHref(grandPrize.href)
   const presenceHandlers = usePrizePresenceHandlers(
-    buildInitViewingGrandPrizeActivity(grandPrize.title),
+    buildInitViewingGrandPrizeActivity(grandPrize),
+  )
+  const shellClass = cn(
+    'group flex h-full min-h-0 min-w-0 flex-col transition-colors hover:bg-accent/15',
+    PRIZE_CARD_BG,
+    className,
   )
 
-  return (
-    <article
-      className={cn(
-        'group flex h-full min-h-0 min-w-0 flex-col transition-colors hover:bg-accent/15',
-        PRIZE_CARD_BG,
-        className,
-      )}
-      {...presenceHandlers}
-    >
+  const content = (
+    <>
       <div
         className={cn(
           'w-full shrink-0 border-b border-border',
@@ -234,11 +233,19 @@ function GrandPrizeCell({
 
       <div className="flex min-h-0 flex-1 flex-col justify-center px-5 py-5 sm:px-6 sm:py-6">
         <div className="min-w-0 space-y-3">
-          <p className={cn(PRIZE_LINE, 'text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground')}>
-            Grand prize · Day {grandPrize.day}
-            <span className="mx-1.5 text-border">·</span>
-            {grandPrize.dateLabel}
-          </p>
+          <div className="flex min-w-0 items-start justify-between gap-3">
+            <p className={cn(PRIZE_LINE, 'text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground')}>
+              Grand prize · Day {grandPrize.day}
+              <span className="mx-1.5 text-border">·</span>
+              {grandPrize.dateLabel}
+            </p>
+            {resolvedHref ? (
+              <ArrowUpRight
+                className="size-3.5 shrink-0 text-muted-foreground/70 transition-colors group-hover:text-foreground"
+                aria-hidden
+              />
+            ) : null}
+          </div>
           <h4
             className={cn(
               PRIZE_LINE,
@@ -261,6 +268,27 @@ function GrandPrizeCell({
           </p>
         </div>
       </div>
+    </>
+  )
+
+  if (resolvedHref) {
+    return (
+      <a
+        href={resolvedHref.href}
+        {...(resolvedHref.external
+          ? { target: '_blank', rel: 'noopener noreferrer' }
+          : {})}
+        className={shellClass}
+        {...presenceHandlers}
+      >
+        {content}
+      </a>
+    )
+  }
+
+  return (
+    <article className={shellClass} {...presenceHandlers}>
+      {content}
     </article>
   )
 }
