@@ -92,6 +92,7 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-screenshots
           - worker-webhooks
     steps:
     - name: Checkout repository
