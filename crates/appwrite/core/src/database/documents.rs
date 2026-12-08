@@ -247,9 +247,10 @@ impl<T> Default for Nested<T> {
 }
 
 impl<T> Nested<T> {
-    /// How many there are, without typing them.
+    /// How many there are, without typing or walking them: a sub-query's
+    /// list holds only documents.
     pub fn count(&self) -> usize {
-        self.typed.get().map_or_else(|| self.documents().count(), Vec::len)
+        self.typed.get().map_or(self.stored.len(), Vec::len)
     }
 
     /// The stored documents, in order.
