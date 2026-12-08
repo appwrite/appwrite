@@ -28,6 +28,8 @@ pub(crate) const PROVIDER_PHONE: &str = "phone";
 pub(crate) const PROVIDER_TOKEN: &str = "token";
 /// `SESSION_PROVIDER_PASSKEY`.
 pub(crate) const PROVIDER_PASSKEY: &str = "passkey";
+/// `SESSION_PROVIDER_QR`.
+pub(crate) const PROVIDER_QR: &str = "qr";
 
 /// `$project->getAttribute('auths', [])['duration'] ?? TOKEN_EXPIRATION_LOGIN_LONG`.
 pub(crate) fn max_duration(context: &Context) -> i64 {
@@ -267,6 +269,7 @@ pub(crate) async fn create_session(
         Some(proofs::TOKEN_TYPE_PHONE) => "phone",
         Some(proofs::TOKEN_TYPE_GENERIC) => "token",
         Some(proofs::TOKEN_TYPE_PASSKEY) => "passkey",
+        Some(proofs::TOKEN_TYPE_QR) => "qr",
         _ => return Err(Error::new(ErrorType::UserInvalidToken)),
     };
     let provider = match (kind, &oauth) {
@@ -274,6 +277,7 @@ pub(crate) async fn create_session(
         (Some(proofs::TOKEN_TYPE_PHONE), _) => PROVIDER_PHONE,
         (Some(proofs::TOKEN_TYPE_OAUTH2), Some((provider, _))) => provider.as_str(),
         (Some(proofs::TOKEN_TYPE_PASSKEY), _) => PROVIDER_PASSKEY,
+        (Some(proofs::TOKEN_TYPE_QR), _) => PROVIDER_QR,
         _ => PROVIDER_TOKEN,
     };
     let expire = Timestamp::now().add_seconds(duration);

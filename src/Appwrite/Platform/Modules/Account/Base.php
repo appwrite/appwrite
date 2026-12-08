@@ -138,6 +138,20 @@ abstract class Base extends Action
         return [$account, false];
     }
 
+    /**
+     * The status a QR token reads as. Nothing stores `expired`: a token still pending past its expiry reads as expired,
+     * and a decision made in time stays the decision.
+     */
+    protected function getQRTokenStatus(Document $token): string
+    {
+        $status = $token->getAttribute('status', QR_TOKEN_STATUS_PENDING);
+        if ($status === QR_TOKEN_STATUS_PENDING && DateTime::formatTz($token->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
+            return QR_TOKEN_STATUS_EXPIRED;
+        }
+
+        return $status;
+    }
+
     protected function createSession(string $tokenId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
@@ -182,6 +196,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => Type::PHONE,
             TOKEN_TYPE_GENERIC => 'token',
             TOKEN_TYPE_PASSKEY => Type::PASSKEY,
+            TOKEN_TYPE_QR => 'qr',
             default => throw new Exception(Exception::USER_INVALID_TOKEN)
         });
 
@@ -190,6 +205,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => SESSION_PROVIDER_PHONE,
             TOKEN_TYPE_OAUTH2 => $oauthProvider,
             TOKEN_TYPE_PASSKEY => SESSION_PROVIDER_PASSKEY,
+            TOKEN_TYPE_QR => SESSION_PROVIDER_QR,
             default => SESSION_PROVIDER_TOKEN,
         };
 

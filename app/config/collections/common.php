@@ -117,6 +117,44 @@ return [
         ],
     ],
 
+    'qrTokens' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('qrTokens'),
+        'name' => 'QR Tokens',
+        'attributes' => [
+            // One way hash encryption to protect DB leak, mirroring tokens.secret
+            Attribute::string(key: 'secret', size: 512, filters: ['encrypt']),
+            Attribute::string(key: 'phrase', size: 256),
+            Attribute::string(key: 'status', size: 16),
+            // The link the QR code carries, as long as the QR code avatar accepts
+            Attribute::string(key: 'url', size: 512),
+            // The user who approved the sign-in, empty until then
+            Attribute::string(key: 'userInternalId'),
+            Attribute::string(key: 'userId'),
+            // The device asking to be signed in, shown to the user before they decide
+            Attribute::string(key: 'userAgent', size: 16384),
+            // https://stackoverflow.com/a/166157/2299554
+            Attribute::string(key: 'ip', size: 45),
+            Attribute::string(key: 'osCode', size: 256),
+            Attribute::string(key: 'osName', size: 256),
+            Attribute::string(key: 'osVersion', size: 256),
+            Attribute::string(key: 'clientType', size: 256),
+            Attribute::string(key: 'clientCode', size: 256),
+            Attribute::string(key: 'clientName', size: 256),
+            Attribute::string(key: 'clientVersion', size: 256),
+            Attribute::string(key: 'clientEngine', size: 256),
+            Attribute::string(key: 'clientEngineVersion', size: 256),
+            Attribute::string(key: 'deviceName', size: 256),
+            Attribute::string(key: 'deviceBrand', size: 256),
+            Attribute::string(key: 'deviceModel', size: 256),
+            Attribute::string(key: 'countryCode', size: 2),
+            Attribute::datetime(key: 'expire', required: true),
+        ],
+        'indexes' => [
+            Index::key(key: '_key_expire', attributes: ['expire'], orders: [OrderDirection::Asc]),
+        ],
+    ],
+
     'authenticators' => [
         '$collection' => Id::custom(Database::METADATA),
         '$id' => Id::custom('authenticators'),

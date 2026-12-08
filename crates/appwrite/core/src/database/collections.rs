@@ -367,6 +367,7 @@ pub const PROJECT_COLLECTIONS: &[&str] = &[
     "cache",
     "users",
     "tokens",
+    "qrTokens",
     "authenticators",
     "challenges",
     "sessions",
