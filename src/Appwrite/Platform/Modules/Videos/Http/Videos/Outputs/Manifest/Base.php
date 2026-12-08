@@ -8,11 +8,13 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Video\Dash;
+use Appwrite\Video\Provider;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Span\Span;
+use Utopia\Video\Protection;
 
 /**
  * Shared behaviour for the master-manifest and stream-playlist endpoints.
@@ -73,6 +75,15 @@ abstract class Base extends VideosAction
             \usort($renditions, self::compareRenditionSize(...));
         }
 
+        // A protected video lists only encrypted renditions, and a clear one only
+        // clear renditions: a manifest never mixes media a licence opens with
+        // media anyone can take.
+        $protected = $this->isProtected($video);
+        $renditions = \array_values(\array_filter(
+            $renditions,
+            fn (Document $rendition) => ((string) $rendition->getAttribute('encryption', '') !== '') === $protected
+        ));
+
         if (empty($renditions)) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
         }
@@ -89,6 +100,148 @@ abstract class Base extends VideosAction
 
         // $renditions was non-empty, so a codec bucket exists.
         return \reset($byCodec);
+    }
+
+    protected function isProtected(Document $video): bool
+    {
+        return $video->getAttribute('protection', self::PROTECTION_NONE) === self::PROTECTION_DRM;
+    }
+
+    /**
+     * The licence URL of every system the project can license a protected
+     * video's $output in, by system, for the systems the manifest can name.
+     *
+     * A protected manifest with no system to ask is refused rather than served:
+     * a player would download media it can never open.
+     *
+     * @param list<string> $named Systems the manifest format can signal.
+     * @return array<string, string>
+     */
+    protected function licenses(
+        Database $dbForProject,
+        Authorization $authorization,
+        Request $request,
+        Document $video,
+        string $output,
+        array $named
+    ): array {
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+            Query::equal('enabled', [true]),
+            Query::limit(APP_LIMIT_SUBQUERY),
+        ]));
+
+        $served = [];
+
+        foreach ($enabled as $document) {
+            $provider = new Provider($document);
+
+            if (Provider::allowed($provider->type())) {
+                foreach ($provider->systems() as $system) {
+                    $served[$system] = true;
+                }
+            }
+        }
+
+        $licenses = [];
+
+        foreach (Protection::PLAYS[self::encryption($output)] ?? [] as $system) {
+            if (isset($served[$system]) && \in_array($system, $named, true)) {
+                $licenses[$system] = $this->withProject(
+                    $this->origin($request) . $this->baseUri($video, $output) . '/licenses/' . $system,
+                    $request,
+                    $video
+                );
+            }
+        }
+
+        if ($licenses === []) {
+            throw new Exception(Exception::VIDEO_PROTECTION_UNAVAILABLE);
+        }
+
+        return $licenses;
+    }
+
+    /**
+     * The scheme, host and port the request reached the API on. A licence URL
+     * is used as written: a player posts to it from the page, not relative to
+     * the manifest, so it carries its own origin.
+     */
+    protected function origin(Request $request): string
+    {
+        $protocol = $request->getProtocol();
+        $port = $request->getPort();
+        $default = $protocol === 'https' ? '443' : '80';
+
+        return $protocol . '://' . $request->getHostname() . ($port !== '' && $port !== $default ? ':' . $port : '');
+    }
+
+    /**
+     * The signalling a protected rendition was packaged with, from the first
+     * rendition that carries it. Every rendition of one output shares the key.
+     *
+     * @param array<Document> $renditions
+     * @return array<string, mixed>
+     */
+    protected function signalling(array $renditions): array
+    {
+        foreach ($renditions as $rendition) {
+            $protection = $rendition->getAttribute('metadata', [])['protection'] ?? null;
+
+            if (\is_array($protection)) {
+                return $protection;
+            }
+        }
+
+        throw new Exception(Exception::VIDEO_PROTECTION_UNAVAILABLE, 'The protected video has no signalling to name.');
+    }
+
+    /**
+     * EXT-X-KEY attributes of a protected CMAF stream, one per system the
+     * project can license that HLS players read. FairPlay names its key by an
+     * `skd://` URI the app hands to its licence request; Widevine and PlayReady
+     * carry their signalling inline.
+     *
+     * @param array<string, mixed> $signalling
+     * @param array<string, string> $licenses
+     * @return list<string>
+     */
+    protected function keys(array $signalling, array $licenses): array
+    {
+        $kid = \strtolower((string) ($signalling['kid'] ?? ''));
+        $systems = \is_array($signalling['systems'] ?? null) ? $signalling['systems'] : [];
+        $keys = [];
+
+        if (\strlen($kid) !== 32 || !\ctype_xdigit($kid)) {
+            return [];
+        }
+
+        foreach (\array_keys($licenses) as $system) {
+            $written = \is_array($systems[$system] ?? null) ? $systems[$system] : [];
+            $pssh = \is_string($written['pssh'] ?? null) && self::isBase64($written['pssh']) ? $written['pssh'] : null;
+            $pro = \is_string($written['pro'] ?? null) && self::isBase64($written['pro']) ? $written['pro'] : null;
+
+            $key = match ($system) {
+                Protection::FAIRPLAY => 'METHOD=SAMPLE-AES,URI="skd://' . $kid . '",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"',
+                Protection::WIDEVINE => $pssh === null ? null : 'METHOD=SAMPLE-AES,URI="data:text/plain;base64,' . $pssh . '",KEYID=0x' . \strtoupper($kid) . ',KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1"',
+                Protection::PLAYREADY => $pro === null ? null : 'METHOD=SAMPLE-AES,URI="data:text/plain;charset=UTF-16;base64,' . $pro . '",KEYFORMAT="com.microsoft.playready",KEYFORMATVERSIONS="1"',
+                default => null,
+            };
+
+            if ($key !== null) {
+                $keys[] = $key;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Whether a value is plain base64, so it can sit inside a quoted playlist
+     * attribute as it is.
+     */
+    private static function isBase64(string $value): bool
+    {
+        return $value !== '' && \base64_decode($value, true) !== false && \str_replace(['+', '/', '='], '', $value) !== '' && \ctype_alnum(\str_replace(['+', '/', '='], '', $value));
     }
 
     /**
@@ -264,6 +417,16 @@ abstract class Base extends VideosAction
         $renditions = $this->getReadyRenditions($dbForProject, $authorization, $video, $output);
         $captions = $this->getReadyCaptions($dbForProject, $authorization, $video);
 
+        // A protected video names its key in the master too, so an Apple device
+        // can ask for its licence before the first segment.
+        $keys = [];
+        if ($this->isProtected($video)) {
+            $keys = $this->keys(
+                $this->signalling($renditions),
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+            );
+        }
+
         $baseUri = $this->baseUri($video, $output);
 
         $audios = [];
@@ -384,6 +547,7 @@ abstract class Base extends VideosAction
         }
 
         $manifest = $this->renderView('hls-master', [
+            'keys' => $keys,
             'audios' => $audios,
             'captions' => $captionEntries,
             'renditions' => $streams,
@@ -411,6 +575,16 @@ abstract class Base extends VideosAction
 
         $renditions = $this->getReadyRenditions($dbForProject, $authorization, $video, $output);
         $captions = $this->getReadyCaptions($dbForProject, $authorization, $video);
+
+        // One key serves every rendition of the output, so one set of elements
+        // describes every adaptation set.
+        $protection = [];
+        if ($this->isProtected($video)) {
+            $protection = Dash::protection(
+                $this->signalling($renditions),
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::WIDEVINE, Protection::PLAYREADY, Protection::CLEARKEY])
+            );
+        }
 
         $baseUri = $this->baseUri($video, $output);
 
@@ -570,6 +744,7 @@ abstract class Base extends VideosAction
 
         $manifest = $this->renderView('dash', [
             'mpd' => $mpd,
+            'protection' => $protection,
             'renditions' => $adaptations,
             'captions' => $captionEntries,
         ]);
@@ -606,13 +781,25 @@ abstract class Base extends VideosAction
 
         // Unpublished until ready, and only on the output this rendition was
         // packaged for. A mismatch would advertise the other container's segments.
+        // Nor, like the masters, a clear rendition of a protected video or the reverse.
+        $encrypted = (string) $rendition->getAttribute('encryption', '') !== '';
+
         if (
             $rendition->isEmpty()
             || $rendition->getAttribute('videoInternalId') !== $video->getSequence()
             || $rendition->getAttribute('status') !== self::STATUS_READY
             || $rendition->getAttribute('output') !== $output
+            || $encrypted !== $this->isProtected($video)
         ) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
+        }
+
+        $keys = [];
+        if ($encrypted) {
+            $keys = $this->keys(
+                $this->signalling([$rendition]),
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+            );
         }
 
         $segments = $this->getStreamSegments($dbForProject, $authorization, $rendition, $streamId);
@@ -641,6 +828,7 @@ abstract class Base extends VideosAction
 
         $manifest = $this->renderView('hls', [
             'targetDuration' => $rendition->getAttribute('targetDuration', 0),
+            'keys' => $keys,
             'map' => $map,
             'segments' => $entries,
         ]);

@@ -9,6 +9,81 @@ use PHPUnit\Framework\TestCase;
 
 final class DashTest extends TestCase
 {
+    /**
+     * @return array<string, mixed>
+     */
+    private function signalling(): array
+    {
+        return [
+            'scheme' => 'cbcs',
+            'kid' => '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e',
+            'issuer' => '',
+            'systems' => [
+                'widevine' => ['pssh' => 'V0lERVZJTkU='],
+                'playready' => ['pssh' => 'UFJCT1g=', 'pro' => 'UFJP'],
+                'clearkey' => ['pssh' => 'Q09NTU9O'],
+            ],
+        ];
+    }
+
+    public function testProtectionNamesTheSchemeAndKeyFirst(): void
+    {
+        $elements = Dash::protection($this->signalling(), ['widevine' => 'https://example.test/licenses/widevine']);
+
+        $this->assertSame([
+            'schemeIdUri' => 'urn:mpeg:dash:mp4protection:2011',
+            'value' => 'cbcs',
+            'defaultKid' => '9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e',
+        ], $elements[0]);
+    }
+
+    public function testProtectionSignalsEachLicensableSystemWithItsLicenceUrl(): void
+    {
+        $elements = Dash::protection($this->signalling(), [
+            'playready' => 'https://example.test/licenses/playready?project=p',
+            'clearkey' => 'https://example.test/licenses/clearkey',
+        ]);
+
+        $this->assertCount(3, $elements);
+        $this->assertSame([
+            'schemeIdUri' => 'urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95',
+            'value' => 'MSPR 2.0',
+            'pssh' => 'UFJCT1g=',
+            'pro' => 'UFJP',
+            'laurl' => 'https://example.test/licenses/playready?project=p',
+        ], $elements[1]);
+        $this->assertSame('urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e', $elements[2]['schemeIdUri']);
+        $this->assertSame('Q09NTU9O', $elements[2]['pssh']);
+    }
+
+    public function testProtectionLeavesOutSystemsNobodyLicenses(): void
+    {
+        $elements = Dash::protection($this->signalling(), []);
+
+        $this->assertCount(1, $elements);
+    }
+
+    /**
+     * FairPlay has no DASH signalling; it is named in the HLS playlists only.
+     */
+    public function testProtectionNeverNamesFairPlay(): void
+    {
+        $elements = Dash::protection($this->signalling(), ['fairplay' => 'https://example.test/licenses/fairplay']);
+
+        $this->assertCount(1, $elements);
+    }
+
+    public function testProtectionSignalsASystemThePackagerWroteNothingFor(): void
+    {
+        $signalling = $this->signalling();
+        unset($signalling['systems']['widevine']);
+
+        $elements = Dash::protection($signalling, ['widevine' => 'https://example.test/licenses/widevine']);
+
+        $this->assertSame('https://example.test/licenses/widevine', $elements[1]['laurl']);
+        $this->assertArrayNotHasKey('pssh', $elements[1]);
+    }
+
     public function testGroupsVideoRungsIntoOneSet(): void
     {
         $sets = Dash::group([
