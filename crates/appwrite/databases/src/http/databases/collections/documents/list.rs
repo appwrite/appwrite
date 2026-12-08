@@ -210,7 +210,8 @@ fn room(spare: Spare) -> bool {
 }
 
 /// The page and its total (`0` without `total`): read at once, on two connections, when
-/// `together`, else the page first. The page's error comes first either way, as PHP reads them.
+/// `together`, else the page first. The page's error comes first either way, as PHP reads them,
+/// and answers as soon as the page fails: the count still running is dropped with its statement.
 async fn page_and_total<T, E>(
     page: impl Future<Output = Result<T, E>>,
     total: Option<impl Future<Output = Result<i64, E>>>,
@@ -219,8 +220,15 @@ async fn page_and_total<T, E>(
     match total {
         None => Ok((page.await?, 0)),
         Some(total) if together => {
-            let (page, total) = utopia_async::join!(page, total);
-            Ok((page?, total?))
+            let mut page = std::pin::pin!(page);
+            let mut total = std::pin::pin!(total);
+            utopia_async::select! {
+                read = &mut page => Ok((read?, total.await?)),
+                counted = &mut total => {
+                    let read = page.await?;
+                    Ok((read, counted?))
+                }
+            }
         }
         Some(total) => {
             let page = page.await?;
@@ -326,6 +334,15 @@ mod tests {
         };
         assert_eq!(page_and_total(err::<()>("page"), Some(total), false).await, Err("page"));
         assert!(!counted.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Together, a failed page answers at once, without waiting for a count still running.
+    #[utopia_async::test]
+    async fn together_a_failed_page_does_not_wait_for_the_count() {
+        let total = std::future::pending::<std::result::Result<i64, &str>>();
+        let answered = page_and_total(err::<()>("page"), Some(total), true);
+        let answered = utopia_async::timeout(std::time::Duration::from_secs(5), answered).await;
+        assert_eq!(answered.ok(), Some(Err("page")));
     }
 
     /// Together, the page sees the total counted before it ends: the two overlap.
