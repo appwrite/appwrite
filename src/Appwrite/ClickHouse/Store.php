@@ -703,12 +703,7 @@ abstract class Store
             $parts = [];
             foreach ($query->getValues() as $attribute) {
                 [$column, $type] = $this->column((string) $attribute);
-                $exists = $method === QueryMethod::Exists;
-                $parts[] = match (true) {
-                    \str_starts_with($type, 'Array(') => $exists ? "notEmpty({$column})" : "empty({$column})",
-                    $this->nullable($column) => $column . ($exists ? ' IS NOT NULL' : ' IS NULL'),
-                    default => $column . ($exists ? " != ''" : " = ''"),
-                };
+                $parts[] = $this->emptySql($column, $type, $method === QueryMethod::NotExists);
             }
             if ($parts === []) {
                 throw new \InvalidArgumentException("Empty {$this->noun()} exists query");
@@ -718,6 +713,9 @@ abstract class Store
         }
 
         [$column, $type] = $this->column($query->getAttribute());
+        if ($method === QueryMethod::IsNull || $method === QueryMethod::IsNotNull) {
+            return $this->emptySql($column, $type, $method === QueryMethod::IsNull);
+        }
         if (\str_starts_with($type, 'Array(')) {
             return $this->arraySql($query, $column, \substr($type, 6, -1), $params);
         }
@@ -748,9 +746,22 @@ abstract class Store
             QueryMethod::EndsWith => "endsWith({$column}, {$parameters[0]})",
             QueryMethod::NotEndsWith => "NOT endsWith({$column}, {$parameters[0]})",
             QueryMethod::Regex => "match({$column}, {$parameters[0]})",
-            QueryMethod::IsNull => $this->nullable($column) ? "{$column} IS NULL" : "{$column} = ''",
-            QueryMethod::IsNotNull => $this->nullable($column) ? "{$column} IS NOT NULL" : "{$column} != ''",
             default => throw new \InvalidArgumentException("Unsupported {$this->noun()} query method: {$method->value}"),
+        };
+    }
+
+    /**
+     * A filter on a column holding no value, or with $empty false one holding a value: NULL in a
+     * Nullable column, '' in a string or date one, no element in an array. Any other column
+     * always holds a value.
+     */
+    private function emptySql(string $column, string $type, bool $empty): string
+    {
+        return match (true) {
+            \str_starts_with($type, 'Array(') => $empty ? "empty({$column})" : "notEmpty({$column})",
+            $this->nullable($column) => $column . ($empty ? ' IS NULL' : ' IS NOT NULL'),
+            \in_array($type, ['String', 'DateTime'], true) => $column . ($empty ? " = ''" : " != ''"),
+            default => $empty ? '0' : '1',
         };
     }
 
@@ -885,8 +896,7 @@ abstract class Store
 
     /**
      * Whether a store column holds NULL, `Nullable(…)` or `LowCardinality(Nullable(…))`: its
-     * filters on NULL compile to `IS NULL`, and it sorts NULL last. The other columns keep their
-     * empty value for none, and `isNull` matches that.
+     * filters on NULL compile to `IS NULL`, and it sorts NULL last.
      */
     private function nullable(string $column): bool
     {

@@ -181,12 +181,15 @@ final class StoreTest extends TestCase
             Query::notExists(['size']),
             Query::isNull('method'),
             Query::notExists(['method']),
+            Query::isNull('tags'),
+            Query::isNull('cached'),
+            Query::isNotNull('cached'),
         ]);
 
         $body = (string) $client->requests[0]->getBody();
         $this->assertStringContainsString('size IS NULL AND size IS NOT NULL AND (size IS NOT NULL) AND (size IS NULL)', $body);
-        // A column that isn't Nullable keeps its empty value for none.
-        $this->assertStringContainsString("method = '' AND (method = '')", $body);
+        // A string column keeps '' for none, an array no element, and any other column always has a value.
+        $this->assertStringContainsString("method = '' AND (method = '') AND empty(tags) AND 0 AND 1", $body);
     }
 
     public function testNullableColumnsStoreNull(): void
