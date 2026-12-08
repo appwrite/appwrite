@@ -392,26 +392,27 @@ fn a_cached_document_past_its_time_to_live_reads_as_empty() {
     block_on(async {
         let spy = Spy::memory();
         spy.support(Capability::IndexTtl);
-        let db = sessions(spy, super::super::fixtures::memory_cache()).await;
-        db.create_index("sessions", crate::index::Index::ttl("expiry", "startedAt", 1).unwrap()).await.unwrap();
+        let db = sessions(spy.clone(), super::super::fixtures::memory_cache()).await;
+        db.create_index("sessions", crate::index::Index::ttl("expiry", "startedAt", 60).unwrap()).await.unwrap();
+        // Started an hour ago, so past the minute's TTL whatever the load; withholding TTL support caches it unexpired.
+        let started = crate::datetime::Timestamp::now().add_seconds(-3600).format();
         db.create_document(
             "sessions",
-            doc(vec![
-                ("$id", string("session")),
-                ("owner", string("ada")),
-                ("startedAt", string(crate::datetime::now())),
-            ]),
+            doc(vec![("$id", string("session")), ("owner", string("ada")), ("startedAt", string(started))]),
         )
         .await
         .unwrap();
+        spy.withhold(Capability::IndexTtl);
         assert_eq!(
             db.get_document("sessions", "session", Vec::new(), false).await.unwrap().get("owner"),
             Some(&string("ada"))
         );
-        utopia_async::sleep(std::time::Duration::from_secs(2)).await;
+        spy.support(Capability::IndexTtl);
+        let reads = spy.count("getDocument");
         assert!(
             db.get_document("sessions", "session", Vec::new(), false).await.unwrap().is_empty(),
             "the cached copy is past its time to live"
         );
+        assert_eq!(spy.count("getDocument"), reads, "the copy is read from the cache");
     });
 }

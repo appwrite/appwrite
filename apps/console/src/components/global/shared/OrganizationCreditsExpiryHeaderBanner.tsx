@@ -27,6 +27,7 @@ import {
 import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
 import { cn } from '@/lib/utils'
 import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type OrganizationCreditsExpiryHeaderBannerProps = {
   organizationId: string | null | undefined
@@ -134,6 +135,7 @@ export function OrganizationCreditsExpiryHeaderBanner({
             to="/upgrade"
             search={{ orgId: organizationId }}
             className={headerAlertOutlineButtonClass('warning')}
+            {...analyticsAttrs('credits-expiry-banner-upgrade')}
           >
             {t('Upgrade plan')}
           </Link>

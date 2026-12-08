@@ -233,7 +233,7 @@ export function ComparisonHeading({
   )
 }
 
-/** Hero title with the brand underscore. Pass `accent` to tint the trailing words. */
+/** Hero title with the brand underscore. `accent` is the trailing phrase, set in the same ink. */
 export function ComparisonHeroTitle({
   title,
   accent,
@@ -255,17 +255,12 @@ export function ComparisonHeroTitle({
       {accent ? (
         <>
           {' '}
-          <span className="text-gradient-brand">
-            {t(accent)}
-            <span aria-hidden="true" className="heading-cursor" />
-          </span>
+          {t(accent)}
         </>
       ) : (
-        <>
-          {'\u00A0'}
-          <span aria-hidden="true" className="heading-cursor" />
-        </>
+        '\u00A0'
       )}
+      <span aria-hidden="true" className="heading-cursor" />
     </h1>
   )
 }

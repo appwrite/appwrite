@@ -156,7 +156,7 @@ export function clampUsageChartFetchBounds(
     (options?.applyApiBuffer ? USAGE_LOG_RETENTION_API_BUFFER_MS : 0)
   const maxSpanMs = retentionHours * 60 * 60 * 1000
   let fromMs = Math.max(bounds.from.getTime(), floorMs)
-  let toMs = Math.min(bounds.to.getTime(), nowMs)
+  const toMs = Math.min(bounds.to.getTime(), nowMs)
 
   if (toMs - fromMs > maxSpanMs) {
     fromMs = toMs - maxSpanMs

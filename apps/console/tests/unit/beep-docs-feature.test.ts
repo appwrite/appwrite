@@ -48,37 +48,34 @@ describe('beep docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('stay hidden while the alerts flag is off', () => {
+  test('are open on Cloud, where Beep is available', () => {
+    expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(false)
+    expect(
+      isFeatureGatedDocsSlugHidden('tooling/beep', { deferBeepOnServer: true }),
+    ).toBe(false)
+    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/tooling/beep')
+    expect(toolingHrefs()).toContain('/docs/tooling/beep')
+    expect(
+      getDocsSitemapEntries().some((entry) => isBeepPath(entry.path)),
+    ).toBe(true)
+  })
+
+  test('hide once the beep flag is turned off', () => {
+    setExperimentEnabled('beep', false)
+
     expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(true)
     expect(
       isFeatureGatedDocsSlugHidden('tooling/beep', { deferBeepOnServer: true }),
     ).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('tooling/appwriter')).toBe(false)
     expect(isFeatureGatedDocsSlugHidden('tooling/beeper')).toBe(false)
-
     expect(hrefs(getDocsGlobalNav('developers')).some(isBeepPath)).toBe(false)
     expect(toolingHrefs().some(isBeepPath)).toBe(false)
     expect(
       getDocsSitemapEntries().some((entry) => isBeepPath(entry.path)),
     ).toBe(false)
-  })
 
-  test('open once the Monitors and alerts experiment turns the flag on', () => {
-    setExperimentEnabled('alerts', true)
-
+    setExperimentEnabled('beep', true)
     expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(false)
-    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/tooling/beep')
-    expect(toolingHrefs()).toContain('/docs/tooling/beep')
-
-    setExperimentEnabled('alerts', false)
-    expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(true)
-  })
-
-  test('the server does not block a reload before the browser applies the flag', () => {
-    globals.window = undefined
-    expect(
-      isFeatureGatedDocsSlugHidden('tooling/beep', { deferBeepOnServer: true }),
-    ).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(true)
   })
 })

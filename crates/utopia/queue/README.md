@@ -26,23 +26,25 @@ let worker = Worker::connect("nats://user:password@nats:4222", "v1-mails").await
 let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
 worker
-    .consume(Consume { concurrency: 6, prefetch: 0 }, stop, async |delivery: &Delivery| {
+    .consume(Consume::adaptive(1, 64), stop, async |delivery: &Delivery| {
         // Process delivery.envelope.payload.
         Ok(())
     })
     .await?;
 ```
 
-## Prefetch
+## Concurrency and prefetch
 
-`prefetch` messages wait ahead of the running calls, so a call that ends finds the next one waiting instead of asking the server for it. That saves one round trip per call, and it is held against the queue's maxAckPending, which every worker on the queue shares, and run before a stop returns. Choose it by how long a call takes:
+`Consume::adaptive(min, max)` adjusts concurrency between `min` and `max` from handler latency, `Failure::Retry` outcomes, local Tokio scheduling lag, and Linux cgroup working-set memory pressure (`>50%` exits slow start, `>75%` freezes growth, `>85%` backs off), sizes prefetch automatically from handler duration and broker RTT (dropping to `0` on slow handlers or quiet queues), and shares ephemeral warm-start hints via the broker (JetStream KV bucket `utopia_queue_adaptive_r{replicas}` on NATS, or `utopia-queue.adaptive.<queue>` with a 5-minute TTL on Redis). Use `.with_broker_hints(false)` on least-privilege NATS accounts scoped strictly to `Q_<NAME>*`.
 
-| Handler | Prefetch |
+For fan-out or heterogeneous queues (multi-tenant webhooks, bimodal cache-hit/miss jobs, variable-size deletes), use `Consume::resource_bounded(min, max)` to adapt on Tokio CPU lag, cgroup memory, and `Failure::Retry` without latency-gradient backoff. For queues that need a strict ceiling (ordered work, external rate limits), use `Consume::fixed(concurrency, prefetch)`:
+
+| Handler | Fixed prefetch |
 | --- | --- |
 | Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
 | Quick, about a round trip | About `concurrency` |
 
-Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
+Prefetch or not, held messages count against the consumer's `maxAckPending`, which every worker on the queue shares, and a stop runs them before it returns. Messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message.
 
 ## Consume in batches
 
@@ -86,7 +88,7 @@ Err(Failure::Permanent)
 
 ## Metrics
 
-A worker records the histograms `Utopia\Queue\Server` records, under the same names, buckets and attributes, so Rust and PHP workers on one queue share their series: `messaging.process.wait.duration` and `messaging.process.message.size` when a message is received, and `messaging.process.duration` when it is committed or rejected.
+A worker records the histograms `Utopia\Queue\Server` records, under the same names, buckets and attributes, so Rust and PHP workers on one queue share their series: `messaging.process.wait.duration` and `messaging.process.message.size` when a message is received, and `messaging.process.duration` when it is committed or rejected. `consume` also exports `messaging.process.concurrency.limit` and `messaging.process.prefetch.limit` gauges under the same `messaging.destination.*` attributes.
 
 They go to the OpenTelemetry global meter provider as it is when the worker joins. Install an SDK with an exporter before that, or they are not recorded.
 

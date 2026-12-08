@@ -116,6 +116,9 @@ abstract class Migration
         '2.7.0' => 'V25',
         '2.7.1' => 'V25',
         '2.7.2' => 'V25',
+        '2.7.3' => 'V25',
+        '2.7.4' => 'V25',
+        '2.7.5' => 'V25',
     ];
 
     /**
@@ -181,9 +184,10 @@ abstract class Migration
      * Iterates through every document.
      *
      * @param callable $callback
+     * @param array<string> $only Only these collections; empty for every collection.
      * @throws Exception
      */
-    public function forEachDocument(callable $callback): void
+    public function forEachDocument(callable $callback, array $only = []): void
     {
         $projectInternalId = $this->project->getSequence();
 
@@ -195,6 +199,10 @@ abstract class Migration
         foreach ($collections as $collection) {
             // Only migrate top-level collections
             if ($collection['$collection'] !== Database::METADATA) {
+                continue;
+            }
+
+            if ($only !== [] && !\in_array($collection['$id'], $only, true)) {
                 continue;
             }
 

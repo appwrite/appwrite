@@ -2,13 +2,14 @@
 //! group's shutdown hook that completes the project's onboarding stages;
 //! hooks.json `onboarding`).
 
+use php_std::json::Flags;
 use serde_json::{Map, Value};
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 
 use super::Job;
 use crate::auth::KeyType;
 use crate::database::{Databases, filters};
-use crate::datetime;
 use crate::platform::context::Mode;
 
 /// The onboarding stages (`app/config/onboarding.php`).
@@ -140,7 +141,7 @@ impl Job {
             }
             None => "guest",
         };
-        let at = datetime::format_db(&datetime::now());
+        let at = Timestamp::now().format();
         for method in methods {
             let mut row = Map::new();
             row.insert("status".into(), Value::String("completed".into()));
@@ -149,7 +150,8 @@ impl Job {
             stages.insert(method, Value::Object(row));
         }
         // The `json` filter passes text through: stored as PHP encodes it.
-        let encoded = crate::json::to_string(&Value::Object(stages));
+        let encoded = php_std::json::to_string(&Value::Object(stages), Flags::UNESCAPED_UNICODE)
+            .unwrap_or_else(|_| "{}".to_owned());
         let Ok(db) = self.state.databases.platform(Databases::unchecked()) else { return };
         let project = self.project.clone();
         let state = self.state.clone();
