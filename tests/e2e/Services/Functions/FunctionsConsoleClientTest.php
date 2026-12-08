@@ -969,6 +969,7 @@ final class FunctionsConsoleClientTest extends Scope
 
         $deploymentId = $this->setupDeployment($functionId, [
             'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
+            'activate' => true,
         ]);
         \unlink($tarPath);
 
