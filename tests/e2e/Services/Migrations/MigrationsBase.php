@@ -6540,10 +6540,11 @@ trait MigrationsBase
             'title' => 'Migration push title',
             'body' => 'Migration push body',
             'mutableContent' => true,
-            'draft' => true,
+            'scheduledAt' => (new \DateTime('+1 year'))->format(\DateTime::ATOM),
         ]);
 
         $this->assertEquals(201, $message['headers']['status-code']);
+        $this->assertEquals('scheduled', $message['body']['status']);
         $messageId = $message['body']['$id'];
 
         $result = $this->performMigrationSync([
@@ -6566,7 +6567,7 @@ trait MigrationsBase
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals('draft', $response['body']['status']);
+        $this->assertEquals('scheduled', $response['body']['status']);
         $this->assertEquals('Migration push title', $response['body']['data']['title']);
         $this->assertTrue($response['body']['data']['mutableContent']);
 
