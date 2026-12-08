@@ -182,6 +182,98 @@ export const FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT: FirewallRateLimitStrategy =
 export const MAX_BUCKET_SIZE_MIN = 1
 export const MAX_BUCKET_SIZE_MAX = 1000000
 
+/**
+ * The settings a rule's action takes beyond deny and bypass: rate limit,
+ * challenge and redirect. Named as the create and update params are.
+ */
+export type FirewallActionFields = {
+  limit: number
+  interval: number
+  key: FirewallRateLimitKey
+  strategy: FirewallRateLimitStrategy
+  maxBucketSize: number
+  challengeType: FirewallChallengeType
+  difficulty: number
+  ttl: number
+  /** Empty keeps a stored password on update. */
+  password: string
+  attempts: number
+  attemptsInterval: number
+  location: string
+  statusCode: number
+}
+
+export const FIREWALL_ACTION_FIELDS_DEFAULT: FirewallActionFields = {
+  limit: 100,
+  interval: 60,
+  key: FIREWALL_RATE_LIMIT_KEY_DEFAULT,
+  strategy: FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT,
+  maxBucketSize: 50,
+  challengeType: 'compute',
+  difficulty: CHALLENGE_DIFFICULTY_DEFAULT,
+  ttl: CHALLENGE_TTL_DEFAULT,
+  password: '',
+  attempts: CHALLENGE_ATTEMPTS_DEFAULT,
+  attemptsInterval: CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
+  location: '/',
+  statusCode: 302,
+}
+
+/** The action fields a stored rule holds, with defaults for the rest. */
+export function firewallActionFieldsFromRule(
+  rule: FirewallRule,
+): FirewallActionFields {
+  const rateLimit = getRuleRateLimit(rule)
+  const challenge = getRuleChallenge(rule)
+  const redirect = getRuleRedirect(rule)
+  const defaults = FIREWALL_ACTION_FIELDS_DEFAULT
+  return {
+    limit: rateLimit?.limit ?? defaults.limit,
+    interval: rateLimit?.interval ?? defaults.interval,
+    key: rateLimit?.key ?? defaults.key,
+    strategy: rateLimit?.strategy ?? defaults.strategy,
+    // maxBucketSize comes back as 0 for non-token-bucket rules; seed it to the
+    // limit so switching to token bucket starts from a sensible value.
+    maxBucketSize:
+      rateLimit?.maxBucketSize && rateLimit.maxBucketSize > 0
+        ? rateLimit.maxBucketSize
+        : (rateLimit?.limit ?? defaults.limit),
+    challengeType:
+      challenge?.challengeType === 'password' ? 'password' : 'compute',
+    difficulty: challenge?.difficulty ?? defaults.difficulty,
+    ttl: challenge?.ttl ?? defaults.ttl,
+    password: '',
+    attempts: challenge?.attempts ?? defaults.attempts,
+    attemptsInterval: challenge?.attemptsInterval ?? defaults.attemptsInterval,
+    location: redirect?.location ?? defaults.location,
+    statusCode: redirect?.statusCode ?? defaults.statusCode,
+  }
+}
+
+/** Whether the fields for `action` are in the ranges the API accepts. */
+export function areFirewallActionFieldsValid(
+  action: string,
+  fields: FirewallActionFields,
+  scope: { resourceType: string; passwordRequired: boolean },
+): boolean {
+  switch (action) {
+    case WafRuleAction.RateLimit:
+      return (
+        fields.limit > 0 &&
+        fields.interval > 0 &&
+        (fields.strategy !== 'tokenBucket' ||
+          (fields.maxBucketSize >= MAX_BUCKET_SIZE_MIN &&
+            fields.maxBucketSize <= MAX_BUCKET_SIZE_MAX))
+      )
+    case WafRuleAction.Challenge:
+      return isChallengeRuleInputValid({ ...fields, ...scope })
+    case WafRuleAction.Redirect:
+      return fields.location.trim().length > 0 && fields.statusCode > 0
+    default:
+      return true
+  }
+}
+
 export function getFirewallActionLabel(action: string): string {
   switch (action) {
     case WafRuleAction.Deny:
