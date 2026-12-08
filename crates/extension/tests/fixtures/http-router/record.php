@@ -3,9 +3,11 @@
 // Records the route table an Appwrite (or Cloud) checkout registers for its HTTP server: every
 // Router::addRoute(), addRouteAlias(), setWildcard() and setAllowOverride() call, in order, as
 // tests/http-router.php replays them. Run from the checkout's root, with the utopia extension
-// loaded and `http-router` off (the calls are logged from a copy of Router.php):
+// loaded and `utopia.libraries` naming every library but `http-router` (tests/run.sh's `$every`
+// without it), so the calls are logged from a copy of Router.php:
 //
-//     php crates/extension/tests/fixtures/http-router/record.php > crates/extension/tests/fixtures/http-router/appwrite.json
+//     php -d utopia.libraries=<every library but http-router> \
+//         crates/extension/tests/fixtures/http-router/record.php > crates/extension/tests/fixtures/http-router/appwrite.json
 //
 // Cloud's table (not kept here) is recorded the same way from its image's /usr/src/code, and
 // passed to the corpus with HTTP_ROUTER_TABLES.
@@ -15,7 +17,7 @@ error_reporting(E_ALL & ~E_DEPRECATED);
 $root = getcwd();
 $loader = require $root . '/vendor/autoload.php';
 if (class_exists('Utopia\\Http\\Router', false)) {
-    fwrite(STDERR, 'Utopia\\Http\\Router is the extension\'s: switch http-router off' . PHP_EOL);
+    fwrite(STDERR, 'Utopia\\Http\\Router is the extension\'s: leave http-router out of utopia.libraries' . PHP_EOL);
     exit(1);
 }
 $source = $loader->findFile('Utopia\\Http\\Router');

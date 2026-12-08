@@ -62,7 +62,7 @@ export const Route = createFileRoute('/_marketing/blog/post/$slug')({
       },
     },
   },
-  loader: async ({ context, params }) => {
+  loader: async ({ params }) => {
 
     if (params.slug.endsWith('.md')) {
       throw notFound()

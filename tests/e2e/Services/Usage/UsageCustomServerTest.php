@@ -761,6 +761,50 @@ final class UsageCustomServerTest extends Scope
         }, 60_000, 500);
     }
 
+    public function testDeletedResourceStorageGaugeIsZeroed(): void
+    {
+        self::$project = $this->getProject(true);
+        $this->waitForUsageStats();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $resources = [
+            'function' => ['/functions', ['functionId' => Id::unique(), 'name' => 'Deleted', 'runtime' => 'node-22', 'entrypoint' => 'index.js']],
+            'site' => ['/sites', ['siteId' => Id::unique(), 'name' => 'Deleted', 'framework' => 'other', 'buildRuntime' => 'node-22']],
+            'bucket' => ['/storage/buckets', ['bucketId' => Id::unique(), 'name' => 'Deleted']],
+            'database' => ['/tablesdb', ['databaseId' => Id::unique(), 'name' => 'Deleted']],
+        ];
+        $deleted = [];
+        foreach ($resources as $resourceType => [$path, $params]) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers, $params);
+            $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+            $resourceId = $response['body']['$id'];
+
+            $response = $this->client->call(Client::METHOD_DELETE, $path . '/' . $resourceId, $headers);
+            $this->assertSame(204, $response['headers']['status-code']);
+            $deleted[$resourceType] = $resourceId;
+        }
+
+        $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
+        foreach ($deleted as $resourceType => $resourceId) {
+            $this->assertEventually(function () use ($usageHeaders, $resourceType, $resourceId) {
+                $response = $this->client->call(Client::METHOD_GET, '/usage/gauges', $usageHeaders, [
+                    'metrics' => ['storage'],
+                    'queries' => [
+                        Query::equal('resourceType', [$resourceType])->toString(),
+                        Query::equal('resourceId', [$resourceId])->toString(),
+                    ],
+                ]);
+                $this->assertSame(200, $response['headers']['status-code']);
+                $this->assertCount(1, $response['body']['metrics'][0]['points'], "a deleted $resourceType must leave a zero storage row");
+                $this->assertEquals(0, $response['body']['metrics'][0]['points'][0]['value']);
+            }, 60_000, 500);
+        }
+    }
+
     /**
      * Breaks every usage insert for the whole stack, so it runs in a lane of its own.
      */

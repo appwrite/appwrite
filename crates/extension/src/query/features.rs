@@ -26,6 +26,7 @@ use super::builder::{
     ClickHouseBuilder, MariaDbBuilder, MongoDbBuilder, MySqlBuilder, Native, PostgreSqlBuilder, SqliteBuilder, prepare,
 };
 use crate::classes::engine;
+use crate::ffi::zend_post_startup_cb;
 
 /// Each interface, the dialects that implement it (bit 0 is MySQL, then MariaDB, PostgreSQL, SQLite,
 /// ClickHouse and MongoDB) and its methods. Generated from the PHP classes.
@@ -297,11 +298,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
             .register()?;
     }
     Ok(())
-}
-
-unsafe extern "C" {
-    /// PHP's hook for after every module has started.
-    static mut zend_post_startup_cb: Option<unsafe extern "C" fn() -> i32>;
 }
 
 /// The hook that was installed before ours.

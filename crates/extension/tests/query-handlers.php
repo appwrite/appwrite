@@ -240,3 +240,73 @@ $reentrant = new Reentrant();
 $reentrant->inner = $parser->parse(Tokenizer::filter($tokenizer->tokenize('SELECT a FROM t WHERE a = 0' . str_repeat(' OR a = 1', 150))));
 $outer = $parser->parse(Tokenizer::filter($tokenizer->tokenize('SELECT b FROM u WHERE b = 0' . str_repeat(' OR b = 1', 150))));
 $out('serialize while serializing', fn () => [md5($reentrant->serialize($outer)), $reentrant->calls > 0]);
+
+// int, float and bool parameters (src/argument.rs) take what a userland parameter of the type takes,
+// converted to the same value, with the same deprecations and warnings, outside strict_types and in it.
+$outcome = function (callable $call, mixed $value): array {
+    $warnings = [];
+    set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+    try {
+        $result = $call($value);
+    } catch (\TypeError) {
+        $result = 'TypeError';
+    } finally {
+        restore_error_handler();
+    }
+
+    return [$result, $warnings];
+};
+foreach (['weak', 'strict'] as $mode) {
+    foreach (require __DIR__ . "/fixtures/coercion/$mode.php" as $type => [$userland, $extension]) {
+        foreach ([5, 1.5, 2.0, '7', ' 8', '9 ', '1.5', '3abc', 'abc', '', true, false, null, []] as $value) {
+            $out("coerce $mode $type " . json_encode($value), function () use ($outcome, $userland, $extension, $value) {
+                $expected = $outcome($userland, $value);
+
+                return [...$outcome($extension, $value), $outcome($extension, $value) === $expected];
+            });
+        }
+    }
+}
+
+// A builder lent to an override that yields (src/query/builder.rs): the override's own calls reach
+// it, another coroutine's call meanwhile throws rather than reach the builder that is in use, and
+// the build finishes as it would alone.
+class YieldingBuilder extends Utopia\Query\Builder\MySQL
+{
+    protected function resolveAttribute(string $attribute): string
+    {
+        Swoole\Coroutine::sleep(0.01);
+
+        return 'y_' . $this->quote($attribute);
+    }
+
+    /** Writes into a property through PHP's pointer to it; refused, PHP also notices the write had no effect. */
+    public function bind(mixed $value): string
+    {
+        @$this->bindings[] = $value;
+
+        return 'written';
+    }
+}
+Swoole\Coroutine\run(function () use ($out) {
+    $builder = (new YieldingBuilder())->from('t')->filter([Query::equal('a', [1])]);
+    $built = new Swoole\Coroutine\WaitGroup();
+    $built->add();
+    Swoole\Coroutine::create(function () use ($builder, $out, $built) {
+        $out('builder build that yields', fn () => [$builder->build()->query, $builder->getBindings()]);
+        $built->done();
+    });
+    $out('builder used by another coroutine meanwhile', fn () => $builder->limit(1)->getBindings());
+    $out('builder property written by another coroutine meanwhile', fn () => $builder->bind('foreign'));
+    $out('builder executor set by another coroutine meanwhile', fn () => $builder->setExecutor(fn () => []) === $builder);
+    $built->wait();
+    $out('builder used after the build', function () use ($builder) {
+        $statement = $builder->limit(2)->build();
+
+        return [$statement->query, $statement->bindings];
+    });
+});

@@ -23,9 +23,11 @@ filesystem = []
 bytes.workspace = true
 crc32fast.workspace = true
 flate2.workspace = true
+foldhash.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 indexmap.workspace = true
+lru.workspace = true
 php-std.workspace = true
 postcard.workspace = true
 redis = { workspace = true, optional = true }

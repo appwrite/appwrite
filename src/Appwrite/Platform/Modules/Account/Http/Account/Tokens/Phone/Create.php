@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\Phone;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\Validator\Phone;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Messaging as MessagingMessage;
 use Appwrite\Event\Publisher\Messaging as MessagingPublisher;
@@ -55,8 +56,6 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('auth.type', 'phone')
             ->label('audits.event', 'session.create')
-            ->label('audits.resource', 'user/{response.userId}')
-            ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',
@@ -75,7 +74,7 @@ class Create extends Action
                 Limit::attempts(['projectId', 'url', 'param.phone'], 10),
                 Limit::attempts(['url', 'ip'], 10),
             ])
-            ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the phone number has never been used, a new account is created using the provided userId. Otherwise, if the phone number is already attached to an account, the user ID is ignored.', false, ['dbForProject'])
+            ->param('userId', 'unique()', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'ID for a new account: if the phone number has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the number already has an account, it keeps its own ID. Either way, pass the returned token\'s `$id` as tokenId to createSession.', true, ['dbForProject'])
             ->param('phone', '', new Phone(), 'Phone number. Format this number with a leading \'+\' and a country code, e.g., +16175551212.')
             ->inject('request')
             ->inject('response')
@@ -91,6 +90,7 @@ class Create extends Action
             ->inject('proofForCode')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -111,10 +111,13 @@ class Create extends Action
         ProofsCode $proofForCode,
         Authorization $authorization,
         ?Key $apiKey,
+        AuditContext $auditContext,
     ): void {
         if (empty(System::getEnv('_APP_SMS_PROVIDER'))) {
             throw new Exception(Exception::GENERAL_PHONE_DISABLED, 'Phone provider not configured');
         }
+
+        $userId = $userId === 'unique()' ? Id::unique() : $userId;
 
         $result = $dbForProject->findOne('users', [Query::equal('phone', [$phone])]);
         if (!$result->isEmpty()) {
@@ -130,7 +133,6 @@ class Create extends Action
                 }
             }
 
-            $userId = $userId == 'unique()' ? Id::unique() : $userId;
             $recipient = new Document([
                 '$id' => $userId,
                 '$permissions' => [
@@ -259,12 +261,12 @@ class Create extends Action
                 throw new Exception(Exception::USER_PHONE_NOT_FOUND);
             }
 
-            $token = $dbForProject->createDocument('tokens', $token);
+            $created = $dbForProject->createDocument('tokens', $token);
             if ($sms !== null) {
                 $publisherForMessaging->enqueue($sms);
             }
 
-            return $token;
+            return $created;
         }));
 
         $dbForProject->purgeCachedDocument('users', $recipient->getId());
@@ -281,6 +283,13 @@ class Create extends Action
 
         $queueForEvents
             ->setPayload($response->output($token, Response::MODEL_TOKEN), sensitive: ['secret']);
+
+        $auditContext->resource = 'user/' . $recipient->getId();
+
+        // Only an API key may learn which account the number belongs to. Anyone else gets the token's ID here too, for clients that still redeem with userId
+        if ($apiKey === null) {
+            $token->setAttribute('userId', $token->getId());
+        }
 
         // Encode secret for clients
         $encoded = $store

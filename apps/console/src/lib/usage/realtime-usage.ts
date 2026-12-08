@@ -1,9 +1,6 @@
 import type { DateRange } from 'react-day-picker'
 import {
-  formatCompactBytes,
-  formatCompactBytesAxis,
   formatCompactCount,
-  formatCompactCountAxis,
 } from '@/lib/usage/format-metric'
 import {
   computeChangePercent,

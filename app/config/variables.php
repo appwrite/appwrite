@@ -173,7 +173,7 @@ return [
             [
                 'name' => '_APP_NOTIFICATIONS_PUSH_FCM',
                 'description' => "Push service that delivers alerts to the Android devices console users sign in on. Use the following format: 'fcm://[FIREBASE_PROJECT_ID]', with the service account JSON in _APP_NOTIFICATIONS_PUSH_FCM_KEY. Leave empty to disable alert pushes to Android.",
-                'introduction' => '2.7.1',
+                'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
                 'question' => '',
@@ -182,7 +182,7 @@ return [
             [
                 'name' => '_APP_NOTIFICATIONS_PUSH_FCM_KEY',
                 'description' => 'Firebase service account JSON that _APP_NOTIFICATIONS_PUSH_FCM signs with; it has to belong to the project _APP_NOTIFICATIONS_PUSH_FCM names.',
-                'introduction' => '2.7.1',
+                'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
                 'question' => '',
@@ -497,7 +497,7 @@ return [
             [
                 'name' => '_APP_CERTIFICATES_PROVIDER',
                 'description' => 'Who issues TLS certificates for the main domain, custom domains, and function and site domains. By default, set to \'letsencrypt\', which issues them with Let\'s Encrypt over an HTTP-01 challenge. Set to \'external\' when a reverse proxy in front of Appwrite, such as Traefik, Caddy, Nginx Proxy Manager or Cloudflare, terminates TLS: a domain is then verified by its DNS records alone, and Appwrite never runs Certbot or sends certificate failure emails.',
-                'introduction' => '2.8.0',
+                'introduction' => '3.0.0',
                 'default' => 'letsencrypt',
                 'required' => false,
                 'question' => '',
@@ -656,7 +656,7 @@ return [
             [
                 'name' => '_APP_REALTIME_BOOT_TIMEOUT',
                 'description' => 'Seconds a realtime server waits at boot for the cleanup of presences left by stopped realtime servers. Presence updates wait for the cleanup until this passes, then go ahead, and the cleanup carries on in the background. Set it to 0 to never wait; a user who reconnects during the cleanup may then keep showing as online until the next cleanup. Applies to self-hosted only. Default value is: 30.',
-                'introduction' => '2.7.0',
+                'introduction' => '3.0.0',
                 'default' => '30',
                 'required' => false,
                 'question' => '',
@@ -700,7 +700,7 @@ return [
             ],
             [
                 'name' => '_APP_DB_PASS',
-                'description' => 'Database server user password. Default value is: \'password\'.',
+                'description' => 'Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use \'password\'.',
                 'introduction' => '',
                 'default' => 'password',
                 'required' => false,
@@ -709,7 +709,7 @@ return [
             ],
             [
                 'name' => '_APP_DB_ROOT_PASS',
-                'description' => 'Database server root password. Default value is: \'rootsecretpassword\'.',
+                'description' => 'Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use \'rootsecretpassword\'.',
                 'introduction' => '',
                 'default' => 'rootsecretpassword',
                 'required' => false,
@@ -1070,6 +1070,15 @@ return [
                 'question' => '',
                 'filter' => ''
             ],
+            [
+                'name' => '_APP_RESEND_API_KEY',
+                'description' => 'Resend API key. When set, Appwrite sends its emails through Resend instead of the SMTP server. Projects with their own SMTP server keep using it. Empty by default.',
+                'introduction' => '3.0.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
         ],
     ],
     [
@@ -1352,7 +1361,7 @@ return [
             [
                 'name' => '_APP_CONNECTIONS_STORAGE_CACHE',
                 'description' => 'DSN of the storage device for cached API responses, such as s3://key:secret@host/bucket?region=us-east-1. Empty keeps them on the local filesystem.',
-                'introduction' => '2.8.0',
+                'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
                 'question' => '',
@@ -1360,7 +1369,7 @@ return [
             [
                 'name' => '_APP_STORAGE_CACHE_PERCENT',
                 'description' => 'Percentage of cached API responses, from 0 to 100, stored on the _APP_CONNECTIONS_STORAGE_CACHE device. The rest stay on the local filesystem. To move an existing filesystem cache over gradually, start lower and raise it step by step.',
-                'introduction' => '2.8.0',
+                'introduction' => '3.0.0',
                 'default' => '100',
                 'required' => false,
                 'question' => '',
@@ -1713,7 +1722,7 @@ return [
             [
                 'name' => '_APP_COMPUTE_STREAMING',
                 'description' => 'Allows a function or site served on its domain to send its response in chunks as the runtime produces it, so a progressively rendered page or an event stream reaches the client before it has finished. By default, set to \'enabled\'. Set to \'disabled\' to send each response only once it is complete. Requires an executor that supports response format 0.12.0.',
-                'introduction' => '2.7.0',
+                'introduction' => '3.0.0',
                 'default' => 'enabled',
                 'required' => false,
                 'question' => '',
@@ -1987,7 +1996,7 @@ return [
     ],
     [
         'category' => 'Reviews',
-        'description' => 'AI code review for GitHub pull requests, run by the appwrite/hansi service. Optional: reviews stay off until `_APP_REVIEWS_SECRET` is set, and the installer adds the service only then. The service reads jobs from the Redis queue at `_APP_REDIS_HOST` and `_APP_REDIS_PORT`, with `_APP_REDIS_USER` and `_APP_REDIS_PASS`. It runs reviews read-only, without sandboxes. The GitHub App needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must also subscribe to the "Pull request", "Issue comment" and "Pull request review comment" events. Comments that mention the app (`_APP_VCS_GITHUB_APP_NAME`) are answered, and "@app review" asks for a review.',
+        'description' => 'AI code review for pull requests on connected GitHub, GitLab, Gitea and Bitbucket repositories, run by the optional `appwrite-reviews` service. Optional: reviews stay off until `_APP_REVIEWS_SECRET` is set, and the installer adds the service only then. The service reads jobs from the Redis queue at `_APP_REDIS_HOST` and `_APP_REDIS_PORT`, with `_APP_REDIS_USER` and `_APP_REDIS_PASS`. It runs reviews read-only, without sandboxes. The GitHub App needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must also subscribe to the "Pull request", "Issue comment" and "Pull request review comment" events. Comments that mention the app (`_APP_VCS_GITHUB_APP_NAME`) are answered, and "@app review" asks for a review.',
         'variables' => [
             [
                 'name' => '_APP_REVIEWS_SECRET',
@@ -2000,7 +2009,7 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_MODEL',
-                'description' => 'The model that reviews pull requests, as an AI Gateway model ID such as `anthropic/claude-sonnet-5.5`. Required when reviews are enabled.',
+                'description' => 'The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`, which reaches any OpenAI-compatible API, such as Ollama, at `_APP_REVIEWS_AI_BASE_URL`. Required when reviews are enabled.',
                 'introduction' => '2.7.0',
                 'default' => '',
                 'required' => false,
@@ -2009,7 +2018,7 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_VERIFY_MODEL',
-                'description' => 'The model that double-checks findings before they are posted, as an AI Gateway model ID. Empty uses `_APP_REVIEWS_MODEL`.',
+                'description' => 'The model that double-checks findings before they are posted, as `provider:model` with the same provider as `_APP_REVIEWS_MODEL`. Empty uses `_APP_REVIEWS_MODEL`.',
                 'introduction' => '2.7.0',
                 'default' => '',
                 'required' => false,
@@ -2017,9 +2026,18 @@ return [
                 'filter' => ''
             ],
             [
-                'name' => '_APP_REVIEWS_AI_GATEWAY_KEY',
-                'description' => 'API key for the Vercel AI Gateway, which serves the review models. **Keep it a secret**.',
-                'introduction' => '2.7.0',
+                'name' => '_APP_REVIEWS_AI_KEY',
+                'description' => 'API key of the models\' provider. Required when reviews are enabled, except with `openai-compatible`, where it is sent only if set. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**.',
+                'introduction' => '3.0.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_REVIEWS_AI_BASE_URL',
+                'description' => 'URL of the models\' provider API, such as `http://host.docker.internal:11434/v1` for Ollama, instead of the provider\'s own. Required with `openai-compatible`; optional otherwise, for a proxy or gateway.',
+                'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
                 'question' => '',
@@ -2328,7 +2346,7 @@ return [
             [
                 'name' => '_APP_MAINTENANCE_RETENTION_RENDITION',
                 'description' => 'Maximum age (in seconds) of an in-flight video rendition (`pending`, `started`, or `ended`) or caption (`pending` or `started`) before maintenance parks it as `aborted`. The default value is 43200 seconds (12 hours).',
-                'introduction' => '2.4.0',
+                'introduction' => '3.0.0',
                 'default' => '43200',
                 'required' => false,
                 'question' => '',
@@ -2337,7 +2355,7 @@ return [
             [
                 'name' => '_APP_VIDEOS_ENCODE_TIMEOUT',
                 'description' => 'The maximum number of seconds one ffmpeg run in the videos worker may take. Each encode gets a limit scaled to the source duration, codec and resolution, capped at this value; a source with unknown duration gets this value. Set it to 0 to disable the limit. When the limit is disabled, or set high enough that an hour of slack would pass 7 days, an S3 source is copied locally instead of read through a presigned URL, which cannot be signed for longer than 7 days and would otherwise expire mid-encode. The default value is 21600 seconds (6 hours).',
-                'introduction' => '2.6.0',
+                'introduction' => '3.0.0',
                 'default' => '21600',
                 'required' => false,
                 'question' => '',
@@ -2346,7 +2364,7 @@ return [
             [
                 'name' => '_APP_VIDEOS_THREADS',
                 'description' => 'The number of ffmpeg worker threads used for each encode and package job in the videos worker. The default value is 4.',
-                'introduction' => '2.6.0',
+                'introduction' => '3.0.0',
                 'default' => '4',
                 'required' => false,
                 'question' => '',
@@ -2355,7 +2373,7 @@ return [
             [
                 'name' => '_APP_VIDEOS_SPECIFICATION',
                 'description' => 'The billed ceiling for each rendition encode as executions.mbSeconds with service videos. Set it to the catalog slug that matches the videos worker CPU and memory limits in this environment, for example s-4vcpu-4gb. Encode size is the smaller of the container cgroup and this row, so unbounded workers do not bill the host. An unknown slug falls back to s-4vcpu-4gb. The default value is s-4vcpu-4gb.',
-                'introduction' => '2.7.0',
+                'introduction' => '3.0.0',
                 'default' => 's-4vcpu-4gb',
                 'required' => false,
                 'question' => '',
@@ -2396,12 +2414,12 @@ return [
             ],
             [
                 'name' => '_APP_USAGE_PASS',
-                'description' => 'Password used only when creating the bundled ClickHouse appwrite user. On an existing volume, rotate the ClickHouse user with ALTER USER before updating this value and _APP_CONNECTIONS_DB_USAGE.',
+                'description' => 'Password of the bundled ClickHouse appwrite user. The installer generates a random one, or uses the one you choose, and writes it into _APP_CONNECTIONS_DB_USAGE and _APP_CONNECTIONS_DB_EXECUTIONS. ClickHouse applies it on every start, so to rotate it change this value and both DSNs, then restart.',
                 'introduction' => '',
-                'default' => 'appwrite',
+                'default' => '',
                 'required' => false,
                 'question' => '',
-                'filter' => ''
+                'filter' => 'password'
             ],
             [
                 'name' => '_APP_POOL_SIZE_USAGE',

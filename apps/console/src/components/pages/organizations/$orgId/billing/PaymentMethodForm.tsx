@@ -24,8 +24,10 @@ import type {
 } from '@stripe/stripe-js'
 import { cn } from '@/lib/utils'
 import {
+  getStripeErrorCode,
   getStripeInstance,
   getStripeAppearanceFromTheme,
+  StripePaymentError,
 } from '@/lib/utils/stripe'
 import { useTheme } from 'next-themes'
 import {
@@ -50,6 +52,8 @@ export interface PaymentMethodFormProps {
   isBackup?: boolean
   onSuccess?: () => void
   onCancel?: () => void
+  /** A card could not be added or the form could not load (for analytics). */
+  onError?: (error: unknown) => void
   /** Adjusts button sizing and footer layout for the two call sites. */
   variant?: 'dialog' | 'inline'
 }
@@ -120,9 +124,13 @@ export function PaymentMethodForm({
   isBackup = false,
   onSuccess,
   onCancel,
+  onError,
   variant = 'dialog',
 }: PaymentMethodFormProps) {
   const t = useT()
+  // A ref, so a new callback each render does not re-run Stripe init.
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
   const { data: localeData } = useLocale()
   const isUsLocale =
     localeData?.countryCode?.trim().toUpperCase() === 'US'
@@ -322,6 +330,12 @@ export function PaymentMethodForm({
             setError(t('Failed to mount payment form. Please try again.'))
             setIsStripeLoading(false)
             console.error('Stripe mount error:', mountError)
+            onErrorRef.current?.(
+              new StripePaymentError(
+                'Failed to mount payment form',
+                'form_mount_failed',
+              ),
+            )
           }
         }
       } catch (err) {
@@ -333,6 +347,7 @@ export function PaymentMethodForm({
           )
           setIsStripeLoading(false)
           console.error('Stripe initialization error:', err)
+          onErrorRef.current?.(err)
         }
       }
     }
@@ -452,7 +467,12 @@ export function PaymentMethodForm({
         if (finalIntent?.status !== 'succeeded') {
           const { error: submitError } = await elementsRef.current.submit()
           if (aborted()) return
-          if (submitError) throw new Error(submitError.message)
+          if (submitError) {
+            throw new StripePaymentError(
+              submitError.message ?? t('Failed to add payment method'),
+              getStripeErrorCode(submitError),
+            )
+          }
 
           const { setupIntent, error: stripeError } =
             await stripeRef.current.confirmSetup({
@@ -482,7 +502,10 @@ export function PaymentMethodForm({
                 stripeType: stripeError.type,
               })
             }
-            throw new Error(stripeError.message)
+            throw new StripePaymentError(
+              stripeError.message ?? t('Failed to add payment method'),
+              getStripeErrorCode(stripeError),
+            )
           }
 
           // confirmSetup honours `expand: ['payment_method']`, so the initial
@@ -505,18 +528,24 @@ export function PaymentMethodForm({
               await stripeRef.current.handleNextAction({ clientSecret })
             if (aborted()) return
             if (actionError) {
-              throw new Error(actionError.message ?? t('Authentication failed'))
+              throw new StripePaymentError(
+                actionError.message ?? t('Authentication failed'),
+                getStripeErrorCode(actionError),
+              )
             }
             finalIntent = next ?? finalIntent
           }
         }
 
         if (!finalIntent || finalIntent.status !== 'succeeded') {
-          throw new Error(
+          throw new StripePaymentError(
             finalIntent?.last_setup_error?.message ??
               (finalIntent?.status === 'requires_payment_method'
                 ? t('The card was declined or authentication was cancelled. Please try again or use a different card.')
                 : `${t('Payment setup did not complete')} (status: ${finalIntent?.status ?? 'unknown'}).`),
+            finalIntent?.last_setup_error
+              ? getStripeErrorCode(finalIntent.last_setup_error)
+              : `setup_${finalIntent?.status ?? 'unknown'}`,
           )
         }
 
@@ -592,6 +621,7 @@ export function PaymentMethodForm({
       setError(
         err instanceof Error ? err.message : t('Failed to add payment method'),
       )
+      onErrorRef.current?.(err)
     } finally {
       if (submitAbortRef.current === controller) {
         submitAbortRef.current = null

@@ -29,7 +29,7 @@ fn healthy(port: u16, timeout: Duration) -> bool {
         return false;
     }
     let mut head = Vec::with_capacity(64);
-    let mut buf = [0u8; 64];
+    let mut buffer = [0u8; 64];
     let end = loop {
         if let Some(end) = head.windows(2).position(|pair| pair == b"\r\n") {
             break end;
@@ -38,9 +38,9 @@ fn healthy(port: u16, timeout: Duration) -> bool {
         if head.len() >= LINE_MAX || left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
             return false;
         }
-        match stream.read(&mut buf) {
+        match stream.read(&mut buffer) {
             Ok(0) | Err(_) => return false,
-            Ok(n) => head.extend_from_slice(&buf[..n]),
+            Ok(n) => head.extend_from_slice(&buffer[..n]),
         }
     };
     // `HTTP/1.1 200 OK`: the code is the second field of the status line.
