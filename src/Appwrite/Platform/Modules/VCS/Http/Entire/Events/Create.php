@@ -350,13 +350,18 @@ class Create extends Action
     }
 
     /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
+     * Repositories with this provider repository id that the installation that sent the delivery deploys:
+     * those connected through it, and those whose project has it too, which moveRepository() moves to it.
      *
      * @param array<Query> $queries
      * @return array<Document>
      */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
+    private function findRepositories(string $providerRepositoryId, string $providerInstallationId, array $queries, Database $dbForPlatform, Authorization $authorization): array
     {
+        if ($providerInstallationId === '') {
+            return [];
+        }
+
         $found = [];
         $cursor = null;
 
@@ -374,10 +379,33 @@ class Create extends Action
                 Query::equal('provider', ['entire']),
                 Query::limit(\count($installationIds)),
             ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
+
+            $connectedIds = [];
+            $detachedIds = [];
+            foreach ($installations as $installation) {
+                if ($installation->getAttribute('providerInstallationId', '') === $providerInstallationId) {
+                    $connectedIds[] = $installation->getId();
+                } else {
+                    $detachedIds[] = $installation->getId();
+                }
+            }
+
+            $detachedProjectInternalIds = \array_values(\array_unique(\array_map(
+                fn (Document $repository) => $repository->getAttribute('projectInternalId', ''),
+                \array_filter($page, fn (Document $repository) => \in_array($repository->getAttribute('installationId', ''), $detachedIds, true)),
+            )));
+            $receivingInstallations = empty($detachedProjectInternalIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
+                Query::equal('provider', ['entire']),
+                Query::equal('providerInstallationId', [$providerInstallationId]),
+                Query::equal('projectInternalId', $detachedProjectInternalIds),
+                Query::limit(\count($detachedProjectInternalIds)),
+            ]));
+            $receivingProjectInternalIds = \array_map(fn (Document $installation) => $installation->getAttribute('projectInternalId', ''), $receivingInstallations);
 
             foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
+                $installationId = $repository->getAttribute('installationId', '');
+                if (\in_array($installationId, $connectedIds, true)
+                    || (\in_array($installationId, $detachedIds, true) && \in_array($repository->getAttribute('projectInternalId', ''), $receivingProjectInternalIds, true))) {
                     $found[] = $repository;
                 }
             }
@@ -398,12 +426,13 @@ class Create extends Action
      * so it happens only once that project has the new installation too.
      *
      * The site or function moves before the repository record, so a delivery
-     * retried after a partial move still finds the record to move.
+     * retried after a partial move still finds the record to move. Null when
+     * the project does not have the installation, which then deploys nothing.
      */
-    private function moveRepository(Document $repository, Document $project, string $providerInstallationId, Database $dbForPlatform, Authorization $authorization, callable $getProjectDB): Document
+    private function moveRepository(Document $repository, Document $project, string $providerInstallationId, Database $dbForPlatform, Authorization $authorization, callable $getProjectDB): ?Document
     {
         $current = $authorization->skip(fn () => $dbForPlatform->getDocument('installations', $repository->getAttribute('installationId', '')));
-        if ($providerInstallationId === '' || $current->getAttribute('providerInstallationId', '') === $providerInstallationId) {
+        if ($providerInstallationId !== '' && $current->getAttribute('providerInstallationId', '') === $providerInstallationId) {
             return $repository;
         }
 
@@ -413,7 +442,7 @@ class Create extends Action
             Query::equal('projectInternalId', [$project->getSequence()]),
         ]));
         if ($installation->isEmpty()) {
-            return $repository;
+            return null;
         }
 
         $moved = new Document([
@@ -489,7 +518,7 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [], $dbForPlatform, $authorization);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -579,7 +608,11 @@ class Create extends Action
 
             $attemptedAt = DateTime::now();
             try {
-                $repository = $this->moveRepository($repository, $project, $providerInstallationId, $dbForPlatform, $authorization, $getProjectDB);
+                $moved = $this->moveRepository($repository, $project, $providerInstallationId, $dbForPlatform, $authorization, $getProjectDB);
+                if ($moved === null) {
+                    continue;
+                }
+                $repository = $moved;
                 $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, '', $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
             } catch (\Throwable $error) {
                 if ($deliveryId !== '' && !$this->hasDeployed($repository, $providerCommitHash, $providerBranch, $attemptedAt, $dbForPlatform, $authorization, $getProjectDB)) {

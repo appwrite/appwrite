@@ -7,6 +7,7 @@ namespace Tests\Unit\Platform\Modules\VCS\Http\Origin\Events;
 use Appwrite\Platform\Modules\VCS\Http\Origin\Events\Create;
 use Appwrite\Vcs\Factory as VcsFactory;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Platform\Modules\VCS\Http\AdapterBuilt;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
