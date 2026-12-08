@@ -11,6 +11,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
+use Appwrite\Event\Publisher\Jobs as JobsPublisher;
 use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
@@ -140,6 +141,7 @@ class Jobs extends Action
             ->inject('queueForEvents')
             ->inject('queueForWebhooks')
             ->inject('publisherForFunctions')
+            ->inject('publisherForJobs')
             ->inject('publisherForScreenshots')
             ->inject('publisherForUsage')
             ->inject('usage')
@@ -164,6 +166,7 @@ class Jobs extends Action
         Event $queueForEvents,
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
+        JobsPublisher $publisherForJobs,
         ScreenshotPublisher $publisherForScreenshots,
         UsagePublisher $publisherForUsage,
         UsageContext $usage,
@@ -186,7 +189,11 @@ class Jobs extends Action
 
         $callback = CallbackEvent::tryFrom($event->event);
         if ($callback === CallbackEvent::Log) {
-            $this->log($event, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $locks, $platform, $deploymentId);
+            try {
+                $this->log($event, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $locks, $platform, $deploymentId);
+            } catch (Contention) {
+                $this->requeue($publisherForJobs, $event);
+            }
             return;
         }
 
@@ -203,7 +210,7 @@ class Jobs extends Action
 
         $failure = null;
 
-        $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, function () use ($event, $callback, $outputAvailable, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $publisherForScreenshots, $publisherForUsage, $usage, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $deploymentId, $bus, &$failure): void {
+        $apply = function () use ($event, $callback, $outputAvailable, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $publisherForScreenshots, $publisherForUsage, $usage, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $deploymentId, $bus, &$failure): void {
             if ($event->id !== '') {
                 $key = 'jobs-event-' . $project->getSequence() . '-' . $event->id;
                 if ($cache->load($key, self::DEDUPE_TTL) !== false) {
@@ -276,7 +283,14 @@ class Jobs extends Action
             if ($event->id !== '' && $cache->save($key, true, ttl: self::DEDUPE_TTL) === false) {
                 throw new \RuntimeException('Failed to record processed build callback.');
             }
-        }, self::LOCK_TIMEOUT);
+        };
+
+        try {
+            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
+        } catch (Contention) {
+            $this->requeue($publisherForJobs, $event);
+            return;
+        }
 
         if ($failure !== null) {
             throw $failure;
@@ -304,8 +318,8 @@ class Jobs extends Action
      * everything pending in one write; the rest pass the gate and find their lines
      * already applied, without touching the lock.
      *
-     * A callback that gives up waiting takes its lines back, since the queue
-     * redelivers it. If a holder had already taken them, the event's dedupe
+     * A callback that gives up waiting takes its lines back, since it is
+     * requeued. If a holder had already taken them, the event's dedupe
      * marker keeps the redelivery from appending them twice.
      */
     private function log(
@@ -381,6 +395,21 @@ class Jobs extends Action
             if ($gate->isEmpty() && $gate->stats()['producer_num'] === 0 && ($this->gates[$key] ?? null) === $gate) {
                 unset($this->gates[$key]);
             }
+        }
+    }
+
+    /**
+     * Put a callback that lost the race for the deployment lock back on the
+     * queue. Throwing would reject it, and a rejection on the Redis broker is
+     * final: nothing retries it, and the jobs-service does not resend because
+     * the ingest endpoint already answered. Contention is raised before the
+     * callback runs, so nothing has been applied; the dedupe marker covers the
+     * rest.
+     */
+    private function requeue(JobsPublisher $publisherForJobs, JobsMessage $event): void
+    {
+        if ($publisherForJobs->enqueue($event) === false) {
+            throw new \RuntimeException('Failed to requeue contended build callback.');
         }
     }
 
