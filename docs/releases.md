@@ -22,7 +22,7 @@ Self-hosters opt in through `_APP_VERSION`, which every service in `docker-compo
 _APP_VERSION=2.0-nightly     # then: docker compose pull && docker compose up -d && docker compose exec appwrite migrate
 ```
 
-Nightly is unsupported, has no SLA, and only ever moves within one patch line. `X.Y-nightly` is the form to recommend; the bare `nightly` tag follows the newest line and will jump minors.
+Nightly is unsupported, has no SLA, and only ever moves within one patch line. `X.Y-nightly` is the form to recommend; the bare `nightly` tag follows the newest line and will jump minors and majors.
 
 ## Patch train
 
@@ -60,7 +60,9 @@ bin/release check X.Y.Z [--ref=<commit>]
 - [`docker-compose.yml`](../docker-compose.yml): the `appwrite-console` image, set to the newest of the last 10 `apps/console/<version>` tags on this repository whose `appwrite/new:<version>-self-hosted` image is on Docker Hub (`console-production.yml` publishes it a few minutes after the tag). The console releases often, so a pin already bumped on `main` is usually stale.
 - [`src/Appwrite/Migration/Migration.php`](../src/Appwrite/Migration/Migration.php): maps the version to the previous version's class unless it is already mapped. It warns when migrations changed since the last tag; then confirm the class stays idempotent for installs that already ran it. A minor that needs a new class gets it by hand. `check` fails a patch that maps to a different class than the previous version (rule 1).
 
-A **minor** (`2.2.0` → `2.3.0`) is anything with new public API, a schema change or removed env vars. A **patch** is fixes only (see rule 1).
+A **minor** (`2.2.0` → `2.3.0`) is anything with new public API, a schema change or removed env vars. A **patch** is fixes only (see rule 1). A **major** (`2.7.0` → `3.0.0`) is a minor that breaks a public contract a self-hoster or an SDK caller relies on without a request or response filter covering it: a changed response shape, a removed or reordered parameter, a service the compose file now requires. The tooling treats it as a minor (`3.0.x` is cut from `main`), but the notes open with a `### Breaking changes` section, and every filter threshold added since the previous release names the major (`version_compare($format, '3.0.0', '<')`), not the minor `main` was heading for.
+
+After a major ships, the previous line keeps getting security and data-loss patches only, from its own `X.Y.x` branch. `bin/release publish` creates those releases with `--latest=false`, and the old line's `release.yml` needs `flavor: latest=false` before its first patch after the major, or the patch moves the `latest` image tag back to it (1.9.7 added this for `1.*`). Its `X` tag (`2`) stays on the old line.
 
 `prepare` also writes a release-notes draft to the git directory (its path is printed, and `push` uses it as the prep PR body): the section skeleton of the published [2.2.0 release](https://github.com/appwrite/appwrite/releases/tag/2.2.0) with the install and upgrade commands and contributors filled in, followed by GitHub's generated PR list. Rewrite it in the prep PR body so it is reviewed with the bump, listing only what a self-hosted user can reach through the API and the pinned console. Leave out API additions that have no console screen yet, and say so in the PR. The generated list compares the previous tag, which sits on its patch branch, with `main`, so fixes already backported into an earlier patch show up again; drop them (about a third of the 2.7.0 list). Check console items against the pinned console tag, not `main`. Check every item against the `self-hosted` profile in [`apps/console/src/lib/console-profiles.ts`](../apps/console/src/lib/console-profiles.ts): console features that are off there (the activity log, the email verification page, account MFA, OAuth sign-in, …) are Cloud-only. Infrastructure self-hosters can't turn on, such as NATS queues, stays out too. The sections:
 

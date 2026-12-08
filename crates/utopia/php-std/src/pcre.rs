@@ -40,6 +40,7 @@ use engine::{Code, Session};
 use ffi::UNSET;
 
 pub use compiled::Captures;
+#[cfg(feature = "filter")]
 pub(crate) use engine::is_letter_or_number;
 
 /// The Unicode version of PCRE2's tables (PHP's "PCRE Unicode Version").
@@ -700,6 +701,7 @@ fn remember(g: &Globals, key: &Source, re: &Arc<Regex>) {
 /// `pcre_get_compiled_regex()` (PHP's cache), then `pcre2_match(re,
 /// subject, len, 0, 0, ...)`. The result is `None` when the regex does not
 /// compile, and comes with the warning of a compile or JIT failure.
+#[cfg(feature = "filter")]
 pub(crate) fn engine_match(func: &str, regex: &[u8], subject: &[u8]) -> (Option<bool>, Option<Vec<u8>>) {
     match cached(func, regex) {
         Err(w) => (None, Some(w)),

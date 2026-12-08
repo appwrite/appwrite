@@ -14,7 +14,8 @@ use super::engine::{
     self, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_DOUBLE, MAY_BE_LONG, MAY_BE_STRING, too_few,
 };
 
-/// A method's handler (ext-php-rs's `FunctionHandler`, which it does not export).
+/// A method's handler (ext-php-rs's `FunctionHandler`, which it does not export), made from a
+/// plain `fn` with [`guarded!`](crate::panic::guarded) so that a panic cannot leave it.
 pub type FunctionHandler = extern "C" fn(&mut ExecuteData, &mut Zval);
 
 /// A method's parameter: its name, type mask (0: untyped) and default, as PHP source.
@@ -188,9 +189,9 @@ pub fn intern() {
 }
 
 // The constant answers most classes give.
-pub extern "C" fn is_array(_: &mut ExecuteData, retval: &mut Zval) {
+pub fn is_array(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, false);
 }
-pub extern "C" fn type_string(_: &mut ExecuteData, retval: &mut Zval) {
+pub fn type_string(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &TYPE_STRING);
 }

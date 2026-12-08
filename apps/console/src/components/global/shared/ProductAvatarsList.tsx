@@ -1,4 +1,3 @@
-import type { LucideIcon } from 'lucide-react'
 import {
   Tooltip,
   TooltipContent,
@@ -7,12 +6,13 @@ import {
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
+import type { ProductIcon } from '@/lib/products/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 
 export type ProductAvatarItem = {
   name: string
-  icon?: LucideIcon
+  icon?: ProductIcon
   imageSrc?: string
   label?: string
   href?: string

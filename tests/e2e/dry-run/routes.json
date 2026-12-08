@@ -1,0 +1,417 @@
+[
+    {
+        "method": "POST",
+        "path": "/v1/users",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/argon2",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/bcrypt",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/md5",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/sha",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/phpass",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/scrypt",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/scrypt-modified",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/status",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/users/:userId/labels",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/impersonator",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/name",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/password",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/email",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/phone",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/verification",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/verification/phone",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/mfa",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/prefs",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/:userId/targets",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/targets/:targetId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId/targets/:targetId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/:userId/sessions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId/sessions/:sessionId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId/sessions",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/:userId/tokens",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/users/:userId/jwts",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/identities/:identityId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/mfa/recovery-codes",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/users/:userId/mfa/recovery-codes",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId/mfa/authenticators/:type",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/users/:userId/passkeys/:passkeyId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/users/:userId/passkeys/:passkeyId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/name",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/prefs",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/status",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/sessions",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/sessions/:sessionId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/jwts",
+        "aliases": [
+            "/v1/account/jwt"
+        ]
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/identities/:identityId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/mfa",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/mfa/recovery-codes",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/mfa/recovery-codes",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/mfa/authenticators/:type",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/sessions/:sessionId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/mfa/authenticators/:type",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/mfa/authenticators/:type",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/mfa/challenges",
+        "aliases": [
+            "/v1/account/mfa/challenge"
+        ]
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/mfa/challenges",
+        "aliases": [
+            "/v1/account/mfa/challenge"
+        ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/sessions/oauth2/callback/:provider/:projectId",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/passkeys/:passkeyId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/passkeys/:passkeyId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/targets/push",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/targets/:targetId/push",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/account/targets/:targetId/push",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/sessions/anonymous",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/sessions/email",
+        "aliases": [
+            "/v1/account/sessions"
+        ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/sessions/token",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/sessions/magic-url",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/sessions/phone",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/email",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/magic-url",
+        "aliases": [
+            "/v1/account/sessions/magic-url"
+        ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/tokens/phone",
+        "aliases": [
+            "/v1/account/sessions/phone"
+        ]
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/email",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/password",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/account/phone",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/verifications/email",
+        "aliases": [
+            "/v1/account/verification"
+        ]
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/verifications/email",
+        "aliases": [
+            "/v1/account/verification"
+        ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/verifications/email/otp",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/verifications/email/otp",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/verifications/phone",
+        "aliases": [
+            "/v1/account/verification/phone"
+        ]
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/verifications/phone",
+        "aliases": [
+            "/v1/account/verification/phone"
+        ]
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/recovery",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/recovery",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/account/recovery/otp",
+        "aliases": []
+    },
+    {
+        "method": "PUT",
+        "path": "/v1/account/recovery/otp",
+        "aliases": []
+    }
+]

@@ -611,6 +611,11 @@ impl Request {
         self.cookies().get(name).and_then(Value::as_str)
     }
 
+    /// The `Cookie` header lines as sent, which [`Request::headers`] leaves out.
+    pub fn cookie_lines(&self) -> &[String] {
+        &self.cookie_lines
+    }
+
     /// Replaces the cookies.
     ///
     /// PHP: `setCookieParams($cookies)`.
@@ -712,6 +717,25 @@ impl Request {
     /// The request body as received.
     pub fn body(&self) -> &Bytes {
         &self.body
+    }
+
+    /// Replaces the body and its content type (`None` removes the header): the body params
+    /// and form fields are parsed again, from the new body, on their next use.
+    ///
+    /// Rust only: for a request that arrives wrapped in another body.
+    pub fn set_content(&mut self, content_type: Option<&str>, body: Bytes) -> &mut Self {
+        match content_type {
+            Some(content_type) => self.headers.set("content-type", content_type),
+            None => self.headers.remove("content-type"),
+        };
+        self.form = match content_type {
+            Some(content_type) if self.has_body_params() => Form::from_content_type(content_type),
+            _ => Form::None,
+        };
+        self.body = body;
+        self.payload = OnceLock::new();
+        self.post = OnceLock::new();
+        self
     }
 
     /// The raw body, except that a body of exactly `0` reads as empty.

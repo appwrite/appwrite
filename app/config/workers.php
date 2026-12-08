@@ -78,11 +78,6 @@ return [
         'queueEnv' => '_APP_FUNCTIONS_QUEUE_NAME',
         'coroutines' => 8,
     ],
-    'mails' => [
-        'queue' => Event::MAILS_QUEUE_NAME,
-        'queueEnv' => '_APP_MAILS_QUEUE_NAME',
-        'coroutines' => 1,
-    ],
     'notifications' => [
         'queue' => Event::NOTIFICATIONS_QUEUE_NAME,
         'queueEnv' => '_APP_NOTIFICATIONS_QUEUE_NAME',

@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use async_trait::async_trait;
 use utopia_cache::Cache;
@@ -27,9 +27,17 @@ use crate::value::{Array, Value, string};
 
 /// Serializes the tests that register global filters (PHP's static
 /// `$filters`) with the tests that read the cache keys those filters change.
-pub(crate) fn global_filters() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+static FILTERS: RwLock<()> = RwLock::new(());
+
+/// Held by a test that registers global filters, alone.
+pub(crate) fn global_filters() -> RwLockWriteGuard<'static, ()> {
+    FILTERS.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Keeps the global filters, and so the cache keys they hash into, unchanged
+/// while held; other readers run alongside.
+pub(crate) fn stable_filters() -> RwLockReadGuard<'static, ()> {
+    FILTERS.read().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `HookFixture::COLLECTION`.
