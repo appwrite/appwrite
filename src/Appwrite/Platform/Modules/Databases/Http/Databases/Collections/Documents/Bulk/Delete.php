@@ -177,15 +177,20 @@ class Delete extends Action
         $documents = [];
 
         try {
-            $modified = $dbForDatabases->deleteDocuments(
-                'database_' . $database->getSequence() . '_collection_' . $collection->getSequence(),
-                $queries,
-                onNext: function (Document $document) use ($plan, &$documents) {
-                    if (\count($documents) < ($plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH)) {
-                        $documents[] = $document;
-                    }
-                },
-            );
+            // One transaction for every batch, so a failing batch rolls back the ones before it
+            $modified = $dbForDatabases->withTransaction(function () use ($dbForDatabases, $database, $collection, $queries, $plan, &$documents) {
+                $documents = [];
+
+                return $dbForDatabases->deleteDocuments(
+                    'database_' . $database->getSequence() . '_collection_' . $collection->getSequence(),
+                    $queries,
+                    onNext: function (Document $document) use ($plan, &$documents) {
+                        if (\count($documents) < ($plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH)) {
+                            $documents[] = $document;
+                        }
+                    },
+                );
+            });
         } catch (ConflictException) {
             throw new Exception($this->getConflictException());
         } catch (RestrictedException) {

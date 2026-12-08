@@ -191,11 +191,15 @@ class Upsert extends Action
                 $database,
                 $collection,
                 \array_any($documents, fn (Document $document): bool => $document->offsetExists('$permissions')),
-                function () use ($dbForDatabases, $collectionTableId, $documents, $plan, &$upserted) {
+                // One transaction for every batch, so a failing batch rolls back the ones before it.
+                // Each attempt writes fresh clones: the database mutates the documents it writes and retries the transaction.
+                fn () => $dbForDatabases->withTransaction(function () use ($dbForDatabases, $collectionTableId, $documents, $plan, &$upserted) {
+                    $upserted = [];
+
                     return $dbForDatabases->withPreserveDates(true, function () use ($dbForDatabases, $collectionTableId, $documents, $plan, &$upserted) {
                         return $dbForDatabases->upsertDocuments(
                             $collectionTableId,
-                            $documents,
+                            \array_map(fn (Document $document): Document => clone $document, $documents),
                             onNext: function (Document $document) use ($plan, &$upserted) {
                                 if (\count($upserted) < ($plan['databasesBatchSize'] ?? APP_LIMIT_DATABASE_BATCH)) {
                                     $upserted[] = $document;
@@ -203,7 +207,7 @@ class Upsert extends Action
                             },
                         );
                     });
-                },
+                }),
             );
         } catch (ConflictException) {
             throw new Exception($this->getConflictException());

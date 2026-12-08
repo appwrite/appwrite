@@ -224,7 +224,12 @@ class Update extends Action
                 $database,
                 $collection,
                 isset($data['$permissions']),
-                fn () => $dbForDatabases->withPreserveDates(true, fn () => $dbForDatabases->updateDocuments($collectionTableId, new Document($data), $queries, onNext: $onNext)),
+                // One transaction for every batch, so a failing batch rolls back the ones before it
+                fn () => $dbForDatabases->withTransaction(function () use ($dbForDatabases, $collectionTableId, $data, $queries, $onNext, &$documents) {
+                    $documents = [];
+
+                    return $dbForDatabases->withPreserveDates(true, fn () => $dbForDatabases->updateDocuments($collectionTableId, new Document($data), $queries, onNext: $onNext));
+                }),
             );
         } catch (ConflictException) {
             throw new Exception($this->getConflictException());
