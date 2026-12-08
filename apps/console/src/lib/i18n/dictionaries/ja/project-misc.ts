@@ -1262,16 +1262,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Select branch': 'ブランチを選択',
   'Activate deployment after build': 'ビルド後にデプロイを有効化',
   'Deployment docs': 'デプロイドキュメント',
-  'Only .tar.gz files are allowed.': '.tar.gz ファイルのみ許可されています。',
+  'Only .tar and .tar.gz files are allowed.':
+    '.tar と .tar.gz ファイルのみ許可されています。',
   'Deployment created successfully': 'デプロイを作成しました',
-  'Please select a .tar.gz file.': '.tar.gz ファイルを選択してください。',
+  'Please select a .tar or .tar.gz file.':
+    '.tar または .tar.gz ファイルを選択してください。',
   'Create manual deployment': '手動デプロイの作成',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'コードの .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
-  'Upload a .tar.gz archive of your code.':
-    'コードの .tar.gz アーカイブをアップロードしてください。',
-  'Drop a .tar.gz file here or click to browse':
-    '.tar.gz ファイルをここにドロップするか、クリックして参照',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    '.tar または .tar.gz ファイルをここにドロップするか、クリックして参照',
   'Uploading…': 'アップロード中…',
   'Control how long inactive deployments are kept before they are automatically deleted. Active deployments are always retained.':
     '非アクティブなデプロイが自動削除されるまでの保持期間を制御します。アクティブなデプロイは常に保持されます。',

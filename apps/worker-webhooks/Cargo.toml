@@ -1,0 +1,40 @@
+[package]
+name = "worker-webhooks"
+description = "The webhooks queue's worker: delivers signed HTTP POST webhooks with SSRF protection, redelivery deduplication, failure pausing, and owner alerts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# An app, not a library: nothing publishes it to crates.io.
+publish = false
+
+[dependencies]
+aes-gcm.workspace = true
+appwrite-logging.workspace = true
+appwrite-worker.workspace = true
+base64.workspace = true
+hex.workspace = true
+hmac.workspace = true
+md-5.workspace = true
+mysql_async.workspace = true
+php-std.workspace = true
+redis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+time = { workspace = true, features = ["formatting", "parsing"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio-postgres.workspace = true
+utopia-cache.workspace = true
+utopia-client.workspace = true
+utopia-config.workspace = true
+utopia-database = { workspace = true, default-features = false }
+utopia-dsn.workspace = true
+utopia-queue = { workspace = true, features = ["signal"] }
+utopia-span = { workspace = true, features = ["default"] }
+utopia-validators.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net"] }

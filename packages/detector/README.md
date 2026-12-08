@@ -157,7 +157,7 @@ Rendering Adapters:
 
 ## System Requirements
 
-Utopia Detector requires PHP 8.4 or later and the `utopia` extension (`ext-utopia`, built from
+Utopia Detector requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`, built from
 [`crates/extension`](https://github.com/appwrite/appwrite/tree/main/crates/extension) in
 appwrite/appwrite). Every class of `Utopia\Detector` comes from the extension; this package holds
 their signatures for static analysis and editors (`stubs/`) and the tests. 0.2.x is the last

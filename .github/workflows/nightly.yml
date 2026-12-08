@@ -69,7 +69,9 @@ jobs:
             echo "VERSION=${version}"
             echo "TAGS=appwrite/appwrite:${version},appwrite/appwrite:${line}-nightly,appwrite/appwrite:nightly"
             echo "TAGS_WORKER_EXECUTIONS=appwrite/appwrite:${version}-worker-executions,appwrite/appwrite:${line}-nightly-worker-executions,appwrite/appwrite:nightly-worker-executions"
+            echo "TAGS_WORKER_FUNCTIONS=appwrite/appwrite:${version}-worker-functions,appwrite/appwrite:${line}-nightly-worker-functions,appwrite/appwrite:nightly-worker-functions"
             echo "TAGS_WORKER_MAILS=appwrite/appwrite:${version}-worker-mails,appwrite/appwrite:${line}-nightly-worker-mails,appwrite/appwrite:nightly-worker-mails"
+            echo "TAGS_WORKER_WEBHOOKS=appwrite/appwrite:${version}-worker-webhooks,appwrite/appwrite:${line}-nightly-worker-webhooks,appwrite/appwrite:nightly-worker-webhooks"
           } >> "$GITHUB_ENV"
 
           echo "Publishing ${version} from ${branch} (${sha})." >> "$GITHUB_STEP_SUMMARY"
@@ -119,6 +121,18 @@ jobs:
           tags: ${{ env.TAGS_WORKER_EXECUTIONS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
 
+      - name: Build and push worker-functions
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-functions/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          target: production
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: ${{ env.TAGS_WORKER_FUNCTIONS }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
       - name: Build and push worker-mails
         if: hashFiles('apps/worker-mails/Dockerfile') != ''
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -130,4 +144,17 @@ jobs:
           build-args: VERSION=${{ env.VERSION }}
           push: true
           tags: ${{ env.TAGS_WORKER_MAILS }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
+      - name: Build and push worker-webhooks
+        if: hashFiles('apps/worker-webhooks/Dockerfile') != ''
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-webhooks/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          target: production
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: ${{ env.TAGS_WORKER_WEBHOOKS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}

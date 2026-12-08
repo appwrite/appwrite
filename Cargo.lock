@@ -6138,6 +6138,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "worker-functions"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hex",
+ "md-5 0.10.6",
+ "mysql_async",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "redis",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-lock",
+ "utopia-php-std",
+ "utopia-queue",
+ "utopia-span",
+ "utopia-system",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
 name = "worker-mails"
 version = "0.1.0"
 dependencies = [
@@ -6156,6 +6189,37 @@ dependencies = [
  "utopia-php-std",
  "utopia-queue",
  "utopia-smtp",
+ "utopia-span",
+ "utopia-validators",
+]
+
+[[package]]
+name = "worker-webhooks"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "appwrite-logging",
+ "appwrite-worker",
+ "base64 0.22.1",
+ "hex",
+ "hmac 0.12.1",
+ "md-5 0.10.6",
+ "mysql_async",
+ "redis",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "time",
+ "tokio",
+ "tokio-postgres",
+ "utopia-cache",
+ "utopia-client",
+ "utopia-config",
+ "utopia-database",
+ "utopia-dsn",
+ "utopia-php-std",
+ "utopia-queue",
  "utopia-span",
  "utopia-validators",
 ]

@@ -1,16 +1,19 @@
 //! The auth hook's access times (PHP: `app/controllers/shared/api.php`, the
-//! `api` group's auth hook: the project's and the user's `accessedAt`).
+//! `api` group's auth hook: the project's, the user's and the user's teams'
+//! `accessedAt`).
 
-use utopia_database::Document;
 use utopia_database::datetime::Timestamp;
+use utopia_database::{Database, Document, Query};
 
 use crate::database::{Databases, filters};
 use crate::platform::context::{Context, Mode};
 
 /// Updates project and user `accessedAt` (once per 24h), without the
 /// sub-queries (`updateDocument` returns the document decoded, and nothing
-/// reads it). Not in shadow mode, but for a dry run's user: its project
-/// database buffers the stamp, so the write answers with it as PHP's does.
+/// reads it), and with the user's, that of the teams it confirmed
+/// ([`stamp_teams`]). Not in shadow mode, but for a dry run's user: its
+/// project database buffers the stamps, so the write answers with them as
+/// PHP's does.
 pub(super) async fn track_access(context: &mut Context) {
     let dry_run = crate::shadow::dry_run().is_some();
     if context.state.is_shadow() && !dry_run {
@@ -49,7 +52,13 @@ pub(super) async fn track_access(context: &mut Context) {
     }
     let user_id = user.id.clone();
     let user_seq = user.sequence;
-    let (db, lock_key) = if !context.project.is_console() && context.mode != Mode::Admin {
+    let in_project = !context.project.is_console() && context.mode != Mode::Admin;
+    let team_ids: Vec<String> = if in_project {
+        user.memberships.iter().filter(|m| m.confirm == Some(true)).map(|m| m.team_id.clone()).collect()
+    } else {
+        Vec::new()
+    };
+    let (db, lock_key) = if in_project {
         match state.databases.project(&context.project, Databases::unchecked()) {
             Ok(db) => (db, format!("lock:project:{}:users:{}:accessedAt", context.project.sequence, user_seq)),
             Err(_) => return,
@@ -63,6 +72,7 @@ pub(super) async fn track_access(context: &mut Context) {
             Err(_) => return,
         }
     };
+    let teams_db = (!team_ids.is_empty()).then(|| db.clone());
     // Before the action, as in PHP: an action that writes the user returns
     // it with its access time, and the action reads it too.
     let stamp = async move {
@@ -80,7 +90,32 @@ pub(super) async fn track_access(context: &mut Context) {
     } else {
         let _ = state.lock.try_with_key(&lock_key, stamp).await;
     }
+    // Outside the user's lock, as in PHP, and before the action: the write
+    // moves the teams' `$updatedAt`, which the Teams routes answer with.
+    if let Some(db) = teams_db {
+        stamp_teams(&db, team_ids, now, threshold).await;
+    }
     if let Some(user) = context.user.as_mut() {
         user.accessed_at = Some(now);
+    }
+}
+
+/// A team is active when one of its members is: stamps the teams of
+/// `team_ids` whose `accessedAt` is older than `threshold`, or unset, with
+/// `now`, so each team costs at most one write a day.
+///
+/// Unlike PHP, a failure does not fail the request: a project whose `teams`
+/// collection has no `accessedAt` attribute yet (the migration adds it) would
+/// otherwise answer every member's first request of the day with a 500. It is
+/// logged without the ids or times.
+async fn stamp_teams(db: &Database, team_ids: Vec<String>, now: Timestamp, threshold: Timestamp) {
+    let mut updates = Document::default();
+    updates.put("accessedAt", now.into());
+    let queries = vec![
+        Query::equal("$id", team_ids),
+        Query::or([Query::less_than("accessedAt", threshold.format()), Query::is_null("accessedAt")]),
+    ];
+    if let Err(e) = db.update_documents("teams", updates, queries, utopia_database::database::BATCH_SIZE, None).await {
+        tracing::warn!(kind = ?e.kind(), "team access update failed");
     }
 }

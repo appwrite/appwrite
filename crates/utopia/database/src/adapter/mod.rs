@@ -588,6 +588,15 @@ pub fn escape_wildcards(value: &str) -> String {
     out
 }
 
+/// What a pool can lend at once ([`Adapter::spare_connections`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spare {
+    /// Connections a caller could have without waiting: idle ones and those not opened yet.
+    pub free: usize,
+    /// The connections the pool holds at most.
+    pub size: usize,
+}
+
 /// The storage engine under a database.
 ///
 /// PHP: `Utopia\Database\Adapter`. Its abstract methods are the required
@@ -895,6 +904,15 @@ pub trait Adapter: Send + Sync + 'static {
     /// `inTransaction()`.
     fn in_transaction(&self) -> bool {
         self.state().lock().in_transaction > 0
+    }
+
+    /// The connections a read could be lent right now without waiting, of how many the pool
+    /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
+    /// inside a transaction (its calls share the pinned one). A caller that would run reads at
+    /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
+    /// counterpart: PHP never reads at once.
+    fn spare_connections(&self) -> Option<Spare> {
+        None
     }
 
     /// Ends what the connection may still hold of a failed outermost

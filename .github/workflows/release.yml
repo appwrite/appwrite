@@ -90,7 +90,9 @@ jobs:
       matrix:
         app:
           - worker-executions
+          - worker-functions
           - worker-mails
+          - worker-webhooks
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

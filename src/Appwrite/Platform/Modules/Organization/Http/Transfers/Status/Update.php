@@ -161,7 +161,7 @@ class Update extends Action
             throw new Exception(Exception::TRANSFER_INVALID_SECRET);
         }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
+        $project = $authorization->skip(fn () => $this->getProject($transfer, $dbForPlatform));
 
         // Ahead of the expiry and recipient checks, which an accepted transfer fails for everyone
         if ($this->isAccepted($transfer, $project)) {
@@ -207,7 +207,7 @@ class Update extends Action
         // Locked, so a concurrent claim waits here and then finds the transfer gone or the project moved,
         // and a key created for the project waits for the claim and then finds it gone (see Keys\Create)
         $locked = $dbForPlatform->getDocument('transfers', $transfer->getId(), forUpdate: true);
-        $current = $dbForPlatform->getDocument('projects', $project->getId(), forUpdate: true);
+        $current = $this->getProject($transfer, $dbForPlatform, forUpdate: true);
         if ($locked->isEmpty() || $current->getAttribute('teamInternalId') !== $locked->getAttribute('senderInternalId')) {
             throw new Exception($this->isAccepted($locked, $current) ? Exception::TRANSFER_ALREADY_ACCEPTED : Exception::TRANSFER_NOT_FOUND);
         }

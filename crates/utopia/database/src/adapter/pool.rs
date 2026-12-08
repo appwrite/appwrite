@@ -58,7 +58,7 @@ use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
     Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
-    Schemaless, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -302,6 +302,85 @@ fn block<F: Future>(future: F) -> Option<F::Output> {
     }
 }
 
+/// The [`Error::state`] of a read a [`Lane`] shed.
+pub const SHED_STATE: &str = "shed";
+
+/// What a [`Lane`] calls when it sheds a read, with the read's method (`find`, `count`, `sum`).
+type OnShed = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+/// A cap on how many connections of a pool the reads that may run long (`find`, `count` and
+/// `sum`) hold at once, shared by every handle given it ([`Pool::with_lane`]). Such a read
+/// takes a slot before it checks a connection out and gives it back with the connection. One
+/// that finds no slot free within the lane's wait is shed: it fails with [`Lane::is_shed`]
+/// without running, and the lane's `on_shed` is called. The other calls (a document by id, the
+/// schema) never take a slot, so the rest of the pool stays theirs however slow the lists get.
+/// A call inside a transaction runs on its pinned connection and takes no slot either.
+///
+/// Not in PHP.
+#[derive(Clone)]
+pub struct Lane {
+    slots: Arc<utopia_async::sync::Semaphore>,
+    size: usize,
+    wait: std::time::Duration,
+    on_shed: Option<OnShed>,
+}
+
+impl std::fmt::Debug for Lane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lane").field("size", &self.size).field("wait", &self.wait).finish_non_exhaustive()
+    }
+}
+
+impl Lane {
+    /// A lane of `size` slots (at least one), whose reads wait at most `wait` for one.
+    pub fn new(size: usize, wait: std::time::Duration) -> Self {
+        let size = size.max(1);
+        Lane { slots: Arc::new(utopia_async::sync::Semaphore::new(size)), size, wait, on_shed: None }
+    }
+
+    /// The lane, calling `on_shed` with the read's method whenever it sheds one, in the task
+    /// that made the read.
+    pub fn on_shed(mut self, on_shed: impl Fn(&'static str) + Send + Sync + 'static) -> Self {
+        self.on_shed = Some(Arc::new(on_shed));
+        self
+    }
+
+    /// The slots.
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The slots free now.
+    pub fn free(&self) -> usize {
+        self.slots.available_permits()
+    }
+
+    /// Whether `error` is a read this lane, or any other, shed.
+    pub fn is_shed(error: &Error) -> bool {
+        error.kind() == Kind::Exception && error.state() == Some(SHED_STATE)
+    }
+
+    /// A slot for `method`, held until the guard drops; [`Lane::is_shed`] when none came free
+    /// within the wait.
+    async fn enter(&self, pool: &str, method: &'static str) -> Result<utopia_async::sync::OwnedSemaphorePermit> {
+        if let Ok(Ok(slot)) = utopia_async::timeout(self.wait, self.slots.clone().acquire_owned()).await {
+            return Ok(slot);
+        }
+        if let Some(on_shed) = &self.on_shed {
+            on_shed(method);
+        }
+        Err(Error::new(
+            Kind::Exception,
+            format!(
+                "Pool '{pool}' shed a {method}: its {} slots for long reads stayed taken for {} ms",
+                self.size,
+                self.wait.as_millis()
+            ),
+        )
+        .with_string_code(SHED_STATE.as_bytes()))
+    }
+}
+
 /// A connection checked out for one call: destroyed (its capacity freed)
 /// when the call's future is dropped before it ends.
 struct Checkout(Option<Lent<Pooled>>);
@@ -379,6 +458,8 @@ pub struct Pool<S = Stack<Pooled>> {
     /// The last connection this handle checked out: the limits come from
     /// it when no connection can be had.
     last: Mutex<Option<Arc<dyn Adapter>>>,
+    /// The cap on the connections its long reads hold ([`Pool::with_lane`]).
+    lane: Option<Lane>,
 }
 
 /// A pool that sends reads to replicas (`Pool::read_write`).
@@ -408,6 +489,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
             answers,
             replica: None,
             last: Mutex::new(None),
+            lane: None,
+        }
+    }
+
+    /// This handle, its `find`, `count` and `sum` calls taking a slot of `lane` first
+    /// ([`Lane`]). Give every handle over one pool the same lane: the cap is the lane's.
+    ///
+    /// Not in PHP.
+    pub fn with_lane(mut self, lane: Lane) -> Self {
+        self.lane = Some(lane);
+        self
+    }
+
+    /// A slot of the lane for `method`, unless the handle has no lane or the call runs on the
+    /// pinned connection of a transaction.
+    async fn slot(&self, method: &'static str) -> Result<Option<utopia_async::sync::OwnedSemaphorePermit>> {
+        match &self.lane {
+            Some(lane) if self.pin().is_none() => lane.enter(self.pool.name(), method).await.map(Some),
+            _ => Ok(None),
         }
     }
 
@@ -962,6 +1062,16 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         }
     }
 
+    fn spare_connections(&self) -> Option<Spare> {
+        // A read goes to the replicas unless the handle sticks to the write pool.
+        let pool = match &self.replica {
+            Some(replica) if !replica.is_sticky() => &replica.read,
+            _ => &self.pool,
+        };
+        let free = if self.pin().is_some() { 0 } else { pool.count() };
+        Some(Spare { free, size: pool.size() })
+    }
+
     fn is_retryable(&self, failure: &Error) -> bool {
         self.answer("isRetryable", |a| Ok(a.is_retryable(failure))).unwrap_or(false)
     }
@@ -1171,10 +1281,12 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         let decides_write = options.for_permission != PermissionType::Read;
+        let _slot = self.slot("find").await?;
         delegate!(self, "find", write: decides_write, |a| a.find(collection, queries, options).await)
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        let _slot = self.slot("count").await?;
         delegate!(self, "count", |a| a.count(collection, queries, max).await)
     }
 
@@ -1185,6 +1297,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         queries: Vec<Query>,
         max: Option<i64>,
     ) -> Result<Value> {
+        let _slot = self.slot("sum").await?;
         delegate!(self, "sum", |a| a.sum(collection, attribute, queries, max).await)
     }
 

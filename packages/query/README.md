@@ -17,7 +17,7 @@ this package requires as `ext-utopia`. Their signatures are in `stubs/`. Version
 that runs on PHP alone.
 
 
-**Requires PHP 8.4+**
+**Requires PHP 8.5+**
 
 ## Table of Contents
 
