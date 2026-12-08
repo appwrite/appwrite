@@ -80,14 +80,18 @@ export function ErrorComponent({
   // A missing user/team/etc. inside a live project is not a missing project.
   const resourceNotFound = formatResourceNotFoundError(error)
 
+  // An API error names its cause, so only `project_not_found` is a missing
+  // project. A 404 without a type is a route this server does not serve.
+  const isApiError = typeof errorCode === 'number'
   const isProjectNotFound =
     isProjectRoute &&
     !resourceNotFound &&
-    (error.name === 'NotFoundError' ||
-      errorCode === 404 ||
-      lowerMessage.includes('not found') ||
-      lowerMessage.includes('404') ||
-      lowerMessage.includes('does not exist'))
+    (isApiError
+      ? errorWithCode.type === 'project_not_found'
+      : error.name === 'NotFoundError' ||
+        lowerMessage.includes('not found') ||
+        lowerMessage.includes('404') ||
+        lowerMessage.includes('does not exist'))
 
   const isProjectAccessDenied =
     isProjectRoute &&

@@ -1,7 +1,7 @@
 /**
  * Manual Function Creation Route
  *
- * Create a function and upload a .tar.gz file as the first deployment.
+ * Create a function and upload a .tar or .tar.gz file as the first deployment.
  */
 
 import { createFileRoute } from '@tanstack/react-router'
