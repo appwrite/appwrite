@@ -32,7 +32,6 @@ import {
   canShowAgentMcpConnectCta,
 } from '@/lib/console-access-checks'
 import { useDebugMode } from '@/components/global/providers/DebugMode'
-import { useDebugOverrides } from '@/lib/debug-overrides'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
 import {
@@ -378,7 +377,6 @@ export function ConsoleSidebar({
   const { access, isLoading: scopesLoading } = useOrganizationScopes(
     project?.teamId,
   )
-  const { showProjectAgents } = useDebugOverrides()
 
   const { overviewItem, settingsItem } = getNavItems(projectId, sidebarCopy)
 
@@ -426,7 +424,6 @@ export function ConsoleSidebar({
             )
           if (item.id === 'reviews')
             return (
-              features.reviews &&
               reviewsEnabled &&
               !projectData?.parentId &&
               canSeeProjectNavItem(access, features, item.id)
@@ -438,9 +435,7 @@ export function ConsoleSidebar({
               canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'agents')
-            return (
-              showProjectAgents && canShowAgentMcpConnectCta(access, features)
-            )
+            return canShowAgentMcpConnectCta(access, features)
           return canSeeProjectNavItem(access, features, item.id)
         }),
       }))
@@ -451,7 +446,6 @@ export function ConsoleSidebar({
     features,
     access,
     sidebarCopy,
-    showProjectAgents,
     reviewsEnabled,
     distributionEnabled,
     projectData?.parentId,

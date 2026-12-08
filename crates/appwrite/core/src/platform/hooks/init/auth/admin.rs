@@ -12,15 +12,15 @@ use crate::platform::hooks::resources::team::load_team;
 /// one); elsewhere, in admin mode, the project's organization (`""` when it
 /// has none, which no membership matches). `None` when no admin roles
 /// apply.
-pub(super) async fn admin_team(ctx: &Context, platform_db: &Database) -> Result<Option<String>> {
-    if ctx.user.is_none() {
+pub(super) async fn admin_team(context: &Context, platform_db: &Database) -> Result<Option<String>> {
+    if context.user.is_none() {
         return Ok(None);
     }
-    if ctx.project.is_console() {
-        return Ok(load_team(platform_db, ctx).await?.map(|(id, _)| id));
+    if context.project.is_console() {
+        return Ok(load_team(platform_db, context).await?.map(|(id, _)| id));
     }
-    if ctx.mode != Mode::Admin {
+    if context.mode != Mode::Admin {
         return Ok(None);
     }
-    Ok(Some(load_team(platform_db, ctx).await?.map(|(id, _)| id).unwrap_or_default()))
+    Ok(Some(load_team(platform_db, context).await?.map(|(id, _)| id).unwrap_or_default()))
 }

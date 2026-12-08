@@ -3,7 +3,7 @@ import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
-import { isReviewsDocsEnabled } from '../reviews-docs-feature'
+import { isMonitorsDocsEnabled } from '../monitors-docs-feature'
 import { isVideosDocsEnabled } from '../videos-docs-feature'
 import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
 import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
@@ -70,9 +70,8 @@ export function getAllDocsSectionNavs(): DocsSectionNavConfig[] {
   if (!isVideosDocsEnabled()) {
     configs = configs.filter((config) => config.prefix !== 'products/videos')
   }
-
-  if (!isReviewsDocsEnabled()) {
-    configs = configs.filter((config) => config.prefix !== 'products/reviews')
+  if (!isMonitorsDocsEnabled()) {
+    configs = configs.filter((config) => config.prefix !== 'products/monitors')
   }
 
   if (!isBeepDocsEnabled()) {
