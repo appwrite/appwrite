@@ -85,7 +85,7 @@ final class CeremonyTest extends TestCase
         // but new passkeys must use an offered one
         $offered = $narrowed->register('user@example.com', 'User');
         $this->expectException(Exception::class);
-        $narrowed->verifyRegistration($offered->state, (new Authenticator(algorithm: Algorithm::RS256))->register($offered->options, self::ORIGIN));
+        $narrowed->verifyRegistration($offered->state, new Authenticator(algorithm: Algorithm::RS256)->register($offered->options, self::ORIGIN));
     }
 
     public function testIdentifyMatchesTheRegisteredPasskey(): void
@@ -262,7 +262,7 @@ final class CeremonyTest extends TestCase
         $challenge = $ceremony->register('user@example.com', 'User');
 
         $this->expectException(Exception::class);
-        $ceremony->verifyRegistration($challenge->state, (new Authenticator())->register($challenge->options, 'http://localhost:5173/login'));
+        $ceremony->verifyRegistration($challenge->state, new Authenticator()->register($challenge->options, 'http://localhost:5173/login'));
     }
 
     /**
@@ -286,7 +286,7 @@ final class CeremonyTest extends TestCase
     {
         $ceremony = new Ceremony(new RelyingParty('example.com', 'Test', ['https://*.example.com']));
         $challenge = $ceremony->register('user@example.com', 'User');
-        $credential = (new Authenticator())->register($challenge->options, $origin, 'example.com');
+        $credential = new Authenticator()->register($challenge->options, $origin, 'example.com');
 
         if (!$allowed) {
             $this->expectException(Exception::class);
@@ -301,7 +301,7 @@ final class CeremonyTest extends TestCase
         $challenge = $ceremony->register('user@example.com', 'User');
 
         $this->expectException(Exception::class);
-        $ceremony->verifyRegistration($challenge->state, (new Authenticator())->register($challenge->options, 'https://example.com:8443', 'example.com'));
+        $ceremony->verifyRegistration($challenge->state, new Authenticator()->register($challenge->options, 'https://example.com:8443', 'example.com'));
     }
 
     public function testAndroidAppOriginMatchesExactly(): void
