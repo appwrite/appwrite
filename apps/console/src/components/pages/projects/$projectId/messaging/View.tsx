@@ -61,6 +61,7 @@ import { MessagingCreateControls } from './_components/MessagingCreateControls'
 import { MessagingEmptyState } from './_components/MessagingEmptyState'
 import { MessageErrorDialog } from './_components/MessageErrorDialog'
 import { MessagePreview } from './_components/MessagePreview'
+import { MessageProviders } from './_components/MessageProviders'
 import { MessageStatusBadge } from './_components/MessageStatusBadge'
 import { Overview } from './Overview'
 
@@ -692,6 +693,10 @@ export function View() {
                                     <span className="text-[13px] text-muted-foreground capitalize">
                                       {message.providerType}
                                     </span>
+                                    <MessageProviders
+                                      message={message}
+                                      className="ms-1"
+                                    />
                                   </div>
                                 </TableCell>
                                 <TableCell className="px-4 py-3">

@@ -15,6 +15,7 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { formatMessagingCountValue } from '@/lib/usage/messaging-usage'
 import { useT } from '@/lib/i18n/translate'
 import { MessagePreview } from './MessagePreview'
+import { MessageProviders } from './MessageProviders'
 import { MessageStatusBadge } from './MessageStatusBadge'
 import { MessagingCreateControls } from './MessagingCreateControls'
 import { MessagingEmptyState } from './MessagingEmptyState'
@@ -127,8 +128,9 @@ export function RecentMessagesCard({
                       <p className="max-w-[420px] truncate text-[13px] font-medium text-foreground">
                         <MessagePreview message={message} />
                       </p>
-                      <div className="mt-0.5">
+                      <div className="mt-0.5 flex items-center gap-2">
                         <CopyableId id={message.$id} size="xs" />
+                        <MessageProviders message={message} />
                       </div>
                     </div>
                   </div>
