@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 memchr.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["pcre", "yaml"] }
 thiserror.workspace = true
 
 [package.metadata.utopia]

@@ -4,7 +4,7 @@
 //! hooks.json `resource-hostnames`).
 
 use http::Method;
-use utopia_database::{Database, Query};
+use utopia_database::{Database, Document, Query};
 use utopia_http::Request;
 
 use crate::database::Project;
@@ -32,7 +32,7 @@ pub(in crate::platform) fn allowed_hostnames(
     rule: Option<&Rule>,
     admin: bool,
 ) -> Vec<String> {
-    let mut allowed = ctx_state.config.platform_hostnames();
+    let mut allowed = ctx_state.platform_hostnames();
     if let Some(host) = network::url_host(&ctx_state.config.console_url) {
         allowed.push(host);
     }
@@ -68,7 +68,7 @@ pub(in crate::platform) fn allowed_schemes(
     let mut schemes = state.config.console_schemas.clone();
     if project_found && !project.is_console() && !admin {
         schemes.push("exp".to_owned());
-        schemes.push(format!("appwrite-callback-{}", project.id));
+        schemes.push(state.hooks.project_names(project).callback_scheme);
         schemes.extend(network::platform_schemes(&project.platforms));
     }
     let mut unique: Vec<String> = Vec::with_capacity(schemes.len());
@@ -80,37 +80,44 @@ pub(in crate::platform) fn allowed_schemes(
     unique
 }
 
-/// PHP's `rule` resource: the custom domain rule of the request's origin
-/// (or referer), when it serves the project or a trusted one.
-pub(in crate::platform) async fn rule_domain(
+/// The host of the request's origin, else its referer: the domain [`rule_document`] looks up.
+pub(in crate::platform) fn origin_domain(request: &Request) -> Option<String> {
+    let source = request.header("origin").and_then(network::url_host).filter(|h| !h.is_empty());
+    source.or_else(|| request.header("referer").and_then(network::url_host)).filter(|h| !h.is_empty())
+}
+
+/// The rule stored for `domain`, empty when there is none (or no domain). It needs no project,
+/// so it may be read while the project is resolved.
+pub(in crate::platform) async fn rule_document(
     state: &State,
     platform_db: &Database,
-    project: &Project,
-    request: &Request,
-) -> Result<Option<Rule>> {
-    let source = request.header("origin").and_then(network::url_host).filter(|h| !h.is_empty());
-    let Some(domain) =
-        source.or_else(|| request.header("referer").and_then(network::url_host)).filter(|h| !h.is_empty())
-    else {
-        return Ok(None);
+    domain: Option<&str>,
+) -> Result<Document> {
+    let Some(domain) = domain else {
+        return Ok(Document::default());
     };
     let authorization = platform_db.authorization();
-    let rule = if state.config.rules_md5 {
+    Ok(if state.config.rules_md5 {
         use md5::{Digest, Md5};
         let id = hex::encode(Md5::digest(domain.as_bytes()));
         authorization.skip(platform_db.get_document("rules", &id, Vec::new(), false)).await?
     } else {
-        authorization.skip(platform_db.find_one("rules", vec![Query::equal("domain", [domain.as_str()])])).await?
-    };
+        authorization.skip(platform_db.find_one("rules", vec![Query::equal("domain", [domain])])).await?
+    })
+}
+
+/// PHP's `rule` resource, of the rule [`rule_document`] read for the request's origin (or
+/// referer): the custom domain rule when it serves `project` or a trusted project.
+pub(in crate::platform) fn rule_for(state: &State, project: &Project, rule: Document) -> Option<Rule> {
     if rule.is_empty() {
-        return Ok(None);
+        return None;
     }
     // A project without a sequence (the console's) matches no rule.
     let permits = !project.sequence.is_empty() && rule.string_or_empty("projectInternalId") == project.sequence;
     let rule_project = rule.string_or_empty("projectId");
     let trusted = !rule_project.is_empty() && state.config.console_trusted_projects.contains(&rule_project);
     if !permits && !trusted {
-        return Ok(None);
+        return None;
     }
-    Ok(Some(Rule { domain: rule.string_or_empty("domain"), trusted }))
+    Some(Rule { domain: rule.string_or_empty("domain"), trusted })
 }

@@ -311,7 +311,6 @@ abstract class Base extends VideosAction
                 $audios[] = [
                     'name' => $name,
                     'language' => $language,
-                    'track' => $trackId,
                     'uri' => $this->withProject(
                         $baseUri . '/renditions/' . $rendition->getId() . '/streams/' . ($stream['id'] ?? 0) . '/playlist.m3u8',
                         $request,
@@ -321,7 +320,11 @@ abstract class Base extends VideosAction
             }
         }
 
-        $this->distinctAudioNames($audios);
+        $names = $this->audioNames(\array_map(fn (array $audio) => $audio['name'], $audios));
+
+        foreach ($names as $index => $name) {
+            $audios[$index]['name'] = $name;
+        }
 
         $hasAudioGroup = !empty($audios);
 
@@ -530,6 +533,27 @@ abstract class Base extends VideosAction
         }
 
         $adaptations = Dash::group($entries);
+
+        // DASH asks for no title, and a player tells audio tracks apart by their
+        // language. Tracks that share one, or have none, look the same to it and
+        // it keeps a single one of them, so those carry the title the HLS master
+        // gives them. A lone track, or a language no other track has, needs none.
+        $languages = [];
+
+        foreach ($adaptations as $index => $adaptation) {
+            if (($adaptation['attributes']['contentType'] ?? '') === 'audio') {
+                $languages[$index] = $adaptation['attributes']['lang'] ?? null;
+            }
+        }
+
+        $names = $this->audioNames(\array_values($languages));
+
+        foreach (\array_keys($languages) as $position => $index) {
+            if (\count($names) > 1 && $names[$position] !== $languages[$index]) {
+                $adaptations[$index]['label'] = $names[$position];
+            }
+        }
+
         // AdaptationSet@id is an unsignedInt unique within the Period, so caption
         // sets continue after the media sets.
         $adaptationId = \count($adaptations);
@@ -625,36 +649,44 @@ abstract class Base extends VideosAction
     }
 
     /**
-     * Give audio renditions that share a label distinct NAME values.
+     * Titles for a video's audio tracks, in track order.
      *
-     * HLS requires NAME, and players present it as the track title. Unnamed
-     * tracks get `Audio {id}`; duplicate labels are disambiguated the same way.
+     * HLS requires NAME and DASH players read Label. Both show it as the title
+     * of the track, and a player cannot tell apart two tracks that share one.
+     * An unnamed track is `Audio {n}`, and a label that repeats gets ` {n}`
+     * appended, where `n` is the track's place among the audio tracks. The
+     * place is the same in every manifest of a video. The packaged stream id is
+     * not: DASH and CMAF count the video stream first.
      *
-     * @param list<array{name: ?string, language: ?string, track: string, uri: string}> $audios
+     * @param list<?string> $labels
+     * @return list<string>
      */
-    private function distinctAudioNames(array &$audios): void
+    private function audioNames(array $labels): array
     {
         $counts = [];
 
-        foreach ($audios as $audio) {
-            $label = \is_string($audio['name']) && $audio['name'] !== '' ? $audio['name'] : '';
+        foreach ($labels as $label) {
+            $label = (string) $label;
             $counts[$label] = ($counts[$label] ?? 0) + 1;
         }
 
-        foreach ($audios as $index => $audio) {
-            $label = \is_string($audio['name']) && $audio['name'] !== '' ? $audio['name'] : '';
-            $track = $audio['track'] !== '' ? $audio['track'] : (string) $index;
+        $names = [];
+
+        foreach ($labels as $position => $label) {
+            $label = (string) $label;
 
             // HLS requires NAME on EXT-X-MEDIA. A single unnamed track used to
             // omit it and players (hls.js, Safari) refuse the master.
             if ($label === '') {
-                $audios[$index]['name'] = 'Audio ' . $track;
-            } elseif (($counts[$label] ?? 0) > 1) {
-                $audios[$index]['name'] = $label . ' ' . $track;
+                $names[] = 'Audio ' . $position;
+            } elseif ($counts[$label] > 1) {
+                $names[] = $label . ' ' . $position;
+            } else {
+                $names[] = $label;
             }
-
-            unset($audios[$index]['track']);
         }
+
+        return $names;
     }
 
     /**

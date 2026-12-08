@@ -12,12 +12,12 @@ use crate::platform::context::Context;
 /// platform's own hostnames (a known, non-test domain) creates its `rules`
 /// document and queues a certificate for it. Each hostname is looked at
 /// once per process. Never in shadow mode, which creates no rules.
-pub(in crate::platform) async fn certify(ctx: &Context) -> Result<()> {
-    let state = &ctx.state;
+pub(in crate::platform) async fn certify(context: &Context) -> Result<()> {
+    let state = &context.state;
     if state.is_shadow() {
         return Ok(());
     }
-    let hostname = ctx.request.hostname();
+    let hostname = context.request.hostname();
     let seen = |name: &str| state.certified.lock().unwrap_or_else(|e| e.into_inner()).contains(name);
     let remember = |name: &str| {
         state.certified.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_owned());
@@ -32,23 +32,23 @@ pub(in crate::platform) async fn certify(ctx: &Context) -> Result<()> {
         remember(&name);
         return Ok(());
     }
-    if ctx.request.uri().starts_with("/.well-known/acme-challenge") {
+    if context.request.uri().starts_with("/.well-known/acme-challenge") {
         return Ok(());
     }
-    if !state.config.platform_hostnames().contains(&name) {
+    if !state.platform_hostnames().contains(&name) {
         return Ok(());
     }
     // Whatever happens next, the hostname is not looked at again.
-    let issued = issue(ctx, &name).await;
+    let issued = issue(context, &name).await;
     remember(&name);
     issued
 }
 
 /// Creates the `rules` document of a platform hostname and queues its
 /// certificate, unless the rule exists.
-async fn issue(ctx: &Context, domain: &str) -> Result<()> {
-    let state = &ctx.state;
-    let platform_db = ctx.platform_db()?;
+async fn issue(context: &Context, domain: &str) -> Result<()> {
+    let state = &context.state;
+    let platform_db = context.platform_db()?;
     let authorization = platform_db.authorization();
     let existing = if state.config.rules_md5 {
         use md5::{Digest, Md5};
@@ -102,6 +102,6 @@ async fn issue(ctx: &Context, domain: &str) -> Result<()> {
         "action": "generation",
         "skipDomainValidation": false,
     });
-    ctx.enqueue(&state.config.queue_certificates, &message).await;
+    context.enqueue(&state.config.queue_certificates, &message).await;
     Ok(())
 }

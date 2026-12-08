@@ -134,7 +134,7 @@ async function mockAppwriteApi(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { reviews: true } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -166,7 +166,10 @@ async function mockAppwriteApi(page: Page) {
     if (apiPath === '/account/sessions')
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/console/variables')
-      return json(200, { _APP_REVIEWS_ENABLED: true })
+      return json(200, {
+        _APP_REVIEWS_ENABLED: true,
+        _APP_VCS_PROVIDERS: ['github'],
+      })
     if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
     if (
       apiPath === '/console/scopes/project' ||
@@ -326,17 +329,16 @@ test.describe('review repositories', () => {
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
 
-    // Add repository opens GitHub's list, ready to search.
+    // Add repository connects a Git provider installation, from either list.
     await page.getByPlaceholder('Search repositories...').fill('')
     await page.getByRole('radio', { name: /Reviewed/ }).click()
+    await expect(
+      page.getByRole('button', { name: 'Add installation' }),
+    ).toHaveCount(0)
     await page.getByRole('button', { name: 'Add repository' }).click()
     await expect(
-      page.getByRole('radio', { name: 'All repositories' }),
-    ).toBeChecked()
-    await expect(
-      page.getByPlaceholder('Search repositories...'),
-    ).toBeFocused()
-    await expect(toggle('service-000')).toBeChecked()
+      page.getByRole('menuitem', { name: 'GitHub' }),
+    ).toHaveAttribute('href', /\/vcs\/github\/authorize\?/)
     if (process.env.REVIEWS_SCREENSHOTS) {
       await page.screenshot({
         path: `${process.env.REVIEWS_SCREENSHOTS}/repositories-toolbar.png`,

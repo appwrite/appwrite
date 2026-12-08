@@ -1,6 +1,5 @@
 //! [`Codec`]: how a cache value becomes the bytes an adapter stores.
 
-use bytes::Bytes;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, ArrayKey, Value};
 
@@ -163,7 +162,9 @@ impl Codec for Igbinary {
         if bytes.is_empty() {
             return Err(Error::Runtime("Value is not an igbinary payload.".into()));
         }
-        php_std::igbinary::unserialize(&Bytes::copy_from_slice(bytes)).map_err(|e| Error::Runtime(e.to_string()))
+        crate::decoded::decoded(bytes, |bytes| {
+            php_std::igbinary::unserialize(bytes).map_err(|e| Error::Runtime(e.to_string()))
+        })
     }
 }
 
