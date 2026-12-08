@@ -115,8 +115,8 @@ class Databases extends Action
         }
 
         match (\strval($type)) {
-            DATABASE_TYPE_DELETE_DATABASE => $this->deleteDatabase($database, $dbForProject, $dbForDatabases),
-            DATABASE_TYPE_DELETE_COLLECTION => $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases),
+            DATABASE_TYPE_DELETE_DATABASE => $this->deleteDatabase($database, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
+            DATABASE_TYPE_DELETE_COLLECTION => $this->deleteCollection($database, $collection, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_CREATE_ATTRIBUTE => $this->createAttribute($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_DELETE_ATTRIBUTE => $this->deleteAttribute($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_CREATE_INDEX => $this->createIndex($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
@@ -380,10 +380,14 @@ class Databases extends Action
                 throw $e;
             }
 
-            $this->pruneIndexes($database, $collection, $key, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+            if ($relatedCollection->getId() === $collectionId) {
+                $this->pruneIndexes($database, $collection, [$key, $options['twoWayKey']], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+            } else {
+                $this->pruneIndexes($database, $collection, [$key], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
 
-            if (!$relatedCollection->isEmpty()) {
-                $this->pruneIndexes($database, $relatedCollection, $options['twoWayKey'], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+                if (!$relatedCollection->isEmpty()) {
+                    $this->pruneIndexes($database, $relatedCollection, [$options['twoWayKey']], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+                }
             }
         } finally {
             $dbForProject->purgeCachedDocument('database_' . $database->getSequence(), $collectionId);
@@ -398,32 +402,29 @@ class Databases extends Action
         }
     }
 
-    private function pruneIndexes(Document $database, Document $collection, string $key, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
+    /**
+     * @param list<string> $keys
+     */
+    private function pruneIndexes(Document $database, Document $collection, array $keys, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
         /** @var Document[] $indexes */
         $indexes = $collection->getAttribute('indexes', []);
 
         foreach ($indexes as $index) {
-            /** @var string[] $attributes */
+            /** @var list<string> $attributes */
             $attributes = $index->getAttribute('attributes', []);
-            $positions = \array_keys($attributes, $key, true);
+            $positions = \array_keys(\array_filter(
+                $attributes,
+                static fn (string $attribute): bool => \in_array($attribute, $keys, true),
+            ));
 
             if ($positions === []) {
                 continue;
             }
 
-            $lengths = $index->getAttribute('lengths', []);
-            $orders = $index->getAttribute('orders', []);
-
-            // A length and an order belong to the attribute at their own position, so each removed
-            // attribute takes the ones at its position with it. Pruning by value instead drops every
-            // length and order equal to them, leaving the index covering more attributes than it has
-            // lengths or orders.
-            foreach (\array_reverse($positions) as $position) {
-                \array_splice($attributes, $position, 1);
-                \array_splice($lengths, $position, 1);
-                \array_splice($orders, $position, 1);
-            }
+            $attributes = $this->withoutPositions($attributes, $positions);
+            $lengths = $this->withoutPositions($index->getAttribute('lengths', []), $positions);
+            $orders = $this->withoutPositions($index->getAttribute('orders', []), $positions);
 
             if ($attributes === []) {
                 $dbForProject->deleteDocument('indexes', $index->getId());
@@ -449,6 +450,16 @@ class Databases extends Action
     }
 
     /**
+     * @param array<int, mixed> $values
+     * @param list<int> $positions
+     * @return list<mixed>
+     */
+    private function withoutPositions(array $values, array $positions): array
+    {
+        return \array_values(\array_diff_key($values, \array_flip($positions)));
+    }
+
+    /**
      * @param Document[] $indexes
      */
     private function duplicatesIndex(Document $index, array $indexes): bool
@@ -456,6 +467,7 @@ class Databases extends Action
         foreach ($indexes as $existing) {
             if (
                 $existing->getAttribute('key') !== $index->getAttribute('key')
+                && $existing->getAttribute('type') === $index->getAttribute('type')
                 && $existing->getAttribute('attributes') === $index->getAttribute('attributes')
                 && $existing->getAttribute('orders') === $index->getAttribute('orders')
             ) {
@@ -624,10 +636,10 @@ class Databases extends Action
         return $e instanceof Schema || $e instanceof Unique || $e instanceof NotFound;
     }
 
-    protected function deleteDatabase(Document $database, Database $dbForProject, Database $dbForDatabases): void
+    protected function deleteDatabase(Document $database, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
-        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function ($collection) use ($database, $dbForProject, $dbForDatabases) {
-            $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases);
+        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function (Document $collection) use ($database, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime): void {
+            $this->deleteCollection($database, $collection, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
         });
 
         $dbForProject->deleteCollection('database_' . $database->getSequence());
@@ -636,8 +648,11 @@ class Databases extends Action
     /**
      * @param Document $database
      * @param Document $collection
+     * @param Document $project
+     * @param Database $dbForPlatform
      * @param Database $dbForProject
      * @param Database $dbForDatabases
+     * @param Realtime $queueForRealtime
      * @return void
      * @throws Authorization
      * @throws Conflict
@@ -646,7 +661,7 @@ class Databases extends Action
      * @throws Structure
      * @throws PermanentFailure
      */
-    protected function deleteCollection(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
+    protected function deleteCollection(Document $database, Document $collection, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
     {
         if ($collection->isEmpty()) {
             throw new PermanentFailure('Missing collection/table');
@@ -658,9 +673,6 @@ class Databases extends Action
 
         $dbForDatabases->deleteCollection('database_' . $databaseInternalId . '_collection_' . $collection->getSequence());
 
-        /**
-         * Related collections relating to current collection
-         */
         $this->deleteByGroup(
             'attributes',
             [
@@ -670,8 +682,22 @@ class Databases extends Action
                 Query::containsAny('options', ['"relatedCollection":"'. $collectionId .'"']),
             ],
             $dbForProject,
-            function ($attribute) use ($dbForProject, $dbForDatabases, $databaseInternalId) {
-                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $attribute->getAttribute('collectionId'));
+            function (Document $attribute) use ($database, $collectionId, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime, $databaseInternalId): void {
+                $owningCollectionId = $attribute->getAttribute('collectionId');
+
+                if ($owningCollectionId !== $collectionId) {
+                    $owningCollection = $dbForProject->getDocument('database_' . $databaseInternalId, $owningCollectionId);
+
+                    if (!$owningCollection->isEmpty()) {
+                        try {
+                            $this->pruneIndexes($database, $owningCollection, [$attribute->getAttribute('key')], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+                        } catch (\Throwable $e) {
+                            Span::add('database.collection.prune_indexes.error', $e->getMessage());
+                        }
+                    }
+                }
+
+                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $owningCollectionId);
                 $dbForDatabases->purgeCachedCollection('database_' . $databaseInternalId . '_collection_' . $attribute->getAttribute('collectionInternalId'));
             }
         );
