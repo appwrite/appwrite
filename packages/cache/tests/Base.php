@@ -259,7 +259,7 @@ abstract class Base extends TestCase
     }
 
     #[DataProvider('emptyStrings')]
-    public function testEmptyStringFieldIsRefusedInABatch(string $data): void
+    public function testEmptyStringFieldIsStoredInABatch(string $data): void
     {
         $key = 'empty-string-batch';
         self::$cache->purge($key);
@@ -270,7 +270,7 @@ abstract class Base extends TestCase
 
         self::$cache->saveMany($key, ['total' => $data]);
 
-        $this->assertSame(['documents' => []], self::$cache->loadMany($key, 60, ['documents', 'total']));
+        $this->assertSame(['documents' => [], 'total' => $data], self::$cache->loadMany($key, 60, ['documents', 'total']));
 
         self::$cache->purge($key);
     }
