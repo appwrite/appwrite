@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "417d443b4aaac4d1cd44414827918580",
+    "content-hash": "5babdc6e602c59591f549b8d9911fae2",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4606,16 +4606,16 @@
         },
         {
             "name": "utopia-php/video",
-            "version": "0.0.7",
+            "version": "dev-feat/drm",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/video.git",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80"
+                "reference": "aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/video/zipball/ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
-                "reference": "ddf124e3d370ebcbd2a5aa1e30d91d05c2fb9f80",
+                "url": "https://api.github.com/repos/utopia-php/video/zipball/aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6",
+                "reference": "aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6",
                 "shasum": ""
             },
             "require": {
@@ -4631,6 +4631,8 @@
                 "swoole/ide-helper": "6.2.5"
             },
             "suggest": {
+                "ext-curl": "Needed by Transport\\Curl, the default way a DRM provider reaches its licence server.",
+                "ext-openssl": "Needed to sign Widevine licence requests.",
                 "ext-swoole": "Needed to run the library inside Swoole coroutines."
             },
             "type": "library",
@@ -4664,9 +4666,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/video/issues",
-                "source": "https://github.com/utopia-php/video/tree/0.0.7"
+                "source": "https://github.com/utopia-php/video/tree/feat/drm"
             },
-            "time": "2026-11-21T13:26:31+00:00"
+            "time": "2026-12-08T12:17:59+00:00",
+            "published-time": "2026-12-08T12:18:19+00:00"
         },
         {
             "name": "web-auth/cose-lib",
@@ -7836,9 +7839,18 @@
             "time": "2026-11-24T12:48:40+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "utopia-php/video",
+            "version": "dev-feat/drm",
+            "alias": "0.0.8",
+            "alias_normalized": "0.0.8.0"
+        }
+    ],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": {
+        "utopia-php/video": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
