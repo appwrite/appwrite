@@ -187,11 +187,14 @@ async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response:
 
 /// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
 /// without a body, which the API counts as an `overload` and does not compare. It keeps the
-/// headers of the route's `response` (CORS, security) and its extensions (the route telemetry
-/// reads), and is never cached.
+/// headers of the route's `response` (CORS, security) and the route telemetry reads
+/// ([`Matched`]), and is never cached. Nothing else of the response is kept: a dry run's pending
+/// effects and shutdown job are dropped with it.
 pub(super) fn shed(mut response: Response) -> Response {
     let mut shed = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
-    *shed.extensions_mut() = std::mem::take(response.extensions_mut());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        shed.extensions_mut().insert(matched);
+    }
     for (name, values) in response.headers().iter() {
         if name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("content-type") {
             continue;
@@ -500,6 +503,8 @@ mod tests {
                 response
                     .extensions_mut()
                     .insert(Matched { route: Some("/v1/storage/buckets/:bucketId/files"), ..Matched::default() });
+                // Anything else the route left (a dry run's pending effects, a shutdown job).
+                response.extensions_mut().insert(7_u32);
                 Ok(response)
             })
             .await
@@ -517,6 +522,7 @@ mod tests {
                 Some("/v1/storage/buckets/:bucketId/files"),
                 "telemetry still sees the route"
             );
+            assert!(response.extensions().get::<u32>().is_none(), "nothing else of the route's response is kept");
         }
         assert_eq!(shadow.shed_total(), 2);
 
