@@ -127,7 +127,7 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
         $eventsName = $this->resolveTableName($adapter, 'getEventsTableName');
         new Usage($adapter)->migrate();
 
-        foreach ([['daily', null], [Usage::TYPE_EVENT, '2026-11'], [Usage::TYPE_EVENT, '202611) SETTINGS x = 1']] as [$type, $partition]) {
+        foreach ([['daily', null], [Usage::TYPE_EVENT, '2026-11'], [Usage::TYPE_EVENT, '202613'], [Usage::TYPE_EVENT, '202611) SETTINGS x = 1']] as [$type, $partition]) {
             try {
                 $adapter->materializeInsertedAt($type, $partition);
                 $this->fail("materializeInsertedAt('{$type}', '{$partition}') should refuse");

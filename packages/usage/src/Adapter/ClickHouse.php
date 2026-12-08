@@ -1537,7 +1537,8 @@ class ClickHouse extends SQL
             Usage::TYPE_GAUGE => $this->getGaugesTableName(),
             default => throw new Exception("Invalid type '{$type}'. Allowed: " . Usage::TYPE_EVENT . ', ' . Usage::TYPE_GAUGE),
         };
-        if ($partition !== null && preg_match('/^\d{6}$/', $partition) !== 1) {
+        $month = $partition === null ? null : DateTime::createFromFormat('!Ym', $partition);
+        if ($partition !== null && ($month === false || $month?->format('Ym') !== $partition)) {
             throw new Exception("Invalid partition '{$partition}'. Expected YYYYMM");
         }
 
