@@ -25,6 +25,7 @@
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -88,6 +89,7 @@
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -461,7 +463,8 @@
       "processes": null,
       "paths": [
         "src/Appwrite/Platform/Modules/Webhooks/",
-        "src/Appwrite/Platform/Workers/Webhooks.php"
+        "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/"
       ]
     },
     {
@@ -479,6 +482,7 @@
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"

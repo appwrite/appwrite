@@ -54,17 +54,20 @@ runs:
           exec_image="appwrite-worker-executions-dev"
           functions_image="appwrite-worker-functions-dev"
           mails_image="appwrite-worker-mails-dev"
+          webhooks_image="appwrite-worker-webhooks-dev"
           (
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-executions.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-functions.tar"
             docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-mails.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-webhooks.tar"
           ) &
         else
           image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
           exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
           functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
           mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+          webhooks_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
           (
             pull "$image" &
             p1=$!
@@ -74,7 +77,9 @@ runs:
             p3=$!
             pull "$mails_image" &
             p4=$!
-            wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4"
+            pull "$webhooks_image" &
+            p5=$!
+            wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5"
           ) &
         fi
         pull=$!
@@ -108,3 +113,4 @@ runs:
         docker tag "$exec_image" appwrite-worker-executions-dev
         docker tag "$functions_image" appwrite-worker-functions-dev
         docker tag "$mails_image" appwrite-worker-mails-dev
+        docker tag "$webhooks_image" appwrite-worker-webhooks-dev
