@@ -141,11 +141,7 @@ class Autodesk extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        if ($user['emailVerified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($user['emailVerified'] ?? null);
     }
 
     /**

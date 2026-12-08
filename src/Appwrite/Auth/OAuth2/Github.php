@@ -140,11 +140,7 @@ class Github extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        if ($user['verified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($user['verified'] ?? null);
     }
 
     /**

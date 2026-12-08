@@ -164,9 +164,9 @@ class Yahoo extends OAuth2
      */
     public function isEmailVerified(string $accessToken): bool
     {
-        $email = $this->getUserEmail($accessToken);
+        $user = $this->getUser($accessToken);
 
-        return !empty($email);
+        return $this->isTrue($user['email_verified'] ?? null);
     }
 
     /**
