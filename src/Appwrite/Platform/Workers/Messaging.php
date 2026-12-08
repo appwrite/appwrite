@@ -496,10 +496,13 @@ class Messaging extends Action
             $message->setAttribute('search', "{$message->getAttribute('search')} {$provider->getAttribute('name')} {$provider->getAttribute('provider')} {$provider->getAttribute('type')}");
         }
 
-        Span::add('message.providers', \implode(',', \array_unique(\array_map(
+        // Provider names, not ids: an id can point at a provider deleted since.
+        $names = \array_values(\array_unique(\array_map(
             fn (Document $provider) => $provider->getAttribute('provider'),
             \array_values($used)
-        ))));
+        )));
+
+        Span::add('message.providers', \implode(',', $names));
 
         $message->setAttribute('deliveredTotal', $deliveredTotal);
         $message->setAttribute('deliveredAt', DateTime::now());
@@ -510,6 +513,7 @@ class Messaging extends Action
             'search' => $message->getAttribute('search'),
             'deliveredTotal' => $message->getAttribute('deliveredTotal'),
             'deliveredAt' => $message->getAttribute('deliveredAt'),
+            'providers' => $names,
         ]));
     }
 

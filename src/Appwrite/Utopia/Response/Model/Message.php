@@ -85,6 +85,13 @@ class Message extends Model
                 'default' => 0,
                 'example' => 1,
             ])
+            ->addRule('providers', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Names of the providers the message was delivered through.',
+                'default' => [],
+                'array' => true,
+                'example' => ['apns'],
+            ])
             ->addRule('data', [
                 'type' => self::TYPE_JSON,
                 'description' => 'Data of the message.',
