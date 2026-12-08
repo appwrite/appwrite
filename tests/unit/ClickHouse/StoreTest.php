@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Tests\Unit\Execution\CapturingClient;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Order as OrderException;
 use Utopia\Database\Query;
 use Utopia\Psr7\Response;
 use Utopia\Psr7\Stream;
@@ -22,11 +23,11 @@ final class StoreTest extends TestCase
 
         $create = (string) $client->requests[1]->getBody();
         $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS `appwrite`.`requests`', $create);
-        $this->assertStringContainsString("readRoles Array(String),\nmethod LowCardinality(String),\ntags Array(String),\ncached UInt8,\ndocument String CODEC(ZSTD(3))", $create);
+        $this->assertStringContainsString("readRoles Array(String),\nmethod LowCardinality(String),\ntags Array(String),\ncached UInt8,\nsize Nullable(UInt64),\ndocument String CODEC(ZSTD(3))", $create);
         $this->assertStringContainsString('ORDER BY (projectId, id)', $create);
         $this->assertStringNotContainsString('PARTITION BY', $create);
         $alter = (string) $client->requests[2]->getBody();
-        $this->assertStringContainsString("ADD COLUMN IF NOT EXISTS method LowCardinality(String) AFTER readRoles,\nADD COLUMN IF NOT EXISTS tags Array(String) AFTER method,\nADD COLUMN IF NOT EXISTS cached UInt8 AFTER tags,\nADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)", $alter);
+        $this->assertStringContainsString("ADD COLUMN IF NOT EXISTS method LowCardinality(String) AFTER readRoles,\nADD COLUMN IF NOT EXISTS tags Array(String) AFTER method,\nADD COLUMN IF NOT EXISTS cached UInt8 AFTER tags,\nADD COLUMN IF NOT EXISTS size Nullable(UInt64) AFTER cached,\nADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)", $alter);
         $this->assertStringContainsString("MODIFY TTL if(expiresAt = toDateTime64('2299-12-31 23:59:59', 6), parseDateTime64BestEffort(createdAt) + toIntervalSecond(1209600 * (1 + deleted)), expiresAt) DELETE", (string) $client->requests[3]->getBody());
     }
 
@@ -55,7 +56,7 @@ final class StoreTest extends TestCase
 
         $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('2299-12-31 23:59:59', $row['expiresAt']);
-        $this->assertStringContainsString("SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, toDateTime64('2299-12-31 23:59:59', 6), 1,", (string) $client->requests[2]->getBody());
+        $this->assertStringContainsString("SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, size, document, toDateTime64('2299-12-31 23:59:59', 6), 1,", (string) $client->requests[2]->getBody());
     }
 
     public function testWritesBypassTheAsyncInsertBufferByDefault(): void
@@ -119,7 +120,7 @@ final class StoreTest extends TestCase
         $health = $this->store($client)->healthCheck();
 
         $this->assertTrue($health['schemaReady']);
-        $this->assertStringContainsString('SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, expiresAt, deleted, version FROM `appwrite`.`requests` LIMIT 0', (string) $client->requests[1]->getBody());
+        $this->assertStringContainsString('SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, size, document, expiresAt, deleted, version FROM `appwrite`.`requests` LIMIT 0', (string) $client->requests[1]->getBody());
     }
 
     public function testAnInvalidDatabaseNameIsRefused(): void
@@ -169,6 +170,77 @@ final class StoreTest extends TestCase
         $this->store($client)->find('project', [Query::orderAsc('tags')]);
     }
 
+    public function testNullableColumnsFilterOnNull(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([])]);
+
+        $this->store($client)->find('project', [
+            Query::isNull('size'),
+            Query::isNotNull('size'),
+            Query::exists(['size']),
+            Query::notExists(['size']),
+            Query::isNull('method'),
+            Query::notExists(['method']),
+        ]);
+
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('size IS NULL AND size IS NOT NULL AND (size IS NOT NULL) AND (size IS NULL)', $body);
+        // A column that isn't Nullable keeps its empty value for none.
+        $this->assertStringContainsString("method = '' AND (method = '')", $body);
+    }
+
+    public function testNullableColumnsStoreNull(): void
+    {
+        $client = new CapturingClient();
+        $request = $this->request();
+        $store = $this->store($client);
+
+        $store->append('project', $request);
+        $store->append('project', $request->setAttribute('size', 512));
+
+        $this->assertNull(\json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR)['size']);
+        $this->assertSame(512, \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR)['size']);
+    }
+
+    public function testNullableColumnsSortNullLastAndPageThroughIt(): void
+    {
+        $client = new CapturingClient(\array_fill(0, 4, $this->jsonResponse([])));
+        $store = $this->store($client);
+        $sized = new Document(['$id' => 'sized', '$sequence' => 7, 'size' => 512]);
+        $unsized = new Document(['$id' => 'unsized', '$sequence' => 8, 'size' => null]);
+
+        $store->find('project', [Query::orderAsc('size'), Query::cursorAfter($sized)]);
+        $store->find('project', [Query::orderAsc('size'), Query::cursorAfter($unsized)]);
+        $store->find('project', [Query::orderDesc('size'), Query::cursorBefore($sized)]);
+        $store->find('project', [Query::orderDesc('size'), Query::cursorBefore($unsized)]);
+
+        $bodies = \array_map(fn (RequestInterface $request): string => (string) $request->getBody(), $client->requests);
+
+        $this->assertStringContainsString('ORDER BY size ASC NULLS LAST, sequence ASC, id ASC', $bodies[0]);
+        // After a size: larger ones, then those without one.
+        $this->assertStringContainsString('((size > {p1:UInt64} OR size IS NULL)) OR (size = {p1:UInt64} AND sequence > {p2:UInt64})', $bodies[0]);
+        // After no size: only others without one.
+        $this->assertStringContainsString('((size IS NULL AND sequence > {p1:UInt64}) OR (size IS NULL AND sequence = {p1:UInt64} AND id > {p2:String}))', $bodies[1]);
+        $this->assertStringNotContainsString('IS NOT NULL', $bodies[1]);
+
+        // Backwards the page is read in reverse, NULL first, and reversed afterwards.
+        $this->assertStringContainsString('ORDER BY size ASC NULLS FIRST, sequence DESC, id DESC', $bodies[2]);
+        $this->assertStringContainsString('((size > {p1:UInt64})', $bodies[2]);
+        $this->assertStringNotContainsString('size IS NULL)', $bodies[2]);
+        // Before no size: every size, then others without one.
+        $this->assertStringContainsString('((size IS NOT NULL) OR (size IS NULL AND sequence < {p1:UInt64})', $bodies[3]);
+    }
+
+    public function testACursorWithoutAValueIsRefusedOnAColumnThatIsNotNullable(): void
+    {
+        $this->expectException(OrderException::class);
+
+        $this->store(new CapturingClient([$this->jsonResponse([])]))->find('project', [
+            Query::orderAsc('method'),
+            Query::cursorAfter(new Document(['$id' => 'request', '$sequence' => 1])),
+        ]);
+    }
+
     public function testRefusesAnAttributeTheStoreDoesNotQuery(): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -184,7 +256,7 @@ final class StoreTest extends TestCase
         $this->store($client)->deleteProject('project');
 
         $insert = (string) $client->requests[1]->getBody();
-        $this->assertStringContainsString('INSERT INTO `appwrite`.`requests` (projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, expiresAt, deleted, version)', $insert);
+        $this->assertStringContainsString('INSERT INTO `appwrite`.`requests` (projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, size, document, expiresAt, deleted, version)', $insert);
         $this->assertStringContainsString('WHERE source.projectId = {projectId:String} AND source.id > {after:String}', $insert);
     }
 
