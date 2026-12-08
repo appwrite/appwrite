@@ -1126,6 +1126,9 @@ Http::init()
                 $request->addFilter(new RequestV28());
             }
         }
+        if (!$requestFormat || version_compare($requestFormat, '3.0.0', '>=')) {
+            $request->addFilter(new RequestV28());
+        }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));
         if (\in_array($localeParam, $localeCodes)) {
