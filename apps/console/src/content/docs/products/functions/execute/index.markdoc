@@ -42,8 +42,54 @@ Asynchronous executions:
 - Are ideal for background processing and event-driven workflows
 
 {% info title="Response body storage" %}
-Response bodies and headers are not stored anywhere, so they are only ever returned via synchronous executions.
+Response bodies are not stored anywhere, so they are only ever returned via synchronous executions.
+Asynchronous executions keep only the `content-type` and `content-length` response headers.
 {% /info %}
+
+## Run a function in the background {% #run-in-background %}
+
+Your function code is the same in both modes. The caller decides the mode when it creates the execution.
+Use an asynchronous execution when the work takes longer than the synchronous limit, for example calls to an LLM or processing a large file.
+
+1. Set your function's [timeout](/docs/products/functions/functions#timeout) high enough for the work. The default is 15 seconds and the maximum is 900 seconds. An asynchronous execution that runs longer than the timeout fails.
+1. Create the execution with `async` set to `true`. Appwrite responds right away with status code `202` and an execution whose `status` is `waiting`, or `scheduled` when you pass `scheduledAt`.
+1. Follow the execution with the [Get execution](/docs/references/cloud/server-nodejs/functions#getExecution) endpoint. The `status` stays `waiting` or `processing` until the run ends as `completed` or `failed`. When a signed-in user created the execution with a Client SDK, that user can also subscribe to the `executions.<ID>` [Realtime channel](/docs/apis/realtime/channels) instead of polling.
+1. Read the outcome from the execution's `status`, `responseStatusCode`, `duration`, `logs`, and `errors`. `logs` and `errors` are only returned when you read the execution with an API key.
+
+Because the response body is not stored, a function that produces data for later should write it somewhere the caller can read, such as a [table](/docs/products/databases/tables) or a [storage bucket](/docs/products/storage/buckets).
+
+```server-nodejs
+const sdk = require('node-appwrite');
+
+const client = new sdk.Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1') // Your API Endpoint
+    .setProject('<PROJECT_ID>') // Your project ID
+    .setKey('<API_KEY>'); // Your secret API key
+
+const functions = new sdk.Functions(client);
+
+const execution = await functions.createExecution({
+    functionId: '<FUNCTION_ID>',
+    body: JSON.stringify({ documentId: '<DOCUMENT_ID>' }),
+    async: true
+});
+
+// execution.status is 'waiting'
+let result = execution;
+
+while (result.status === 'waiting' || result.status === 'processing') {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+
+    result = await functions.getExecution({
+        functionId: '<FUNCTION_ID>',
+        executionId: execution.$id
+    });
+}
+
+console.log(result.status); // 'completed' or 'failed'
+console.log(result.responseStatusCode);
+console.log(result.logs);
+```
 
 # Domains {% #domains %}
 You can execute a function through HTTP requests, using a browser or by sending an HTTP request.
