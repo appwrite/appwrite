@@ -417,7 +417,7 @@ export function BuyDomainCheckout({
           {isDomainLimitReached ? (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
               {t('Your current plan includes up to')} {domainsLimit}{' '}
-              {t('domains')}. <UpgradePlanLink orgId={orgId} />{' '}
+              {t('domains')}. <UpgradePlanLink orgId={orgId} analytics="domain-checkout-upgrade" />{' '}
               {t('to register another domain.')}
             </p>
           ) : null}

@@ -45,6 +45,25 @@ fn find_collection_returns_the_stored_collection() {
 }
 
 #[test]
+fn find_collection_reads_a_changed_or_recreated_definition_again() {
+    block_on(async {
+        let (_, db) = memory().await;
+        db.create_collection(collection("shelves", vec![Attribute::string("title", 64)], Vec::new())).await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()), ["title"]);
+        }
+        db.create_attribute("shelves", Attribute::string("author", 64)).await.unwrap();
+        assert_eq!(
+            keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()),
+            ["title", "author"]
+        );
+        db.delete_collection("shelves").await.unwrap();
+        db.create_collection(collection("shelves", vec![Attribute::string("isbn", 13)], Vec::new())).await.unwrap();
+        assert_eq!(keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()), ["isbn"]);
+    });
+}
+
+#[test]
 fn find_collection_returns_none_for_a_missing_or_deleted_collection() {
     block_on(async {
         let (_, db) = memory().await;

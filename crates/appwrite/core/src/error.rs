@@ -10,22 +10,25 @@ macro_rules! error_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum ErrorType {
             $( $variant, )*
+            /// A type an edition built on CE defines (Cloud's `project_paused`), as its PHP
+            /// extends `Appwrite\Extend\Exception` with types of its own.
+            Custom(&'static CustomType),
         }
 
         impl ErrorType {
             /// Wire `type` string.
             pub const fn name(self) -> &'static str {
-                match self { $( ErrorType::$variant => $name, )* }
+                match self { $( ErrorType::$variant => $name, )* ErrorType::Custom(t) => t.name }
             }
 
             /// Default HTTP status code.
             pub const fn code(self) -> u16 {
-                match self { $( ErrorType::$variant => $code, )* }
+                match self { $( ErrorType::$variant => $code, )* ErrorType::Custom(t) => t.code }
             }
 
             /// Default message.
             pub const fn description(self) -> &'static str {
-                match self { $( ErrorType::$variant => $description, )* }
+                match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
         }
     };
@@ -34,6 +37,7 @@ macro_rules! error_types {
 error_types! {
     GeneralUnknown => ("general_unknown", 500, "An unknown error has occurred. Please check the logs for more information."),
     GeneralServerError => ("general_server_error", 500, "An internal server error occurred."),
+    GeneralMock => ("general_mock", 400, "General errors thrown by the mock controller used for testing."),
     GeneralAccessForbidden => ("general_access_forbidden", 401, "Access to this API is forbidden."),
     GeneralUnknownOrigin => ("general_unknown_origin", 403, "The request originated from an unknown origin. If you trust this domain, please list it as a trusted platform in the Appwrite console."),
     GeneralApiDisabled => ("general_api_disabled", 403, "The requested API is disabled. You can enable the API from the Appwrite console."),
@@ -74,6 +78,7 @@ error_types! {
     UserEmailAlreadyExists => ("user_email_already_exists", 409, "A user with the same email already exists in the current project."),
     UserPhoneAlreadyExists => ("user_phone_already_exists", 409, "A user with the same phone number already exists in the current project."),
     UserSessionNotFound => ("user_session_not_found", 404, "The current user session could not be found."),
+    UserDeviceNotFound => ("user_device_not_found", 404, "The requested account switching device could not be found. Create one with the create device endpoint first."),
     UserIdentityNotFound => ("user_identity_not_found", 404, "The identity could not be found. Please sign in with OAuth provider to create identity first."),
     UserTargetNotFound => ("user_target_not_found", 404, "The target could not be found."),
     UserTargetAlreadyExists => ("user_target_already_exists", 409, "A target with the same ID already exists."),
@@ -88,6 +93,7 @@ error_types! {
     UserRecoveryCodesAlreadyExists => ("user_recovery_codes_already_exists", 409, "The current user already generated recovery codes and they can only be read once for security reasons."),
     UserRecoveryCodesNotFound => ("user_recovery_codes_not_found", 404, "Recovery codes could not be found on the current user."),
     UserAuthenticatorNotFound => ("user_authenticator_not_found", 404, "Authenticator could not be found on the current user."),
+    UserAuthenticatorLastFactor => ("user_authenticator_last_factor", 400, "This authenticator is the last verified factor of a user with MFA enabled. Disable MFA before deleting it."),
     UserPasskeyNotFound => ("user_passkey_not_found", 404, "Passkey with the requested ID could not be found on the current user."),
     UserInvalidCredentials => ("user_invalid_credentials", 401, "Invalid credentials. Please check the email and password."),
     UserEmailNotFound => ("user_email_not_found", 400, "User email could not be found."),
@@ -96,6 +102,12 @@ error_types! {
     UserPhoneAlreadyVerified => ("user_phone_already_verified", 409, "User phone is already verified"),
     DatabaseQueryOrderNull => ("database_query_order_null", 400, "The order attribute/column had a null value. Cursor pagination requires all documents/rows order attribute/column values are non-null."),
     DatabaseTimeout => ("database_timeout", 408, "Database timed out. Try adjusting your queries or adding an index."),
+    DatabaseNotFound => ("database_not_found", 404, "Database with the requested ID '%s' could not be found."),
+    DatabaseQueryOutOfRange => ("database_query_out_of_range", 400, "The query computed a value outside the range the database can represent. Try narrowing the query or aggregating a different attribute/column."),
+    CollectionNotFound => ("collection_not_found", 404, "Collection with the requested ID '%s' could not be found."),
+    TableNotFound => ("table_not_found", 404, "Table with the requested ID '%s' could not be found."),
+    DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),
+    RowNotFound => ("row_not_found", 404, "Row with the requested ID '%s' could not be found."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
     DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
@@ -132,6 +144,8 @@ error_types! {
     UserOauth2StateInvalid => ("user_oauth2_state_invalid", 401, "The OAuth2 sign-in was not started from this browser, or it took too long to complete. Please start the sign-in again."),
     UserOauth2ProviderError => ("user_oauth2_provider_error", 424, "OAuth2 provider returned some error."),
     UserOauth2ProviderFailure => ("user_oauth2_provider_failure", 424, "%s couldn't complete sign-in (%s). Please try again."),
+    UserOauth2BadRequest => ("user_oauth2_bad_request", 400, "OAuth2 provider rejected the bad request."),
+    UserOauth2Unauthorized => ("user_oauth2_unauthorized", 401, "OAuth2 provider rejected the unauthorized request."),
     UserJwtCreationDenied => ("user_jwt_creation_denied", 403, "A JWT cannot be created from a request authorized with a JWT. Authenticate with a session cookie or session header instead."),
     ProjectProviderDisabled => ("project_provider_disabled", 412, "The chosen OAuth provider is disabled. You can enable the OAuth provider using the Appwrite console."),
     ProjectProviderUnsupported => ("project_provider_unsupported", 400, "The chosen OAuth provider is unsupported. Please check the <a href=\"/docs/client/account?sdk=web-default#accountCreateOAuth2Session\">Create OAuth2 Session docs</a> for the complete list of supported OAuth providers."),
@@ -152,7 +166,25 @@ error_types! {
     StorageInvalidAppwriteId => ("storage_invalid_appwrite_id", 400, "The value for x-appwrite-id header is invalid. Please check the value of the x-appwrite-id header is a valid id and not unique()."),
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
+    FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
+    SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
+    LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
+    DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
+    VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
+    TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
+    SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
+    MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
+}
+
+/// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
+/// code and description.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CustomType {
+    pub name: &'static str,
+    pub code: u16,
+    pub description: &'static str,
 }
 
 /// Status codes that pass through to clients; everything else becomes 500.
@@ -184,6 +216,22 @@ impl Error {
     #[track_caller]
     pub fn with_code(kind: ErrorType, message: impl Into<Cow<'static, str>>, code: u16) -> Self {
         Self { kind, message: message.into(), code, location: Location::caller() }
+    }
+
+    /// Error with the default message, its `%s` replaced by `params` in order
+    /// (`new Exception($type, params: $params)`, which `sprintf()`s them).
+    #[track_caller]
+    pub fn with_params(kind: ErrorType, params: &[&str]) -> Self {
+        let mut message = String::new();
+        let mut params = params.iter();
+        let mut rest = kind.description();
+        while let Some(at) = rest.find("%s") {
+            message.push_str(&rest[..at]);
+            message.push_str(params.next().copied().unwrap_or(""));
+            rest = &rest[at + 2..];
+        }
+        message.push_str(rest);
+        Self::with_message(kind, message)
     }
 
     /// `Invalid `<key>` param: <description>`.
@@ -269,5 +317,24 @@ mod tests {
         let e = Error::new(ErrorType::UserNotFound);
         assert_eq!(e.status(), 404);
         assert_eq!(e.kind.name(), "user_not_found");
+    }
+
+    #[test]
+    fn params_fill_the_description_as_sprintf_does() {
+        let e = Error::with_params(ErrorType::DocumentNotFound, &["d1"]);
+        assert_eq!(e.message, "Document with the requested ID 'd1' could not be found.");
+        assert_eq!(e.status(), 404);
+    }
+
+    #[test]
+    fn a_custom_type_carries_its_own_name_code_and_description() {
+        static PAUSED: CustomType =
+            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        let e = Error::new(ErrorType::Custom(&PAUSED));
+        assert_eq!(e.kind.name(), "project_paused");
+        assert_eq!(e.status(), 403);
+        assert_eq!(e.public_message(), "The project has been paused.");
+        assert_eq!(e.kind, ErrorType::Custom(&PAUSED));
+        assert_ne!(e.kind, ErrorType::ProjectNotFound);
     }
 }
