@@ -1054,9 +1054,6 @@
   "src/routes/_auth/recovery.tsx": {
     "TS18046: 'error' is of type 'unknown'.": 1
   },
-  "src/routes/_marketing/changelog.entry.$entry.tsx": {
-    "TS2345: Argument of type '({ name?: undefined; title?: undefined; property: string; content: string; } | { readonly property?: undefined; name?: undefined; content?: undefined; title: string; } | { readonly property?: undefined; title?: undefined; name: string; content: string; })[]' is not assignable to parameter of type 'readonly MetaTag[]'.": 1
-  },
   "src/routes/_marketing/index.tsx": {
     "TS2339: Property 'identities' does not exist on type 'User<{ [key: string]: any; [__default]: true; }>'.": 1,
     "TS7006: Parameter 'identity' implicitly has an 'any' type.": 1

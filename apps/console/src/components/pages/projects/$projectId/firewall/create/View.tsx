@@ -9,40 +9,16 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { IdInput } from '@/components/ui/id-input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { ConditionsBuilder } from '../_components/ConditionsBuilder'
 import { PriorityHint } from '../_components/PriorityHint'
 import { RuleImpactPreview } from '../_components/RuleImpactPreview'
 import { RuleSchedule } from '../_components/RuleSchedule'
-import { PasswordChallengeFields } from '../_components/PasswordChallengeFields'
+import { RuleActionFields } from '../_components/RuleActionFields'
 import { useCreateFirewallRule } from '@/lib/react-query/hooks'
 import {
-  type FirewallChallengeType,
+  FIREWALL_ACTION_FIELDS_DEFAULT,
+  areFirewallActionFieldsValid,
   type FirewallCreatableAction,
-  type FirewallRateLimitKey,
-  type FirewallRateLimitStrategy,
-  FIREWALL_RATE_LIMIT_KEYS,
-  FIREWALL_RATE_LIMIT_KEY_DEFAULT,
-  FIREWALL_RATE_LIMIT_STRATEGIES,
-  FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT,
-  MAX_BUCKET_SIZE_MIN,
-  MAX_BUCKET_SIZE_MAX,
-  CHALLENGE_DIFFICULTY_MIN,
-  CHALLENGE_DIFFICULTY_MAX,
-  CHALLENGE_DIFFICULTY_DEFAULT,
-  CHALLENGE_TTL_MIN,
-  CHALLENGE_TTL_MAX,
-  CHALLENGE_TTL_DEFAULT,
-  CHALLENGE_ATTEMPTS_DEFAULT,
-  CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
-  FIREWALL_CHALLENGE_TYPES,
-  isChallengeRuleInputValid,
 } from '@/lib/firewall/actions'
 import {
   areFirewallConditionsComplete,
@@ -84,19 +60,6 @@ const DEFAULT_FORM = {
   action: WafRuleAction.Deny as FirewallCreatableAction,
   priority: 100,
   enabled: true,
-  limit: 100,
-  interval: 60,
-  rateLimitKey: FIREWALL_RATE_LIMIT_KEY_DEFAULT as FirewallRateLimitKey,
-  strategy: FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT as FirewallRateLimitStrategy,
-  maxBucketSize: 50,
-  challengeType: 'compute' as FirewallChallengeType,
-  difficulty: CHALLENGE_DIFFICULTY_DEFAULT,
-  ttl: CHALLENGE_TTL_DEFAULT,
-  password: '',
-  attempts: CHALLENGE_ATTEMPTS_DEFAULT,
-  attemptsInterval: CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
-  location: '/',
-  statusCode: 302,
 }
 
 export function View() {
@@ -119,6 +82,9 @@ export function View() {
   const createMutation = useCreateFirewallRule(projectId)
   const [ruleId, setRuleId] = useState<string | undefined>()
   const [form, setForm] = useState(DEFAULT_FORM)
+  const [actionFields, setActionFields] = useState(
+    FIREWALL_ACTION_FIELDS_DEFAULT,
+  )
   const [conditions, setConditions] = useState<FirewallConditionDraft[]>(() =>
     initialConditionsFromSearch(initialQuery),
   )
@@ -130,20 +96,10 @@ export function View() {
   const canSubmit =
     form.name.trim().length > 0 &&
     areFirewallConditionsComplete(conditions, scope.resourceType) &&
-    (form.action !== WafRuleAction.RateLimit ||
-      (form.limit > 0 &&
-        form.interval > 0 &&
-        (form.strategy !== 'tokenBucket' ||
-          (form.maxBucketSize >= MAX_BUCKET_SIZE_MIN &&
-            form.maxBucketSize <= MAX_BUCKET_SIZE_MAX)))) &&
-    (form.action !== WafRuleAction.Challenge ||
-      isChallengeRuleInputValid({
-        ...form,
-        resourceType: scope.resourceType,
-        passwordRequired: true,
-      })) &&
-    (form.action !== WafRuleAction.Redirect ||
-      (form.location.trim().length > 0 && form.statusCode > 0)) &&
+    areFirewallActionFieldsValid(form.action, actionFields, {
+      resourceType: scope.resourceType,
+      passwordRequired: true,
+    }) &&
     isScheduleDraftComplete(schedule)
 
   const handleClose = () => {
@@ -163,19 +119,8 @@ export function View() {
         priority: form.priority,
         enabled: form.enabled,
         conditions: serializeFirewallConditions(conditions),
-        limit: form.limit,
-        interval: form.interval,
-        key: form.rateLimitKey,
-        strategy: form.strategy,
-        maxBucketSize: form.maxBucketSize,
-        challengeType: form.challengeType,
-        difficulty: form.difficulty,
-        ttl: form.ttl,
-        password: form.password,
-        attempts: form.attempts,
-        attemptsInterval: form.attemptsInterval,
-        location: form.location.trim(),
-        statusCode: form.statusCode,
+        ...actionFields,
+        location: actionFields.location.trim(),
         schedule: schedulePayload(schedule),
       })
       toast.success(t('Firewall rule created'))
@@ -187,209 +132,19 @@ export function View() {
     }
   }
 
+  // Deny and bypass take no settings beyond the conditions.
   const actionExtras =
-    form.action === WafRuleAction.RateLimit ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-strategy" className="text-[12px]">
-            {t('Strategy')}
-          </Label>
-          <Select
-            value={form.strategy}
-            onValueChange={(value) =>
-              setForm({
-                ...form,
-                strategy: value as FirewallRateLimitStrategy,
-              })
-            }
-          >
-            <SelectTrigger id="firewall-strategy" className="h-9 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FIREWALL_RATE_LIMIT_STRATEGIES.map((s) => (
-                <SelectItem key={s.value} value={s.value}>
-                  {t(s.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-key" className="text-[12px]">
-            {t('Limit by')}
-          </Label>
-          <Select
-            value={form.rateLimitKey}
-            onValueChange={(value) =>
-              setForm({ ...form, rateLimitKey: value as FirewallRateLimitKey })
-            }
-          >
-            <SelectTrigger id="firewall-key" className="h-9 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FIREWALL_RATE_LIMIT_KEYS.map((k) => (
-                <SelectItem key={k.value} value={k.value}>
-                  {t(k.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-limit" className="text-[12px]">
-            {t('Request limit')}
-          </Label>
-          <NumberInput
-            id="firewall-limit"
-            min={1}
-            value={form.limit}
-            onValueChange={(limit) => setForm({ ...form, limit })}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-interval" className="text-[12px]">
-            {t('Interval (seconds)')}
-          </Label>
-          <NumberInput
-            id="firewall-interval"
-            min={1}
-            value={form.interval}
-            onValueChange={(interval) => setForm({ ...form, interval })}
-          />
-        </div>
-        {form.strategy === 'tokenBucket' ? (
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="firewall-max-bucket-size" className="text-[12px]">
-              {t('Max bucket size')}
-            </Label>
-            <NumberInput
-              id="firewall-max-bucket-size"
-              min={MAX_BUCKET_SIZE_MIN}
-              max={MAX_BUCKET_SIZE_MAX}
-              value={form.maxBucketSize}
-              onValueChange={(maxBucketSize) =>
-                setForm({ ...form, maxBucketSize })
-              }
-            />
-            <p className="text-[12px] text-muted-foreground">
-              {t(
-                'The largest burst allowed. Defaults to the request limit when left unset.',
-              )}
-            </p>
-          </div>
-        ) : null}
-      </div>
-    ) : form.action === WafRuleAction.Challenge ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="firewall-challenge-type" className="text-[12px]">
-            {t('Challenge type')}
-          </Label>
-          <Select
-            value={form.challengeType}
-            onValueChange={(value) =>
-              setForm({
-                ...form,
-                challengeType: value as FirewallChallengeType,
-              })
-            }
-          >
-            <SelectTrigger id="firewall-challenge-type" className="h-9 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FIREWALL_CHALLENGE_TYPES.map((type) => (
-                <SelectItem
-                  key={type.value}
-                  value={type.value}
-                  disabled={type.value === 'password' && passwordUnavailable}
-                >
-                  {t(type.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {passwordUnavailable ? (
-            <p className="text-[12px] text-muted-foreground">
-              {t('Password challenges apply to sites and functions only.')}
-            </p>
-          ) : null}
-        </div>
-        {form.challengeType === 'password' ? (
-          <PasswordChallengeFields
-            idPrefix="firewall"
-            password={form.password}
-            onPasswordChange={(password) => setForm({ ...form, password })}
-            hasStoredPassword={false}
-            attempts={form.attempts}
-            onAttemptsChange={(attempts) => setForm({ ...form, attempts })}
-            attemptsInterval={form.attemptsInterval}
-            onAttemptsIntervalChange={(attemptsInterval) =>
-              setForm({ ...form, attemptsInterval })
-            }
-          />
-        ) : (
-          <div className="space-y-1.5">
-            <Label htmlFor="firewall-difficulty" className="text-[12px]">
-              {t('Difficulty')}
-            </Label>
-            <NumberInput
-              id="firewall-difficulty"
-              min={CHALLENGE_DIFFICULTY_MIN}
-              max={CHALLENGE_DIFFICULTY_MAX}
-              value={form.difficulty}
-              onValueChange={(difficulty) => setForm({ ...form, difficulty })}
-            />
-            <p className="text-[12px] text-muted-foreground">
-              {t('1 (easiest) to 5 (hardest).')}
-            </p>
-          </div>
-        )}
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-ttl" className="text-[12px]">
-            {t('TTL (seconds)')}
-          </Label>
-          <NumberInput
-            id="firewall-ttl"
-            min={CHALLENGE_TTL_MIN}
-            max={CHALLENGE_TTL_MAX}
-            value={form.ttl}
-            onValueChange={(ttl) => setForm({ ...form, ttl })}
-          />
-          <p className="text-[12px] text-muted-foreground">
-            {t('How long a visitor stays cleared after passing.')}
-          </p>
-        </div>
-      </div>
-    ) : form.action === WafRuleAction.Redirect ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-location" className="text-[12px]">
-            {t('Redirect location')}
-          </Label>
-          <Input
-            id="firewall-location"
-            value={form.location}
-            onChange={(e) => setForm({ ...form, location: e.target.value })}
-            placeholder="https://example.com"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="firewall-status-code" className="text-[12px]">
-            {t('Status code')}
-          </Label>
-          <NumberInput
-            id="firewall-status-code"
-            min={300}
-            max={399}
-            value={form.statusCode}
-            onValueChange={(statusCode) => setForm({ ...form, statusCode })}
-          />
-        </div>
-      </div>
-    ) : null
+    form.action === WafRuleAction.Deny ||
+    form.action === WafRuleAction.Bypass ? null : (
+      <RuleActionFields
+        action={form.action}
+        value={actionFields}
+        onChange={setActionFields}
+        idPrefix="firewall"
+        passwordUnavailable={passwordUnavailable}
+        hasStoredPassword={false}
+      />
+    )
 
   return (
     <WizardLayout
@@ -403,12 +158,7 @@ export function View() {
           action={form.action}
           resourceType={scope.resourceType}
           resourceId={resourceId}
-          rateLimit={{
-            strategy: form.strategy,
-            limit: form.limit,
-            interval: form.interval,
-            maxBucketSize: form.maxBucketSize,
-          }}
+          rateLimit={actionFields}
         />
       }
       footer={

@@ -21,32 +21,14 @@ import { FunctionSelector } from '@/components/global/shared/FunctionSelector'
 import { SiteSelector } from '@/components/global/shared/SiteSelector'
 import { RuleImpactPreview } from './RuleImpactPreview'
 import { RuleSchedule } from './RuleSchedule'
-import { PasswordChallengeFields } from './PasswordChallengeFields'
+import { RuleActionFields } from './RuleActionFields'
 import { useUpdateFirewallRule } from '@/lib/react-query/hooks'
 import {
-  type FirewallChallengeType,
-  type FirewallCreatableAction,
-  type FirewallRateLimitKey,
-  type FirewallRateLimitStrategy,
-  getRuleRateLimit,
-  getRuleRedirect,
+  FIREWALL_ACTION_FIELDS_DEFAULT,
+  areFirewallActionFieldsValid,
+  firewallActionFieldsFromRule,
   getRuleChallenge,
-  FIREWALL_RATE_LIMIT_KEYS,
-  FIREWALL_RATE_LIMIT_KEY_DEFAULT,
-  FIREWALL_RATE_LIMIT_STRATEGIES,
-  FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT,
-  MAX_BUCKET_SIZE_MIN,
-  MAX_BUCKET_SIZE_MAX,
-  CHALLENGE_DIFFICULTY_MIN,
-  CHALLENGE_DIFFICULTY_MAX,
-  CHALLENGE_DIFFICULTY_DEFAULT,
-  CHALLENGE_TTL_MIN,
-  CHALLENGE_TTL_MAX,
-  CHALLENGE_TTL_DEFAULT,
-  CHALLENGE_ATTEMPTS_DEFAULT,
-  CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
-  FIREWALL_CHALLENGE_TYPES,
-  isChallengeRuleInputValid,
+  type FirewallCreatableAction,
 } from '@/lib/firewall/actions'
 import {
   FIREWALL_RESOURCE_TYPES,
@@ -92,26 +74,9 @@ export function UpdateRule({
   const [resourceId, setResourceId] = useState('')
   const [priority, setPriority] = useState(100)
   const [enabled, setEnabled] = useState(true)
-  const [limit, setLimit] = useState(100)
-  const [interval, setInterval] = useState(60)
-  const [rateLimitKey, setRateLimitKey] = useState<FirewallRateLimitKey>(
-    FIREWALL_RATE_LIMIT_KEY_DEFAULT,
+  const [actionFields, setActionFields] = useState(
+    FIREWALL_ACTION_FIELDS_DEFAULT,
   )
-  const [strategy, setStrategy] = useState<FirewallRateLimitStrategy>(
-    FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT,
-  )
-  const [maxBucketSize, setMaxBucketSize] = useState(50)
-  const [challengeType, setChallengeType] =
-    useState<FirewallChallengeType>('compute')
-  const [difficulty, setDifficulty] = useState(CHALLENGE_DIFFICULTY_DEFAULT)
-  const [ttl, setTtl] = useState(CHALLENGE_TTL_DEFAULT)
-  const [password, setPassword] = useState('')
-  const [attempts, setAttempts] = useState(CHALLENGE_ATTEMPTS_DEFAULT)
-  const [attemptsInterval, setAttemptsInterval] = useState(
-    CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
-  )
-  const [location, setLocation] = useState('/')
-  const [statusCode, setStatusCode] = useState(302)
   const [conditions, setConditions] = useState<FirewallConditionDraft[]>([
     createEmptyConditionDraft(),
   ])
@@ -130,32 +95,7 @@ export function UpdateRule({
     setResourceId(rule.resourceId || '')
     setPriority(rule.priority)
     setEnabled(rule.enabled)
-    const rateLimit = getRuleRateLimit(rule)
-    setLimit(rateLimit?.limit ?? 100)
-    setInterval(rateLimit?.interval ?? 60)
-    setRateLimitKey(rateLimit?.key ?? FIREWALL_RATE_LIMIT_KEY_DEFAULT)
-    setStrategy(rateLimit?.strategy ?? FIREWALL_RATE_LIMIT_STRATEGY_DEFAULT)
-    // maxBucketSize comes back as 0 for non-token-bucket rules; seed the field
-    // to the current limit so switching to token bucket has a sensible value.
-    setMaxBucketSize(
-      rateLimit?.maxBucketSize && rateLimit.maxBucketSize > 0
-        ? rateLimit.maxBucketSize
-        : (rateLimit?.limit ?? 100),
-    )
-    const challenge = getRuleChallenge(rule)
-    setChallengeType(
-      challenge?.challengeType === 'password' ? 'password' : 'compute',
-    )
-    setDifficulty(challenge?.difficulty ?? CHALLENGE_DIFFICULTY_DEFAULT)
-    setTtl(challenge?.ttl ?? CHALLENGE_TTL_DEFAULT)
-    setPassword('')
-    setAttempts(challenge?.attempts ?? CHALLENGE_ATTEMPTS_DEFAULT)
-    setAttemptsInterval(
-      challenge?.attemptsInterval ?? CHALLENGE_ATTEMPTS_INTERVAL_DEFAULT,
-    )
-    const redirect = getRuleRedirect(rule)
-    setLocation(redirect?.location ?? '/')
-    setStatusCode(redirect?.statusCode ?? 302)
+    setActionFields(firewallActionFieldsFromRule(rule))
     setConditions(
       draftsFromParsedConditions(parseFirewallConditions(rule.conditions)),
     )
@@ -171,32 +111,18 @@ export function UpdateRule({
   const action = String(rule.action) as FirewallCreatableAction
   const needsResourceId = resourceType !== 'api'
   const isPasswordChallenge =
-    action === WafRuleAction.Challenge && challengeType === 'password'
+    action === WafRuleAction.Challenge &&
+    actionFields.challengeType === 'password'
   // A rule that already has a password keeps it when the field is left empty.
   const hasStoredPassword = getRuleChallenge(rule)?.challengeType === 'password'
   const canSubmit =
     name.trim().length > 0 &&
     (!needsResourceId || resourceId.trim().length > 0) &&
     areFirewallConditionsComplete(conditions, resourceType) &&
-    (action !== WafRuleAction.RateLimit ||
-      (limit > 0 &&
-        interval > 0 &&
-        (strategy !== 'tokenBucket' ||
-          (maxBucketSize >= MAX_BUCKET_SIZE_MIN &&
-            maxBucketSize <= MAX_BUCKET_SIZE_MAX)))) &&
-    (action !== WafRuleAction.Challenge ||
-      isChallengeRuleInputValid({
-        challengeType,
-        difficulty,
-        ttl,
-        password,
-        attempts,
-        attemptsInterval,
-        resourceType,
-        passwordRequired: !hasStoredPassword,
-      })) &&
-    (action !== WafRuleAction.Redirect ||
-      (location.trim().length > 0 && statusCode > 0)) &&
+    areFirewallActionFieldsValid(action, actionFields, {
+      resourceType,
+      passwordRequired: !hasStoredPassword,
+    }) &&
     isScheduleDraftComplete(schedule)
 
   // A stored schedule the form cannot show is kept on save unless the user removes it.
@@ -215,19 +141,8 @@ export function UpdateRule({
         priority,
         enabled,
         conditions: serializeFirewallConditions(conditions),
-        limit,
-        interval,
-        key: rateLimitKey,
-        strategy,
-        maxBucketSize,
-        challengeType,
-        difficulty,
-        ttl,
-        password,
-        attempts,
-        attemptsInterval,
-        location: location.trim(),
-        statusCode,
+        ...actionFields,
+        location: actionFields.location.trim(),
         schedule: scheduleUpdatePayload(
           schedule,
           rule.schedule,
@@ -243,205 +158,20 @@ export function UpdateRule({
     }
   }
 
+  // Deny and bypass take no settings beyond the conditions.
   const actionExtras =
-    action === WafRuleAction.RateLimit ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label className="text-[12px]">{t('Strategy')}</Label>
-          {/* Strategy is fixed at creation and cannot be changed on update. */}
-          <div className="flex h-9 w-full items-center rounded-md border border-input bg-muted/40 px-3 text-[13px] text-muted-foreground">
-            {t(
-              FIREWALL_RATE_LIMIT_STRATEGIES.find((s) => s.value === strategy)
-                ?.label ?? strategy,
-            )}
-          </div>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-key" className="text-[12px]">
-            {t('Limit by')}
-          </Label>
-          <Select
-            value={rateLimitKey}
-            disabled={updateMutation.isPending}
-            onValueChange={(value) =>
-              setRateLimitKey(value as FirewallRateLimitKey)
-            }
-          >
-            <SelectTrigger id="update-firewall-key" className="h-9 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FIREWALL_RATE_LIMIT_KEYS.map((k) => (
-                <SelectItem key={k.value} value={k.value}>
-                  {t(k.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-limit" className="text-[12px]">
-            {t('Request limit')}
-          </Label>
-          <NumberInput
-            id="update-firewall-limit"
-            min={1}
-            value={limit}
-            onValueChange={setLimit}
-            disabled={updateMutation.isPending}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-interval" className="text-[12px]">
-            {t('Interval (seconds)')}
-          </Label>
-          <NumberInput
-            id="update-firewall-interval"
-            min={1}
-            value={interval}
-            onValueChange={setInterval}
-            disabled={updateMutation.isPending}
-          />
-        </div>
-        {strategy === 'tokenBucket' ? (
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label
-              htmlFor="update-firewall-max-bucket-size"
-              className="text-[12px]"
-            >
-              {t('Max bucket size')}
-            </Label>
-            <NumberInput
-              id="update-firewall-max-bucket-size"
-              min={MAX_BUCKET_SIZE_MIN}
-              max={MAX_BUCKET_SIZE_MAX}
-              value={maxBucketSize}
-              onValueChange={setMaxBucketSize}
-              disabled={updateMutation.isPending}
-            />
-            <p className="text-[12px] text-muted-foreground">
-              {t(
-                'The largest burst allowed. Defaults to the request limit when left unset.',
-              )}
-            </p>
-          </div>
-        ) : null}
-      </div>
-    ) : action === WafRuleAction.Challenge ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label
-            htmlFor="update-firewall-challenge-type"
-            className="text-[12px]"
-          >
-            {t('Challenge type')}
-          </Label>
-          <Select
-            value={challengeType}
-            disabled={updateMutation.isPending}
-            onValueChange={(value) =>
-              setChallengeType(value as FirewallChallengeType)
-            }
-          >
-            <SelectTrigger
-              id="update-firewall-challenge-type"
-              className="h-9 w-full"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FIREWALL_CHALLENGE_TYPES.map((type) => (
-                <SelectItem
-                  key={type.value}
-                  value={type.value}
-                  disabled={type.value === 'password' && resourceType === 'api'}
-                >
-                  {t(type.label)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {resourceType === 'api' || isPasswordChallenge ? (
-            <p className="text-[12px] text-muted-foreground">
-              {t('Password challenges apply to sites and functions only.')}
-            </p>
-          ) : null}
-        </div>
-        {isPasswordChallenge ? (
-          <PasswordChallengeFields
-            idPrefix="update-firewall"
-            password={password}
-            onPasswordChange={setPassword}
-            hasStoredPassword={hasStoredPassword}
-            attempts={attempts}
-            onAttemptsChange={setAttempts}
-            attemptsInterval={attemptsInterval}
-            onAttemptsIntervalChange={setAttemptsInterval}
-            disabled={updateMutation.isPending}
-          />
-        ) : (
-          <div className="space-y-1.5">
-            <Label htmlFor="update-firewall-difficulty" className="text-[12px]">
-              {t('Difficulty')}
-            </Label>
-            <NumberInput
-              id="update-firewall-difficulty"
-              min={CHALLENGE_DIFFICULTY_MIN}
-              max={CHALLENGE_DIFFICULTY_MAX}
-              value={difficulty}
-              onValueChange={setDifficulty}
-              disabled={updateMutation.isPending}
-            />
-            <p className="text-[12px] text-muted-foreground">
-              {t('1 (easiest) to 5 (hardest).')}
-            </p>
-          </div>
-        )}
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-ttl" className="text-[12px]">
-            {t('TTL (seconds)')}
-          </Label>
-          <NumberInput
-            id="update-firewall-ttl"
-            min={CHALLENGE_TTL_MIN}
-            max={CHALLENGE_TTL_MAX}
-            value={ttl}
-            onValueChange={setTtl}
-            disabled={updateMutation.isPending}
-          />
-          <p className="text-[12px] text-muted-foreground">
-            {t('How long a visitor stays cleared after passing.')}
-          </p>
-        </div>
-      </div>
-    ) : action === WafRuleAction.Redirect ? (
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-location" className="text-[12px]">
-            {t('Redirect location')}
-          </Label>
-          <Input
-            id="update-firewall-location"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            disabled={updateMutation.isPending}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="update-firewall-status-code" className="text-[12px]">
-            {t('Status code')}
-          </Label>
-          <NumberInput
-            id="update-firewall-status-code"
-            min={300}
-            max={399}
-            value={statusCode}
-            onValueChange={setStatusCode}
-            disabled={updateMutation.isPending}
-          />
-        </div>
-      </div>
-    ) : null
+    action === WafRuleAction.Deny || action === WafRuleAction.Bypass ? null : (
+      <RuleActionFields
+        action={action}
+        value={actionFields}
+        onChange={setActionFields}
+        idPrefix="update-firewall"
+        disabled={updateMutation.isPending}
+        strategyReadOnly
+        passwordUnavailable={resourceType === 'api'}
+        hasStoredPassword={hasStoredPassword}
+      />
+    )
 
   return (
     <BaseDrawer
@@ -604,7 +334,7 @@ export function UpdateRule({
                 resourceType={resourceType}
                 resourceId={resourceId}
                 showActivity
-                rateLimit={{ strategy, limit, interval, maxBucketSize }}
+                rateLimit={actionFields}
               />
             </div>
           </div>

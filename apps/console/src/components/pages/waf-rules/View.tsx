@@ -39,7 +39,7 @@ import {
   useDeleteConsoleWafRule,
   usePendingConsoleWafRuleIds,
   useUpdateConsoleWafRule,
-} from '@/lib/react-query/hooks/manager'
+} from '@/lib/react-query/hooks/waf'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { RuleForm } from './RuleForm'
 
@@ -76,8 +76,8 @@ export function WafRulesConsoleView() {
 
   useEffect(() => {
     if (!account) return
-    // Same gate as the Blocks and Cache pages. The Manager API is the real
-    // check; this only decides what to render.
+    // Same gate as the Blocks and Cache pages. The API answers console WAF
+    // requests from operators only; this only decides what to render.
     if (!isOperator) {
       navigate({ to: '/account', replace: true })
     }
@@ -93,7 +93,11 @@ export function WafRulesConsoleView() {
 
   const handleToggle = async (rule: FirewallRule, enabled: boolean) => {
     try {
-      await updateMutation.mutateAsync({ ruleId: rule.$id, enabled })
+      await updateMutation.mutateAsync({
+        ruleId: rule.$id,
+        action: rule.action,
+        enabled,
+      })
       toast.success(enabled ? 'Rule enabled' : 'Rule disabled')
     } catch (err) {
       toast.error(getErrorMessage(err as Error, 'Failed to update rule'))
@@ -103,7 +107,7 @@ export function WafRulesConsoleView() {
   const handleDelete = async () => {
     if (!deleting) return
     try {
-      await deleteMutation.mutateAsync({ ruleId: deleting.$id })
+      await deleteMutation.mutateAsync(deleting.$id)
       toast.success('Rule deleted')
       setDeleting(null)
     } catch (err) {
