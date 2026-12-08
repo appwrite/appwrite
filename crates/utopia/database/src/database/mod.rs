@@ -681,8 +681,9 @@ impl Database {
         self
     }
 
-    /// `$cacheWriterTimeout`.
-    pub(crate) fn cache_writer_timeout(&self) -> i64 {
+    /// `$cacheWriterTimeout`: what [`Database::set_cache_writer_timeout`] set, or
+    /// [`crate::cache::Scope::WRITER_TIMEOUT`].
+    pub fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
 

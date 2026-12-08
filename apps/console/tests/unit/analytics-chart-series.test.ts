@@ -4,6 +4,8 @@ import {
   buildAnalyticsChartPoints,
   groupAnnotationsByBucket,
   groupByApiBucket,
+  mergeNearbyBuckets,
+  placeLabels,
 } from '@/components/pages/projects/$projectId/analytics/_components/chart-series'
 
 // Built from local dates so the daily bucket grid does not shift by timezone.
@@ -237,5 +239,121 @@ describe('release markers outside UTC', () => {
     )
     expect(groups.get(0)?.map((item) => item.version)).toEqual(['1.2.0'])
     expect(groups.size).toBe(1)
+  })
+})
+
+describe('release lines on a crowded chart', () => {
+  test('keeps lines that are far enough apart', () => {
+    const groups = new Map([
+      [0, ['0.1.0']],
+      [3, ['0.2.0']],
+    ])
+    expect([...mergeNearbyBuckets(groups, 2)]).toEqual([
+      [0, ['0.1.0']],
+      [3, ['0.2.0']],
+    ])
+  })
+
+  test('folds a run of close lines into its first, in bucket order', () => {
+    const groups = new Map([
+      [5, ['0.4.0']],
+      [1, ['0.1.0']],
+      [2, ['0.2.0', '0.2.1']],
+      [3, ['0.3.0']],
+    ])
+    expect([...mergeNearbyBuckets(groups, 3)]).toEqual([
+      [1, ['0.1.0', '0.2.0', '0.2.1', '0.3.0']],
+      [5, ['0.4.0']],
+    ])
+  })
+
+  test('measures a run from its first line, so it never chains on', () => {
+    const groups = new Map([
+      [0, ['0.1.0']],
+      [1, ['0.2.0']],
+      [2, ['0.3.0']],
+      [3, ['0.4.0']],
+    ])
+    expect([...mergeNearbyBuckets(groups, 2).keys()]).toEqual([0, 2])
+  })
+
+  test('leaves the groups it was given untouched', () => {
+    const first = ['0.1.0']
+    mergeNearbyBuckets(
+      new Map([
+        [0, first],
+        [1, ['0.2.0']],
+      ]),
+      4,
+    )
+    expect(first).toEqual(['0.1.0'])
+  })
+})
+
+describe('release labels on one row', () => {
+  test('places the higher priority first and drops a label it covers', () => {
+    const placed = placeLabels(
+      [
+        { x: 50, width: 40, priority: 1 },
+        { x: 70, width: 40, priority: 2 },
+      ],
+      0,
+      200,
+      6,
+    )
+    expect([...placed]).toEqual([[1, 50]])
+  })
+
+  test('moves a label aside when it still covers only its own line', () => {
+    const placed = placeLabels(
+      [
+        { x: 100, width: 40, priority: 1 },
+        { x: 140, width: 40, priority: 2 },
+      ],
+      0,
+      200,
+      6,
+    )
+    expect(placed.get(1)).toBe(120)
+    expect(placed.get(0)).toBe(72)
+  })
+
+  test('never moves a label over another line', () => {
+    const placed = placeLabels(
+      [
+        { x: 100, width: 40, priority: 1 },
+        { x: 140, width: 40, priority: 2 },
+        { x: 80, width: 10, priority: 0 },
+      ],
+      0,
+      200,
+      6,
+    )
+    expect([...placed].sort(([a], [b]) => a - b)).toEqual([
+      [1, 120],
+      [2, 75],
+    ])
+  })
+
+  test('nudges a label inside the row at its edges', () => {
+    const placed = placeLabels(
+      [
+        { x: 5, width: 40, priority: 1 },
+        { x: 198, width: 40, priority: 1 },
+      ],
+      0,
+      200,
+      6,
+    )
+    expect([...placed]).toEqual([
+      [0, 0],
+      [1, 160],
+    ])
+  })
+
+  test('skips a label wider than the row', () => {
+    expect(
+      placeLabels([{ x: 50, width: 120, priority: 1 }], 0, 100, 6).size,
+    ).toBe(0)
   })
 })

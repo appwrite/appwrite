@@ -89,6 +89,7 @@ import {
 } from 'lucide-react'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
 
 type OAuth2ProviderRow = Models.ConsoleOAuth2Provider
 
@@ -989,10 +990,13 @@ export function OAuth2ProvidersSection({
     }
   }, [drawerOpen])
 
+  const environmentId = useActiveEnvironmentId(projectId)
   const redirectUri = useMemo(() => {
     if (!selectedProviderId || !projectId) return ''
-    return `${projectEndpoint}/account/sessions/oauth2/callback/${selectedProviderId}/${projectId}`
-  }, [selectedProviderId, projectId, projectEndpoint])
+    const uri = `${projectEndpoint}/account/sessions/oauth2/callback/${selectedProviderId}/${projectId}`
+    // An environment's provider sends the person back to its project, naming the environment
+    return environmentId ? `${uri}/environments/${environmentId}` : uri
+  }, [selectedProviderId, projectId, projectEndpoint, environmentId])
 
   const filteredEntries = useMemo(() => {
     const q = providerSearch.trim().toLowerCase()

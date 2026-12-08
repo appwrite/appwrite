@@ -1,4 +1,4 @@
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/55a81268-4ecc-46cd-bdf5-73f7e8662fee" />
+<img width="1920" height="1080" alt="Appwrite Console" src="public/images/console.png" />
 
 <br />
 <p align="center">

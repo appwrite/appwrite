@@ -601,6 +601,14 @@ pub trait Hooks: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// The platform database's cache writer timeout, in seconds: how long a cache writer that
+    /// has not finished blocks the cache of the documents it writes before it is treated as
+    /// abandoned (`setCacheWriterTimeout()` in an edition's `Factory::platform()`). `None` is
+    /// CE's: the library's default, [`utopia_database::cache::Scope::WRITER_TIMEOUT`].
+    fn platform_cache_writer_timeout(&self) -> Option<i64> {
+        None
+    }
+
     /// The hooks added to every project database (`dbForProject`, and each database the
     /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
     /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
