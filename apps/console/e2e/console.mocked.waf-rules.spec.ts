@@ -5,9 +5,10 @@ import { appwriteApiPath } from './helpers/appwrite-url'
 
 /**
  * `/waf-rules`: operator page for the firewall rules that apply to the console
- * itself. The Manager endpoints only answer operator accounts, which no public
- * API can create, so the Appwrite API is mocked at the network layer and the
- * test asserts what the page sends.
+ * itself. They are served by the WAF API under the console project, which
+ * answers operator accounts only, and no public API can create one, so the
+ * Appwrite API is mocked at the network layer and the test asserts what the
+ * page sends.
  */
 
 const OPERATOR = {
@@ -17,7 +18,16 @@ const OPERATOR = {
   impersonator: true,
 }
 
-const RULES_PATH = '/manager/console-waf-rules'
+const RULES_PATH = '/waf/rules'
+
+/** Path segment of each action's create and update endpoints. */
+const ACTION_PATHS: Record<string, string> = {
+  deny: 'deny',
+  bypass: 'bypass',
+  challenge: 'challenge',
+  'rate-limit': 'rateLimit',
+  redirect: 'redirect',
+}
 
 type Rule = {
   $id: string
@@ -79,7 +89,30 @@ const ISP_RULE = storedRule({
   ],
 })
 
-type Sent = { method: string; path: string; body: unknown }
+const RATE_LIMIT_RULE = {
+  ...storedRule({
+    $id: 'console-rate-limit-sessions',
+    name: 'Rate limit sign-ins',
+    action: 'rateLimit',
+    priority: 5,
+    conditions: [
+      { method: 'equal', attribute: 'path', values: ['/v1/account/sessions'] },
+    ],
+  }),
+  limit: 10,
+  interval: 60,
+  key: 'ip',
+  strategy: 'fixedWindow',
+  maxBucketSize: 0,
+}
+
+type Sent = {
+  method: string
+  path: string
+  /** `X-Appwrite-Project` on the request. */
+  project: string | undefined
+  body: unknown
+}
 
 function corsHeaders(route: Route): Record<string, string> {
   const request = route.request()
@@ -148,15 +181,24 @@ async function mockAppwriteApi(
 
     if (path === RULES_PATH || path.startsWith(`${RULES_PATH}/`)) {
       const body = request.postData() ? request.postDataJSON() : undefined
-      sent.push({ method, path, body })
-      const ruleId = decodeURIComponent(path.slice(RULES_PATH.length + 1))
+      const project = request.headers()['x-appwrite-project']
+      sent.push({ method, path, project, body })
+      if (project !== 'console') {
+        return json(404, { message: 'Rule not found', code: 404 })
+      }
+      // `/waf/rules/{ruleId}` or `/waf/rules/{action}/{ruleId}`.
+      const segments = path
+        .slice(RULES_PATH.length + 1)
+        .split('/')
+        .map(decodeURIComponent)
+      const ruleId = segments[segments.length - 1]
       const index = rules.findIndex((rule) => rule.$id === ruleId)
 
-      if (method === 'GET') {
+      if (method === 'GET' && path === RULES_PATH) {
         const ordered = [...rules].sort((a, b) => a.priority - b.priority)
         return json(200, { total: ordered.length, rules: ordered })
       }
-      if (method === 'POST') {
+      if (method === 'POST' && segments.length === 1) {
         const {
           ruleId: id,
           conditions,
@@ -169,16 +211,22 @@ async function mockAppwriteApi(
           ...(rest as Partial<Rule>),
           $id: id,
           name: String(rest.name),
+          action: ACTION_PATHS[segments[0]],
           conditions: conditions.map((c) => JSON.parse(c)),
         })
         rules.push(created)
         return json(201, created)
       }
-      if (method === 'PATCH' && index >= 0) {
+      if (
+        method === 'PATCH' &&
+        segments.length === 2 &&
+        index >= 0 &&
+        ACTION_PATHS[segments[0]] === rules[index].action
+      ) {
         rules[index] = { ...rules[index], ...(body as Partial<Rule>) }
         return json(200, rules[index])
       }
-      if (method === 'DELETE' && index >= 0) {
+      if (method === 'DELETE' && segments.length === 1 && index >= 0) {
         rules.splice(index, 1)
         return route.fulfill({ status: 204, headers })
       }
@@ -239,7 +287,8 @@ test.describe('console WAF rules (mocked API)', () => {
       .toEqual([
         {
           method: 'PATCH',
-          path: `${RULES_PATH}/${ISP_RULE.$id}`,
+          path: `${RULES_PATH}/deny/${ISP_RULE.$id}`,
+          project: 'console',
           body: { enabled: false },
         },
       ])
@@ -263,10 +312,11 @@ test.describe('console WAF rules (mocked API)', () => {
 
     await expect(page.locator('tbody tr')).toHaveCount(2, { timeout: 30_000 })
     const created = sent.find((r) => r.method === 'POST')
-    expect(created?.path).toBe(RULES_PATH)
+    expect(created?.path).toBe(`${RULES_PATH}/deny`)
+    expect(created?.project).toBe('console')
     expect(created?.body).toMatchObject({
       name: 'Block admin path',
-      action: 'deny',
+      resourceType: 'api',
       priority: 100,
       enabled: true,
       conditions: [
@@ -310,7 +360,8 @@ test.describe('console WAF rules (mocked API)', () => {
     expect(sent.filter((r) => r.method === 'PATCH')).toEqual([
       {
         method: 'PATCH',
-        path: `${RULES_PATH}/${PROXY_ASN_RULE.$id}`,
+        path: `${RULES_PATH}/deny/${PROXY_ASN_RULE.$id}`,
+        project: 'console',
         body: { name: 'Block proxy ASNs' },
       },
     ])
@@ -351,6 +402,88 @@ test.describe('console WAF rules (mocked API)', () => {
     })
   })
 
+  test('operator creates a rate-limit rule from the action fields', async ({
+    page,
+  }) => {
+    const sent = await mockAppwriteApi(page, {
+      impersonator: true,
+      rules: [ISP_RULE],
+    })
+
+    await page.goto('/waf-rules', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Create rule' }).click()
+
+    const drawer = page.getByRole('dialog')
+    await drawer.getByLabel('Rule name').fill('Rate limit sign-ins')
+    await drawer
+      .getByPlaceholder('e.g. /v1/account')
+      .fill('/v1/account/sessions')
+    await drawer.getByRole('combobox').filter({ hasText: 'Deny' }).click()
+    await page.getByRole('option', { name: 'Rate limit' }).click()
+
+    await drawer.getByLabel('Strategy').click()
+    await page.getByRole('option', { name: 'Sliding window' }).click()
+    await drawer.getByLabel('Limit by').click()
+    await page.getByRole('option', { name: 'User ID' }).click()
+    await drawer.getByLabel('Request limit').fill('5')
+    await drawer.getByLabel('Interval (seconds)').fill('300')
+    await drawer.getByRole('button', { name: 'Create', exact: true }).click()
+
+    const rows = page.locator('tbody tr')
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    await expect(rows.nth(1)).toContainText('Rate limit sign-ins')
+    const created = sent.filter((r) => r.method === 'POST')
+    expect(created).toHaveLength(1)
+    expect(created[0].path).toBe(`${RULES_PATH}/rate-limit`)
+    expect(created[0].project).toBe('console')
+    expect(created[0].body).toMatchObject({
+      name: 'Rate limit sign-ins',
+      resourceType: 'api',
+      limit: 5,
+      interval: 300,
+      key: 'userId',
+      strategy: 'slidingWindow',
+      conditions: [
+        '{"method":"equal","attribute":"path","values":["/v1/account/sessions"]}',
+      ],
+    })
+    // The raw config editor is gone.
+    expect(created[0].body).not.toHaveProperty('config')
+  })
+
+  test('operator changes a rate limit and only the limit is sent', async ({
+    page,
+  }) => {
+    const sent = await mockAppwriteApi(page, {
+      impersonator: true,
+      rules: [RATE_LIMIT_RULE],
+    })
+
+    await page.goto('/waf-rules', { waitUntil: 'domcontentloaded' })
+    await page
+      .getByRole('button', { name: `Actions for ${RATE_LIMIT_RULE.name}` })
+      .click()
+    await page.getByRole('menuitem', { name: 'Update' }).click()
+
+    const drawer = page.getByRole('dialog')
+    const limit = drawer.getByLabel('Request limit')
+    await expect(limit).toHaveValue('10')
+    await expect(drawer.getByLabel('Interval (seconds)')).toHaveValue('60')
+    await limit.fill('20')
+    await drawer.getByRole('button', { name: 'Update', exact: true }).click()
+
+    await expect
+      .poll(() => sent.filter((r) => r.method === 'PATCH'))
+      .toEqual([
+        {
+          method: 'PATCH',
+          path: `${RULES_PATH}/rate-limit/${RATE_LIMIT_RULE.$id}`,
+          project: 'console',
+          body: { limit: 20 },
+        },
+      ])
+  })
+
   test('operator deletes a rule after confirming in the dialog', async ({
     page,
   }) => {
@@ -373,7 +506,9 @@ test.describe('console WAF rules (mocked API)', () => {
       timeout: 30_000,
     })
     expect(
-      sent.filter((r) => r.method === 'DELETE').map((r) => r.path),
-    ).toEqual([`${RULES_PATH}/${ISP_RULE.$id}`])
+      sent
+        .filter((r) => r.method === 'DELETE')
+        .map(({ path, project }) => ({ path, project })),
+    ).toEqual([{ path: `${RULES_PATH}/${ISP_RULE.$id}`, project: 'console' }])
   })
 })

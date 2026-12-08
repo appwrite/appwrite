@@ -10,26 +10,36 @@ import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import { WafRuleAction } from '@appwrite.io/console'
+import { WafRuleAction, type Models } from '@appwrite.io/console'
 import {
+  createConsoleWafRule,
   deleteConsoleWafRule,
-  listConsoleWafRules,
+  fetchConsoleWafRules,
   updateConsoleWafRule,
   useConsoleWafRules,
   useUpdateConsoleWafRule,
-  type ConsoleWafRuleList,
-  type UpdateConsoleWafRuleParams,
-} from '@/lib/react-query/hooks/manager'
+  type UpdateConsoleWafRuleInput,
+} from '@/lib/react-query/hooks/waf'
 import {
   draftsFromParsedConditions,
   fitsConditionsBuilder,
   parseFirewallConditions,
   serializeFirewallConditions,
 } from '@/lib/firewall/conditions'
-import { ruleChanges } from '@/components/pages/waf-rules/RuleForm'
+import {
+  ruleChanges,
+  ruleFormValues,
+} from '@/components/pages/waf-rules/RuleForm'
 import type { FirewallRule } from '@/lib/firewall/types'
 
-type Sent = { method: string; path: string; body: unknown }
+type Sent = {
+  method: string
+  path: string
+  /** `X-Appwrite-Project` on the request. */
+  project: string | null
+  queries: Record<string, unknown>[]
+  body: unknown
+}
 
 const sent: Sent[] = []
 let respond: (request: Sent) => Promise<Response>
@@ -48,6 +58,10 @@ function interceptFetch() {
     const request = {
       method: (init?.method ?? 'GET').toUpperCase(),
       path: url.pathname,
+      project: new Headers(init?.headers).get('x-appwrite-project'),
+      queries: [...url.searchParams.entries()]
+        .filter(([key]) => key.startsWith('queries['))
+        .map(([, value]) => JSON.parse(value)),
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     }
     sent.push(request)
@@ -89,6 +103,39 @@ function storedRule(overrides: Partial<FirewallRule> = {}): FirewallRule {
   }
 }
 
+/** A sign-in rate limit with a weekday schedule, as the API returns it. */
+function rateLimitRule(
+  overrides: Partial<Models.WafRuleRateLimit> = {},
+): Models.WafRuleRateLimit {
+  return {
+    ...storedRule({
+      $id: 'console-rate-limit-sessions',
+      name: 'Rate limit sign-ins',
+      action: WafRuleAction.RateLimit,
+      conditions: [
+        {
+          method: 'equal',
+          attribute: 'path',
+          values: ['/v1/account/sessions'],
+        },
+      ],
+      schedule: {
+        mode: 'weekly',
+        days: [1, 2, 3, 4, 5],
+        startTime: '09:00',
+        endTime: '17:00',
+        timezone: 'UTC',
+      },
+    }),
+    limit: 10,
+    interval: 60,
+    key: 'ip',
+    strategy: 'fixedWindow',
+    maxBucketSize: 0,
+    ...overrides,
+  } as Models.WafRuleRateLimit
+}
+
 const SINGLE_VALUE_CONDITIONS = [
   {
     method: 'and',
@@ -112,27 +159,91 @@ afterAll(() => {
 })
 
 describe('console WAF rule requests', () => {
-  test('list reads every console rule from the Manager API', async () => {
+  test('list reads the rules from the WAF API as the console project', async () => {
     const rule = storedRule()
     respond = async () => json({ total: 1, rules: [rule] })
 
-    const list = await listConsoleWafRules()
+    const list = await fetchConsoleWafRules()
 
-    expect(sent).toEqual([
-      { method: 'GET', path: '/v1/manager/console-waf-rules', body: undefined },
-    ])
+    expect(
+      sent.map(({ method, path, project }) => ({ method, path, project })),
+    ).toEqual([{ method: 'GET', path: '/v1/waf/rules', project: 'console' }])
     expect(list.rules.map((r) => r.$id)).toEqual([rule.$id])
   })
 
-  test('update patches only the fields it is given, at the rule path', async () => {
+  test('list reads every page, lowest priority first', async () => {
+    const rules = Array.from({ length: 101 }, (_, index) =>
+      storedRule({ $id: `rule-${index}`, priority: index }),
+    )
+    respond = async ({ queries }) => {
+      const limit = queries.find((q) => q.method === 'limit')!
+        .values as number[]
+      const offset = queries.find((q) => q.method === 'offset')!
+        .values as number[]
+      return json({
+        total: rules.length,
+        rules: rules.slice(offset[0], offset[0] + limit[0]),
+      })
+    }
+
+    const list = await fetchConsoleWafRules()
+
+    expect(list.rules.map((r) => r.$id)).toEqual(rules.map((r) => r.$id))
+    expect(sent).toHaveLength(2)
+    expect(sent[0].queries).toContainEqual({
+      method: 'orderAsc',
+      attribute: 'priority',
+    })
+  })
+
+  test('create sends the rate-limit fields to the rate-limit endpoint', async () => {
+    respond = async () => json(rateLimitRule(), 201)
+
+    await createConsoleWafRule({
+      ruleId: 'console-rate-limit-sessions',
+      action: WafRuleAction.RateLimit,
+      name: 'Rate limit sign-ins',
+      conditions: [
+        '{"method":"equal","attribute":"path","values":["/v1/account/sessions"]}',
+      ],
+      limit: 10,
+      interval: 60,
+      key: 'ip',
+      strategy: 'slidingWindow',
+    })
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      method: 'POST',
+      path: '/v1/waf/rules/rate-limit',
+      project: 'console',
+      body: {
+        ruleId: 'console-rate-limit-sessions',
+        resourceType: 'api',
+        name: 'Rate limit sign-ins',
+        limit: 10,
+        interval: 60,
+        key: 'ip',
+        strategy: 'slidingWindow',
+      },
+    })
+  })
+
+  test('update patches only the fields it is given, at the action path', async () => {
     respond = async () => json(storedRule({ enabled: false }))
 
-    await updateConsoleWafRule({ ruleId: 'rule.with.dots', enabled: false })
+    await updateConsoleWafRule({
+      ruleId: 'rule.with.dots',
+      action: WafRuleAction.Deny,
+      enabled: false,
+    })
 
     expect(sent).toEqual([
       {
         method: 'PATCH',
-        path: '/v1/manager/console-waf-rules/rule.with.dots',
+        path: '/v1/waf/rules/deny/rule.with.dots',
+        project: 'console',
+        queries: [],
         body: { enabled: false },
       },
     ])
@@ -141,12 +252,15 @@ describe('console WAF rule requests', () => {
   test('delete removes the rule at its path', async () => {
     respond = async () => new Response(null, { status: 204 })
 
-    await deleteConsoleWafRule({ ruleId: 'console-block-path' })
+    await deleteConsoleWafRule('console-block-path')
 
-    expect(sent.map(({ method, path }) => ({ method, path }))).toEqual([
+    expect(
+      sent.map(({ method, path, project }) => ({ method, path, project })),
+    ).toEqual([
       {
         method: 'DELETE',
-        path: '/v1/manager/console-waf-rules/console-block-path',
+        path: '/v1/waf/rules/console-block-path',
+        project: 'console',
       },
     ])
   })
@@ -179,23 +293,6 @@ describe('console WAF rule edits', () => {
     ).toBe(false)
   })
 
-  test('an untouched rule with several values per condition changes nothing', () => {
-    const rule = storedRule()
-
-    const changes = ruleChanges(rule, {
-      name: rule.name,
-      description: rule.description,
-      priority: rule.priority,
-      enabled: rule.enabled,
-      conditions: draftsFromParsedConditions(
-        parseFirewallConditions(rule.conditions),
-      ),
-      config: undefined,
-    })
-
-    expect(changes).toEqual({})
-  })
-
   test('an or group does not fit the builder', () => {
     expect(
       fitsConditionsBuilder([
@@ -204,58 +301,64 @@ describe('console WAF rule edits', () => {
     ).toBe(false)
   })
 
-  test('single-value conditions in an and group fit the builder', () => {
-    expect(fitsConditionsBuilder(SINGLE_VALUE_CONDITIONS)).toBe(true)
+  test('an untouched rule with several values per condition changes nothing', () => {
+    const rule = storedRule()
+
+    expect(ruleChanges(rule, ruleFormValues(rule, 'Asia/Kolkata'))).toEqual({})
+  })
+
+  test('an untouched rate-limit rule with a schedule changes nothing', () => {
+    const rule = rateLimitRule()
+
+    expect(ruleChanges(rule, ruleFormValues(rule, 'Asia/Kolkata'))).toEqual({})
+  })
+
+  test('changing the request limit sends only the limit', () => {
+    const rule = rateLimitRule()
+    const values = ruleFormValues(rule)
+
+    const changes = ruleChanges(rule, {
+      ...values,
+      actionFields: { ...values.actionFields, limit: 5 },
+    })
+
+    expect(changes).toEqual({ limit: 5 })
+  })
+
+  test('switching the schedule off removes it', () => {
+    const rule = rateLimitRule()
+    const values = ruleFormValues(rule)
+
+    const changes = ruleChanges(rule, {
+      ...values,
+      schedule: { ...values.schedule, enabled: false },
+    })
+
+    expect(changes).toEqual({ schedule: {} })
   })
 
   test('renaming a rule the builder cannot hold leaves its conditions out', () => {
     const rule = storedRule({
       conditions: [{ method: 'or', values: SINGLE_VALUE_CONDITIONS[0].values }],
     })
+    const values = ruleFormValues(rule)
+    expect(values.conditions).toBeNull()
 
-    const changes = ruleChanges(rule, {
-      name: 'Block proxy ASNs',
-      description: '',
-      priority: rule.priority,
-      enabled: rule.enabled,
-      conditions: null,
-      config: undefined,
-    })
+    const changes = ruleChanges(rule, { ...values, name: 'Block proxy ASNs' })
 
     expect(changes).toEqual({ name: 'Block proxy ASNs' })
   })
 
-  test('an untouched form changes nothing', () => {
+  test('changing a condition sends the conditions only', () => {
     const rule = storedRule({ conditions: SINGLE_VALUE_CONDITIONS })
+    const values = ruleFormValues(rule)
 
     const changes = ruleChanges(rule, {
-      name: rule.name,
-      description: rule.description,
-      priority: rule.priority,
-      enabled: rule.enabled,
-      conditions: [
-        { id: 'a', attribute: 'method', operator: 'equal', value: 'POST' },
-        { id: 'b', attribute: 'path', operator: 'equal', value: '/v1/account' },
-      ],
-      config: undefined,
-    })
-
-    expect(changes).toEqual({})
-  })
-
-  test('changing a condition and the config sends both', () => {
-    const rule = storedRule({ conditions: SINGLE_VALUE_CONDITIONS })
-
-    const changes = ruleChanges(rule, {
-      name: rule.name,
-      description: rule.description,
-      priority: rule.priority,
-      enabled: rule.enabled,
+      ...values,
       conditions: [
         { id: 'a', attribute: 'method', operator: 'equal', value: 'POST' },
         { id: 'b', attribute: 'path', operator: 'equal', value: '/v1/teams' },
       ],
-      config: { limit: 10 },
     })
 
     expect(changes).toEqual({
@@ -263,13 +366,12 @@ describe('console WAF rule edits', () => {
         '{"method":"equal","attribute":"method","values":["POST"]}',
         '{"method":"equal","attribute":"path","values":["/v1/teams"]}',
       ],
-      config: { limit: 10 },
     })
   })
 })
 
 describe('console WAF rule toggle', () => {
-  const key = ['manager-console-waf-rules']
+  const key = ['firewall-rules', 'console']
   const PROXY_ASN_ID = 'console-block-proxy-asn-signup'
   const ISP_ID = 'console-block-sneaker-server-isp'
 
@@ -286,7 +388,7 @@ describe('console WAF rule toggle', () => {
 
   function mountToggle(queryClient: QueryClient) {
     let update:
-      | ((params: UpdateConsoleWafRuleParams) => Promise<unknown>)
+      | ((params: UpdateConsoleWafRuleInput) => Promise<unknown>)
       | undefined
     // Reads the list the way the page does, so an invalidation refetches it.
     function Toggle() {
@@ -301,18 +403,18 @@ describe('console WAF rule toggle', () => {
         createElement(Toggle),
       ),
     )
-    return (params: UpdateConsoleWafRuleParams) => update!(params)
+    return (params: UpdateConsoleWafRuleInput) => update!(params)
   }
 
   function enabledInCache(queryClient: QueryClient, ruleId = PROXY_ASN_ID) {
     return queryClient
-      .getQueryData<ConsoleWafRuleList>(key)
+      .getQueryData<Models.WafRuleList>(key)
       ?.rules.find((rule) => rule.$id === ruleId)?.enabled
   }
 
   test('shows the new state while the request runs and restores it on failure', async () => {
     const queryClient = new QueryClient()
-    queryClient.setQueryData<ConsoleWafRuleList>(key, {
+    queryClient.setQueryData<Models.WafRuleList>(key, {
       total: 1,
       rules: [storedRule()],
     })
@@ -330,7 +432,8 @@ describe('console WAF rule toggle', () => {
     const update = mountToggle(queryClient)
 
     const request = update({
-      ruleId: 'console-block-proxy-asn-signup',
+      ruleId: PROXY_ASN_ID,
+      action: WafRuleAction.Deny,
       enabled: false,
     }).catch(() => 'failed')
 
@@ -350,7 +453,7 @@ describe('console WAF rule toggle', () => {
 
   test('reads the list again once the update lands', async () => {
     const queryClient = new QueryClient()
-    queryClient.setQueryData<ConsoleWafRuleList>(key, {
+    queryClient.setQueryData<Models.WafRuleList>(key, {
       total: 1,
       rules: [storedRule()],
     })
@@ -360,7 +463,11 @@ describe('console WAF rule toggle', () => {
         : json({ total: 1, rules: [storedRule({ enabled: false })] })
     const update = mountToggle(queryClient)
 
-    await update({ ruleId: 'console-block-proxy-asn-signup', enabled: false })
+    await update({
+      ruleId: PROXY_ASN_ID,
+      action: WafRuleAction.Deny,
+      enabled: false,
+    })
 
     await waitFor(() =>
       expect(sent.map((r) => r.method)).toEqual(['PATCH', 'GET']),
@@ -370,7 +477,7 @@ describe('console WAF rule toggle', () => {
 
   test('a failed toggle does not undo another rule still in flight', async () => {
     const queryClient = new QueryClient()
-    queryClient.setQueryData<ConsoleWafRuleList>(key, {
+    queryClient.setQueryData<Models.WafRuleList>(key, {
       total: 2,
       rules: [storedRule({ $id: ISP_ID, priority: 1 }), storedRule()],
     })
@@ -386,10 +493,16 @@ describe('console WAF rule toggle', () => {
       })
     const update = mountToggle(queryClient)
 
-    const isp = update({ ruleId: ISP_ID, enabled: false }).catch(() => 'failed')
-    const proxy = update({ ruleId: PROXY_ASN_ID, enabled: false }).catch(
-      () => 'failed',
-    )
+    const isp = update({
+      ruleId: ISP_ID,
+      action: WafRuleAction.Deny,
+      enabled: false,
+    }).catch(() => 'failed')
+    const proxy = update({
+      ruleId: PROXY_ASN_ID,
+      action: WafRuleAction.Deny,
+      enabled: false,
+    }).catch(() => 'failed')
     await waitFor(() => expect(Object.keys(failures).length).toBe(2))
 
     failures[ISP_ID]()

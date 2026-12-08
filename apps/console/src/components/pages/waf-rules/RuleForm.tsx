@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ID, WafRuleAction } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { ConditionsBuilder } from '@/components/pages/projects/$projectId/firewall/_components/ConditionsBuilder'
 import { PriorityHint } from '@/components/pages/projects/$projectId/firewall/_components/PriorityHint'
 import { RuleActionBadge } from '@/components/pages/projects/$projectId/firewall/_components/RuleActionBadge'
+import { RuleActionFields } from '@/components/pages/projects/$projectId/firewall/_components/RuleActionFields'
+import { RuleSchedule } from '@/components/pages/projects/$projectId/firewall/_components/RuleSchedule'
 import { Button } from '@/components/ui/button'
 import { IdInput } from '@/components/ui/id-input'
 import { Input } from '@/components/ui/input'
@@ -12,7 +14,13 @@ import { Label } from '@/components/ui/label'
 import { NumberInput } from '@/components/ui/number-input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import type { FirewallCreatableAction } from '@/lib/firewall/actions'
+import {
+  FIREWALL_ACTION_FIELDS_DEFAULT,
+  areFirewallActionFieldsValid,
+  firewallActionFieldsFromRule,
+  type FirewallActionFields,
+  type FirewallCreatableAction,
+} from '@/lib/firewall/actions'
 import {
   areFirewallConditionsComplete,
   createEmptyConditionDraft,
@@ -22,48 +30,91 @@ import {
   serializeFirewallConditions,
   type FirewallConditionDraft,
 } from '@/lib/firewall/conditions'
+import {
+  isScheduleDraftComplete,
+  isScheduleUnreadable,
+  scheduleDraftFromRule,
+  schedulePayload,
+  scheduleUpdatePayload,
+  todayIn,
+  type FirewallScheduleDraft,
+} from '@/lib/firewall/schedule'
 import type { FirewallRule } from '@/lib/firewall/types'
 import {
   useCreateConsoleWafRule,
   useUpdateConsoleWafRule,
-  type UpdateConsoleWafRuleParams,
-} from '@/lib/react-query/hooks/manager'
+  type UpdateConsoleWafRuleInput,
+} from '@/lib/react-query/hooks/waf'
+import { getUserTimeZone } from '@/lib/timezones'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 const DEFAULT_PRIORITY = 100
 
+/** The action fields each action's update takes; the strategy is fixed once created. */
+const UPDATABLE_ACTION_FIELDS: Partial<
+  Record<string, (keyof FirewallActionFields)[]>
+> = {
+  [WafRuleAction.RateLimit]: ['limit', 'interval', 'key', 'maxBucketSize'],
+  [WafRuleAction.Challenge]: [
+    'challengeType',
+    'difficulty',
+    'ttl',
+    'attempts',
+    'attemptsInterval',
+  ],
+  [WafRuleAction.Redirect]: ['location', 'statusCode'],
+}
+
 export type RuleFormValues = {
+  action: FirewallCreatableAction
   name: string
   description: string
   priority: number
   enabled: boolean
   /** Null when the stored conditions do not fit the builder and stay as they are. */
   conditions: FirewallConditionDraft[] | null
-  config: object | undefined
+  actionFields: FirewallActionFields
+  schedule: FirewallScheduleDraft
+  /** The user removed a stored schedule the form cannot show. */
+  removeUnreadableSchedule: boolean
 }
 
-/** `config` from the JSON field: empty means none; anything but an object is an error. */
-export function parseRuleConfig(
-  text: string,
-): { config: object | undefined } | { error: string } {
-  if (!text.trim()) return { config: undefined }
-  try {
-    const parsed = JSON.parse(text) as unknown
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { config: parsed }
-    }
-  } catch {
-    // Reported below.
+/** What the form shows for `rule`, or for a new rule when there is none. */
+export function ruleFormValues(
+  rule: FirewallRule | null | undefined,
+  timeZone: string = getUserTimeZone(),
+): RuleFormValues {
+  return {
+    action:
+      (rule?.action as FirewallCreatableAction | undefined) ??
+      WafRuleAction.Deny,
+    name: rule?.name ?? '',
+    description: rule?.description ?? '',
+    priority: rule?.priority ?? DEFAULT_PRIORITY,
+    enabled: rule?.enabled ?? true,
+    conditions: !rule
+      ? [createEmptyConditionDraft()]
+      : fitsConditionsBuilder(rule.conditions)
+        ? draftsFromParsedConditions(parseFirewallConditions(rule.conditions))
+        : null,
+    actionFields: rule
+      ? firewallActionFieldsFromRule(rule)
+      : FIREWALL_ACTION_FIELDS_DEFAULT,
+    schedule: scheduleDraftFromRule(
+      rule?.schedule,
+      timeZone,
+      todayIn(timeZone),
+    ),
+    removeUnreadableSchedule: false,
   }
-  return { error: 'Config must be a JSON object.' }
 }
 
 /** Only the fields the form changed, so the update leaves the rest as stored. */
 export function ruleChanges(
   rule: FirewallRule,
   values: RuleFormValues,
-): Omit<UpdateConsoleWafRuleParams, 'ruleId'> {
-  const changes: Omit<UpdateConsoleWafRuleParams, 'ruleId'> = {}
+): Omit<UpdateConsoleWafRuleInput, 'ruleId' | 'action'> {
+  const changes: Omit<UpdateConsoleWafRuleInput, 'ruleId' | 'action'> = {}
   const name = values.name.trim()
   const description = values.description.trim()
   if (name !== rule.name) changes.name = name
@@ -81,17 +132,39 @@ export function ruleChanges(
       changes.conditions = next
     }
   }
+
+  const storedFields = firewallActionFieldsFromRule(rule)
+  const fields = {
+    ...values.actionFields,
+    location: values.actionFields.location.trim(),
+  }
+  for (const key of UPDATABLE_ACTION_FIELDS[rule.action] ?? []) {
+    if (key === 'maxBucketSize' && fields.strategy !== 'tokenBucket') continue
+    if (fields[key] !== storedFields[key]) {
+      Object.assign(changes, { [key]: fields[key] })
+    }
+  }
+
+  const storedSchedule = scheduleDraftFromRule(
+    rule.schedule,
+    values.schedule.timezone,
+    values.schedule.anchor,
+  )
+  const removesUnreadable =
+    values.removeUnreadableSchedule && isScheduleUnreadable(rule.schedule)
   if (
-    JSON.stringify(values.config ?? {}) !== JSON.stringify(rule.config ?? {})
+    removesUnreadable ||
+    JSON.stringify(schedulePayload(values.schedule)) !==
+      JSON.stringify(schedulePayload(storedSchedule))
   ) {
-    changes.config = values.config ?? {}
+    const schedule = scheduleUpdatePayload(
+      values.schedule,
+      rule.schedule,
+      values.removeUnreadableSchedule,
+    )
+    if (schedule !== undefined) changes.schedule = schedule
   }
   return changes
-}
-
-function configText(config: object | undefined): string {
-  if (!config || Object.keys(config).length === 0) return ''
-  return JSON.stringify(config, null, 2)
 }
 
 interface RuleFormProps {
@@ -107,72 +180,52 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
   const isPending = createMutation.isPending || updateMutation.isPending
 
   const [ruleId, setRuleId] = useState<string | undefined>()
-  const [name, setName] = useState('')
-  const [description, setDescription] = useState('')
-  const [action, setAction] = useState<FirewallCreatableAction>(
-    WafRuleAction.Deny,
-  )
-  const [priority, setPriority] = useState(DEFAULT_PRIORITY)
-  const [enabled, setEnabled] = useState(true)
-  const [conditions, setConditions] = useState<FirewallConditionDraft[]>([
-    createEmptyConditionDraft(),
-  ])
-  const [config, setConfig] = useState('')
-
-  const conditionsFit = !rule || fitsConditionsBuilder(rule.conditions)
+  const [values, setValues] = useState(() => ruleFormValues(rule))
+  const set = (patch: Partial<RuleFormValues>) =>
+    setValues((current) => ({ ...current, ...patch }))
 
   useEffect(() => {
     if (!open) return
     setRuleId(undefined)
-    setName(rule?.name ?? '')
-    setDescription(rule?.description ?? '')
-    setAction(
-      (rule?.action as FirewallCreatableAction | undefined) ??
-        WafRuleAction.Deny,
-    )
-    setPriority(rule?.priority ?? DEFAULT_PRIORITY)
-    setEnabled(rule?.enabled ?? true)
-    setConditions(
-      rule
-        ? draftsFromParsedConditions(parseFirewallConditions(rule.conditions))
-        : [createEmptyConditionDraft()],
-    )
-    setConfig(configText(rule?.config))
+    setValues(ruleFormValues(rule))
   }, [open, rule])
 
-  const parsedConfig = parseRuleConfig(config)
-  const configError = 'error' in parsedConfig ? parsedConfig.error : null
-  const values: RuleFormValues = {
-    name,
-    description,
-    priority,
-    enabled,
-    conditions: conditionsFit ? conditions : null,
-    config: 'config' in parsedConfig ? parsedConfig.config : undefined,
-  }
+  const { action, conditions, actionFields } = values
   const changes = rule ? ruleChanges(rule, values) : null
   const canSubmit =
-    name.trim().length > 0 &&
-    !configError &&
-    (!conditionsFit || areFirewallConditionsComplete(conditions, 'api')) &&
+    values.name.trim().length > 0 &&
+    (!conditions || areFirewallConditionsComplete(conditions, 'api')) &&
+    areFirewallActionFieldsValid(action, actionFields, {
+      resourceType: 'api',
+      passwordRequired: true,
+    }) &&
+    isScheduleDraftComplete(values.schedule) &&
     (!changes || Object.keys(changes).length > 0)
 
   const handleSubmit = async () => {
     if (!canSubmit) return
     try {
       if (rule) {
-        await updateMutation.mutateAsync({ ruleId: rule.$id, ...changes })
+        await updateMutation.mutateAsync({
+          ruleId: rule.$id,
+          action: rule.action,
+          // Never sent on update; says whether a max bucket size applies.
+          strategy: actionFields.strategy,
+          ...changes,
+        })
         toast.success('Console WAF rule updated')
       } else {
         await createMutation.mutateAsync({
           ruleId: ruleId ?? ID.unique(),
-          name: name.trim(),
-          description: description.trim() || undefined,
           action,
-          priority,
-          enabled,
-          conditions: serializeFirewallConditions(conditions),
-          config: values.config,
+          name: values.name.trim(),
+          description: values.description.trim() || undefined,
+          priority: values.priority,
+          enabled: values.enabled,
+          conditions: serializeFirewallConditions(conditions ?? []),
+          ...actionFields,
+          location: actionFields.location.trim(),
+          schedule: schedulePayload(values.schedule),
         })
         toast.success('Console WAF rule created')
       }
@@ -188,6 +241,21 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
       )
     }
   }
+
+  // Deny and bypass take no settings beyond the conditions.
+  const actionExtras =
+    action === WafRuleAction.Deny || action === WafRuleAction.Bypass ? null : (
+      <RuleActionFields
+        action={action}
+        value={actionFields}
+        onChange={(next) => set({ actionFields: next })}
+        idPrefix="console-waf-rule"
+        disabled={isPending}
+        strategyReadOnly={!!rule}
+        passwordUnavailable
+        hasStoredPassword={false}
+      />
+    )
 
   return (
     <BaseDrawer
@@ -206,8 +274,8 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
                 <Label htmlFor="console-waf-rule-name">Rule name</Label>
                 <Input
                   id="console-waf-rule-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  value={values.name}
+                  onChange={(e) => set({ name: e.target.value })}
                   placeholder="e.g. Block sign-ups from bot proxy ASNs"
                   disabled={isPending}
                 />
@@ -231,45 +299,39 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
                 </Label>
                 <Textarea
                   id="console-waf-rule-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  value={values.description}
+                  onChange={(e) => set({ description: e.target.value })}
                   placeholder="Optional description of what this rule does"
                   rows={2}
                   disabled={isPending}
                 />
               </div>
 
-              {conditionsFit ? (
+              {conditions ? (
                 <ConditionsBuilder
                   conditions={conditions}
-                  onChange={setConditions}
+                  onChange={(next) =>
+                    setValues((current) => ({
+                      ...current,
+                      conditions:
+                        typeof next === 'function'
+                          ? next(current.conditions ?? [])
+                          : next,
+                    }))
+                  }
                   resourceType="api"
                   action={action}
-                  onActionChange={rule ? undefined : setAction}
+                  onActionChange={
+                    rule ? undefined : (next) => set({ action: next })
+                  }
                   actionReadOnly={!!rule}
+                  actionExtras={actionExtras}
                   premiumGeoEnabled
                   disabled={isPending}
                 />
               ) : (
-                <StoredConditions rule={rule!} />
+                <StoredConditions rule={rule!} actionExtras={actionExtras} />
               )}
-
-              <div className="space-y-2">
-                <Label htmlFor="console-waf-rule-config">Config</Label>
-                <Textarea
-                  id="console-waf-rule-config"
-                  value={config}
-                  onChange={(e) => setConfig(e.target.value)}
-                  placeholder='Optional JSON for the action, e.g. {"limit": 10, "interval": 60}'
-                  rows={4}
-                  className="font-mono text-[12px]"
-                  disabled={isPending}
-                  aria-invalid={!!configError}
-                />
-                {configError ? (
-                  <p className="text-[12px] text-destructive">{configError}</p>
-                ) : null}
-              </div>
 
               <div className="space-y-2">
                 <Label
@@ -282,11 +344,25 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
                 <NumberInput
                   id="console-waf-rule-priority"
                   min={0}
-                  value={priority}
-                  onValueChange={setPriority}
+                  value={values.priority}
+                  onValueChange={(priority) => set({ priority })}
                   disabled={isPending}
                 />
               </div>
+
+              <RuleSchedule
+                value={values.schedule}
+                onChange={(schedule) => set({ schedule })}
+                disabled={isPending}
+                unreadable={
+                  rule && isScheduleUnreadable(rule.schedule)
+                    ? {
+                        removed: values.removeUnreadableSchedule,
+                        onRemove: () => set({ removeUnreadableSchedule: true }),
+                      }
+                    : undefined
+                }
+              />
 
               <div className="flex items-center justify-between rounded-lg border border-border px-4 py-3">
                 <div>
@@ -298,8 +374,8 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
                   </p>
                 </div>
                 <Switch
-                  checked={enabled}
-                  onCheckedChange={setEnabled}
+                  checked={values.enabled}
+                  onCheckedChange={(enabled) => set({ enabled })}
                   disabled={isPending}
                   aria-label="Enabled"
                 />
@@ -326,7 +402,14 @@ export function RuleForm({ open, onOpenChange, rule }: RuleFormProps) {
 }
 
 /** Read-only view of conditions the builder cannot hold without changing them. */
-function StoredConditions({ rule }: { rule: FirewallRule }) {
+function StoredConditions({
+  rule,
+  actionExtras,
+}: {
+  rule: FirewallRule
+  /** The action's own fields, still editable. */
+  actionExtras: ReactNode
+}) {
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card">
       <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
@@ -335,8 +418,9 @@ function StoredConditions({ rule }: { rule: FirewallRule }) {
             Conditions
           </h3>
           <p className="mt-1 text-[12px] text-muted-foreground">
-            These conditions use groups or several values per condition, which
-            the editor cannot show. Saving keeps them unchanged.
+            These conditions use groups, or several values on an operator that
+            takes one, which the editor cannot show. Saving keeps them
+            unchanged.
           </p>
         </div>
         <RuleActionBadge action={rule.action} />
@@ -344,6 +428,9 @@ function StoredConditions({ rule }: { rule: FirewallRule }) {
       <pre className="max-h-72 overflow-auto px-5 py-4 font-mono text-[12px] text-foreground">
         {JSON.stringify(rule.conditions, null, 2)}
       </pre>
+      {actionExtras ? (
+        <div className="border-t border-border px-5 py-4">{actionExtras}</div>
+      ) : null}
     </div>
   )
 }

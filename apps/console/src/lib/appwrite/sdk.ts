@@ -246,6 +246,8 @@ function createConsoleSdkRaw(client: Client) {
     organizations: new Organizations(client),
     presences: new Presences(client),
     usage: new Usage(client),
+    /** The console's own firewall rules; the server answers operators only. */
+    waf: new Waf(client),
     webhooks: new Webhooks(client),
     notifications: new Notifications(client),
     zero: new Zero(client),
