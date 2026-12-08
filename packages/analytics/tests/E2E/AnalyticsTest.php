@@ -5,6 +5,7 @@ namespace Utopia\Analytics\Tests\E2E;
 use PHPUnit\Framework\Attributes\Depends;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Utopia\Analytics\Adapter\Appwrite;
 use Utopia\Analytics\Adapter\GoogleAnalytics;
 use Utopia\Analytics\Adapter\HubSpot;
 use Utopia\Analytics\Adapter\Mixpanel;
@@ -34,6 +35,9 @@ class AnalyticsTest extends TestCase
     /** @var ReoDev */
     public $reodev;
 
+    /** @var Appwrite */
+    public $appwrite;
+
     protected function setUp(): void
     {
         $this->ga = new GoogleAnalytics(System::getEnv('GA_TID') ?? '', System::getEnv('GA_CID') ?? '');
@@ -42,6 +46,7 @@ class AnalyticsTest extends TestCase
         $this->mp = new Mixpanel(System::getEnv('MP_PROJECT_TOKEN') ?? '');
         $this->hs = new HubSpot(System::getEnv('HS_APIKEY') ?? '');
         $this->reodev = new ReoDev(System::getEnv('REO_APIKEY') ?? '');
+        $this->appwrite = new Appwrite(System::getEnv('AW_PROJECT_ID') ?? '', System::getEnv('AW_PROPERTY_ID') ?? '', System::getEnv('AW_APIKEY') ?? '', System::getEnv('AW_ENDPOINT') ?: 'https://cloud.appwrite.io/v1');
     }
 
     /**
@@ -304,5 +309,30 @@ class AnalyticsTest extends TestCase
 
         $this->assertTrue($this->reodev->validate($event));
         $this->assertTrue($this->reodev->send($event));
+    }
+
+    #[Group('Appwrite')]
+    public function test_appwrite(): void
+    {
+        $this->requireEnv('AW_PROJECT_ID', 'AW_PROPERTY_ID');
+
+        $pageviewEvent = new Event();
+        $pageviewEvent
+            ->setType('pageview')
+            ->setUrl('https://utopia-php.com/docs/installation')
+            ->setProps(['referrer' => 'https://utopia-php.com', 'screenWidth' => 1280]);
+
+        $customEvent = new Event();
+        $customEvent
+            ->setType('testEvent')
+            ->setUrl('https://utopia-php.com/docs/installation')
+            ->setProps(['category' => 'testEvent', 'count' => 3, 'enabled' => true, 'skipped' => null, 'tags' => ['test']]);
+
+        $this->appwrite
+            ->setClientIP('203.0.113.10')
+            ->setUserAgent('Utopia Testing Suite');
+
+        $this->assertTrue($this->appwrite->send($pageviewEvent));
+        $this->assertTrue($this->appwrite->send($customEvent));
     }
 }
