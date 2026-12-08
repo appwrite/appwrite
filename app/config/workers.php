@@ -73,11 +73,6 @@ return [
         'queueEnv' => '_APP_CERTIFICATES_QUEUE_NAME',
         'coroutines' => 8,
     ],
-    'functions' => [
-        'queue' => Event::FUNCTIONS_QUEUE_NAME,
-        'queueEnv' => '_APP_FUNCTIONS_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
     'notifications' => [
         'queue' => Event::NOTIFICATIONS_QUEUE_NAME,
         'queueEnv' => '_APP_NOTIFICATIONS_QUEUE_NAME',
