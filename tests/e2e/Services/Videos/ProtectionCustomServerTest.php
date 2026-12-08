@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Videos;
 
 use PHPUnit\Framework\Attributes\Group;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
@@ -12,6 +13,10 @@ use Tests\E2E\Scopes\VideoCustom;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
+use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
+
+use function Swoole\Coroutine\run;
 
 /**
  * The whole loop for a protected video: it is encrypted when encoded, its
@@ -266,6 +271,38 @@ final class ProtectionCustomServerTest extends Scope
         return $stderr;
     }
 
+    /**
+     * How many keys the project holds under a video ID. No API returns keys,
+     * so this reads the project database.
+     */
+    private function keys(string $videoId): int
+    {
+        $count = 0;
+        $read = function () use ($videoId, &$count): void {
+            global $register;
+            $authorization = new Authorization();
+            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
+
+            $authorization->skip(function () use ($factory, $videoId, &$count): void {
+                $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+                $count = $dbForProject->count('videosKeys', [Query::equal('videoId', [$videoId])]);
+            });
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $read();
+        } else {
+            run($read);
+        }
+
+        return $count;
+    }
+
+    /**
+     * The s3 lane runs it against an S3 device: the source is read from it and
+     * the encrypted segments are written to it.
+     */
+    #[Group('s3')]
     public function testAProtectedVideoIsEncryptedSoOnlyItsKeyOpensIt(): void
     {
         $this->clearProviders();
@@ -360,6 +397,15 @@ final class ProtectionCustomServerTest extends Scope
         $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
         $this->assertSame('no-store', $licence['headers']['cache-control']);
         $this->assertSame('widevine ' . $kid . ' ' . $key . ' ' . \bin2hex("\x08\x01challenge") . ' 3600', $licence['body']);
+
+        // A browser first asks whether it may send SOAPAction from another origin.
+        $preflight = $this->client->call(Client::METHOD_OPTIONS, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', [
+            'origin' => 'http://localhost',
+            'access-control-request-method' => 'POST',
+            'access-control-request-headers' => 'content-type,soapaction',
+        ]);
+        $this->assertSame(204, $preflight['headers']['status-code']);
+        $this->assertContains('SOAPAction', \array_map('trim', \explode(',', $preflight['headers']['access-control-allow-headers'])));
 
         // PlayReady: the SOAP request goes up as it is, with the key in the URL template.
         $soap = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [
@@ -507,12 +553,16 @@ final class ProtectionCustomServerTest extends Scope
         $videoId = $this->protectedVideo();
         $this->readyRendition($videoId, 'cmaf');
         $first = $this->kid($this->mpd($videoId, 'cmaf'));
+        $this->assertSame(1, $this->keys($videoId));
 
         $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
         $this->assertSame(204, $deleted['headers']['status-code']);
 
-        // The old video's files go asynchronously, from a folder named by its ID.
+        // The old video's keys and files go asynchronously, its files from a folder named by its ID.
         $this->waitUntilPathGone($this->videoStoragePath($videoId), 120);
+        $this->assertEventually(function () use ($videoId) {
+            $this->assertSame(0, $this->keys($videoId), 'the deleted video still has keys');
+        }, 60000, 500);
 
         $this->assertEventually(function () use ($videoId) {
             $again = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
