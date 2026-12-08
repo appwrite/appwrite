@@ -619,6 +619,29 @@ test.describe('passkeys (mocked API)', () => {
     await expect(page).not.toHaveURL(/\/sign-in/, { timeout: 30_000 })
   })
 
+  for (const [link, tokenId] of [
+    ['tokenId=magic-token&', 'magic-token'],
+    // Links sent before tokens carried their own ID name only the user.
+    ['', ACCOUNT.$id],
+  ] as const) {
+    test(`redeems a magic URL link ${link ? 'by its tokenId' : 'without a tokenId'}`, async ({
+      page,
+    }) => {
+      const calls = await mockAppwriteApi(page, { signedOut: true })
+
+      await page.goto(
+        `/auth/magic-url?userId=${ACCOUNT.$id}&${link}secret=magic-secret`,
+      )
+
+      await expect.poll(() => calls.sessions.length).toBe(1)
+      expect(calls.sessions[0].postDataJSON()).toEqual({
+        tokenId,
+        secret: 'magic-secret',
+      })
+      await expect(page).not.toHaveURL(/\/auth\/magic-url/, { timeout: 30_000 })
+    })
+  }
+
   test('Cloud users manage the relying party without a rollout flag', async ({
     page,
   }) => {
