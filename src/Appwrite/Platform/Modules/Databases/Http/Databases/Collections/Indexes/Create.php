@@ -20,6 +20,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipSide;
+use Utopia\Database\RelationshipType;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\IndexDefinition as IndexValidator;
 use Utopia\Database\Validator\Key;
@@ -168,8 +169,12 @@ class Create extends Action
                 $attributeType = $oldAttributes[$attributeIndex]['type'];
                 $attributeArray = $oldAttributes[$attributeIndex]['array'] ?? false;
 
-                if ($attributeType === ColumnType::Relationship->value && !$this->hasColumn($oldAttributes[$attributeIndex]['options'] ?? [])) {
-                    throw new Exception($this->getParentInvalidTypeException(), 'Cannot create an index on relationship ' . $this->getParentContext() . ' "' . $oldAttributes[$attributeIndex]['key'] . '": its value is stored on the related ' . $this->getGrandParentContext() . ' or in a junction ' . $this->getGrandParentContext() . '.');
+                if ($attributeType === ColumnType::Relationship->value) {
+                    $rejection = $this->getRelationshipRejection($oldAttributes[$attributeIndex]['key'], $oldAttributes[$attributeIndex]['options'] ?? null);
+
+                    if ($rejection !== null) {
+                        throw new Exception($this->getParentInvalidTypeException(), $rejection);
+                    }
                 }
 
                 if ($attributeStatus !== 'available' && !$this->isAvailable($dbForProject, $db, $collection, $attribute)) {
@@ -244,25 +249,33 @@ class Create extends Action
             ->dynamic($index, $this->getResponseModel());
     }
 
-    private function hasColumn(array $options): bool
+    private function getRelationshipRejection(string $key, mixed $options): ?string
     {
-        $side = $options[Relationship::SIDE] ?? null;
+        $prefix = 'Cannot create an index on relationship ' . $this->getParentContext() . ' "' . $key . '": its value is ';
+        $unparseable = $prefix . 'not stored on this ' . $this->getGrandParentContext() . '.';
 
-        if (!\is_string($side)) {
-            return false;
+        if (!\is_array($options)) {
+            return $unparseable;
         }
 
-        $side = RelationshipSide::tryFrom($side);
+        $side = $options[Relationship::SIDE] ?? null;
+        $side = RelationshipSide::tryFrom(\is_string($side) ? $side : '');
 
         if ($side === null) {
-            return false;
+            return $unparseable;
         }
 
         try {
-            return Relationship::fromArray($options)->hasColumn($side);
+            $relationship = Relationship::fromArray($options);
         } catch (RelationshipException) {
-            return false;
+            return $unparseable;
         }
+
+        return match (true) {
+            $relationship->hasColumn($side) => null,
+            $relationship->type === RelationshipType::ManyToMany => $prefix . 'stored in a junction ' . $this->getGrandParentContext() . '.',
+            default => $prefix . 'stored on the related ' . $this->getGrandParentContext() . '.',
+        };
     }
 
     /**
