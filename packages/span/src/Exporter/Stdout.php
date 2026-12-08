@@ -11,7 +11,9 @@ use Utopia\Span\Span;
  * Exports spans as newline-delimited JSON (NDJSON).
  *
  * Writes error spans to stderr and non-error spans to stdout.
- * Error stacktraces are truncated to keep output readable.
+ * Error stacktraces are truncated to keep output readable. The error's
+ * getPrevious() chain is written as `error.previous`, type and message per link,
+ * so a wrapping exception does not hide the failure underneath it.
  */
 readonly class Stdout implements Exporter
 {
@@ -25,12 +27,14 @@ readonly class Stdout implements Exporter
      * @param int $maxTraceFrames Maximum stacktrace frames to include for errors
      * @param resource|null $stdout Stream for non-error spans. Defaults to STDOUT.
      * @param resource|null $stderr Stream for error spans. Defaults to STDERR.
+     * @param int $maxPrevious Maximum links of the error's getPrevious() chain to include
      */
     public function __construct(
         ?Closure $sampler = null,
         private int $maxTraceFrames = 3,
         private mixed $stdout = null,
         private mixed $stderr = null,
+        private int $maxPrevious = 5,
     ) {
         $this->sampler = $sampler ?? static fn (Span $span): bool => true;
     }
@@ -70,6 +74,21 @@ readonly class Stdout implements Exporter
 
             if (\count($trace) > $this->maxTraceFrames) {
                 $data['error.trace_truncated'] = \count($trace) - $this->maxTraceFrames;
+            }
+
+            $previous = [];
+            for ($cause = $error->getPrevious(); $cause instanceof \Throwable && \count($previous) < $this->maxPrevious; $cause = $cause->getPrevious()) {
+                $previous[] = [
+                    'type' => $cause::class,
+                    'message' => $cause->getMessage(),
+                    'code' => $cause->getCode(),
+                    'file' => $cause->getFile(),
+                    'line' => $cause->getLine(),
+                ];
+            }
+
+            if ($previous !== []) {
+                $data['error.previous'] = $previous;
             }
         }
 

@@ -106,6 +106,77 @@ class StdoutTest extends TestCase
         $this->assertSame('boom', $record['error.message']);
     }
 
+    public function testExportWritesThePreviousChainInnermostLast(): void
+    {
+        $stderr = fopen('php://memory', 'r+');
+        $exporter = new Stdout(stderr: $stderr);
+
+        $root = new \RuntimeException('Read timed out', 7);
+        $middle = new \LogicException("Cache purge of 'key' could not be confirmed", 0, $root);
+        $span = new Span('http.request');
+        $span->setError(new \RuntimeException('The database refused the request', 503, $middle));
+
+        $exporter->export($span);
+
+        rewind($stderr);
+        $record = json_decode(stream_get_contents($stderr), true);
+
+        $this->assertSame('The database refused the request', $record['error.message']);
+        $this->assertSame([
+            [
+                'type' => \LogicException::class,
+                'message' => "Cache purge of 'key' could not be confirmed",
+                'code' => 0,
+                'file' => $middle->getFile(),
+                'line' => $middle->getLine(),
+            ],
+            [
+                'type' => \RuntimeException::class,
+                'message' => 'Read timed out',
+                'code' => 7,
+                'file' => $root->getFile(),
+                'line' => $root->getLine(),
+            ],
+        ], $record['error.previous']);
+    }
+
+    public function testExportCapsThePreviousChain(): void
+    {
+        $stderr = fopen('php://memory', 'r+');
+        $exporter = new Stdout(stderr: $stderr, maxPrevious: 2);
+
+        $error = new \RuntimeException('link 0');
+        for ($i = 1; $i <= 4; $i++) {
+            $error = new \RuntimeException("link {$i}", 0, $error);
+        }
+        $span = new Span('http.request');
+        $span->setError($error);
+
+        $exporter->export($span);
+
+        rewind($stderr);
+        $record = json_decode(stream_get_contents($stderr), true);
+
+        $this->assertSame(['link 3', 'link 2'], array_column($record['error.previous'], 'message'));
+    }
+
+    public function testExportLeavesOutPreviousWhenTheErrorHasNone(): void
+    {
+        $stderr = fopen('php://memory', 'r+');
+        $exporter = new Stdout(stderr: $stderr);
+
+        $span = new Span('http.request');
+        $span->setError(new \RuntimeException('boom'));
+
+        $exporter->export($span);
+
+        rewind($stderr);
+        $record = json_decode(stream_get_contents($stderr), true);
+
+        $this->assertSame('boom', $record['error.message']);
+        $this->assertArrayNotHasKey('error.previous', $record);
+    }
+
     public function testExportIncludesSpanMetadata(): void
     {
         new Stdout();
