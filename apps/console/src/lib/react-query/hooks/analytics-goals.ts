@@ -13,11 +13,17 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ID, Query, type Models } from '@appwrite.io/console'
+import {
+  ID,
+  Query,
+  type AnalyticsDimension,
+  type Models,
+} from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   analyticsFilterQueries,
   analyticsFiltersKey,
+  isAnalyticsFilterShapeSupported,
   type AnalyticsFilter,
 } from '@/lib/analytics/analytics-filters'
 import { analyticsRangeKey, type AnalyticsRange } from './analytics'
@@ -167,6 +173,15 @@ export function useAnalyticsConversions(
   filters: readonly AnalyticsFilter[] = NO_FILTERS,
   enabled = true,
 ) {
+  const supported = isAnalyticsFilterShapeSupported(
+    filters,
+    params.dimension
+      ? {
+          kind: 'breakdown',
+          dimension: params.dimension as AnalyticsDimension,
+        }
+      : { kind: 'flat' },
+  )
   const { data, isLoading, error } = useQuery({
     queryKey: [
       'analytics',
@@ -188,12 +203,17 @@ export function useAnalyticsConversions(
         params,
         filters,
       ),
-    enabled: enabled && !!projectId && !!propertyId && isClientQueryEnabled,
+    enabled:
+      enabled &&
+      supported &&
+      !!projectId &&
+      !!propertyId &&
+      isClientQueryEnabled,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
     refetchOnWindowFocus: false,
   })
-  return { metrics: data ?? [], isLoading, error }
+  return { metrics: data ?? [], isLoading, error, unsupported: !supported }
 }
 
 export type SaveAnalyticsGoalInput = {

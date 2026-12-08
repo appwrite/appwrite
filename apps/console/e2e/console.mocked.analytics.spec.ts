@@ -230,6 +230,8 @@ type MockOptions = {
   planPropertyLimit?: number
   /** Holds the plan-limit count (the limit-1 property list) until it resolves. */
   countGate?: Promise<void>
+  /** The property has `SIGNUP_GOAL`. */
+  goals?: boolean
   /** `appVersion` rows in the window, and since the property was created if different. */
   appVersions?: {
     window: Models.AnalyticsMetric[]
@@ -242,6 +244,18 @@ const MOBILE_EVENT_COUNTS: Record<string, number> = {
   app_updated: 300,
   push_received: 5000,
   push_opened: 640,
+}
+
+const SIGNUP_GOAL = {
+  $id: 'goal-signup',
+  $createdAt: NOW,
+  $updatedAt: NOW,
+  propertyId: PROPERTY_ID,
+  name: 'Signed up',
+  type: 'event',
+  eventName: 'signup',
+  pagePath: '',
+  queries: [],
 }
 
 type Annotation = {
@@ -327,6 +341,15 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
   // A property with no identified traffic has nothing for any one user.
   if (queries.some((query) => query.attribute === 'userId'))
     return options.hasUsers ? userMetricsFor(url, dimension) : []
+  // Conversion columns are in the API response before the Console SDK model.
+  if (dimension === 'goal') {
+    const goalRow = { goalId: SIGNUP_GOAL.$id, conversionRate: 10 }
+    return [{ ...row('Signed up', 12), ...goalRow }]
+  }
+  if (url.searchParams.get('goalId') && !dimension) {
+    const totals = { conversions: 12, conversionRate: 10 }
+    return [{ ...row(null, 120), ...totals }]
+  }
   const eventName = queries.find((query) => query.attribute === 'eventName')
     ?.values[0]
   if (eventName in MOBILE_EVENT_COUNTS) {
@@ -461,6 +484,10 @@ async function mockAppwriteApi(
       mock.metrics.push(url)
       const metrics = metricsFor(url, options)
       return json(200, { total: metrics.length, metrics })
+    }
+    if (apiPath === `/analytics/properties/${PROPERTY_ID}/goals`) {
+      const goals = options.goals ? [SIGNUP_GOAL] : []
+      return json(200, { total: goals.length, goals })
     }
     const annotationsPath = `/analytics/properties/${PROPERTY_ID}/annotations`
     if (apiPath === annotationsPath) {
@@ -1221,6 +1248,43 @@ test.describe('analytics property (mocked API)', () => {
         'Order unknown: some versions have no first-seen date',
       ),
     ).toBeVisible()
+  })
+
+  test('keeps goal conversions per goal under a version filter', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      goals: true,
+    })
+    await openProperty(page, `?goal=${SIGNUP_GOAL.$id}`)
+
+    const goals = card(page, 'Goals')
+    await expect(goals.getByText('Signed up')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Conversion rate 10.0%')).toBeVisible()
+
+    await page.getByRole('button', { name: 'App version' }).click()
+    await page.getByRole('menuitemradio', { name: '1.2.0' }).click()
+    await expect
+      .poll(() =>
+        mock.metrics.some(
+          (url) =>
+            listParam(url, 'dimensions')[0] === 'goal' &&
+            filtersOn(url, 'props.appVersion', '1.2.0'),
+        ),
+      )
+      .toBe(true)
+    await expect(goals.getByText('Signed up')).toBeVisible()
+    // The flat totals read the sessions table, which has no app version.
+    await expect(page.getByText('Not available with this filter')).toBeVisible()
+    expect(
+      mock.metrics.some(
+        (url) =>
+          url.searchParams.get('goalId') !== null &&
+          listParam(url, 'dimensions').length === 0 &&
+          filtersOn(url, 'props.appVersion', '1.2.0'),
+      ),
+    ).toBe(false)
   })
 
   test('reads release history on humans only and the table with every filter', async ({

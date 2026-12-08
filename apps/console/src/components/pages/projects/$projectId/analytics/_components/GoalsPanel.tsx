@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/translate'
+import { ANALYTICS_FILTER_UNSUPPORTED_MESSAGE } from '@/lib/analytics/analytics-filters'
 import {
   ANALYTICS_BREAKDOWN_LIMIT,
   useAnalyticsConversions,
@@ -164,7 +165,7 @@ export function GoalSummary({
   const { filters } = useAnalyticsFilters()
   const { goalId, selectGoal } = useAnalyticsGoal()
   const { goals } = useAnalyticsGoals(projectId, propertyId)
-  const { metrics } = useAnalyticsConversions(
+  const { metrics, unsupported } = useAnalyticsConversions(
     projectId,
     propertyId,
     range,
@@ -186,20 +187,28 @@ export function GoalSummary({
         />
         {goal?.name ?? t('Goal')}
       </span>
-      <span className="text-[12px] text-muted-foreground">
-        {t('Conversions')}{' '}
-        <span className="font-semibold tabular-nums text-foreground">
-          {totals?.conversions ?? '–'}
+      {unsupported ? (
+        <span className="text-[12px] text-muted-foreground">
+          {t(ANALYTICS_FILTER_UNSUPPORTED_MESSAGE)}
         </span>
-      </span>
-      <span className="text-[12px] text-muted-foreground">
-        {t('Conversion rate')}{' '}
-        <span className="font-semibold tabular-nums text-foreground">
-          {totals?.conversionRate != null
-            ? `${totals.conversionRate.toFixed(1)}%`
-            : '–'}
-        </span>
-      </span>
+      ) : (
+        <>
+          <span className="text-[12px] text-muted-foreground">
+            {t('Conversions')}{' '}
+            <span className="font-semibold tabular-nums text-foreground">
+              {totals?.conversions ?? '–'}
+            </span>
+          </span>
+          <span className="text-[12px] text-muted-foreground">
+            {t('Conversion rate')}{' '}
+            <span className="font-semibold tabular-nums text-foreground">
+              {totals?.conversionRate != null
+                ? `${totals.conversionRate.toFixed(1)}%`
+                : '–'}
+            </span>
+          </span>
+        </>
+      )}
       <span className="flex-1" />
       <Button
         variant="ghost"
