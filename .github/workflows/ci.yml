@@ -670,8 +670,8 @@ jobs:
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
       # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
-      # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's and utopia-feed's
-      # a real Redis server. They run with the workspace's features, so nothing builds twice
+      # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's, utopia-feed's and
+      # utopia-schedule's a real Redis server. They run with the workspace's features, so nothing builds twice
       # (--tests: --ignored would also compile the docs' ignored examples).
       - name: Check the crates
         env:

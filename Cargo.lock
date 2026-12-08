@@ -5655,6 +5655,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-schedule"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-telemetry",
+]
+
+[[package]]
 name = "utopia-smtp"
 version = "0.1.0"
 dependencies = [
