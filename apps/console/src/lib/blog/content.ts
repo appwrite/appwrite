@@ -425,7 +425,7 @@ export function getBlogPostsPage(options: {
   let featured: BlogPostMeta | null = null
   let secondaryFeatured: BlogPostMeta[] = []
   let categorySpotlights: BlogCategorySpotlight[] = []
-  let featuredListSlugs = new Set<string>()
+  const featuredListSlugs = new Set<string>()
 
   if (isDefaultIndex) {
     const spotlights = buildBlogIndexSpotlights(posts)

@@ -36,7 +36,7 @@ pub(crate) mod value;
 use std::fmt;
 
 pub(crate) use array::Builder;
-pub use array::{Array, ArrayFull, ArrayKey, Iter, KeyRef, numeric_key};
+pub use array::{Array, ArrayFull, ArrayKey, Iter, KeyRef, WeakArray, numeric_key};
 pub use str::Str;
 pub use value::Value;
 
@@ -47,6 +47,11 @@ pub trait Extension: Clone + PartialEq + fmt::Debug + Send + Sync + 'static {
     fn class(&self) -> &str;
     /// `(array)` / `getArrayCopy()`: what the codecs write for the object.
     fn to_array(&self) -> Array<Self>;
+    /// [`PartialEq`], with the arrays both objects share taken as equal
+    /// without comparing their entries ([`Array::same_as`]).
+    fn same_as(&self, other: &Self) -> bool {
+        self == other
+    }
 }
 
 /// No extension: plain PHP values.
