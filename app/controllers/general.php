@@ -21,6 +21,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -104,6 +105,10 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 Query::limit(1)
             ])
         )[0] ?? new Document();
+    }
+
+    if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
+        $rule = new Document();
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';
@@ -855,7 +860,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('responseStatusCode', 500)
                 ->setAttribute('status', 'failed')
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
 
             Console::error($th->getMessage());
 
@@ -1117,9 +1122,12 @@ Http::init()
             if (version_compare($requestFormat, '2.0.0', '<')) {
                 $request->addFilter(new RequestV27());
             }
-            if (version_compare($requestFormat, '2.8.0', '<')) {
+            if (version_compare($requestFormat, '3.0.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
+        }
+        if (!$requestFormat || version_compare($requestFormat, '3.0.0', '>=')) {
+            $request->addFilter(new RequestV28());
         }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));
@@ -1144,7 +1152,7 @@ Http::init()
          */
         $responseFormat = $request->getHeaderLine('x-appwrite-response-format', System::getEnv('_APP_SYSTEM_RESPONSE_FORMAT', ''));
         if ($responseFormat) {
-            if (version_compare($responseFormat, '2.8.0', '<')) {
+            if (version_compare($responseFormat, '3.0.0', '<')) {
                 $response->addFilter(new ResponseV30());
             }
             if (version_compare($responseFormat, '2.4.0', '<')) {

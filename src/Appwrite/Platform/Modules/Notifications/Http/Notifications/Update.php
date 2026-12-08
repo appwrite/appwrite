@@ -78,9 +78,11 @@ class Update extends Action
             throw new Exception(Exception::DOCUMENT_NOT_FOUND);
         }
 
-        $updated = $dbForPlatform->updateDocument('notifications', $notificationId, new Document([
+        // Reading a notification does not change it, so it keeps its place in the Console inbox, which lists the latest changes first.
+        $updated = $dbForPlatform->withPreserveDates(true, fn () => $dbForPlatform->updateDocument('notifications', $notificationId, new Document([
             'read' => $read,
-        ]));
+            '$updatedAt' => $notification->getUpdatedAt(),
+        ])));
 
         $response->dynamic($updated, Response::MODEL_NOTIFICATION);
     }

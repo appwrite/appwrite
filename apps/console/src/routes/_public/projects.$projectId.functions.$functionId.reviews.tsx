@@ -1,5 +1,4 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   consoleVariablesQueryOptions,
   isReviewsEnabled,
@@ -14,17 +13,6 @@ import { ResourceReviews } from '@/components/pages/projects/$projectId/reviews/
 export const Route = createFileRoute(
   '/_public/projects/$projectId/functions/$functionId/reviews',
 )({
-  beforeLoad: ({ params }) => {
-    // Feature overrides live in localStorage, so only the client can resolve them.
-    if (typeof window === 'undefined') return
-    if (!getActiveProfileFeatures().reviews) {
-      throw redirect({
-        to: '/projects/$projectId/functions/$functionId',
-        params,
-        replace: true,
-      })
-    }
-  },
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
     const { projectId, functionId } = params

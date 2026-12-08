@@ -153,7 +153,7 @@ export function ReviewsLanesVisual({
 }) {
   const t = useT()
   return (
-    <ProductVisualAura className="mx-auto w-full max-w-2xl text-start">
+    <ProductVisualAura dots={false} className="mx-auto w-full max-w-2xl text-start">
       <ArtPanel
         delayMs={60}
         innerClassName="flex items-center gap-3 px-3.5 py-3"

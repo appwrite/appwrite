@@ -1,12 +1,13 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { AnalyticsDimension, Query, type Models } from '@appwrite.io/console'
-import { BellRing } from 'lucide-react'
+import { BellRing, Maximize2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useAnalyticsCardTab } from '@/hooks/use-analytics-card-tab'
 import {
   analyticsEventMetricsQueryOptions,
   useAnalyticsBreakdown,
@@ -29,6 +30,17 @@ import {
 } from './chart-series'
 import { formatNumber, formatPercent } from './format'
 import { MOBILE_CARD_BODY_CLASS } from './InstallsPanel'
+import {
+  PUSH_MESSAGE_SORTS,
+  PushMessageColumns,
+  PushMessageRow,
+  PushMessageSortToggle,
+  PushMessagesDialog,
+  openRate,
+  sortPushMessages,
+  type PushMessage,
+  type PushMessageSort,
+} from './PushMessages'
 
 const RECEIVED_EVENT = 'push_received'
 const OPENED_EVENT = 'push_opened'
@@ -43,8 +55,14 @@ const SDK_EVENTS_FILTERS = [
   },
 ] as const
 
-/** Messages listed under the funnel. */
-const MESSAGE_ROWS = 4
+/**
+ * Messages listed under the funnel: as many two-line rows (title, then
+ * Messaging's delivered count and send time) as fit the card's fixed body
+ * height. "Show more" lists the rest.
+ */
+const MESSAGE_ROWS = 3
+/** Message IDs per Messaging request, to keep each URL short. */
+const MESSAGE_IDS_PER_REQUEST = 100
 
 function eventFilter(eventName: string): AnalyticsFilter {
   return {
@@ -64,8 +82,8 @@ type PushPanelProps = {
 
 /**
  * Push notifications as a funnel: received on the device, then opened, with
- * the open rate, and the messages that drove the opens, named and linked as
- * Messaging messages, with how many Messaging delivered.
+ * the open rate, and the messages behind them, newest or most opened first,
+ * named and linked as Messaging messages, with how many Messaging delivered.
  */
 export function PushPanel({
   projectId,
@@ -76,6 +94,14 @@ export function PushPanel({
 }: PushPanelProps) {
   const t = useT()
   const { filters } = useAnalyticsFilters()
+  // Remembered like the breakdown cards' tabs.
+  const [storedSort, setSort] = useAnalyticsCardTab(
+    'push-messages',
+    PUSH_MESSAGE_SORTS,
+    'newest',
+  )
+  const sort: PushMessageSort = storedSort === 'opened' ? 'opened' : 'newest'
+  const [dialogOpen, setDialogOpen] = useState(false)
 
   const windows = comparisonRange ? [range, comparisonRange] : [range]
   const series = useQueries({
@@ -100,17 +126,16 @@ export function PushPanel({
     ).reduce((sum, point) => sum + point.events, 0)
   const received = totalAt(0, range)
   const opened = totalAt(1, range)
-  const rate = received > 0 ? opened / received : null
+  const rate = openRate(received, opened)
   const previous = comparisonRange
     ? {
         received: totalAt(2, comparisonRange),
         opened: totalAt(3, comparisonRange),
       }
     : null
-  const previousRate =
-    previous && previous.received > 0
-      ? previous.opened / previous.received
-      : null
+  const previousRate = previous
+    ? openRate(previous.received, previous.opened)
+    : null
   const change = (current: number, before: number | undefined) =>
     before && before > 0 ? analyticsChangePercent(current, before) : undefined
 
@@ -146,30 +171,57 @@ export function PushPanel({
       const row = rows.get(entry.value!) ?? { received: 0, opened: 0 }
       rows.set(entry.value!, { ...row, opened: entry.events })
     }
-    return [...rows.entries()]
-      .map(([messageId, counts]) => ({ messageId, ...counts }))
-      .sort((a, b) => b.opened - a.opened || b.received - a.received)
-      .slice(0, MESSAGE_ROWS)
+    return [...rows.entries()].map(
+      ([messageId, counts]): PushMessage => ({ messageId, ...counts }),
+    )
   }, [receivedBy.breakdown, openedBy.breakdown])
 
-  const messageIds = messages.map((row) => row.messageId)
-  const { data: messageDocs } = useQuery({
+  // Every message's Messaging document: its title, delivered count and send
+  // time, which orders the newest first.
+  const messageIds = useMemo(
+    () => messages.map((row) => row.messageId).sort(),
+    [messages],
+  )
+  const { data: messageDocs, isLoading: docsLoading } = useQuery({
     queryKey: ['messaging', 'messages', 'by-id', projectId, ...messageIds],
     queryFn: async () => {
-      const response = await sdk.forProject(projectId).messaging.listMessages({
-        queries: [
-          Query.equal('$id', messageIds),
-          Query.limit(messageIds.length),
-        ],
-        total: false,
-      })
-      return new Map(response.messages.map((message) => [message.$id, message]))
+      const batches: string[][] = []
+      for (let i = 0; i < messageIds.length; i += MESSAGE_IDS_PER_REQUEST) {
+        batches.push(messageIds.slice(i, i + MESSAGE_IDS_PER_REQUEST))
+      }
+      const pages = await Promise.all(
+        batches.map((ids) =>
+          sdk.forProject(projectId).messaging.listMessages({
+            queries: [Query.equal('$id', ids), Query.limit(ids.length)],
+            total: false,
+          }),
+        ),
+      )
+      return new Map(
+        pages.flatMap((page) =>
+          page.messages.map((message): [string, Models.Message] => [
+            message.$id,
+            message,
+          ]),
+        ),
+      )
     },
     enabled: messageIds.length > 0,
     staleTime: 60_000,
-    // No messages.read, or IDs from another sender: rows stay IDs.
+    // No messages.read, or IDs from another sender: rows stay IDs, ordered
+    // by opens.
     retry: false,
   })
+
+  const sorted = useMemo(
+    () => sortPushMessages(messages, sort, messageDocs),
+    [messages, sort, messageDocs],
+  )
+  // Newest first needs the send times; until then the order isn't known.
+  const messagesLoading =
+    openedBy.isLoading ||
+    receivedBy.isLoading ||
+    (sort === 'newest' && docsLoading)
 
   const loading = series
     .slice(0, 2)
@@ -197,6 +249,11 @@ export function PushPanel({
       <BreakdownHeader
         title="Push notifications"
         description="Pushes received on devices, and how many were opened"
+        right={
+          !error && !isEmpty && messages.length > 0 ? (
+            <PushMessageSortToggle value={sort} onValueChange={setSort} />
+          ) : undefined
+        }
       />
       <div className={cn('p-4', MOBILE_CARD_BODY_CLASS)}>
         {error ? (
@@ -275,42 +332,66 @@ export function PushPanel({
               <FunnelBar
                 label={t('Opened')}
                 value={opened}
-                percent={received > 0 ? (opened / received) * 100 : 0}
+                percent={(rate ?? 0) * 100}
                 tone="brand"
               />
             </div>
 
-            <div className="min-h-0 flex-1">
-              <div className="mb-1 grid grid-cols-[minmax(0,1fr)_repeat(3,56px)] gap-2 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <span>{t('Message')}</span>
-                <span className="text-end">{t('Received')}</span>
-                <span className="text-end">{t('Opened')}</span>
-                <span className="text-end">{t('Rate')}</span>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <PushMessageColumns className="mb-1 px-1.5" />
+              {/* Clipped so a taller font can never spill past the card. */}
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {messagesLoading || messages.length === 0 ? (
+                  <p className="px-1.5 py-2 text-[12px] text-muted-foreground">
+                    {messagesLoading
+                      ? t('Loading…')
+                      : t('No pushes with a message ID in this range')}
+                  </p>
+                ) : (
+                  <div className="space-y-0.5">
+                    {sorted.slice(0, MESSAGE_ROWS).map((row) => (
+                      <PushMessageRow
+                        key={row.messageId}
+                        projectId={projectId}
+                        row={row}
+                        message={messageDocs?.get(row.messageId)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
-              {messages.length === 0 ? (
-                <p className="px-1.5 py-2 text-[12px] text-muted-foreground">
-                  {openedBy.isLoading || receivedBy.isLoading
-                    ? t('Loading…')
-                    : t('No pushes with a message ID in this range')}
-                </p>
-              ) : (
-                <div className="space-y-0.5">
-                  {messages.map((row) => (
-                    <MessageRow
-                      key={row.messageId}
-                      projectId={projectId}
-                      messageId={row.messageId}
-                      message={messageDocs?.get(row.messageId)}
-                      received={row.received}
-                      opened={row.opened}
-                    />
-                  ))}
-                </div>
-              )}
+              {/* Always reserved, so the card is the same height either way. */}
+              <div className="mt-2 flex h-7 justify-center">
+                {!messagesLoading && messages.length > MESSAGE_ROWS ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-[11px]"
+                    onClick={() => setDialogOpen(true)}
+                  >
+                    {t('Show more')}
+                    <Maximize2 className="ms-1.5 h-3 w-3" />
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
         )}
       </div>
+
+      {/* Mounted only while open so its filter resets. */}
+      {dialogOpen ? (
+        <PushMessagesDialog
+          open
+          onOpenChange={setDialogOpen}
+          projectId={projectId}
+          messages={sorted}
+          docs={messageDocs}
+          loading={messagesLoading}
+          sort={sort}
+          onSortChange={setSort}
+        />
+      ) : null}
     </div>
   )
 }
@@ -372,77 +453,5 @@ function FunnelBar({
         {formatNumber(value)}
       </span>
     </div>
-  )
-}
-
-/**
- * One message: its push title (or ID, for pushes not sent by Messaging), the
- * devices that received and opened it, and the open rate. Messaging messages
- * link to their page and show how many devices Messaging delivered to.
- */
-function MessageRow({
-  projectId,
-  messageId,
-  message,
-  received,
-  opened,
-}: {
-  projectId: string
-  messageId: string
-  message: Models.Message | undefined
-  received: number
-  opened: number
-}) {
-  const t = useT()
-  const title = (message?.data as { title?: string } | undefined)?.title
-  const label = title || messageId
-  const cells = (
-    <>
-      <span className="min-w-0">
-        <span
-          className={cn(
-            'block truncate text-[12px] text-foreground',
-            !title && 'font-mono text-[11px]',
-          )}
-          title={label}
-        >
-          {label}
-        </span>
-        {message ? (
-          <span className="block truncate text-[10px] text-muted-foreground">
-            {t('{count} delivered').replace(
-              '{count}',
-              formatNumber(message.deliveredTotal),
-            )}
-          </span>
-        ) : null}
-      </span>
-      <span className="text-end text-[12px] tabular-nums text-muted-foreground">
-        {formatNumber(received)}
-      </span>
-      <span className="text-end text-[12px] font-medium tabular-nums text-foreground">
-        {formatNumber(opened)}
-      </span>
-      <span className="text-end text-[12px] tabular-nums text-muted-foreground">
-        {received > 0 ? formatPercent((opened / received) * 100) : '—'}
-      </span>
-    </>
-  )
-  const className =
-    'grid min-h-7 grid-cols-[minmax(0,1fr)_repeat(3,56px)] items-center gap-2 rounded-md px-1.5 py-1'
-  return message ? (
-    <Link
-      to="/projects/$projectId/messaging/$messageId"
-      params={{ projectId, messageId }}
-      className={cn(
-        className,
-        'transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-      )}
-      title={t('View message')}
-    >
-      {cells}
-    </Link>
-  ) : (
-    <div className={className}>{cells}</div>
   )
 }

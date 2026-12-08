@@ -26,6 +26,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Geo\Geo;
+use Appwrite\GraphQL\Complexity;
 use Appwrite\GraphQL\ResolverLock;
 use Appwrite\GraphQL\Schema;
 use Appwrite\Locking\Lock;
@@ -46,7 +47,6 @@ use Appwrite\Utopia\Database\Hook\Usage;
 use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
-use GraphQL\Error\Error as GraphQLError;
 use OpenRuntimes\Orchestrator\Jobs;
 use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
@@ -66,7 +66,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime as DatabaseDateTime;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DI\Container;
@@ -76,7 +75,6 @@ use Utopia\Http\Http;
 use Utopia\Locale\Locale;
 use Utopia\Lock\Distributed as DistributedLock;
 use Utopia\Pools\Group;
-use Utopia\Query\Method;
 use Utopia\Queue\Publisher\Synchronous as Publisher;
 use Utopia\Queue\Queue;
 use Utopia\Registry\Registry;
@@ -875,37 +873,11 @@ return function (Container $context): void {
 
     $context->set('schema', function ($utopia, $dbForProject, $authorization) {
 
-        $complexity = function (int $complexity, array $args) {
-            $rawQueries = $args['queries'] ?? [];
-
-            if (!\is_array($rawQueries)) {
-                if (\is_string($rawQueries)) {
-                    $rawQueries = [$rawQueries];
-                } else {
-                    throw new GraphQLError('Parameter "queries" must be an array of query strings.');
-                }
-            }
-
-            try {
-                $queries = Query::parseQueries($rawQueries);
-            } catch (QueryException $e) {
-                throw new GraphQLError($e->getMessage());
-            }
-
-            $query = Query::getByType($queries, [Method::Limit])[0] ?? null;
-            $limit = $query ? $query->getValue() : APP_LIMIT_LIST_DEFAULT;
-
-            // Anything past the cap fails the query either way; capping keeps the sum an int.
-            $over = (int) System::getEnv('_APP_GRAPHQL_MAX_COMPLEXITY', 250) + 1;
-            if (!\is_int($limit) || $limit < 1 || $limit >= $over) {
-                return $over;
-            }
-
-            // graphql-php still runs the list resolver (a REST find() + count()) when @skip/@include
-            // removes every selected field and the child complexity is 0, so charge at least one unit
-            // per row; otherwise the same field aliased many times repeats unbounded work at no cost.
-            return \min(\max($complexity, 1) * $limit, $over);
-        };
+        $complexity = fn (int $complexity, array $args): int => Complexity::list(
+            $complexity,
+            $args,
+            (int) System::getEnv('_APP_GRAPHQL_MAX_COMPLEXITY', 250),
+        );
 
         $attributes = function (int $limit, int $offset) use ($dbForProject, $authorization) {
             $attrs = $authorization->skip(fn () => $dbForProject->find('attributes', [

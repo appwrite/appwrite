@@ -7,6 +7,7 @@ use Utopia\Compression\Algorithms\Deflate;
 use Utopia\Compression\Algorithms\GZIP;
 use Utopia\Compression\Algorithms\Zstd;
 use Utopia\Compression\Compression;
+use Utopia\Http\Exception\Disconnected;
 
 abstract class Response
 {
@@ -713,7 +714,7 @@ abstract class Response
 
         if (!$this->disablePayload) {
             if ($body !== '' && !$this->write($body)) {
-                throw new \RuntimeException('Failed to write response chunk.');
+                throw new Disconnected();
             }
             $this->size += \strlen($body);
             if ($end) {

@@ -10,23 +10,20 @@ publish.workspace = true
 
 [features]
 default = ["otlp"]
-# The OpenTelemetry backend: OTLP/protobuf over HTTP(S).
-otlp = ["dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-rustls", "dep:hyper-util", "dep:rustls", "dep:utopia-async", "dep:tower-service", "dep:webpki-roots"]
+# The OpenTelemetry backend: the OpenTelemetry SDK, exporting OTLP/protobuf over HTTP via utopia-client.
+otlp = ["dep:futures-executor", "dep:opentelemetry", "dep:opentelemetry_sdk", "dep:utopia-async", "dep:utopia-client"]
 
 [dependencies]
-bytes = { workspace = true, optional = true }
-http-body-util = { workspace = true, optional = true }
-hyper = { workspace = true, features = ["client", "http1"], optional = true }
-hyper-rustls = { workspace = true, optional = true }
-hyper-util = { workspace = true, features = ["client-legacy", "http1"], optional = true }
+futures-executor = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
 php-std.workspace = true
-rustls = { workspace = true, optional = true }
 thiserror.workspace = true
-utopia-async = { workspace = true, optional = true, features = ["hyper"] }
-tower-service = { workspace = true, optional = true }
-webpki-roots = { workspace = true, optional = true }
+utopia-async = { workspace = true, optional = true }
+utopia-client = { workspace = true, default-features = false, optional = true }
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 utopia-async.workspace = true
 
 [package.metadata.utopia]
