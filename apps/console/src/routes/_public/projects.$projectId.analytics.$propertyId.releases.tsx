@@ -1,4 +1,4 @@
-import { AnalyticsPropertyType } from '@appwrite.io/console'
+import { AnalyticsPropertyType, type Models } from '@appwrite.io/console'
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/analytics/$propertyId/View'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -14,7 +14,13 @@ import { analyticsPropertyQueryOptions } from '@/lib/react-query/hooks'
 export const Route = createFileRoute(
   '/_public/projects/$projectId/analytics/$propertyId/releases',
 )({
-  head: ({ loaderData }) => ({
+  // Typed by hand: inferred from this route's own loader, `loaderData` comes
+  // out as `never` here.
+  head: ({
+    loaderData,
+  }: {
+    loaderData?: { property: Models.AnalyticsProperty }
+  }) => ({
     meta: [
       {
         title: pageTitle(loaderData?.property?.name ?? 'Property', 'Analytics'),
