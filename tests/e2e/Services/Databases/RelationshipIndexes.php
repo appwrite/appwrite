@@ -148,6 +148,52 @@ trait RelationshipIndexes
         $this->assertSame($this->getUniqueConstraintException(), $duplicate['body']['type'], 'the second Dune reports a unique constraint violation');
     }
 
+    public function testDeleteRelationshipDropsUniqueAndDuplicateIndexes(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $ordersId = $this->relationshipIndexCreateContainer($databaseId, 'Orders');
+        $linesId = $this->relationshipIndexCreateContainer($databaseId, 'Lines');
+
+        $this->relationshipIndexCreateString($databaseId, $linesId, 'sku', false);
+        $this->relationshipIndexCreateRelationship($databaseId, $linesId, $ordersId, RelationshipType::ManyToOne, 'order');
+
+        $this->waitForAttribute($databaseId, $linesId, 'sku');
+        $this->waitForAttribute($databaseId, $linesId, 'order');
+
+        foreach ([
+            ['order_sku_unique', IndexType::Unique, ['order', 'sku']],
+            ['order_sku_key', IndexType::Key, ['order', 'sku']],
+            ['sku_key', IndexType::Key, ['sku']],
+        ] as [$key, $type, $attributes]) {
+            $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, $key, $type, $attributes);
+            $this->assertSame(202, $index['headers']['status-code'], "the {$type->value} index {$key} is created: " . ($index['body']['message'] ?? ''));
+            $this->waitForIndex($databaseId, $linesId, $key);
+        }
+
+        $order = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $linesId, '', 'order'), $this->getServerHeaders());
+        $this->assertSame(204, $order['headers']['status-code'], 'the many-to-one relationship is deleted');
+        $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_sku_unique');
+
+        $attributesParam = $this->getIndexAttributesParam();
+        $this->assertEventually(function () use ($databaseId, $linesId, $attributesParam): void {
+            $indexes = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $linesId), $this->getServerHeaders());
+            $this->assertSame(200, $indexes['headers']['status-code'], "the indexes of {$linesId} are listed");
+
+            $definitions = \array_map(
+                static fn (array $index): array => [$index['type'], $index[$attributesParam]],
+                $indexes['body']['indexes'],
+            );
+            $this->assertSame([[IndexType::Key->value, ['sku']]], $definitions, 'the unique index is dropped rather than shrunk, and the shrunk key index leaves exactly one key index on sku');
+        }, 120000, 500);
+
+        foreach (['first', 'second'] as $line) {
+            $record = $this->relationshipIndexCreateRecord($databaseId, $linesId, ['sku' => 'apple']);
+            $this->assertSame(201, $record['headers']['status-code'], "the {$line} apple line is created because no unique index on sku is left: " . ($record['body']['message'] ?? ''));
+        }
+    }
+
     public function testDeleteRelatedCollectionRemovesRelationshipIndexes(): void
     {
         $this->relationshipIndexSkipUnlessSupported();
