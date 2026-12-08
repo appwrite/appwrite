@@ -36,7 +36,7 @@ utopia-async = { workspace = true, features = ["hyper"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tower.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["pcre"] }
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
