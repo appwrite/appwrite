@@ -28,7 +28,7 @@ require_once __DIR__ . '/vendor/autoload.php';
 use Utopia\Analytics\Adapter\GoogleAnalytics;
 use Utopia\Analytics\Event;
 
-$ga = new GoogleAnalytics('G-XXXXXXXXXX', 'CLIENT-ID');
+$ga = new GoogleAnalytics('UA-XXXXXXXXX-X', 'CLIENT-ID');
 
 // Sends an event indicating that the fall campaign promotional video was played.
 $event = (new Event())
