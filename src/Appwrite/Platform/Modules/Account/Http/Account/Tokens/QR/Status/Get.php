@@ -54,11 +54,10 @@ class Get extends Base
                 contentType: ContentType::JSON
             ))
             ->label('abuse', [
-                // Polling is the intended use: one call a second for the whole life of a token fits. Kept per caller
-                // too, so its count is never the one the failures of a token are kept in: two limits kept per the
-                // same parts share a count whenever their windows start together
+                // Polling is the intended use: one call a second for the whole life of a token fits. Failures are
+                // not limited per token, because the token ID is shown in the QR code and anyone who sees it could
+                // otherwise lock the device that created it out of polling
                 Limit::attempts(['url', 'ip', 'param.tokenId'], 300, TOKEN_EXPIRATION_QR, everyone: true),
-                Limit::failures(['projectId', 'url', 'param.tokenId'], 10, everyone: true),
                 Limit::failures(['projectId', 'url', 'ip'], 100),
             ])
             ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'QR token ID.', false, ['dbForProject'])
