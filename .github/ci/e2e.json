@@ -92,6 +92,7 @@
       "apps/worker-mails/",
       "apps/worker-screenshots/",
       "apps/worker-webhooks/",
+      "apps/schedule-maintenance/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",

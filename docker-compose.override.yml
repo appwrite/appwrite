@@ -213,6 +213,11 @@ services:
       - ./app:/usr/src/code/app
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
+  appwrite-schedule-maintenance:
+    build:
+      context: .
+      dockerfile: apps/schedule-maintenance/Dockerfile
+    image: appwrite-schedule-maintenance-dev
   appwrite-worker-executions:
     build:
       context: .

@@ -73,6 +73,7 @@ jobs:
             echo "TAGS_WORKER_MAILS=appwrite/appwrite:${version}-worker-mails,appwrite/appwrite:${line}-nightly-worker-mails,appwrite/appwrite:nightly-worker-mails"
             echo "TAGS_WORKER_SCREENSHOTS=appwrite/appwrite:${version}-worker-screenshots,appwrite/appwrite:${line}-nightly-worker-screenshots,appwrite/appwrite:nightly-worker-screenshots"
             echo "TAGS_WORKER_WEBHOOKS=appwrite/appwrite:${version}-worker-webhooks,appwrite/appwrite:${line}-nightly-worker-webhooks,appwrite/appwrite:nightly-worker-webhooks"
+            echo "TAGS_SCHEDULE_MAINTENANCE=appwrite/appwrite:${version}-schedule-maintenance,appwrite/appwrite:${line}-nightly-schedule-maintenance,appwrite/appwrite:nightly-schedule-maintenance"
           } >> "$GITHUB_ENV"
 
           echo "Publishing ${version} from ${branch} (${sha})." >> "$GITHUB_STEP_SUMMARY"
@@ -172,3 +173,17 @@ jobs:
           push: true
           tags: ${{ env.TAGS_WORKER_WEBHOOKS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
+
+      - name: Build and push schedule-maintenance
+        if: hashFiles('apps/schedule-maintenance/Dockerfile') != ''
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/schedule-maintenance/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          target: production
+          build-args: VERSION=${{ env.VERSION }}
+          push: true
+          tags: ${{ env.TAGS_SCHEDULE_MAINTENANCE }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
+
