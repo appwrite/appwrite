@@ -36,14 +36,6 @@ abstract class Action extends DatabasesAction
     }
 
     /**
-     * Get the current API's grandparent context.
-     */
-    final protected function getGrandParentContext(): string
-    {
-        return $this->isCollectionsAPI() ? COLLECTIONS : TABLES;
-    }
-
-    /**
      * Get the current API context.
      */
     final protected function getContext(): string

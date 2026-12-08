@@ -61,7 +61,6 @@ trait RelationshipIndexes
         $shelvesId = $this->relationshipIndexCreateContainer($databaseId, 'Shelves');
         $peopleId = $this->relationshipIndexCreateContainer($databaseId, 'People');
         $passportsId = $this->relationshipIndexCreateContainer($databaseId, 'Passports');
-        $noun = $this->relationshipIndexContainerNoun();
 
         $this->relationshipIndexCreateString($databaseId, $booksId, 'title', false);
         $this->relationshipIndexCreateRelationship($databaseId, $authorsId, $booksId, RelationshipType::OneToMany, 'books');
@@ -77,24 +76,25 @@ trait RelationshipIndexes
         $this->waitForAttribute($databaseId, $peopleId, 'passport');
         $this->waitForAttribute($databaseId, $passportsId, 'person');
 
-        $oneToManyParent = $this->relationshipIndexCreateIndex($databaseId, $authorsId, 'books_key', IndexType::Key, ['books']);
+        $oneToManyParent = $this->relationshipIndexCreateIndex($databaseId, $authorsId, 'parent_index', IndexType::Key, ['books']);
         $this->assertSame(400, $oneToManyParent['headers']['status-code'], 'the parent of a one-to-many relationship stores no column to index');
-        $this->assertSame($this->relationshipIndexInvalidTypeException(), $oneToManyParent['body']['type'], 'indexing the parent of a one-to-many relationship reports an invalid type');
-        $this->assertStringContainsString('stored on the related ' . $noun, $oneToManyParent['body']['message'], 'the rejection says the one-to-many value lives on the related ' . $noun);
+        $this->assertSame($this->relationshipIndexInvalidException(), $oneToManyParent['body']['type'], 'indexing the parent of a one-to-many relationship reports an invalid index');
+        $this->assertStringContainsString('books', $oneToManyParent['body']['message'], 'the rejection names the one-to-many relationship');
 
-        $manyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'tags_key', IndexType::Key, ['tags']);
+        $manyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'junction_index', IndexType::Key, ['tags']);
         $this->assertSame(400, $manyToMany['headers']['status-code'], 'a many-to-many relationship stores its links in a junction, not a column');
-        $this->assertSame($this->relationshipIndexInvalidTypeException(), $manyToMany['body']['type'], 'indexing a many-to-many relationship reports an invalid type');
-        $this->assertStringContainsString('stored in a junction ' . $noun, $manyToMany['body']['message'], 'the rejection says the many-to-many value lives in a junction ' . $noun);
+        $this->assertSame($this->relationshipIndexInvalidException(), $manyToMany['body']['type'], 'indexing a many-to-many relationship reports an invalid index');
+        $this->assertStringContainsString('tags', $manyToMany['body']['message'], 'the rejection names the many-to-many relationship');
 
-        $trailingManyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'title_tags_key', IndexType::Key, ['title', 'tags']);
+        $trailingManyToMany = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'composite_index', IndexType::Key, ['title', 'tags']);
         $this->assertSame(400, $trailingManyToMany['headers']['status-code'], 'a many-to-many relationship is rejected in any position of a multi-key index');
-        $this->assertSame($this->relationshipIndexInvalidTypeException(), $trailingManyToMany['body']['type'], 'a many-to-many relationship after another key reports an invalid type');
+        $this->assertSame($this->relationshipIndexInvalidException(), $trailingManyToMany['body']['type'], 'a many-to-many relationship after another key reports an invalid index');
+        $this->assertStringContainsString('tags', $trailingManyToMany['body']['message'], 'the rejection names the trailing many-to-many relationship');
 
-        $manyToOneChild = $this->relationshipIndexCreateIndex($databaseId, $shelvesId, 'books_key', IndexType::Key, ['books']);
+        $manyToOneChild = $this->relationshipIndexCreateIndex($databaseId, $shelvesId, 'child_index', IndexType::Key, ['books']);
         $this->assertSame(400, $manyToOneChild['headers']['status-code'], 'the child of a two-way many-to-one relationship stores no column to index');
-        $this->assertSame($this->relationshipIndexInvalidTypeException(), $manyToOneChild['body']['type'], 'indexing the child of a two-way many-to-one relationship reports an invalid type');
-        $this->assertStringContainsString('stored on the related ' . $noun, $manyToOneChild['body']['message'], 'the rejection says the many-to-one child value lives on the related ' . $noun);
+        $this->assertSame($this->relationshipIndexInvalidException(), $manyToOneChild['body']['type'], 'indexing the child of a two-way many-to-one relationship reports an invalid index');
+        $this->assertStringContainsString('books', $manyToOneChild['body']['message'], 'the rejection names the many-to-one relationship');
 
         $oneToOneChild = $this->relationshipIndexCreateIndex($databaseId, $passportsId, 'person_key', IndexType::Key, ['person']);
         $this->assertSame(202, $oneToOneChild['headers']['status-code'], 'the child of a two-way one-to-one relationship stores a column to index: ' . ($oneToOneChild['body']['message'] ?? ''));
@@ -219,11 +219,11 @@ trait RelationshipIndexes
         }
     }
 
-    private function relationshipIndexInvalidTypeException(): string
+    private function relationshipIndexInvalidException(): string
     {
         return $this->getSchemaResource() === 'columns'
-            ? Exception::COLUMN_TYPE_INVALID
-            : Exception::ATTRIBUTE_TYPE_INVALID;
+            ? Exception::COLUMN_INDEX_INVALID
+            : Exception::INDEX_INVALID;
     }
 
     private function relationshipIndexContainerNoun(): string
