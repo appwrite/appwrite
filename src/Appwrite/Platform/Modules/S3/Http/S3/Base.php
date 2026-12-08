@@ -116,9 +116,35 @@ abstract class Base extends Action
 
     abstract protected function route(Request $request, Response $response, Database $dbForProject, Document $project, Document $team, User $user, Device $deviceForFiles, callable $locks, Cache $cache, Event $queueForEvents, DeletePublisher $publisherForDeletes, AuditPublisher $publisherForAudits, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, EventProcessor $eventProcessor, array $plan): void;
 
-    protected function authorize(Request $request, Document $project, Document $team, User $user, array $scopes): void
+    /**
+     * Verifies the request's AWS Signature V4 and makes the signing API key the request's actor, as the `api` hooks do
+     * for project API keys. A session or JWT sent alongside the signature grants nothing here, so it must not be the
+     * user events carry nor the one audits name.
+     *
+     * @return Document The actor audits record: the signing key
+     */
+    protected function authorize(Request $request, Document $project, Document $team, User $user, Event $queueForEvents, array $scopes): Document
     {
-        (new SignatureV4())->verify($request, $project, $team, $user, $scopes);
+        $key = (new SignatureV4())->verify($request, $project, $team, $user, $scopes);
+        $name = (string) $key->getAttribute('name', '');
+        $email = 'app.' . $project->getId() . '@service.' . $request->getHostname();
+
+        $queueForEvents->setUser(new User([
+            '$id' => '',
+            'status' => true,
+            'type' => ACTOR_TYPE_KEY_PROJECT,
+            'email' => $email,
+            'password' => '',
+            'name' => $name,
+        ]));
+
+        return new Document([
+            '$id' => $key->getId(),
+            '$sequence' => $key->getSequence(),
+            'name' => $name,
+            'email' => $email,
+            'type' => ACTOR_TYPE_KEY_PROJECT,
+        ]);
     }
 
     protected function parts(Request $request): array
@@ -594,13 +620,13 @@ abstract class Base extends Action
         ));
     }
 
-    protected function enqueueAudit(AuditPublisher $publisherForAudits, Request $request, Document $project, User $user, string $event, Document $resource, string $resourceType): void
+    protected function enqueueAudit(AuditPublisher $publisherForAudits, Request $request, Document $project, Document $actor, string $event, Document $resource, string $resourceType): void
     {
         $publisherForAudits->enqueue(new AuditMessage(
             event: $event,
             payload: [],
             project: $project,
-            user: $user,
+            user: $actor,
             resource: $resourceType . '/' . $resource->getId(),
             mode: 'api',
             ip: $request->getIP(),

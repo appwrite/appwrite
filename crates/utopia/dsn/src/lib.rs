@@ -54,6 +54,8 @@
 
 use std::fmt;
 
+pub mod list;
+
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]

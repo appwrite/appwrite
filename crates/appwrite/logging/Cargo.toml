@@ -1,0 +1,16 @@
+[package]
+name = "appwrite-logging"
+description = "Error reporting Appwrite's Rust processes share: the Sentry span exporter of `_APP_LOGGING_CONFIG`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+utopia-dsn.workspace = true
+utopia-span = { workspace = true, features = ["http"] }
+
+[dev-dependencies]
+serde_json.workspace = true

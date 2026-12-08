@@ -50,11 +50,11 @@ use crate::relationship::{Relationship, RelationshipSide, Update};
 use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
-mod documents;
+pub(crate) mod documents;
 mod operators;
-mod query;
+pub(crate) mod query;
 mod schema;
-mod store;
+pub(crate) mod store;
 
 /// The in-memory adapter. See the [module docs](self).
 ///

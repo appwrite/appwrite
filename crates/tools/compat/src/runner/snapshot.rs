@@ -42,6 +42,9 @@ pub fn snapshot(cfg: &Config, kind: &str, ns: &str) -> Result<Value, String> {
         other if other.starts_with("mysql@") => {
             super::snapshot_mysql::snapshot(&cfg.runner_service(&other["mysql@".len()..])?, ns)
         }
+        other if other.starts_with("mongo@") => {
+            super::snapshot_mongo::snapshot(&cfg.runner_service(&other["mongo@".len()..])?, ns)
+        }
         other if other.starts_with("redis@") => {
             // Several databases are one snapshot: where a key lands may
             // depend on the namespace (sharding), what it holds may not.
@@ -144,6 +147,9 @@ pub fn cleanup(cfg: &Config, kind: &str, ns: &str) -> Result<(), String> {
         }
         other if other.starts_with("mysql@") => {
             super::snapshot_mysql::cleanup(&cfg.runner_service(&other["mysql@".len()..])?, ns)
+        }
+        other if other.starts_with("mongo@") => {
+            super::snapshot_mongo::cleanup(&cfg.runner_service(&other["mongo@".len()..])?, ns)
         }
         other if other.starts_with("redis@") => {
             for url in service_urls(cfg, other)? {

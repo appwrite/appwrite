@@ -8,9 +8,10 @@ use CBOR\MapObject;
 use CBOR\NegativeIntegerObject;
 use CBOR\TextStringObject;
 use CBOR\UnsignedIntegerObject;
+use Utopia\Auth\Passkeys\Algorithm;
 
 /**
- * Software WebAuthn authenticator holding one ES256 passkey, used to drive
+ * Software WebAuthn authenticator holding one ES256 or RS256 passkey, used to drive
  * registration and sign-in ceremonies without a browser.
  */
 class Authenticator
@@ -36,9 +37,13 @@ class Authenticator
     public function __construct(
         public bool $backupEligible = true,
         public bool $userVerified = true,
+        public Algorithm $algorithm = Algorithm::ES256,
     ) {
         $this->credentialId = \random_bytes(16);
-        $key = \openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+        $key = \openssl_pkey_new(match ($algorithm) {
+            Algorithm::ES256 => ['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1'],
+            Algorithm::RS256 => ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048],
+        });
         if ($key === false) {
             throw new \RuntimeException('Unable to create key');
         }
@@ -67,15 +72,21 @@ class Authenticator
             throw new \RuntimeException('Unable to read key');
         }
 
-        $x = self::string($details, 'ec', 'x');
-        $y = self::string($details, 'ec', 'y');
-        $publicKey = new MapObject([
-            MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(2)),
-            MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-7)),
-            MapItem::create(NegativeIntegerObject::create(-1), UnsignedIntegerObject::create(1)),
-            MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(\str_pad($x, 32, "\0", STR_PAD_LEFT))),
-            MapItem::create(NegativeIntegerObject::create(-3), ByteStringObject::create(\str_pad($y, 32, "\0", STR_PAD_LEFT))),
-        ]);
+        $publicKey = match ($this->algorithm) {
+            Algorithm::ES256 => new MapObject([
+                MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(2)),
+                MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-7)),
+                MapItem::create(NegativeIntegerObject::create(-1), UnsignedIntegerObject::create(1)),
+                MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(\str_pad(self::string($details, 'ec', 'x'), 32, "\0", STR_PAD_LEFT))),
+                MapItem::create(NegativeIntegerObject::create(-3), ByteStringObject::create(\str_pad(self::string($details, 'ec', 'y'), 32, "\0", STR_PAD_LEFT))),
+            ]),
+            Algorithm::RS256 => new MapObject([
+                MapItem::create(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(3)),
+                MapItem::create(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-257)),
+                MapItem::create(NegativeIntegerObject::create(-1), ByteStringObject::create(self::string($details, 'rsa', 'n'))),
+                MapItem::create(NegativeIntegerObject::create(-2), ByteStringObject::create(self::string($details, 'rsa', 'e'))),
+            ]),
+        };
 
         $authenticatorData = $this->getAuthenticatorData($rpId, self::FLAG_ATTESTED)
             . \str_repeat("\0", 16)

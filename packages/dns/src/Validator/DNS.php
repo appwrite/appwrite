@@ -33,8 +33,9 @@ class DNS extends Validator
      *  For value, use const from Record, such as Record::TYPE_A
      *  When using CAA type, you can provide exact match, or just issuer domain as $target
      * @param string $dnsServer DNS server IP or domain to use for validation
+     * @param int $port Port the DNS server listens on
      */
-    public function __construct(protected string $target, protected int $type = Record::TYPE_CNAME, protected string $dnsServer = self::DEFAULT_DNS_SERVER)
+    public function __construct(protected string $target, protected int $type = Record::TYPE_CNAME, protected string $dnsServer = self::DEFAULT_DNS_SERVER, protected int $port = 53)
     {
     }
 
@@ -121,7 +122,7 @@ class DNS extends Validator
                 $parts = explode('.', $value);
                 array_shift($parts);
                 $parentDomain = implode('.', $parts);
-                $validator = new self($this->target, $this->type, $this->dnsServer);
+                $validator = new self($this->target, $this->type, $this->dnsServer, $this->port);
                 $result = $validator->isValid($parentDomain);
                 $this->records = $validator->records;
                 $this->value = $validator->value;
@@ -166,13 +167,13 @@ class DNS extends Validator
      */
     private function query(string $value): array
     {
-        $dns = new Client($this->dnsServer, timeout: self::TIMEOUT);
+        $dns = new Client($this->dnsServer, $this->port, timeout: self::TIMEOUT);
         $query = Message::query(new Question($value, $this->type), recursionDesired: true);
         $response = $dns->query($query);
 
         // A truncated answer may be missing the record being validated
         if ($response->header->truncated) {
-            $response = new Client($this->dnsServer, timeout: self::TIMEOUT, useTcp: true)->query($query);
+            $response = new Client($this->dnsServer, $this->port, timeout: self::TIMEOUT, useTcp: true)->query($query);
         }
 
         // Only these two mean the name was looked up; anything else says nothing about its records

@@ -11,6 +11,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type CreditsProps = {
   projectId: string
@@ -148,6 +149,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
           <Link
             to="/upgrade"
             search={{ orgId }}
+            {...analyticsAttrs('reviews-credits-upgrade')}
             className={cn(
               'inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium',
               blocked
