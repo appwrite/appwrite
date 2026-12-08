@@ -3,6 +3,7 @@
 //! ordered steps sharing the [`super::Context`] stay in [`super::lifecycle`].
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -80,7 +81,8 @@ where
 /// before anything else runs ([`crate::shadow`]), unless the request may
 /// be a dry run of a write ([`crate::shadow::may_dry_run`]), which
 /// [`super::lifecycle::run`] decides once it knows the route; otherwise the
-/// inner service answers.
+/// inner service answers, unless a long read of the request was shed
+/// ([`crate::shadow::shedding`]): then the answer is [`shed`].
 #[derive(Clone)]
 pub(super) struct ShadowLayer {
     state: Arc<State>,
@@ -109,21 +111,47 @@ pub(super) struct ShadowOnly<S> {
 impl<S> Service<Request> for ShadowOnly<S>
 where
     S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
 {
     type Response = Response;
     type Error = Infallible;
-    type Future = Either<Ready<Result<Response, Infallible>>, S::Future>;
+    type Future = Either<
+        Ready<Result<Response, Infallible>>,
+        Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>,
+    >;
 
     fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
         self.inner.poll_ready(context)
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        if self.state.is_shadow() && !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
+        if !self.state.is_shadow() {
+            return Either::Right(Either::Left(self.inner.call(request)));
+        }
+        if !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
             return Either::Left(ready(Ok(shadow_refusal(&self.state))));
         }
-        Either::Right(self.inner.call(request))
+        Either::Right(Either::Right(Box::pin(unless_shed(self.inner.call(request)))))
     }
+}
+
+/// A shadow request's `response`, unless a long read of it was shed while it ran: then [`shed`],
+/// whatever the route made of the failure.
+async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response: F) -> Result<Response, Infallible> {
+    match crate::shadow::shedding(response).await {
+        (Ok(_), true) => Ok(shed()),
+        (response, _) => response,
+    }
+}
+
+/// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
+/// without a body, which the API counts as an `overload` and does not compare.
+pub(super) fn shed() -> Response {
+    let mut response = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
+    response.set("cache-control", "no-cache, no-store, must-revalidate");
+    response.set("expires", "0");
+    response.set("pragma", "no-cache");
+    response
 }
 
 /// Shadow mode's 405 for a request it does not serve.
@@ -403,6 +431,31 @@ mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
     use super::*;
+
+    /// A shadow request whose long read was shed is answered with the server's busy answer, a
+    /// 503 without a body, whatever the route made of the failure (here a 500, or a 200 that
+    /// swallowed it): the API counts that as an `overload`. One with nothing shed keeps its
+    /// answer, and the shed is counted.
+    #[utopia_async::test]
+    async fn a_shadow_request_whose_long_read_was_shed_is_answered_as_shed() {
+        let shadow = Arc::new(crate::shadow::Shadow::default());
+        for status in [http::StatusCode::INTERNAL_SERVER_ERROR, http::StatusCode::OK] {
+            let shadow = shadow.clone();
+            let response = unless_shed(async move {
+                shadow.shed("database_db_main", "find");
+                Ok(Response::json_bytes(status, "{}"))
+            })
+            .await
+            .unwrap();
+            assert_eq!(response.status_code(), 503, "after a {status}");
+            assert_eq!(response.staged().map(|b| b.len()), Some(0), "after a {status}");
+        }
+        assert_eq!(shadow.shed_total(), 2);
+
+        let response = unless_shed(async { Ok(Response::json_bytes(http::StatusCode::OK, "{}")) }).await.unwrap();
+        assert_eq!(response.status_code(), 200);
+        assert!(!crate::shadow::was_shed(), "the mark stays with its request");
+    }
 
     /// Answers once `answer` is set; until then, its future is pending.
     #[derive(Clone)]
