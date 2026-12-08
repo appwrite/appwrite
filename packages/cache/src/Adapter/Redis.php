@@ -204,7 +204,7 @@ class Redis extends Versioned implements Adapter, Batchable, Retryable
         $map = [];
         foreach ($data as $field => $value) {
             $field = (string) $field;
-            if ($this->isReserved($field) || $value === '' || $value === '0') {
+            if ($this->isReserved($field)) {
                 continue;
             }
             $map[$field] = $this->envelope->encode($value, time());

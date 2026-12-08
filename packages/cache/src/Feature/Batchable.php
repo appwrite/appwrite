@@ -24,9 +24,8 @@ interface Batchable
     public function loadMany(string $key, array $fields, int $ttl): array;
 
     /**
-     * Write every field => value pair of $data in one call, skipping '' and '0'
-     * values as save() refuses them. When $ttl > 0 the key is given a key-level
-     * expiry. Returns $data on success or false on failure.
+     * Write every field => value pair of $data in one call. When $ttl > 0 the key
+     * is given a key-level expiry. Returns $data on success or false on failure.
      *
      * @param  array<string, mixed>  $data field => value
      * @param  int  $ttl time in seconds

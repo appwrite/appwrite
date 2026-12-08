@@ -277,7 +277,7 @@ class Multiplexing extends Versioned implements Adapter, Batchable, TelemetryFea
         $args = ['HSET', $key];
         foreach ($data as $field => $value) {
             $field = (string) $field;
-            if ($this->isReserved($field) || $value === '' || $value === '0') {
+            if ($this->isReserved($field)) {
                 continue;
             }
             $args[] = $field;

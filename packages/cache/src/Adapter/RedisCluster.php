@@ -144,9 +144,6 @@ class RedisCluster implements Adapter, Batchable, Retryable
     {
         $map = [];
         foreach ($data as $field => $value) {
-            if ($value === '' || $value === '0') {
-                continue;
-            }
             try {
                 $map[(string) $field] = $this->envelope->encode($value, time());
             } catch (Throwable) {
