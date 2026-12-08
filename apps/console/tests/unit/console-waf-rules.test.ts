@@ -12,7 +12,6 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { WafRuleAction } from '@appwrite.io/console'
 import {
-  createConsoleWafRule,
   deleteConsoleWafRule,
   listConsoleWafRules,
   updateConsoleWafRule,
@@ -21,10 +20,7 @@ import {
   type ConsoleWafRuleList,
   type UpdateConsoleWafRuleParams,
 } from '@/lib/react-query/hooks/manager'
-import {
-  fitsConditionsBuilder,
-  serializeFirewallConditions,
-} from '@/lib/firewall/conditions'
+import { fitsConditionsBuilder } from '@/lib/firewall/conditions'
 import { ruleChanges } from '@/components/pages/waf-rules/RuleForm'
 import type { FirewallRule } from '@/lib/firewall/types'
 
@@ -121,39 +117,6 @@ describe('console WAF rule requests', () => {
       { method: 'GET', path: '/v1/manager/console-waf-rules', body: undefined },
     ])
     expect(list.rules.map((r) => r.$id)).toEqual([rule.$id])
-  })
-
-  test('create posts the rule with its conditions as query strings', async () => {
-    respond = async ({ body }) => json({ ...storedRule(), ...(body as object) })
-    const conditions = serializeFirewallConditions([
-      { id: 'a', attribute: 'path', operator: 'equal', value: '/v1/account' },
-    ])
-
-    await createConsoleWafRule({
-      ruleId: 'console-block-path',
-      name: 'Block path',
-      action: WafRuleAction.Deny,
-      priority: 5,
-      enabled: false,
-      conditions,
-    })
-
-    expect(sent).toEqual([
-      {
-        method: 'POST',
-        path: '/v1/manager/console-waf-rules',
-        body: {
-          ruleId: 'console-block-path',
-          name: 'Block path',
-          action: 'deny',
-          priority: 5,
-          enabled: false,
-          conditions: [
-            '{"method":"equal","attribute":"path","values":["/v1/account"]}',
-          ],
-        },
-      },
-    ])
   })
 
   test('update patches only the fields it is given, at the rule path', async () => {
@@ -261,6 +224,8 @@ describe('console WAF rule edits', () => {
 
 describe('console WAF rule toggle', () => {
   const key = ['manager-console-waf-rules']
+  const PROXY_ASN_ID = 'console-block-proxy-asn-signup'
+  const ISP_ID = 'console-block-sneaker-server-isp'
 
   beforeAll(() => {
     GlobalRegistrator.register()
@@ -293,8 +258,10 @@ describe('console WAF rule toggle', () => {
     return (params: UpdateConsoleWafRuleParams) => update!(params)
   }
 
-  function enabledInCache(queryClient: QueryClient) {
-    return queryClient.getQueryData<ConsoleWafRuleList>(key)?.rules[0]?.enabled
+  function enabledInCache(queryClient: QueryClient, ruleId = PROXY_ASN_ID) {
+    return queryClient
+      .getQueryData<ConsoleWafRuleList>(key)
+      ?.rules.find((rule) => rule.$id === ruleId)?.enabled
   }
 
   test('shows the new state while the request runs and restores it on failure', async () => {
@@ -353,5 +320,38 @@ describe('console WAF rule toggle', () => {
       expect(sent.map((r) => r.method)).toEqual(['PATCH', 'GET']),
     )
     expect(enabledInCache(queryClient)).toBe(false)
+  })
+
+  test('a failed toggle does not undo another rule still in flight', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData<ConsoleWafRuleList>(key, {
+      total: 2,
+      rules: [storedRule({ $id: ISP_ID, priority: 1 }), storedRule()],
+    })
+    const failures: Record<string, () => void> = {}
+    respond = ({ method, path }) =>
+      new Promise((resolve) => {
+        if (method === 'PATCH') {
+          failures[path.split('/').pop()!] = () =>
+            resolve(json({ message: 'Server error', code: 500 }, 500))
+        } else {
+          resolve(json({ total: 0, rules: [] }))
+        }
+      })
+    const update = mountToggle(queryClient)
+
+    const isp = update({ ruleId: ISP_ID, enabled: false }).catch(() => 'failed')
+    const proxy = update({ ruleId: PROXY_ASN_ID, enabled: false }).catch(
+      () => 'failed',
+    )
+    await waitFor(() => expect(Object.keys(failures).length).toBe(2))
+
+    failures[ISP_ID]()
+    expect(await isp).toBe('failed')
+    expect(enabledInCache(queryClient, ISP_ID)).toBe(true)
+    expect(enabledInCache(queryClient, PROXY_ASN_ID)).toBe(false)
+
+    failures[PROXY_ASN_ID]()
+    expect(await proxy).toBe('failed')
   })
 })

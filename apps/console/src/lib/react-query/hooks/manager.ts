@@ -487,6 +487,21 @@ export function useCreateConsoleWafRule() {
   })
 }
 
+function setCachedRuleEnabled(
+  qc: ReturnType<typeof useQueryClient>,
+  ruleId: string,
+  enabled: boolean,
+) {
+  qc.setQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY, (list) =>
+    list && {
+      ...list,
+      rules: list.rules.map((rule) =>
+        rule.$id === ruleId ? { ...rule, enabled } : rule,
+      ),
+    },
+  )
+}
+
 /**
  * Updates a console WAF rule. A change to `enabled` shows in the list at once
  * and rolls back if the request fails.
@@ -498,25 +513,18 @@ export function useUpdateConsoleWafRule() {
     mutationFn: updateConsoleWafRule,
     retry: false,
     onMutate: async (params) => {
-      if (params.enabled === undefined) return { previous: undefined }
+      if (params.enabled === undefined) return { previousEnabled: undefined }
       await qc.cancelQueries({ queryKey: CONSOLE_WAF_RULES_KEY })
-      const previous =
-        qc.getQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY)
-      if (previous) {
-        qc.setQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY, {
-          ...previous,
-          rules: previous.rules.map((rule) =>
-            rule.$id === params.ruleId
-              ? { ...rule, enabled: params.enabled as boolean }
-              : rule,
-          ),
-        })
-      }
-      return { previous }
+      const previousEnabled = qc
+        .getQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY)
+        ?.rules.find((rule) => rule.$id === params.ruleId)?.enabled
+      setCachedRuleEnabled(qc, params.ruleId, params.enabled)
+      return { previousEnabled }
     },
-    onError: (_error, _params, context) => {
-      if (context?.previous) {
-        qc.setQueryData(CONSOLE_WAF_RULES_KEY, context.previous)
+    onError: (_error, params, context) => {
+      // Only this rule: another rule's toggle may still be in flight.
+      if (context?.previousEnabled !== undefined) {
+        setCachedRuleEnabled(qc, params.ruleId, context.previousEnabled)
       }
     },
     onSettled: async () => {
