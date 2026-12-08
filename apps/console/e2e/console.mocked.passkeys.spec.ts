@@ -613,7 +613,7 @@ test.describe('passkeys (mocked API)', () => {
       credential: { id: credentialId.toString('base64url') },
     })
     expect(calls.sessions[0].postDataJSON()).toEqual({
-      userId: ACCOUNT.$id,
+      tokenId: 'token',
       secret: 'passkey-secret',
     })
     await expect(page).not.toHaveURL(/\/sign-in/, { timeout: 30_000 })
