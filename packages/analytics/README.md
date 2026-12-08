@@ -23,21 +23,21 @@ Init in your application:
 ```php
 <?php
 
-require_once __DIR__ . '/../../vendor/autoload.php';
+require_once __DIR__ . '/vendor/autoload.php';
 
-use Utopia\Analytics\GoogleAnalytics;
+use Utopia\Analytics\Adapter\GoogleAnalytics;
+use Utopia\Analytics\Event;
 
-$ga = new GoogleAnalytics("UA-XXXXXXXXX-X", "CLIENT-ID");
-
-// Sends a pageview for `appwrite.io/docs/installation`.
-$ga->createPageView("appwrite.io", "/docs/installation");
-
-// Sends an event indicating an installation.
-$ga->createEvent("Installation", "setup.cli");
+$ga = new GoogleAnalytics('G-XXXXXXXXXX', 'CLIENT-ID');
 
 // Sends an event indicating that the fall campaign promotional video was played.
-$ga->createEvent("Videos", "play", "Fall Campaign");
+$event = (new Event())
+    ->setType('video')
+    ->setName('Fall Campaign')
+    ->setUrl('https://example.com/videos')
+    ->setProps(['category' => 'Videos', 'action' => 'play']);
 
+$ga->createEvent($event);
 ```
 
 ## Supported Platforms
@@ -52,7 +52,7 @@ $ga->createEvent("Videos", "play", "Fall Campaign");
 
 ## System Requirements
 
-Utopia Framework requires PHP 7.4 or later. We recommend using the latest PHP version whenever possible.
+Utopia Analytics requires PHP 8.1 or later. We recommend using the latest PHP version whenever possible.
 
 ## Copyright and license
 
