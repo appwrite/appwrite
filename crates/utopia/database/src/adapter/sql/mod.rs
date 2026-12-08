@@ -42,8 +42,8 @@ use async_trait::async_trait;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use crate::adapter::{
-    Adapter, Connection, Find, Limits, QueryBuilder, RawQuery, Relationships, Spatial, SqlSchema, State, TimeoutState,
-    Timeouts, Upserts,
+    Adapter, Connection, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships, Spatial, SqlSchema, State,
+    TimeoutState, Timeouts, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::Capabilities;
@@ -569,6 +569,10 @@ impl Spatial for Sql {
 
     fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value> {
         Sql::decode(self, value, kind)
+    }
+
+    fn geometry(&self) -> Option<Geometry> {
+        Some(Sql::geometry(self))
     }
 }
 

@@ -300,7 +300,6 @@ export function RepositoryConfigView({
     if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   // Create site mutation

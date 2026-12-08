@@ -1643,7 +1643,7 @@ mod postgres_collection_size_test {
             assert_eq!(error.kind(), utopia_database::Kind::Database);
             assert!(
                 error.message().starts_with(&format!(
-                    "Failed to get collection size: SQLSTATE[42P01]: Undefined table: ERROR:  relation \"{}.namespace_books\" does not exist",
+                    "Failed to get collection size: SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation \"{}.namespace_books\" does not exist",
                     e.db
                 )),
                 "{}",

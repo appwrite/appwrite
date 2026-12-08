@@ -123,6 +123,13 @@ pub trait Adapter: Send + Sync {
         async { Err(required()) }
     }
 
+    /// The key's version and value as they stand, without creating a version: `None` when the
+    /// key has none. Writes nothing, unlike [`Adapter::load_versioned`]. Rust only.
+    fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+        let _ = key;
+        async { Err(required()) }
+    }
+
     /// Writes `data` under `key` (and `hash`) only when the key's version is
     /// still `version`: `Some` with the new version it committed, `None` on a
     /// conflict. Fails without version support, and when the backend fails.
@@ -229,6 +236,8 @@ pub trait DynAdapter: Send + Sync {
     fn dyn_version<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<String>>;
     /// Object-safe [`Adapter::load_versioned`].
     fn dyn_load_versioned<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Snapshot>>;
+    /// Object-safe [`Adapter::peek_versioned`].
+    fn dyn_peek_versioned<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Snapshot>>>;
     /// Object-safe [`Adapter::compare_and_swap`].
     fn dyn_compare_and_swap<'a>(
         &'a self,
@@ -304,6 +313,9 @@ impl<A: Adapter> DynAdapter for A {
     }
     fn dyn_load_versioned<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Snapshot>> {
         Box::pin(self.load_versioned(key))
+    }
+    fn dyn_peek_versioned<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Snapshot>>> {
+        Box::pin(self.peek_versioned(key))
     }
     fn dyn_compare_and_swap<'a>(
         &'a self,
@@ -386,6 +398,9 @@ impl Adapter for dyn DynAdapter {
     async fn load_versioned(&self, key: &str) -> Result<Snapshot> {
         self.dyn_load_versioned(key).await
     }
+    async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
+        self.dyn_peek_versioned(key).await
+    }
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {
         self.dyn_compare_and_swap(key, data, hash, version).await
     }
@@ -456,6 +471,9 @@ macro_rules! forward {
             }
             fn load_versioned(&self, key: &str) -> impl Future<Output = Result<Snapshot>> + Send {
                 (**self).load_versioned(key)
+            }
+            fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+                (**self).peek_versioned(key)
             }
             fn compare_and_swap(
                 &self,

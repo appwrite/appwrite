@@ -77,10 +77,7 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
         ended.lock().unwrap().push(number(delivery));
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 2, prefetch: 0 }, until(|| started.lock().unwrap().len() == 3), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(2, 0), until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
 
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
@@ -104,10 +101,7 @@ async fn each_message_is_settled_by_its_result() {
             _ => Ok(()),
         }
     };
-    worker
-        .consume(Consume { concurrency: 3, prefetch: 0 }, until(|| calls.lock().unwrap().len() == 4), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(3, 0), until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
 
     let mut calls = calls.into_inner().unwrap();
     calls.sort();
@@ -129,10 +123,7 @@ async fn a_lone_message_is_handed_over_at_once() {
         *called.lock().unwrap() = Some(started.elapsed());
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 10, prefetch: 0 }, until(|| called.lock().unwrap().is_some()), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(10, 0), until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
 
     let called = called.into_inner().unwrap().unwrap();
     assert!(called < Duration::from_millis(100), "called after {called:?}");
@@ -151,10 +142,7 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
-    worker
-        .consume(Consume { concurrency: 1, prefetch: 0 }, until(|| started.lock().unwrap().is_some()), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(1, 0), until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
@@ -175,10 +163,7 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
         Ok(())
     };
     // A second slot free to take the message, were it redelivered.
-    worker
-        .consume(Consume { concurrency: 2, prefetch: 0 }, tokio::time::sleep(Duration::from_millis(500)), handler)
-        .await
-        .unwrap();
+    worker.consume(Consume::fixed(2, 0), tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
@@ -202,7 +187,7 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
         calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
     };
-    let consume = Consume { concurrency: 10, prefetch: 0 };
+    let consume = Consume::fixed(10, 0);
     let (consumed, ()) =
         tokio::join!(worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 5), handler), async {
             // Five messages, each alone on the queue when it arrives.
@@ -242,7 +227,7 @@ async fn a_prefetched_message_is_held_while_it_waits() {
         Ok(())
     };
     // Stopped with two still waiting, which the stop runs before consume returns.
-    let consume = Consume { concurrency: 1, prefetch: 2 };
+    let consume = Consume::fixed(1, 2);
     worker.consume(consume, until(|| calls.lock().unwrap().len() == 1), handler).await.unwrap();
 
     assert_eq!(waiting.into_inner().unwrap(), Some(3), "the two behind the first were taken ahead");
@@ -267,7 +252,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
         calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
     };
-    let consume = Consume { concurrency: 1, prefetch: 0 };
+    let consume = Consume::fixed(1, 0);
     worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 3), handler).await.unwrap();
 
     assert_eq!(held.into_inner().unwrap(), [1, 1, 1], "one message held at a time");
@@ -416,5 +401,44 @@ async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
     let written = written.into_inner().unwrap();
     assert_eq!(written[0].0, [1], "1 was not redelivered into its own batch while it waited");
     assert_eq!(left(&js, &queue).await, (0, 1), "nothing comes back after the write");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_worker() {
+    let (js, queue, stream, pod1) = queue("adaptive-hint", Duration::from_secs(30)).await;
+    publish(&js, &queue, 100).await;
+
+    let count1 = AtomicUsize::new(0);
+    pod1.consume(Consume::adaptive(1, 16), until(|| count1.load(Ordering::SeqCst) >= 60), async |_: &Delivery| {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        count1.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
+    publish(&js, &queue, 40).await;
+
+    // Replacement worker joins the same queue and should start warm from the JetStream KV hint.
+    let pod2 = Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();
+    let in_flight = AtomicUsize::new(0);
+    let peak = AtomicUsize::new(0);
+    let count2 = AtomicUsize::new(0);
+    pod2.consume(Consume::adaptive(1, 16), until(|| count2.load(Ordering::SeqCst) >= 12), async |_: &Delivery| {
+        let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        peak.fetch_max(cur, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        in_flight.fetch_sub(1, Ordering::SeqCst);
+        count2.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let peak = peak.load(Ordering::SeqCst);
+    assert!(peak >= 6, "replacement worker should start warm from NATS KV hint, saw peak={peak}");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

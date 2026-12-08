@@ -35,7 +35,7 @@ utopia-async = { workspace = true, features = ["hyper"] }
 # Password challenges check their hash with a utopia-auth proof (PHP: utopia-php/auth).
 utopia-auth = { workspace = true, features = ["service"] }
 # The schema of the `abuse` collection, as utopia-database's Attribute and Index models.
-utopia-database.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 
 [package.metadata.utopia]
 category = "security"

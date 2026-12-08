@@ -5,6 +5,29 @@ import { isMysqlEngine } from '@/lib/databases/native-database-engines'
 /** Protections a native dedicated database can be missing, in banner order. */
 export type DedicatedDatabaseSafeguard = 'replicas' | 'pitr' | 'backups'
 
+/** What each missing protection means, for the banner and nav warnings. */
+export const DEDICATED_DB_SAFEGUARD_DESCRIPTIONS: Record<
+  DedicatedDatabaseSafeguard,
+  string
+> = {
+  replicas: 'No read replicas, so a primary failure takes it offline.',
+  pitr: 'Point-in-time recovery is off.',
+  backups: 'No scheduled backups.',
+}
+
+/**
+ * The database settings section that turns each protection on. Backups have
+ * their own page, so they have no settings section.
+ */
+export const DEDICATED_DB_SAFEGUARD_SETTINGS_SECTION: Record<
+  DedicatedDatabaseSafeguard,
+  'replication' | 'pitr' | null
+> = {
+  replicas: 'replication',
+  pitr: 'pitr',
+  backups: null,
+}
+
 export const MIN_DEDICATED_DB_PITR_RETENTION_DAYS = 1
 /** Cloud's default `maxPitrRetentionDays`; the API rejects longer windows. */
 export const MAX_DEDICATED_DB_PITR_RETENTION_DAYS = 35
