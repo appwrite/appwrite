@@ -2503,7 +2503,8 @@
             "critical",
             "priority",
             "channelId",
-            "mutableContent"
+            "mutableContent",
+            "dataOnly"
         ],
         "messaging.createResendProvider": [
             "providerId",
@@ -2798,7 +2799,8 @@
             "critical",
             "priority",
             "channelId",
-            "mutableContent"
+            "mutableContent",
+            "dataOnly"
         ],
         "messaging.updateResendProvider": [
             "providerId",
@@ -7072,7 +7074,8 @@
             "critical",
             "priority",
             "channelId",
-            "mutableContent"
+            "mutableContent",
+            "dataOnly"
         ],
         "messaging.createResendProvider": [
             "providerId",
@@ -7367,7 +7370,8 @@
             "critical",
             "priority",
             "channelId",
-            "mutableContent"
+            "mutableContent",
+            "dataOnly"
         ],
         "messaging.updateResendProvider": [
             "providerId",
