@@ -4746,7 +4746,6 @@ trait UsersBase
 
         $all = $this->client->call(Client::METHOD_GET, '/users', $headers, [
             'queries' => [Query::equal('$id', [$userId])->toString()],
-            'search' => '',
         ]);
         $this->assertSame([$userId], $ids($all));
 
