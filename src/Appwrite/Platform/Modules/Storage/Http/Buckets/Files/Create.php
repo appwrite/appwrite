@@ -129,6 +129,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('locks')
             ->inject('exiftool')
+            ->inject('plan')
             ->callback($this->action(...));
     }
 
@@ -148,7 +149,8 @@ class Create extends Action
         Device $deviceForLocal,
         Authorization $authorization,
         callable $locks,
-        ExiftoolClient $exiftool
+        ExiftoolClient $exiftool,
+        array $plan = []
     ) {
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
@@ -203,8 +205,10 @@ class Create extends Action
             }
         }
 
-        $maximumFileSize = $bucket->getAttribute('maximumFileSize', 0) ?: (int) System::getEnv('_APP_STORAGE_LIMIT', 0);
-        if ($maximumFileSize > (int) System::getEnv('_APP_STORAGE_LIMIT', 0)) {
+        $storageLimit = (int) System::getEnv('_APP_STORAGE_LIMIT', 0);
+        // 0 inherits the plan limit, capped by the server limit
+        $maximumFileSize = $bucket->getAttribute('maximumFileSize', 0) ?: (empty($plan['fileSize']) ? $storageLimit : \min($plan['fileSize'] * 1000 * 1000, $storageLimit));
+        if ($maximumFileSize > $storageLimit) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Maximum bucket file size is larger than _APP_STORAGE_LIMIT');
         }
 
