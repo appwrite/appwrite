@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.18.0 — insertedAt
+
+### Added
+
+- The events and gauges tables carry `insertedAt DateTime64(3, 'UTC')`, when a
+  row reached the table, defaulting to `time`. `migrate()` adds it to new and
+  existing tables as a metadata-only change and never alters it afterwards, so
+  a default switched later stays switched. Parts written before the column
+  existed do not store it: reads evaluate the default, the row's own `time`.
+- `ClickHouse::materializeInsertedAt(string $type, ?string $partition = null)`
+  stores the column in those parts, as a mutation over one partition
+  (`202611`) or, without one, the whole table. Nothing calls it for you, and
+  it does not wait for the mutation.
+- `inspect()` reports `column.missing` for a table without `insertedAt`, and
+  `column.unmaterialized` with the partitions, parts and rows that do not
+  store it yet.
+
+Do not change the default to `now64()` until `inspect()` reports no
+`column.unmaterialized` for the table: a part that does not store the column
+reads the new default, and the next merge or mutation writes it, so every
+older row would be stamped with that moment for good.
+
 ## 0.17.0 — utopia-php/database 10
 
 ### Added
