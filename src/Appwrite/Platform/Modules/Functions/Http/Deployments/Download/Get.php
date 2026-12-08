@@ -137,7 +137,7 @@ class Get extends Action
             throw new Exception(Exception::DEPLOYMENT_NOT_FOUND);
         }
 
-        $tar = $type === 'source' && \str_ends_with($path, '.tar');
+        $tar = $type === 'source' && \str_ends_with(\strtolower($path), '.tar');
         $contentType = match (true) {
             $tar => 'application/x-tar',
             $type === 'source' => 'application/gzip',
