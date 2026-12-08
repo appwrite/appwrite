@@ -1,0 +1,10 @@
+# Build context for apps/worker-mails/Dockerfile: the root Cargo manifest
+# (inherited by crates/utopia/*), the utopia crates, embedded email templates,
+# and this app.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!app/config/locale/templates
+!apps/worker-mails
+**/target

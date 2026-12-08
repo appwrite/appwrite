@@ -73,6 +73,11 @@ pub struct Spec {
     /// other file, which also runs the library's fuzzing and coverage.
     #[serde(default)]
     pub shards: BTreeMap<String, Vec<String>>,
+    /// Case file name -> the seconds its cases take in a CI job, which
+    /// splits a shard into parts (`<lib>@<shard>/<n>of<m>`) of about equal
+    /// time; the job's log prints each file's. Unlisted files weigh 1.
+    #[serde(default)]
+    pub weights: BTreeMap<String, u64>,
     /// PHP behaviour kept on purpose; each entry names its pinning case.
     #[serde(default)]
     pub quirks: Vec<Quirk>,

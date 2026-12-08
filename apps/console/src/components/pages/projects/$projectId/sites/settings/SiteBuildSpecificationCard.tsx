@@ -85,7 +85,10 @@ export function SiteBuildSpecificationCard({
   }
 
   const footerNote = hasUnavailableSpecifications(specifications) ? (
-    <SpecificationsUpgradeNote orgId={project?.teamId} />
+    <SpecificationsUpgradeNote
+      orgId={project?.teamId}
+      analytics="site-build-spec-upgrade"
+    />
   ) : undefined
 
   return (

@@ -105,8 +105,21 @@ final class ConsoleConsoleClientTest extends Scope
                 $this->assertIsString($parameter['example']);
                 $this->assertArrayHasKey('hint', $parameter);
                 $this->assertIsString($parameter['hint']);
+                $this->assertContains($parameter['type'], ['string', 'integer', 'boolean', 'array']);
+                $this->assertIsArray($parameter['values']);
             }
         }
+
+        $parameters = [];
+        foreach ($response['body']['oAuth2Providers'] as $provider) {
+            $parameters[$provider['$id']] = \array_column($provider['parameters'], null, '$id');
+        }
+        $this->assertEquals('array', $parameters['microsoft']['prompt']['type']);
+        $this->assertEquals(['none', 'login', 'consent', 'select_account'], $parameters['microsoft']['prompt']['values']);
+        $this->assertEquals('integer', $parameters['oidc']['maxAge']['type']);
+        $this->assertEquals('array', $parameters['google']['nativeClientIds']['type']);
+        $this->assertEquals([], $parameters['google']['nativeClientIds']['values']);
+        $this->assertEquals('string', $parameters['microsoft']['tenant']['type']);
 
         // GitHub provider has the expected metadata for clientId, including the hint
         $github = null;

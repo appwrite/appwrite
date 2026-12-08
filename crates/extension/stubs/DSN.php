@@ -10,22 +10,29 @@ namespace Utopia\DSN;
  */
 class DSN implements \Stringable
 {
-    protected string $scheme;
+    /** @var string */
+    protected $scheme;
 
-    protected ?string $user;
+    /** @var ?string */
+    protected $user;
 
-    protected ?string $password;
+    /** @var ?string */
+    protected $password;
 
-    protected string $host;
+    /** @var string */
+    protected $host;
 
-    protected ?string $port;
+    /** @var ?string */
+    protected $port;
 
-    protected ?string $path;
+    /** @var ?string */
+    protected $path;
 
-    protected ?string $query;
+    /** @var ?string */
+    protected $query;
 
     /** @var ?array<string, string> */
-    protected ?array $params = null;
+    protected $params;
 
     /**
      * @throws \InvalidArgumentException When the DSN cannot be parsed

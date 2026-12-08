@@ -4,12 +4,11 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
-use crate::datetime::DateTime as NaiveDateTime;
 use serde_json::Value as Json;
+use utopia_database::datetime::Timestamp;
 use utopia_database::value::{as_document, to_long, to_text};
 use utopia_database::{Database, Document, Value};
 
-use crate::datetime;
 use crate::{Error, Result};
 
 /// Typed reading of a document's attributes.
@@ -23,7 +22,7 @@ pub trait Attributes {
     /// A boolean attribute.
     fn boolean(&self, key: &str) -> Option<bool>;
     /// A date attribute.
-    fn datetime(&self, key: &str) -> Option<NaiveDateTime>;
+    fn datetime(&self, key: &str) -> Option<Timestamp>;
     /// A list of strings (array attributes, `$permissions`).
     fn strings(&self, key: &str) -> Vec<String>;
     /// A decoded JSON attribute as JSON.
@@ -49,8 +48,8 @@ impl Attributes for Document {
         }
     }
 
-    fn datetime(&self, key: &str) -> Option<NaiveDateTime> {
-        datetime::of(self.get(key))
+    fn datetime(&self, key: &str) -> Option<Timestamp> {
+        Timestamp::of(self.get(key))
     }
 
     fn strings(&self, key: &str) -> Vec<String> {
@@ -84,8 +83,8 @@ impl Attributes for Document {
 pub struct User {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub permissions: Vec<String>,
     pub name: Option<String>,
     pub email: Option<String>,
@@ -96,15 +95,15 @@ pub struct User {
     pub password: Option<String>,
     pub hash: Option<String>,
     pub hash_options: Option<Json>,
-    pub password_update: Option<NaiveDateTime>,
+    pub password_update: Option<Timestamp>,
     pub prefs: Option<Json>,
-    pub registration: Option<NaiveDateTime>,
+    pub registration: Option<Timestamp>,
     pub email_verification: Option<bool>,
     pub phone_verification: Option<bool>,
     pub reset: Option<bool>,
     pub mfa: Option<bool>,
     pub mfa_recovery_codes: Vec<String>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub accessed_at: Option<Timestamp>,
     pub email_canonical: Option<String>,
     pub email_is_free: Option<bool>,
     pub email_is_disposable: Option<bool>,
@@ -228,14 +227,14 @@ impl User {
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
     pub provider: Option<String>,
     pub provider_uid: Option<String>,
     pub provider_access_token: Option<String>,
-    pub provider_access_token_expiry: Option<NaiveDateTime>,
+    pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub secret: Option<String>,
     pub user_agent: Option<String>,
@@ -254,7 +253,10 @@ pub struct Session {
     pub device_model: Option<String>,
     pub country_code: Option<String>,
     pub factors: Vec<String>,
-    pub mfa_updated_at: Option<NaiveDateTime>,
+    pub mfa_updated_at: Option<Timestamp>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::session_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Session {
@@ -288,6 +290,7 @@ impl From<&Document> for Session {
             country_code: d.string("countryCode"),
             factors: d.strings("factors"),
             mfa_updated_at: d.datetime("mfaUpdatedAt"),
+            document: d.clone(),
         }
     }
 }
@@ -299,7 +302,41 @@ impl Session {
     /// `User::sessionChallengeRecent()`: an MFA challenge completed on this
     /// session within `MFA_RECENT_DURATION`.
     pub fn challenge_recent(&self) -> bool {
-        self.mfa_updated_at.is_some_and(|at| datetime::add_seconds(at, MFA_RECENT) >= datetime::now())
+        self.mfa_updated_at.is_some_and(|at| at.add_seconds(MFA_RECENT) >= Timestamp::now())
+    }
+}
+
+/// An account switching device, with the sessions it holds
+/// (`subQueryDeviceSessions`).
+#[derive(Debug, Clone, Default)]
+pub struct Device {
+    pub id: String,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
+    pub expire: Option<Timestamp>,
+    pub active_session_id: Option<String>,
+    pub secret: Option<String>,
+    pub sessions: Vec<Session>,
+    /// The device cookie's value to issue (`AuthDevice::ATTRIBUTE_COOKIE`): what the request
+    /// carried, or the one a new session minted. Never stored.
+    pub cookie: String,
+    /// The document as stored.
+    pub document: Document,
+}
+
+impl From<&Document> for Device {
+    fn from(d: &Document) -> Self {
+        Self {
+            id: d.id().to_owned(),
+            created_at: d.datetime("$createdAt"),
+            updated_at: d.datetime("$updatedAt"),
+            expire: d.datetime("expire"),
+            active_session_id: d.string("activeSessionId"),
+            secret: d.string("secret"),
+            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            cookie: String::new(),
+            document: d.clone(),
+        }
     }
 }
 
@@ -307,10 +344,10 @@ impl Session {
 #[derive(Debug, Clone, Default)]
 pub struct Token {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
     pub user_id: String,
     pub secret: Option<String>,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
     /// `phrase`: set on the token a response returns, never stored.
     pub phrase: Option<String>,
 }
@@ -333,8 +370,8 @@ impl From<&Document> for Token {
 pub struct Target {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
     pub user_internal_id: String,
     pub provider_type: String,
@@ -366,14 +403,14 @@ impl From<&Document> for Target {
 #[derive(Debug, Clone, Default)]
 pub struct Identity {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: Option<String>,
     pub provider: Option<String>,
     pub provider_uid: Option<String>,
     pub provider_email: Option<String>,
     pub provider_access_token: Option<String>,
-    pub provider_access_token_expiry: Option<NaiveDateTime>,
+    pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub provider_id_token: Option<String>,
 }
@@ -400,15 +437,15 @@ impl From<&Document> for Identity {
 #[derive(Debug, Clone, Default)]
 pub struct Membership {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
     pub user_internal_id: String,
     pub team_id: String,
     pub team_internal_id: String,
     pub roles: Vec<String>,
-    pub invited: Option<NaiveDateTime>,
-    pub joined: Option<NaiveDateTime>,
+    pub invited: Option<Timestamp>,
+    pub joined: Option<Timestamp>,
     pub confirm: Option<bool>,
     pub secret: Option<String>,
 }
@@ -437,14 +474,17 @@ impl From<&Document> for Membership {
 pub struct Team {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub name: Option<String>,
     pub total: i64,
     pub prefs: Option<Json>,
     /// The primary member (`userId`, `userInternalId`), set by editions that
     /// keep one.
     pub user_internal_id: Option<String>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Team {
@@ -458,6 +498,7 @@ impl From<&Document> for Team {
             total: d.get("total").map(utopia_database::value::to_long).unwrap_or(0),
             prefs: d.json("prefs"),
             user_internal_id: d.string("userInternalId"),
+            document: d.clone(),
         }
     }
 }
@@ -466,11 +507,11 @@ impl From<&Document> for Team {
 #[derive(Debug, Clone, Default)]
 pub struct Challenge {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
     pub user_id: String,
     pub kind: Option<String>,
     pub code: Option<String>,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
 }
 
 impl From<&Document> for Challenge {
@@ -490,13 +531,13 @@ impl From<&Document> for Challenge {
 #[derive(Debug, Clone, Default)]
 pub struct Authenticator {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_internal_id: String,
     pub kind: Option<String>,
     pub verified: Option<bool>,
     pub name: Option<String>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub accessed_at: Option<Timestamp>,
 }
 
 impl From<&Document> for Authenticator {
@@ -590,7 +631,7 @@ impl User {
         let hash = utopia_auth::hashes::Argon2::new();
         let mut attributes = Document::default();
         attributes.put("password", Value::Null);
-        attributes.put("hash", Value::from(utopia_auth::Hash::name(&hash)));
+        attributes.put("hash", utopia_auth::Hash::name(&hash).into());
         attributes.put(
             "hashOptions",
             utopia_database::value::from_plain(php_std::Value::Array(
@@ -721,7 +762,7 @@ impl User {
         )
         .await?;
         let mut voided = Document::default();
-        voided.put("secret", Value::from(""));
+        voided.put("secret", "".into());
         db.update_documents(
             "memberships",
             voided,
