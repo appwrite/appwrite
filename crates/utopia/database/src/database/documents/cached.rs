@@ -184,6 +184,10 @@ impl Database {
         let document = self.new_document(collection, plain_array(&copy.document))?;
         if copy.kept {
             let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            // A document whose copy the cache no longer keeps is never served
+            // again, and may be large: it goes, so the documents built stay
+            // within what the cache keeps.
+            built.retain(|(source, _, _)| source.is_alive());
             built.insert(document_key.to_owned(), (copy.document.downgrade(), class, document.clone()));
         }
         Ok(document)
