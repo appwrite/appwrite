@@ -1758,16 +1758,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Activate deployment after build': 'הפעלת הפריסה לאחר הבנייה',
   'Deployment docs': 'דוקומנטציית פריסות',
   Back: 'חזרה',
-  'Only .tar.gz files are allowed.': 'מותרים רק קובצי ‎.tar.gz.',
+  'Only .tar and .tar.gz files are allowed.':
+    'מותרים רק קובצי ‎.tar ו-‎.tar.gz.',
   'Deployment created successfully': 'הפריסה נוצרה בהצלחה',
-  'Please select a .tar.gz file.': 'בחרו קובץ ‎.tar.gz.',
+  'Please select a .tar or .tar.gz file.': 'בחרו קובץ ‎.tar או ‎.tar.gz.',
   'Create manual deployment': 'יצירת פריסה ידנית',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'העלו ארכיון ‎.tar.gz של הקוד שלכם. גודל הקובץ המקסימלי הוא',
-  'Upload a .tar.gz archive of your code.':
-    'העלו ארכיון ‎.tar.gz של הקוד שלכם.',
-  'Drop a .tar.gz file here or click to browse':
-    'גררו קובץ ‎.tar.gz לכאן או לחצו לעיון',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'העלו ארכיון ‎.tar או ‎.tar.gz של הקוד שלכם. גודל הקובץ המקסימלי הוא',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'העלו ארכיון ‎.tar או ‎.tar.gz של הקוד שלכם.',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    'גררו קובץ ‎.tar או ‎.tar.gz לכאן או לחצו לעיון',
   'Uploading…': 'מעלה…',
   Redeploy: 'פריסה מחדש',
   Timeout: 'Timeout',

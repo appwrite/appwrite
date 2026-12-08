@@ -165,11 +165,12 @@ abstract class Base extends Action
      * Default shape: clientId + clientSecret. Providers that take additional
      * fields (Apple, Auth0, Authentik, Gitlab, Microsoft, Oidc, Okta)
      * override this method to add or replace entries. Each parameter is an
-     * associative array with keys `$id`, `name`, `example`, `hint`. Each
-     * `$id` must be a param of this update endpoint: the console catalog
-     * adds `type` and `values` from that param's validator.
+     * associative array with keys `$id`, `name`, `example`, `hint`, and
+     * `max` for a list with an item limit. Each `$id` must be a param of this
+     * update endpoint: the console catalog adds `type` and `values` from that
+     * param's validator.
      *
-     * @return array<int, array<string, string>>
+     * @return array<int, array<string, string|int>>
      */
     public static function getParameters(): array
     {
@@ -202,6 +203,7 @@ abstract class Base extends Action
                 'name' => 'Prompt',
                 'example' => \json_encode(static::getPromptDefault() ?: [$promptValues[0]]),
                 'hint' => '',
+                'max' => static::getPromptLimit(),
             ];
         }
 

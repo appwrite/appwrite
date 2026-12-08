@@ -273,9 +273,10 @@ export async function canAccessProjectAgentConnect(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
+  const features = getActiveProfileFeatures()
+  if (!features.agents) return false
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
-  const features = getActiveProfileFeatures()
   return canShowAgentMcpConnectCta(access, features)
 }
 
