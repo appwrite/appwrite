@@ -101,7 +101,7 @@ class Create extends Action
         // The 4 byte column only holds a range that fits INT32. min counts: a
         // column bounded below -2147483648 has to be able to store that value,
         // and with min left out the bound is PHP_INT_MIN.
-        $size = self::intRangeColumnSize($min, $max);
+        $size = $this->getIntegerSize($min, $max);
 
         $attribute = $this->createAttribute($databaseId, $collectionId, new Document([
             'key' => $key,

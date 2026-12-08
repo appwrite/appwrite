@@ -534,12 +534,9 @@ abstract class Action extends DatabasesAction
     }
 
     /**
-     * The SQL column for an integer range attribute is sized at create time
-     * to fit the promised range: 4 bytes when the range fits in INT32, 8
-     * bytes otherwise. The same boundary must govern updates, so the stored
-     * formatOptions cannot promise values the column cannot hold.
+     * Bytes an integer column needs to hold every value in [min, max].
      */
-    public static function intRangeColumnSize(int $min, int $max): int
+    protected function getIntegerSize(int $min, int $max): int
     {
         return $min >= -2147483648 && $max <= 2147483647 ? 4 : 8;
     }
@@ -629,18 +626,14 @@ abstract class Action extends DatabasesAction
                         $default = \floatval($default);
                     }
                 } else {
-                    // intRange and bigintRange share the same integer range semantics
                     $validator = new Range($min, $max, ColumnType::Integer->value);
 
-                    // The column was sized at create time to fit the range
-                    // promised then; widen it (never narrow) when the updated
-                    // range no longer fits 4 bytes, so formatOptions cannot
-                    // promise values the column would reject.
+                    // Widen, never narrow: narrowing would truncate stored values.
                     if (
                         $attribute->getAttribute('format') === APP_DATABASE_ATTRIBUTE_INT_RANGE
                         && !$attribute->getAttribute('array', false)
                     ) {
-                        $intSize = self::intRangeColumnSize((int) $min, (int) $max);
+                        $intSize = $this->getIntegerSize((int) $min, (int) $max);
                         if ($intSize > (int) ($attribute->getAttribute('size', 4))) {
                             $size = $intSize;
                             $attribute->setAttribute('size', $intSize);
