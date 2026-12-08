@@ -17,16 +17,20 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY app/config/locale/templates ./app/config/locale/templates
 COPY apps/worker-mails ./apps/worker-mails
+# The workspace names every app, so Cargo needs the other worker's manifest to load it. A
+# placeholder stands in for its source, which this image does not build.
+COPY apps/worker-executions/Cargo.toml ./apps/worker-executions/Cargo.toml
+RUN mkdir apps/worker-executions/src && echo 'fn main() {}' > apps/worker-executions/src/main.rs
 
-# Unset, apps/worker-mails/Cargo.toml's release profile applies. CI sets these on pull requests.
+# Unset, Cargo.toml's release profile applies. CI sets these on pull requests.
 ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=private \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=private \
-    --mount=type=cache,target=/usr/src/appwrite/apps/worker-mails/target \
-    cargo build --release --locked --manifest-path apps/worker-mails/Cargo.toml \
-    && cp apps/worker-mails/target/release/worker-mails /usr/local/bin/worker-mails
+    --mount=type=cache,target=/usr/src/appwrite/target \
+    cargo build --release --locked -p worker-mails \
+    && cp target/release/worker-mails /usr/local/bin/worker-mails
 
 FROM gcr.io/distroless/static-debian12:nonroot AS production
 

@@ -7,4 +7,5 @@
 !crates
 !app/config/locale/templates
 !apps/worker-mails
+!apps/worker-executions/Cargo.toml
 **/target

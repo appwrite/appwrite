@@ -8,9 +8,10 @@
 #                           php-std, the PHP engine semantics they share.
 #   crates/extension        The `utopia` PHP extension: Utopia crates as the PHP classes of
 #                           packages/<name>, so PHP runs the Rust implementation.
+#   apps/worker-<name>      The queue workers, each with an image of its own (apps/README.md).
 [workspace]
 resolver = "3"
-members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension", "apps/worker-*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -35,6 +36,7 @@ appwrite-messaging = { path = "crates/appwrite/messaging" }
 appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
+appwrite-worker = { path = "crates/appwrite/worker" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
@@ -61,6 +63,7 @@ utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
 utopia-mongo = { path = "crates/utopia/mongo", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
+utopia-queue = { path = "crates/utopia/queue", version = "0.3.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
 utopia-system = { path = "crates/utopia/system", version = "0.1.0" }

@@ -22,6 +22,11 @@ RUN apt-get update \
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# The workspace names the workers under apps/, so Cargo needs their manifests to load it. A
+# placeholder stands in for their source, which this image does not build.
+COPY apps/worker-executions/Cargo.toml ./apps/worker-executions/Cargo.toml
+COPY apps/worker-mails/Cargo.toml ./apps/worker-mails/Cargo.toml
+RUN for app in worker-executions worker-mails; do mkdir "apps/$app/src" && echo 'fn main() {}' > "apps/$app/src/main.rs"; done
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
