@@ -3,15 +3,16 @@
 
 use crate::Result;
 use crate::error::{Error, ErrorType};
+use crate::platform::Group;
 use crate::platform::context::Context;
 
 /// The `mfaProtected` group: an MFA challenge completed within
 /// `MFA_RECENT_DURATION`.
-pub(in crate::platform) fn mfa_fresh(ctx: &Context) -> Result<()> {
-    if !ctx.route.has_group("mfaProtected") {
+pub(in crate::platform) fn mfa_fresh(context: &Context) -> Result<()> {
+    if !context.route.has_group(Group::MfaProtected) {
         return Ok(());
     }
-    if !ctx.session.as_ref().is_some_and(|s| s.challenge_recent()) {
+    if !context.session.as_ref().is_some_and(|s| s.challenge_recent()) {
         return Err(Error::new(ErrorType::UserChallengeRequired));
     }
     Ok(())

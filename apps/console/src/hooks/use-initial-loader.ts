@@ -196,7 +196,6 @@ export function useInitialLoader() {
     }
     // Unmount only. Clearing these on every dep change cancelled the hide timer
     // and left the overlay up until the next idle window.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {

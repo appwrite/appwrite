@@ -78,6 +78,13 @@ impl Database {
                         let stored = document.id().to_owned();
                         let result =
                             authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?;
+                        if result {
+                            self.join(Event::DocumentDelete, || Domain::DocumentDeleted {
+                                collection: collection.id().to_owned(),
+                                document: document.clone(),
+                            })
+                            .await?;
+                        }
 
                         self.purge_cached_document_internal(collection.id(), Some(id)).await?;
                         if stored != id {
@@ -224,6 +231,7 @@ impl Database {
         let mut last = cursor;
         let mut found = 0;
         let mut modified = 0;
+        let mut ids: Vec<String> = Vec::new();
 
         loop {
             if limit != 0 && limit < batch_size && limit > 0 {
@@ -247,13 +255,25 @@ impl Database {
 
             let target = batch_target(&collection, &batch);
             let deleted = self
-                .with_mutation(Event::DocumentsDelete, &target, || self.delete_batch(&collection, &batch, &parsed))
+                .with_mutation(Event::DocumentsDelete, &target, || {
+                    let (collection, batch, parsed) = (&collection, &batch, &parsed);
+                    async move {
+                        let deleted = self.delete_batch(collection, batch, parsed).await?;
+                        self.join(Event::DocumentsDelete, || Domain::DocumentBatchDeleted {
+                            collection: collection.id().to_owned(),
+                            count: deleted.len() as i64,
+                            ids: deleted.iter().map(|document| document.id().to_owned()).collect(),
+                        })
+                        .await?;
+                        Ok(deleted)
+                    }
+                })
                 .await;
             let deleted = match deleted {
                 Ok(deleted) => deleted,
                 Err(e) if e.is_a(Kind::Contention) => {
                     if modified > 0 && !adapter.in_transaction() {
-                        self.announce_batch_deleted(&collection, modified).await?;
+                        self.announce_batch_deleted(&collection, modified, ids).await?;
                     }
                     return Err(e);
                 }
@@ -261,6 +281,7 @@ impl Database {
             };
 
             for document in deleted {
+                ids.push(document.id().to_owned());
                 if let Some(callback) = on_next.as_deref_mut() {
                     callback.call(document).await?;
                 }
@@ -276,17 +297,17 @@ impl Database {
             }
         }
 
-        self.announce_batch_deleted(&collection, modified).await?;
+        self.announce_batch_deleted(&collection, modified, ids).await?;
 
         Ok(modified)
     }
 
     /// [`Event::DocumentsDelete`] for the documents a bulk delete deleted
     /// (`announceBatchDeleted()`).
-    async fn announce_batch_deleted(&self, collection: &Collection, modified: i64) -> Result<()> {
+    async fn announce_batch_deleted(&self, collection: &Collection, modified: i64, ids: Vec<String>) -> Result<()> {
         let listeners = self.listens(Event::DocumentsDelete);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchDeleted { collection: collection.id().to_owned(), count: modified };
+            let event = Domain::DocumentBatchDeleted { collection: collection.id().to_owned(), count: modified, ids };
             self.dispatch(&event, &listeners).await?;
         }
         Ok(())

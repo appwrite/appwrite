@@ -101,23 +101,31 @@ export async function fetchProjectAppsInstallsOverview(
 /**
  * A marketplace app's installs: organizations that installed it plus users
  * who authorized it. The range has no previous period, so the change compares
- * its first bucket with its last.
+ * its first bucket with its last. Buckets before the first install are
+ * zero-filled, including those from before recording began, so they are
+ * dropped rather than drawn as growth from zero.
  */
 export async function fetchAppInstallsOverview(
   appId: string,
   range: UsageRange,
 ): Promise<AppInstallsOverview> {
-  const usage = await sdk.forConsole.apps.getUsage({ appId, range })
+  return toAppInstallsOverview(
+    await sdk.forConsole.apps.getUsage({ appId, range }),
+  )
+}
+
+export function toAppInstallsOverview(
+  usage: Models.UsageApp,
+): AppInstallsOverview {
   const toPoints = (metrics: Models.Metric[]): UsageChartPoint[] =>
     metrics.map((metric) => ({
       date: metric.date,
       day: new Date(metric.date),
       total: metric.value,
     }))
-  const chartPoints = addPoints(
-    toPoints(usage.users),
-    toPoints(usage.installations),
-  )
+  const points = addPoints(toPoints(usage.users), toPoints(usage.installations))
+  const first = points.findIndex((point) => point.total > 0)
+  const chartPoints = first > 0 ? points.slice(first) : points
 
   return {
     total: usage.installationsTotal + usage.usersTotal,
