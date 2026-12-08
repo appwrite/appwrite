@@ -1390,6 +1390,87 @@ trait DatabasesBase
         $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
     }
 
+    public function testUpdateCollectionKeepsOmittedFlags(): void
+    {
+        if ($this->getSide() === 'client') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Secured',
+            $this->getSecurityParam() => true,
+            'enabled' => false,
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $containerId = $container['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // A rename alone must not turn security off or re-enable the container
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertSame('Renamed', $container['body']['name']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Explicit nulls keep the stored values too
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => null,
+            'enabled' => null,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Values that are passed still apply
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => false,
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertFalse($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertTrue($container['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            'enabled' => 'sometimes',
+        ]);
+
+        $this->assertEquals(400, $container['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
+    }
+
     public function testConsoleProject(): void
     {
         if ($this->getSide() === 'server') {

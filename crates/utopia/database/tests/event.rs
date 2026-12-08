@@ -51,7 +51,18 @@ fn test_each_typed_event_names_its_case() {
     assert_eq!(created.event(), Event::DocumentCreate);
     assert_eq!(created.php_class(), "Utopia\\Database\\Event\\Document\\Created");
     let batch = Domain::document_batch_upserted("users", 2, 1);
-    assert_eq!(batch, Domain::DocumentBatchUpserted { collection: "users".into(), created: 2, updated: 1, count: 3 });
+    assert_eq!(
+        batch,
+        Domain::DocumentBatchUpserted {
+            collection: "users".into(),
+            created: 2,
+            updated: 1,
+            count: 3,
+            created_ids: Vec::new(),
+            updated_ids: Vec::new(),
+            written: Vec::new(),
+        }
+    );
     assert_eq!(batch.event(), Event::DocumentsUpsert);
 }
 

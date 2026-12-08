@@ -4,6 +4,7 @@
 //! first injects them; the `api` group's init hooks resolve them in that
 //! order (see [`crate::platform::lifecycle`]).
 
+pub(in crate::platform) mod auth_device;
 pub(in crate::platform) mod database_listeners;
 pub(in crate::platform) mod hostnames;
 pub(in crate::platform) mod impersonation;

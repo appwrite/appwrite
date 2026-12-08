@@ -173,7 +173,10 @@ export function View() {
                       orgId={project?.teamId}
                     />
                   ) : hasUnavailableSpecifications(specifications) ? (
-                    <SpecificationsUpgradeNote orgId={project?.teamId} />
+                    <SpecificationsUpgradeNote
+                      orgId={project?.teamId}
+                      analytics="function-runtime-spec-upgrade"
+                    />
                   ) : undefined
                 }
               />

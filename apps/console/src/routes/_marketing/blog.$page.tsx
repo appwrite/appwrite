@@ -19,7 +19,7 @@ export const Route = createFileRoute('/_marketing/blog/$page')({
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
   validateSearch: blogSearchSchema,
-  loader: async ({ context, params, location }) => {
+  loader: async ({ params, location }) => {
     const search = blogSearchSchema.parse(location.search)
 
     const pageNumber = Number.parseInt(params.page, 10)
@@ -41,7 +41,7 @@ export const Route = createFileRoute('/_marketing/blog/$page')({
       category: search.category,
     })
   },
-  head: ({ params }) =>
+  head: () =>
     getBlogIndexRouteHead({ siteOrigin: getRequestSiteOrigin() }),
   component: BlogPaginatedPage,
 })

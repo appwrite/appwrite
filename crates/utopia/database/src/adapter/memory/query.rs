@@ -484,7 +484,7 @@ impl Store {
 }
 
 /// `array_slice($rows, $offset, $length)` of a list.
-fn slice(rows: Vec<Array>, offset: i64, length: Option<i64>) -> Vec<Array> {
+pub(crate) fn slice(rows: Vec<Array>, offset: i64, length: Option<i64>) -> Vec<Array> {
     let len = rows.len() as i64;
     let start = if offset < 0 { (len + offset).max(0) } else { offset.min(len) };
     let end = match length {
@@ -535,7 +535,7 @@ fn direction(types: &[OrderDirection], i: usize, reverse: bool) -> OrderDirectio
 
 /// `applyOrdering($rows, $orderAttributes, $orderTypes, $cursorDirection)`:
 /// by sequence without an order, `null` first ascending.
-fn apply_ordering(
+pub(crate) fn apply_ordering(
     rows: Vec<Array>,
     attributes: &[String],
     types: &[OrderDirection],
@@ -588,7 +588,7 @@ fn apply_ordering(
 
 /// `applyCursor($rows, $orderAttributes, $orderTypes, $cursor, $cursorDirection)`:
 /// the rows past the cursor on the first order attribute that differs.
-fn apply_cursor(
+pub(crate) fn apply_cursor(
     rows: Vec<Array>,
     attributes: &[String],
     types: &[OrderDirection],

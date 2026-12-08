@@ -129,6 +129,39 @@ describe('getRuleStatusBadgeConfig', () => {
     expect(config.hint).toBeDefined()
   })
 
+  test('asks for the ownership TXT record of a contested rule, inside and past the check window', () => {
+    const records = [
+      { type: 'CNAME', status: 'verified', required: false },
+      { type: 'TXT', status: 'missing', required: true },
+    ]
+    const waiting = getRuleStatusBadgeConfig(
+      { status: 'created', $createdAt: expiresIn(-DAY_MS), records },
+      NOW,
+    )
+    expect(waiting).toMatchObject({ variant: 'error', label: 'Action needed' })
+    expect(waiting.hint).toContain('TXT record')
+    expect(waiting.hint).not.toContain('verify again')
+    const stopped = getRuleStatusBadgeConfig(
+      { status: 'created', $createdAt: expiresIn(-4 * DAY_MS), records },
+      NOW,
+    )
+    expect(stopped).toMatchObject({ variant: 'error', label: 'Action needed' })
+    expect(stopped.hint).toContain('verify again')
+  })
+
+  test('keeps the plain DNS badge once the holder proved it owns the domain', () => {
+    expect(
+      getRuleStatusBadgeConfig(
+        {
+          status: 'created',
+          $createdAt: expiresIn(-DAY_MS),
+          records: [{ type: 'TXT', status: 'verified', required: false }],
+        },
+        NOW,
+      ),
+    ).toMatchObject({ variant: 'warning', label: 'Waiting for DNS' })
+  })
+
   test('waits for DNS while Appwrite still checks a rule, and fails it once the checks stop', () => {
     // The API reports 'unverified' with no certificate; realtime keeps 'created'.
     for (const rule of [

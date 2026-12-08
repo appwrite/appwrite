@@ -1,0 +1,488 @@
+//! OAuth2 providers (`src/Appwrite/Auth/OAuth2.php` and `src/Appwrite/Auth/OAuth2/*.php`) and the
+//! `oAuthProviders` config they are listed in ([`config`]).
+//!
+//! A provider is an [`OAuth2`] (the app's ID and secret, the callback, the state and scopes the
+//! login URL carries) behind the [`Provider`] trait, one file per PHP class. Every request to a
+//! provider goes through [`client`]: hyper over `utopia-client`, with the `clientForOAuth2`
+//! resource's `PublicInternet` destinations (`_APP_ALLOWED_INTERNAL_ADDRESSES` widens them).
+//!
+//! Only some providers are ported ([`adapter`]); the routes refuse the others as not
+//! implemented, so PHP serves them.
+
+pub(crate) mod config;
+
+mod apple;
+mod discord;
+mod github;
+mod google;
+mod microsoft;
+mod mock;
+
+use std::sync::{Arc, OnceLock};
+
+use async_trait::async_trait;
+use serde_json::{Map, Value as Json};
+use utopia_client::{Client, IpRange, Method, PublicInternet};
+
+use appwrite_core::{Error, ErrorType};
+
+/// `Appwrite\Auth\OAuth2\Exception`: a provider refused a request, or answered one with an error.
+/// The message is the provider's `error: error_description` when its answer is JSON, else the
+/// answer itself.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Exception {
+    pub message: String,
+    pub code: u16,
+    /// `getError()`.
+    pub error: String,
+    /// `getErrorDescription()`.
+    pub description: String,
+}
+
+impl Exception {
+    /// `new Exception($response, $code)`.
+    pub(crate) fn new(response: &str, code: u16) -> Self {
+        let mut exception =
+            Self { message: response.to_owned(), code, error: String::new(), description: String::new() };
+        let decoded: Option<Json> = serde_json::from_str(response).ok();
+        let fields = match &decoded {
+            Some(Json::Object(map)) => Some(map.clone()),
+            Some(Json::Array(_)) => Some(Map::new()),
+            _ => None,
+        };
+        if let Some(decoded) = fields {
+            let text = |value: Option<&Json>, default: &str| match value {
+                None | Some(Json::Null) => default.to_owned(),
+                Some(value) => php_std::value::to_string(value).unwrap_or_else(|| "Array".to_owned()),
+            };
+            let either = |a: Option<&Json>, b: Option<&Json>, default: &str| {
+                text(a.filter(|v| !v.is_null()).or(b.filter(|v| !v.is_null())), default)
+            };
+            if let Some(Json::Object(error)) = decoded.get("error") {
+                exception.error = text(error.get("status"), "Unknown error");
+                exception.description = text(error.get("message"), "No description");
+            } else if let Some(Json::Array(errors)) = decoded.get("errors") {
+                exception.error = either(decoded.get("error"), decoded.get("message"), "Unknown error");
+                exception.description = text(errors.first().and_then(|e| e.get("message")), "No description");
+            } else if let Some(Json::Object(_)) = decoded.get("errors") {
+                // `$decoded['errors'][0]` of an object without that key.
+                exception.error = either(decoded.get("error"), decoded.get("message"), "Unknown error");
+                exception.description = "No description".to_owned();
+            } else {
+                exception.error = either(decoded.get("error"), decoded.get("message"), "Unknown error");
+                exception.description = text(decoded.get("error_description"), "No description");
+            }
+            exception.message = format!("{}: {}", exception.error, exception.description);
+        }
+        exception
+    }
+
+    /// The error type the exception is: `400` a bad request, `401` unauthorized, any other code
+    /// the provider's error.
+    pub(crate) fn kind(&self) -> ErrorType {
+        match self.code {
+            400 => ErrorType::UserOauth2BadRequest,
+            401 => ErrorType::UserOauth2Unauthorized,
+            _ => ErrorType::UserOauth2ProviderError,
+        }
+    }
+}
+
+impl From<Exception> for Error {
+    fn from(exception: Exception) -> Self {
+        Error::with_code(exception.kind(), exception.message, exception.code)
+    }
+}
+
+/// Why a provider call failed: the provider's [`Exception`], which a sign-in turns into its
+/// failure redirect, or any other error, which fails the request as PHP's uncaught throwables do.
+#[derive(Debug, Clone)]
+pub(crate) enum Failure {
+    Provider(Exception),
+    Server(Error),
+}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::Provider(exception) => exception.into(),
+            Failure::Server(error) => error,
+        }
+    }
+}
+
+impl From<Exception> for Failure {
+    fn from(exception: Exception) -> Self {
+        Failure::Provider(exception)
+    }
+}
+
+pub(crate) type Outcome<T> = std::result::Result<T, Failure>;
+
+/// The `clientForOAuth2` resource: public addresses only, plus the private or reserved ranges
+/// `_APP_ALLOWED_INTERNAL_ADDRESSES` lists. Shared by the process. A malformed range fails each
+/// request that needs the client, as PHP's resource throws.
+pub(crate) fn client() -> Result<Client, Error> {
+    static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
+    let built = CLIENT.get_or_init(|| {
+        if let Some(client) = INSTALLED.get() {
+            return Ok(client.clone());
+        }
+        let raw = utopia_system::env_or("_APP_ALLOWED_INTERNAL_ADDRESSES", "");
+        let mut allowed = Vec::new();
+        for entry in raw.split(',').map(str::trim).filter(|entry| !entry.is_empty()) {
+            allowed.push(IpRange::parse(entry).map_err(|error| error.to_string())?);
+        }
+        Ok(Client::new()
+            .with_destinations(Arc::new(PublicInternet::with_allowed(allowed)))
+            .with_trace_propagation(false))
+    });
+    built.clone().map_err(Error::internal)
+}
+
+/// `APP_STORAGE_READ_BUFFER`: the most a provider's answer may hold (`CURLOPT_MAXFILESIZE_LARGE`).
+const MAX_BODY: usize = 20 * 1000 * 1000;
+
+static INSTALLED: OnceLock<Client> = OnceLock::new();
+
+/// Has the process reach providers through `client` instead (a test's adapter). Only before the
+/// first request that needs a provider.
+#[doc(hidden)]
+pub fn install_client(client: Client) {
+    let _ = INSTALLED.set(client);
+}
+
+/// What every provider holds (`Appwrite\Auth\OAuth2`'s properties).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct OAuth2 {
+    pub app_id: String,
+    pub app_secret: String,
+    pub callback: String,
+    pub state: Map<String, Json>,
+    pub scopes: Vec<String>,
+    /// `setDeviceId()`: the device the provider reported on the callback.
+    pub device_id: String,
+}
+
+impl OAuth2 {
+    /// `new $className($client, $appId, $appSecret, $callback, $state, $scopes)`: the provider's
+    /// own scopes, then each of `scopes` it does not have yet (`addScope()`).
+    pub(crate) fn new(
+        defaults: &[&str],
+        app_id: &str,
+        app_secret: &str,
+        callback: &str,
+        state: Map<String, Json>,
+        scopes: &[String],
+    ) -> Self {
+        let mut base = Self {
+            app_id: app_id.to_owned(),
+            app_secret: app_secret.to_owned(),
+            callback: callback.to_owned(),
+            state,
+            scopes: defaults.iter().map(|scope| (*scope).to_owned()).collect(),
+            device_id: String::new(),
+        };
+        for scope in scopes {
+            base.add_scope(scope);
+        }
+        base
+    }
+
+    /// `addScope($scope)`.
+    pub(crate) fn add_scope(&mut self, scope: &str) {
+        if !self.scopes.iter().any(|held| held == scope) {
+            self.scopes.push(scope.to_owned());
+        }
+    }
+
+    /// `\implode(' ', $this->getScopes())`.
+    pub(crate) fn scope(&self) -> String {
+        self.scopes.join(" ")
+    }
+
+    /// `\json_encode($this->state)`.
+    pub(crate) fn state_json(&self) -> String {
+        php_std::json::to_string(&Json::Object(self.state.clone()), php_std::json::Flags::NONE)
+            .unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    /// `getAppSecret()` of the providers whose secret may be a JSON object
+    /// (`{"clientSecret": ..., "prompt": [...]}`): the object, else `clientSecret` the secret.
+    pub(crate) fn app_secret_object(&self) -> Map<String, Json> {
+        match serde_json::from_str::<Json>(&self.app_secret) {
+            Ok(Json::Object(secret)) => secret,
+            Ok(Json::Array(items)) => items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect(),
+            _ => {
+                let mut secret = Map::new();
+                secret.insert("clientSecret".into(), Json::String(self.app_secret.clone()));
+                secret
+            }
+        }
+    }
+
+    /// `$secret['clientSecret'] ?? $this->appSecret`.
+    pub(crate) fn client_secret(&self) -> String {
+        match self.app_secret_object().get("clientSecret") {
+            None | Some(Json::Null) => self.app_secret.clone(),
+            Some(value) => text(value),
+        }
+    }
+
+    /// `request($method, $url, $headers, $payload)`: the provider's answer. A destination the
+    /// client may not reach is a `400` [`Exception`], a failed transfer an empty answer, and a
+    /// status of 400 or more an [`Exception`] of the answer and that status.
+    pub(crate) async fn request(
+        &self,
+        method: Method,
+        url: &str,
+        headers: &[(&str, &str)],
+        payload: &str,
+    ) -> Outcome<String> {
+        let client = client().map_err(Failure::Server)?;
+        let mut fields: Vec<(String, String)> = vec![("User-Agent".to_owned(), "Appwrite OAuth2".to_owned())];
+        if !payload.is_empty() {
+            fields.push(("Content-Type".to_owned(), "application/x-www-form-urlencoded".to_owned()));
+        }
+        for (name, value) in headers {
+            // `withHeader()` replaces what an earlier field of the same name set.
+            fields.retain(|(held, _)| !held.eq_ignore_ascii_case(name));
+            fields.push(((*name).to_owned(), (*value).to_owned()));
+        }
+        let mut builder = client.request(method, url);
+        for (name, value) in &fields {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        if !payload.is_empty() {
+            builder = builder.body(payload.to_owned());
+        }
+        let response = match builder.send().await {
+            Ok(response) => response,
+            Err(utopia_client::Error::Destination(message)) => return Err(Exception::new(&message, 400).into()),
+            Err(error) => {
+                tracing::info!(error = %error, "OAuth2 provider request failed");
+                return Ok(String::new());
+            }
+        };
+        let status = response.status().as_u16();
+        let body = response.into_body();
+        if body.len() > MAX_BODY {
+            return Ok(String::new());
+        }
+        let body = String::from_utf8_lossy(&body).into_owned();
+        if status >= 400 {
+            return Err(Exception::new(&body, status).into());
+        }
+        Ok(body)
+    }
+}
+
+/// An OAuth2 provider (`Appwrite\Auth\OAuth2`): the abstract methods each provider implements,
+/// and the ones it may override.
+#[async_trait]
+pub(crate) trait Provider: Send {
+    fn base_mut(&mut self) -> &mut OAuth2;
+
+    /// `getLoginURL()`.
+    fn login_url(&self) -> String;
+
+    /// `getTokens($code)`: fetched once, then kept.
+    async fn tokens(&mut self, code: &str) -> Outcome<Map<String, Json>>;
+
+    /// `refreshTokens($refreshToken)`.
+    async fn refresh_tokens(&mut self, refresh_token: &str) -> Outcome<Map<String, Json>>;
+
+    /// `getUserID($accessToken)`.
+    async fn user_id(&mut self, access_token: &str) -> Outcome<String>;
+
+    /// `getUserEmail($accessToken)`.
+    async fn user_email(&mut self, access_token: &str) -> Outcome<String>;
+
+    /// `isEmailVerified($accessToken)`.
+    async fn is_email_verified(&mut self, access_token: &str) -> Outcome<bool>;
+
+    /// `getUserName($accessToken)`.
+    async fn user_name(&mut self, access_token: &str) -> Outcome<String>;
+
+    /// `getUserPhoto($accessToken)`: none unless the provider reliably has one.
+    async fn user_photo(&mut self, _access_token: &str) -> Outcome<String> {
+        Ok(String::new())
+    }
+
+    /// `isLinkOnly()`: the identity names something people share, so it may only be linked to an
+    /// account already signed in.
+    fn is_link_only(&self) -> bool {
+        false
+    }
+
+    /// `parseState($state)`: `json_decode($state, true)`, `None` for anything but an array.
+    fn parse_state(&self, state: &str) -> Option<Map<String, Json>> {
+        assoc(state)
+    }
+
+    /// `setDeviceId($deviceId)`.
+    fn set_device_id(&mut self, device_id: &str) {
+        self.base_mut().device_id = device_id.to_owned();
+    }
+
+    /// `getAccessToken($code)`: `$tokens['access_token'] ?? ''`.
+    async fn access_token(&mut self, code: &str) -> Outcome<String> {
+        Ok(field(&self.tokens(code).await?, "access_token"))
+    }
+
+    /// `getRefreshToken($code)`: `$tokens['refresh_token'] ?? ''`.
+    async fn refresh_token(&mut self, code: &str) -> Outcome<String> {
+        Ok(field(&self.tokens(code).await?, "refresh_token"))
+    }
+
+    /// `getAccessTokenExpiry($code)`: `$tokens['expires_in'] ?? 0`.
+    async fn access_token_expiry(&mut self, code: &str) -> Outcome<i64> {
+        let tokens = self.tokens(code).await?;
+        Ok(match tokens.get("expires_in") {
+            None | Some(Json::Null) => 0,
+            Some(Json::Number(number)) => number.as_i64().unwrap_or_else(|| number.as_f64().unwrap_or(0.0) as i64),
+            Some(Json::String(text)) if text.trim().parse::<f64>().is_ok() => {
+                text.trim().parse::<f64>().map(|seconds| seconds as i64).unwrap_or(0)
+            }
+            Some(Json::Bool(flag)) => i64::from(*flag),
+            Some(_) => {
+                return Err(Failure::Server(Error::internal("The OAuth2 provider's expires_in is not an integer.")));
+            }
+        })
+    }
+}
+
+/// `new $className($clientForOAuth2, $appId, $appSecret, $callback, $state, $scopes)` for the
+/// providers this port has; `None` for the others, which PHP serves.
+pub(crate) fn adapter(
+    key: &str,
+    app_id: &str,
+    app_secret: &str,
+    callback: &str,
+    state: Map<String, Json>,
+    scopes: &[String],
+) -> Option<Box<dyn Provider>> {
+    let provider: Box<dyn Provider> = match key {
+        "mock" => Box::new(mock::Mock::new(mock::Variant::Mock, app_id, app_secret, callback, state, scopes)),
+        "mock-unverified" => {
+            Box::new(mock::Mock::new(mock::Variant::Unverified, app_id, app_secret, callback, state, scopes))
+        }
+        "mock-no-email" => {
+            Box::new(mock::Mock::new(mock::Variant::NoEmail, app_id, app_secret, callback, state, scopes))
+        }
+        "mock-link-only" => {
+            Box::new(mock::Mock::new(mock::Variant::LinkOnly, app_id, app_secret, callback, state, scopes))
+        }
+        "github" => Box::new(github::Github::new(app_id, app_secret, callback, state, scopes)),
+        "google" => Box::new(google::Google::new(app_id, app_secret, callback, state, scopes)),
+        "apple" => Box::new(apple::Apple::new(app_id, app_secret, callback, state, scopes)),
+        "microsoft" => Box::new(microsoft::Microsoft::new(app_id, app_secret, callback, state, scopes)),
+        "discord" => Box::new(discord::Discord::new(app_id, app_secret, callback, state, scopes)),
+        _ => return None,
+    };
+    Some(provider)
+}
+
+/// The providers [`adapter`] has, by their key in `oAuthProviders`.
+pub(crate) const PORTED: [&str; 9] =
+    ["apple", "discord", "github", "google", "microsoft", "mock", "mock-link-only", "mock-no-email", "mock-unverified"];
+
+/// `json_decode($json, true)` when it decodes to an array: an object's entries, or a list's under
+/// their indexes.
+pub(crate) fn assoc(json: &str) -> Option<Map<String, Json>> {
+    match serde_json::from_str::<Json>(json).ok()? {
+        Json::Object(map) => Some(map),
+        Json::Array(items) => Some(items.into_iter().enumerate().map(|(i, v)| (i.to_string(), v)).collect()),
+        _ => None,
+    }
+}
+
+/// PHP `empty()` of a value `json_decode($json, true)` made: an object is an array there.
+pub(crate) fn empty(value: Option<&Json>) -> bool {
+    match value {
+        None => true,
+        Some(Json::Object(map)) => map.is_empty(),
+        Some(value) => php_std::value::empty(value),
+    }
+}
+
+/// `(string) $value` for a scalar; `Array` for an array, as PHP's notice-and-convert does.
+pub(crate) fn text(value: &Json) -> String {
+    php_std::value::to_string(value).unwrap_or_else(|| "Array".to_owned())
+}
+
+/// `$map[$key] ?? ''` as the string a `string` return type makes of it.
+pub(crate) fn field(map: &Map<String, Json>, key: &str) -> String {
+    match map.get(key) {
+        None | Some(Json::Null) => String::new(),
+        Some(value) => text(value),
+    }
+}
+
+/// `\http_build_query($params)`: `None` values are left out.
+pub(crate) fn query(params: &[(&str, Option<&str>)]) -> String {
+    let mut map = Map::new();
+    for (key, value) in params {
+        map.insert((*key).to_owned(), value.map_or(Json::Null, |value| Json::String(value.to_owned())));
+    }
+    String::from_utf8_lossy(&php_std::encoding::http_build_query(
+        &Json::Object(map),
+        b"",
+        None,
+        php_std::encoding::QueryEncoding::Rfc1738,
+    ))
+    .into_owned()
+}
+
+/// `\urlencode($value)`.
+pub(crate) fn urlencode(value: &str) -> String {
+    php_std::encoding::urlencode(value.as_bytes())
+}
+
+/// The methods [`OAuth2::request`] takes.
+pub(crate) const GET: Method = Method::GET;
+pub(crate) const POST: Method = Method::POST;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_exception_reads_the_provider_s_error() {
+        let plain = Exception::new("Bad Gateway", 502);
+        assert_eq!(
+            (plain.message.as_str(), plain.error.as_str(), plain.kind()),
+            ("Bad Gateway", "", ErrorType::UserOauth2ProviderError)
+        );
+        let oauth = Exception::new(r#"{"error":"invalid_grant","error_description":"Bad code"}"#, 400);
+        assert_eq!((oauth.message.as_str(), oauth.error.as_str()), ("invalid_grant: Bad code", "invalid_grant"));
+        assert_eq!(oauth.kind(), ErrorType::UserOauth2BadRequest);
+        let google = Exception::new(r#"{"error":{"status":"UNAUTHENTICATED","message":"Expired"}}"#, 401);
+        assert_eq!(google.message, "UNAUTHENTICATED: Expired");
+        assert_eq!(google.kind(), ErrorType::UserOauth2Unauthorized);
+        let listed = Exception::new(r#"{"message":"Nope","errors":[{"message":"Field"}]}"#, 422);
+        assert_eq!(listed.message, "Nope: Field");
+        let bare = Exception::new("[]", 400);
+        assert_eq!(bare.message, "Unknown error: No description");
+    }
+
+    #[test]
+    fn scopes_are_added_once_after_the_provider_s_own() {
+        let base = OAuth2::new(&["email"], "1", "s", "", Map::new(), &["email".into(), "profile".into()]);
+        assert_eq!(base.scope(), "email profile");
+    }
+
+    #[test]
+    fn a_query_leaves_out_what_is_null() {
+        assert_eq!(query(&[("a", Some("x y")), ("b", None), ("c", Some("{\"k\":1}"))]), "a=x+y&c=%7B%22k%22%3A1%7D");
+    }
+
+    #[test]
+    fn a_json_secret_names_the_client_secret() {
+        let mut base =
+            OAuth2 { app_secret: r#"{"clientSecret":"cs","prompt":["select_account"]}"#.into(), ..OAuth2::default() };
+        assert_eq!(base.client_secret(), "cs");
+        base.app_secret = "plain".into();
+        assert_eq!(base.client_secret(), "plain");
+    }
+}

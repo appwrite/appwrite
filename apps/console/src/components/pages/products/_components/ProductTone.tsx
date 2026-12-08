@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * Ambient glows and dot grid tinted by the nearest `[data-product-tone]` ancestor.
+ * Ambient glows tinted by the nearest `[data-product-tone]` ancestor; the CTA adds a dot grid, the hero is lights only.
  * Radial gradients only (no CSS blur) to keep scrolling cheap.
  */
 export function ProductToneBackdrop({
@@ -22,7 +22,6 @@ export function ProductToneBackdrop({
     >
       {variant === 'hero' ? (
         <>
-          <div className="product-dot-grid product-dot-grid-fade absolute inset-0 opacity-80" />
           <div className="product-tone-glow absolute -start-[30%] -top-[40%] h-[720px] w-[1100px] sm:-start-[20%]" />
           <div className="product-tone2-glow absolute -end-[35%] bottom-[-45%] h-[720px] w-[1100px] sm:-end-[25%]" />
         </>
@@ -46,14 +45,16 @@ export function ProductToneBackdrop({
   )
 }
 
-/** Open, borderless light behind feature visuals: a tone glow and fading dots, no frame. */
+/** Open, borderless light behind feature visuals: a tone glow and fading dots (none in heroes), no frame. */
 export function ProductVisualAura({
   children,
   side = 'end',
+  dots = true,
   className,
 }: {
   children: ReactNode
   side?: 'start' | 'end'
+  dots?: boolean
   className?: string
 }) {
   return (
@@ -62,7 +63,7 @@ export function ProductVisualAura({
         className="pointer-events-none absolute -inset-x-4 -inset-y-10 -z-10 sm:-inset-x-10"
         aria-hidden
       >
-        <div className="product-dot-grid product-dot-grid-fade absolute inset-0 opacity-70" />
+        {dots ? <div className="product-dot-grid product-dot-grid-fade absolute inset-0 opacity-70" /> : null}
         <div
           className={cn(
             'product-tone-glow absolute top-1/2 h-[110%] w-[110%] -translate-y-1/2',
