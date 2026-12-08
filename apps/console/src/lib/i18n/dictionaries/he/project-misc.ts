@@ -4892,15 +4892,35 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Events per session': 'אירועים לסשן',
   'No events with an appVersion prop in this range':
     'אין בטווח הזה אירועים עם המאפיין appVersion',
-  'App versions in the order each was first seen in the retained data':
-    'גרסאות האפליקציה לפי סדר הופעתן הראשונה בנתונים שנשמרו',
-  'Compare with the version first seen before it':
-    'השוואה לגרסה שנראתה לראשונה לפניה',
-  'No version was first seen before it in the retained data':
-    'בנתונים שנשמרו אין גרסה שנראתה לראשונה לפניה',
   'Order unknown: some versions have no first-seen date':
     'הסדר לא ידוע: לחלק מהגרסאות אין תאריך הופעה ראשונה',
-  'Unclear which version came before: several were first seen in the same second':
-    'לא ברור איזו גרסה קדמה לה: כמה גרסאות נראו לראשונה באותה שנייה',
-  'No matching data in this range': 'אין נתונים תואמים בטווח הזה',
+  'Newest first. Red cells are worse than the release before.':
+    'מהחדשה לישנה. תאים באדום גרועים יותר מאשר בגרסה הקודמת.',
+  'Version adoption': 'אימוץ גרסאות',
+  'share of daily active users': 'חלק מהמשתמשים הפעילים בכל יום',
+  'share of daily active users since {date}':
+    'חלק מהמשתמשים הפעילים בכל יום מאז {date}',
+  'share of hourly active users': 'חלק מהמשתמשים הפעילים בכל שעה',
+  'Older versions': 'גרסאות ישנות יותר',
+  'No active users': 'אין משתמשים פעילים',
+  Stage: 'שלב',
+  Adopted: 'אומצה',
+  'Rolling out': 'בהפצה',
+  Superseded: 'הוחלפה',
+  'Low adoption': 'אימוץ נמוך',
+  'Show only this version': 'הצגת הגרסה הזו בלבד',
+  '{shown} of {total} releases': '{shown} מתוך {total} גרסאות',
+  'Show this version in Overview': 'הצגת הגרסה הזו בסקירה הכללית',
+  '{version} reached {share} of active users in {duration}.':
+    '{version} הגיעה ל-{share} מהמשתמשים הפעילים תוך {duration}.',
+  '{version} is on {share} of active users.':
+    '{version} נמצאת אצל {share} מהמשתמשים הפעילים.',
+  '{metric} went from {before} to {after} compared with {version}.':
+    '{metric}: מ-{before} ל-{after} בהשוואה ל-{version}.',
+  '{count} hours': '{count} שעות',
+  '{count} days': '{count} ימים',
+  '{count} releases': '{count} גרסאות',
+  'Release {version}': 'גרסה {version}',
+  'Show releases': 'הצגת הגרסאות',
+  'Hide releases': 'הסתרת הגרסאות',
 }
