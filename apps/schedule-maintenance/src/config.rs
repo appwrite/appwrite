@@ -86,7 +86,7 @@ impl Config {
     pub fn lock_timeouts(&self) -> (Duration, Duration) {
         let seconds = |value: &str| {
             let seconds: f64 = value.trim().parse().ok()?;
-            (seconds.is_finite() && seconds > 0.0).then(|| Duration::from_secs_f64(seconds))
+            Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
         };
         let fallback = seconds(&self.redis.timeout).unwrap_or(Redis::TIMEOUT);
         let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
@@ -220,7 +220,9 @@ mod tests {
         let config = load([("_APP_REDIS_TIMEOUT", "0.5")]);
         assert_eq!(config.lock_timeouts(), (Duration::from_millis(500), Duration::from_millis(500)));
 
-        let config = load([("_APP_REDIS_TIMEOUT", "soon")]);
-        assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)));
+        for value in ["soon", "0", "-1", "1e20", "inf", "nan"] {
+            let config = load([("_APP_REDIS_TIMEOUT", value)]);
+            assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)), "{value}");
+        }
     }
 }
