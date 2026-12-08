@@ -151,7 +151,7 @@ class Messaging extends Action
                 // reading; the underscore prefix is unreachable, as a bucket ID may not start with one.
                 $attachmentsPath = $this->getLocalDevice($project)->getPath('_attachments/' . Id::unique());
 
-                // Providers a batch was queued on, kept when a later batch or page throws.
+                // Providers a batch started on, kept when a later batch or page throws.
                 $used = [];
 
                 try {
@@ -211,7 +211,7 @@ class Messaging extends Action
     }
 
     /**
-     * @param array<string, Document> $used Filled with the providers a batch was queued on, before it runs so a throwing batch keeps them, for the message search and providers; $providers below is only a lookup cache.
+     * @param array<string, Document> $used Filled with the providers a batch started on, as each task starts, so a throwing batch keeps them; used for the message search and providers. $providers below is only a lookup cache.
      */
     private function sendExternalMessage(
         Database $dbForProject,
@@ -392,21 +392,24 @@ class Messaging extends Action
 
                     if (!$perUser && $wakeRecipients !== []) {
                         foreach (\array_chunk($wakeRecipients, $adapter->getMaxMessagesPerRequest()) as $wakeBatch) {
-                            $used[$provider->getId()] = $provider;
-                            $tasks[] = fn (): array => $semaphore->withLock(
-                                fn (): array => $this->sendBatch(
-                                    $wakeBatch,
-                                    $message,
-                                    $provider,
-                                    MESSAGE_TYPE_PUSH,
-                                    $adapter,
-                                    $dbForProject,
-                                    $project,
-                                    $publisherForUsage,
-                                    [],
-                                    true
-                                )
-                            );
+                            $tasks[] = function () use (&$used, $semaphore, $wakeBatch, $message, $provider, $adapter, $dbForProject, $project, $publisherForUsage): array {
+                                $used[$provider->getId()] = $provider;
+
+                                return $semaphore->withLock(
+                                    fn (): array => $this->sendBatch(
+                                        $wakeBatch,
+                                        $message,
+                                        $provider,
+                                        MESSAGE_TYPE_PUSH,
+                                        $adapter,
+                                        $dbForProject,
+                                        $project,
+                                        $publisherForUsage,
+                                        [],
+                                        true
+                                    )
+                                );
+                            };
                         }
                     }
                 } else {
@@ -415,21 +418,24 @@ class Messaging extends Action
                 }
 
                 foreach (\array_chunk($recipients, $adapter->getMaxMessagesPerRequest()) as $batch) {
-                    $used[$provider->getId()] = $provider;
-                    $tasks[] = fn (): array => $semaphore->withLock(
-                        fn (): array => $this->sendBatch(
-                            $batch,
-                            $message,
-                            $provider,
-                            $resolvedProviderType,
-                            $adapter,
-                            $dbForProject,
-                            $project,
-                            $publisherForUsage,
-                            $attachments,
-                            false
-                        )
-                    );
+                    $tasks[] = function () use (&$used, $semaphore, $batch, $message, $provider, $resolvedProviderType, $adapter, $dbForProject, $project, $publisherForUsage, $attachments): array {
+                        $used[$provider->getId()] = $provider;
+
+                        return $semaphore->withLock(
+                            fn (): array => $this->sendBatch(
+                                $batch,
+                                $message,
+                                $provider,
+                                $resolvedProviderType,
+                                $adapter,
+                                $dbForProject,
+                                $project,
+                                $publisherForUsage,
+                                $attachments,
+                                false
+                            )
+                        );
+                    };
                 }
             }
 
@@ -1004,7 +1010,7 @@ class Messaging extends Action
      *
      * @param array<string, true> $mqttUsers  set of user ids reached over MQTT
      * @param array<string, Document> $providers  resolved-provider cache, shared with the send loop
-     * @param array<string, Document> $used  providers a task was queued on, filled here
+     * @param array<string, Document> $used  providers a wake task started on, filled as each task starts
      * @return array<callable>
      */
     private function buildWakeTasks(
@@ -1075,21 +1081,24 @@ class Messaging extends Action
             }
 
             foreach (\array_chunk(\array_keys($identifiers), $adapter->getMaxMessagesPerRequest()) as $batch) {
-                $used[$provider->getId()] = $provider;
-                $tasks[] = fn (): array => $semaphore->withLock(
-                    fn (): array => $this->sendBatch(
-                        $batch,
-                        $message,
-                        $provider,
-                        MESSAGE_TYPE_PUSH,
-                        $adapter,
-                        $dbForProject,
-                        $project,
-                        $publisherForUsage,
-                        [],
-                        true
-                    )
-                );
+                $tasks[] = function () use (&$used, $semaphore, $batch, $message, $provider, $adapter, $dbForProject, $project, $publisherForUsage): array {
+                    $used[$provider->getId()] = $provider;
+
+                    return $semaphore->withLock(
+                        fn (): array => $this->sendBatch(
+                            $batch,
+                            $message,
+                            $provider,
+                            MESSAGE_TYPE_PUSH,
+                            $adapter,
+                            $dbForProject,
+                            $project,
+                            $publisherForUsage,
+                            [],
+                            true
+                        )
+                    );
+                };
             }
         }
 
