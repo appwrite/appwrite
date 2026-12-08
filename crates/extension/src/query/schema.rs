@@ -42,7 +42,8 @@ use utopia_query::schema::{
 use super::ast::{failed, float, narrow, null, slots, wide};
 use super::exception;
 use super::tokenizer::class;
-use super::value::{Arr, Bool, Int, call, empty};
+use super::value::{Arr, call, empty};
+use crate::argument::{Bool, Int};
 use crate::emails::{construct, string};
 use crate::string::PhpString;
 
@@ -103,9 +104,7 @@ impl Dialect for MongoDb {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // Strings and errors
-// ---------------------------------------------------------------------------------------
 
 /// PHP's bytes as the crate's text.
 fn inward(json: bool, bytes: &[u8]) -> PhpResult<String> {
@@ -218,9 +217,7 @@ fn backing(case: &Zval) -> Option<&str> {
     slots(case.object()?).get(1)?.str()
 }
 
-// ---------------------------------------------------------------------------------------
 // Blueprints
-// ---------------------------------------------------------------------------------------
 
 /// What a schema reads: a blueprint class, and its properties in the order they are read.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -601,9 +598,7 @@ fn partitioned<S: Dialect>(value: &Zval) -> PhpResult<Table<S>> {
     Ok(table)
 }
 
-// ---------------------------------------------------------------------------------------
 // Arguments
-// ---------------------------------------------------------------------------------------
 
 /// An argument that must be an object of one PHP class.
 macro_rules! object_argument {
@@ -702,9 +697,7 @@ fn built(json: bool, builder: &Zval) -> PhpResult<(Built, Zval)> {
     Ok((Built(query.unwrap_or_default()), bindings))
 }
 
-// ---------------------------------------------------------------------------------------
 // Statements
-// ---------------------------------------------------------------------------------------
 
 /// What every schema object holds: the executor its statements carry.
 #[derive(Default)]

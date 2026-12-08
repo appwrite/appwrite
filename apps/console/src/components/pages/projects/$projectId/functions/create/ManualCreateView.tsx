@@ -142,7 +142,6 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
     if (functionName && !domainEditedRef.current) {
       setDomain(generateDomain(functionName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {
@@ -409,7 +408,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-manual-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

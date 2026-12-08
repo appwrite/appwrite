@@ -376,11 +376,11 @@
                 "statements": [
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid"
+                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid"
                     ],
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid"
+                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid"
                     ],
                     [
                         "attribute_update",
@@ -395,11 +395,11 @@
                 "statements": [
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid"
+                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid"
                     ],
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid"
+                        "SELECT * FROM \"schema_meta\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid"
                     ],
                     [
                         "attribute_delete",
@@ -462,11 +462,11 @@
                 "statements": [
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
+                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
                     ],
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
+                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
                     ],
                     [
                         "attribute_update",
@@ -481,11 +481,11 @@
                 "statements": [
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
+                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
                     ],
                     [
                         "document_read",
-                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
+                        "SELECT * FROM \"schema_meta_shared\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)"
                     ],
                     [
                         "attribute_delete",

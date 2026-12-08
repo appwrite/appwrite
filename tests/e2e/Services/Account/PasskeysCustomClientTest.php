@@ -164,7 +164,7 @@ final class PasskeysCustomClientTest extends Scope
         $this->assertNotEmpty($token['body']['secret']);
 
         $newSession = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(201, $newSession['headers']['status-code']);
@@ -198,7 +198,7 @@ final class PasskeysCustomClientTest extends Scope
          */
         // The token is single-use
         $replay = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(401, $replay['headers']['status-code']);
@@ -340,7 +340,7 @@ final class PasskeysCustomClientTest extends Scope
             'method' => 'POST',
             'path' => '/account/sessions/token',
             'headers' => $this->getGuestHeaders($project),
-            'body' => ['userId' => $token['body']['userId'], 'secret' => $token['body']['secret']],
+            'body' => ['tokenId' => $token['body']['userId'], 'secret' => $token['body']['secret']],
         ]));
 
         $this->assertCount(1, \array_filter($statuses, fn (int $status) => $status === 201), \json_encode($statuses));
@@ -1074,7 +1074,7 @@ final class PasskeysCustomClientTest extends Scope
         // A user-verified passkey is possession plus biometric or PIN
         $token = $this->signIn($project, $authenticator);
         $newSession = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(201, $newSession['headers']['status-code']);
@@ -1122,7 +1122,7 @@ final class PasskeysCustomClientTest extends Scope
         $token = $this->signIn($project, $authenticator);
         $this->assertSame(201, $token['headers']['status-code']);
         $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(201, $signedIn['headers']['status-code']);
@@ -1240,7 +1240,7 @@ final class PasskeysCustomClientTest extends Scope
         $this->assertSame($userId, $token['body']['userId']);
 
         $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'userId' => $token['body']['userId'],
+            'tokenId' => $token['body']['userId'],
             'secret' => $token['body']['secret'],
         ]);
         $this->assertSame(201, $session['headers']['status-code']);

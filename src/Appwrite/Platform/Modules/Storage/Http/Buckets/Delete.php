@@ -4,7 +4,9 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets;
 
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
+use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -57,6 +59,7 @@ class Delete extends Action
             ->inject('dbForProject')
             ->inject('publisherForDeletes')
             ->inject('queueForEvents')
+            ->inject('publisherForStatsResources')
             ->callback($this->action(...));
     }
 
@@ -65,7 +68,8 @@ class Delete extends Action
         Response $response,
         Database $dbForProject,
         DeletePublisher $publisherForDeletes,
-        Event $queueForEvents
+        Event $queueForEvents,
+        StatsResourcesPublisher $publisherForStatsResources
     ) {
         $bucket = $dbForProject->getDocument('buckets', $bucketId);
 
@@ -81,6 +85,14 @@ class Delete extends Action
             project: $queueForEvents->getProject(),
             type: DELETE_TYPE_DOCUMENT,
             document: $bucket,
+        ));
+
+        // The hourly sweep skips deleted resources, so zero the gauge or its last size keeps counting for 24h.
+        $publisherForStatsResources->enqueue(new StatsResourcesMessage(
+            project: $queueForEvents->getProject(),
+            gauges: [
+                ['metric' => METRIC_STORAGE, 'value' => 0, 'service' => 'storage', 'resourceType' => 'bucket', 'resourceId' => $bucket->getId()],
+            ],
         ));
 
         $queueForEvents

@@ -45,6 +45,8 @@ import {
   monitorInputFromForm,
   type RuleForm,
 } from './RuleFields'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 
 interface CreateAlertProps {
   open: boolean
@@ -69,6 +71,7 @@ export function CreateMonitor({
   const t = useT()
   const { isCloud } = useConsoleProfile()
   const navigate = useNavigate()
+  const { track } = useAnalytics()
   const { project } = useProject(projectId)
   const createMutation = useCreateMonitor(projectId)
   const organizationId = project?.teamId
@@ -199,8 +202,12 @@ export function CreateMonitor({
           toast.error(message, {
             action: {
               label: t('Upgrade'),
-              onClick: () =>
-                void navigate({ to: '/upgrade', search: { orgId } }),
+              onClick: () => {
+                track(ANALYTICS_ACTIONS['monitor-limit-toast-upgrade'], {
+                  action: 'monitor-limit-toast-upgrade',
+                })
+                void navigate({ to: '/upgrade', search: { orgId } })
+              },
             },
           })
           return

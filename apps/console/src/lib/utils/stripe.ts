@@ -13,6 +13,30 @@ import { getRuntimeConfig } from '@/lib/runtime-config'
 let stripePromise: Promise<Stripe | null> | null = null
 
 /**
+ * A payment failure that keeps a stable cause (Stripe's decline or error code,
+ * or our own for states Stripe reports without one) next to the message the
+ * user sees, so analytics can count failures by cause without the message.
+ */
+export class StripePaymentError extends Error {
+  readonly code: string
+
+  constructor(message: string, code: string) {
+    super(message)
+    this.name = 'StripePaymentError'
+    this.code = code
+  }
+}
+
+/** The most specific cause Stripe gives: decline code, then error code, then type. */
+export function getStripeErrorCode(error: {
+  decline_code?: string | null
+  code?: string | null
+  type?: string | null
+}): string {
+  return error.decline_code || error.code || error.type || 'unknown'
+}
+
+/**
  * Get or create Stripe instance
  *
  * @param publishableKey - Stripe publishable key
@@ -118,13 +142,16 @@ export async function confirmPayment(config: {
             .__STRIPE_PUBLISHABLE_KEY__ ?? envKey)
         : envKey),
   )
-  if (!stripe) throw new Error('Stripe not available')
+  if (!stripe) {
+    throw new StripePaymentError('Stripe not available', 'stripe_unavailable')
+  }
 
   const { paymentIntent, error: retrieveError } =
     await stripe.retrievePaymentIntent(config.clientSecret)
   if (retrieveError) {
-    throw new Error(
+    throw new StripePaymentError(
       retrieveError.message ?? 'Failed to retrieve payment status',
+      getStripeErrorCode(retrieveError),
     )
   }
 
@@ -143,8 +170,9 @@ export async function confirmPayment(config: {
     status === 'requires_action'
   ) {
     if (status === 'requires_payment_method' && !config.paymentMethod) {
-      throw new Error(
+      throw new StripePaymentError(
         'The card must be re-entered to complete this payment. Please try again with a different payment method.',
+        'card_reentry_required',
       )
     }
     const confirmData = config.paymentMethod
@@ -152,14 +180,20 @@ export async function confirmPayment(config: {
       : undefined
     const { error, paymentIntent: updatedIntent } =
       await stripe.confirmCardPayment(config.clientSecret, confirmData)
-    if (error) throw new Error(error.message ?? 'Payment confirmation failed')
+    if (error) {
+      throw new StripePaymentError(
+        error.message ?? 'Payment confirmation failed',
+        getStripeErrorCode(error),
+      )
+    }
 
     // If the user dismissed the 3DS modal the PI reverts to
     // requires_payment_method without surfacing an error in `error` - detect
     // this and throw an actionable message.
     if (updatedIntent?.status === 'requires_payment_method') {
-      throw new Error(
+      throw new StripePaymentError(
         'Authentication was cancelled. Please try again or use a different payment method.',
+        'authentication_cancelled',
       )
     }
     if (
@@ -168,15 +202,17 @@ export async function confirmPayment(config: {
       updatedIntent.status !== 'processing' &&
       updatedIntent.status !== 'requires_capture'
     ) {
-      throw new Error(
+      throw new StripePaymentError(
         `Payment did not complete (status: ${updatedIntent.status}).`,
+        `payment_${updatedIntent.status}`,
       )
     }
     return
   }
 
-  throw new Error(
+  throw new StripePaymentError(
     `Payment cannot be completed in its current state (${status ?? 'unknown'}).`,
+    `payment_${status ?? 'unknown'}`,
   )
 }
 

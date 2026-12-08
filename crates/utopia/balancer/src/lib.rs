@@ -4,19 +4,23 @@
 //!
 //! A [`Balancer`] holds options of any type, [filters](Balancer::add_filter)
 //! and an [`Algorithm`]: [`First`], [`Last`], [`Random`] or [`RoundRobin`], or
-//! your own. [`Candidate`] is a ready-made option: a bag of named values such as
-//! `hostname`, `online` or `cpu`.
+//! your own.
 //!
 //! ```
-//! use utopia_balancer::{Balancer, Candidate, First};
+//! use utopia_balancer::{Balancer, First};
+//!
+//! struct Region {
+//!     dc: &'static str,
+//!     cpu: u8,
+//! }
 //!
 //! let mut balancer = Balancer::new(First);
 //! balancer
-//!     .add_option(Candidate::from([("dc", "fra-1".into()), ("cpu", 91.into())]))
-//!     .add_option(Candidate::from([("dc", "lon-1".into()), ("cpu", 35.into())]))
-//!     .add_filter(|c| c.get("cpu").is_some_and(|cpu| cpu.to_double() < 50.0));
+//!     .add_option(Region { dc: "fra-1", cpu: 91 })
+//!     .add_option(Region { dc: "lon-1", cpu: 35 })
+//!     .add_filter(|r| r.cpu < 50);
 //!
-//! assert_eq!(balancer.run()?.and_then(|c| c.get("dc")), Some(&"lon-1".into()));
+//! assert_eq!(balancer.run()?.map(|r| r.dc), Some("lon-1"));
 //! # Ok::<(), utopia_balancer::Error>(())
 //! ```
 //!
@@ -44,21 +48,21 @@
 //! | `Utopia\Balancer\Algorithm` | [`Algorithm`] (`run()` is [`Algorithm::pick`], returning a position) |
 //! | `Algorithm\First`, `Last`, `Random`, `RoundRobin` | [`First`], [`Last`], [`Random`], [`RoundRobin`] |
 //! | `RoundRobin::getIndex()`, `setIndex()` | [`RoundRobin::index`], [`RoundRobin::set_index`] |
-//! | `Utopia\Balancer\Option` | [`Candidate`] |
-//! | `Option::getState()`, `setState()`, `deleteState()`, `getStates()` | [`Candidate::get`] / [`Candidate::get_or`], [`Candidate::set`], [`Candidate::remove`], [`Candidate::states`] |
+//! | `Utopia\Balancer\Option` | the option type you balance (`T`): a struct with typed fields, not a bag of state (the deprecated [`Candidate`] is the bag) |
 //! | `\ValueError`, `\TypeError` | [`Error::Value`], [`Error::Type`] |
 //!
 //! `Utopia\Balancer\Group` has no counterpart here yet: it records to
 //! `utopia-telemetry`, which is not in this repository yet.
 //!
 //! PHP shares `Option` objects between balancers by reference, so state set
-//! on one is seen by all. In Rust, share a `Arc<Mutex<Candidate>>` (or any
-//! shared type) as the option type for the same effect, or clone values when
-//! every balancer may hold its own copy.
+//! on one is seen by all. In Rust, share an `Arc<Mutex<_>>` of your option
+//! type for the same effect, or clone values when every balancer may hold its
+//! own copy.
 //!
 //! PHP's `Random` draws from the process-wide engine that `mt_srand()` seeds;
 //! each [`Random`] here owns its generator, and [`Random::seeded`] gives the
-//! sequence PHP draws after `mt_srand($seed)`.
+//! sequence PHP draws after `mt_srand($seed)`. [`Random::with_source`] draws
+//! from any [`Source`] instead, as the PHP extension does from PHP's engine.
 
 #![warn(missing_docs)]
 
@@ -67,8 +71,9 @@ mod balancer;
 mod candidate;
 mod error;
 
-pub use algorithm::{Algorithm, First, Last, Random, RoundRobin};
+pub use algorithm::{Algorithm, First, Last, Random, RoundRobin, Source};
 pub use balancer::{Balancer, Filter};
+#[allow(deprecated)]
 pub use candidate::Candidate;
 pub use error::Error;
 

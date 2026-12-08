@@ -85,7 +85,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { Models } from '@appwrite.io/console'
-import { ConnectAgentCta } from '@/components/global/shared/ConnectAgentCta'
 import { ProjectResources } from './_components/ProjectResources'
 import { AppsCard, overviewConnectRows } from './_components/AppsCard'
 import { ApiKeysCard } from './_components/ApiKeysCard'
@@ -135,10 +134,9 @@ interface OverviewTab {
 
 interface ViewProps {
   projectId: string
-  mcpAgentConnected?: boolean
 }
 
-export function View({ projectId, mcpAgentConnected }: ViewProps) {
+export function View({ projectId }: ViewProps) {
   const t = useT()
   const { catalog } = useI18n()
   const navigate = useNavigate()
@@ -1351,11 +1349,6 @@ export function View({ projectId, mcpAgentConnected }: ViewProps) {
 
       {/* Content area */}
       <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
-        <ConnectAgentCta
-          projectId={projectId}
-          className="mb-6"
-          initialConnected={mcpAgentConnected}
-        />
         <ProjectResources projectId={projectId} />
 
         <section aria-labelledby="overview-connect-title" className="mt-8">
