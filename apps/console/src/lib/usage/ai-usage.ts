@@ -17,7 +17,7 @@ import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
  * The AI service records every completion it is asked for, failed ones too,
  * with the HTTP `status` it ended with, and the tokens the model reported for
  * the requests it answered. Each event carries the model as its resource
- * (`aiModel`, the model as sent, such as `appwrite/ergo-1.0`); a request
+ * (`aiModels`, the model as sent, such as `appwrite/ergo-1.0`); a request
  * refused before it reaches the route has no model.
  */
 export const AI_REQUESTS_EVENT_METRIC = 'ai.requests' as const
@@ -30,7 +30,7 @@ export type AIUsageEventMetric =
   | typeof AI_OUTPUT_TOKENS_EVENT_METRIC
 
 /** Usage resource type the AI service tags its events with. */
-export const AI_MODEL_RESOURCE_TYPE = 'aiModel' as const
+export const AI_MODEL_RESOURCE_TYPE = 'aiModels' as const
 
 /** Breakdowns of AI requests: by HTTP status, and by model (`resourceId`). */
 export type AIUsageBreakdownDimension = Extract<
