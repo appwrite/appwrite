@@ -966,6 +966,10 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Select a method to inspect and send a request.':
     '確認してリクエストを送信するメソッドを選択してください。',
   'Select a service': 'サービスを選択',
+  'The {service} API is not available in client SDKs.':
+    '{service} API はクライアント SDK では利用できません。',
+  'Use a server SDK instead.': '代わりにサーバー SDK を使用してください。',
+  'View server reference': 'サーバーのリファレンスを表示',
   'Select a user to act as, or choose Guest.':
     '操作するユーザーを選択するか、Guest を選んでください。',
   'Select at least one scope for the ephemeral key.':
