@@ -136,7 +136,8 @@ class Gitlab extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        return $this->isTrue($user['confirmed_at'] ?? null);
+        // A confirmation timestamp, null until the address is confirmed
+        return !empty($user['confirmed_at'] ?? null);
     }
 
     /**
