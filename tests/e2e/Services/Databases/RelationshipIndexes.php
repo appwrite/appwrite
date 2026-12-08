@@ -164,12 +164,21 @@ trait RelationshipIndexes
 
         $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_key', IndexType::Key, ['order']);
         $this->assertSame(202, $index['headers']['status-code'], 'the parent of a many-to-one relationship stores a column to index: ' . ($index['body']['message'] ?? ''));
+        $composite = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_sku', IndexType::Key, ['order', 'sku']);
+        $this->assertSame(202, $composite['headers']['status-code'], 'a relationship may lead a composite index: ' . ($composite['body']['message'] ?? ''));
         $this->waitForIndex($databaseId, $linesId, 'order_key');
+        $this->waitForIndex($databaseId, $linesId, 'order_sku');
 
         $orders = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $ordersId), $this->getServerHeaders());
         $this->assertSame(204, $orders['headers']['status-code'], 'the related ' . $this->relationshipIndexContainerNoun() . ' is deleted');
 
         $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_key');
+
+        $this->assertEventually(function () use ($databaseId, $linesId): void {
+            $index = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $linesId, 'order_sku'), $this->getServerHeaders());
+            $this->assertSame(200, $index['headers']['status-code'], 'the composite index outlives the relationship it covered');
+            $this->assertSame(['sku'], $index['body'][$this->getIndexAttributesParam()], 'the composite index keeps only the attributes that still exist');
+        }, 120000, 500);
     }
 
     public function testDeleteSelfReferencingRelationshipRemovesItsIndex(): void
