@@ -86,7 +86,7 @@ final class GeneratorTest extends TestCase
     {
         $compose = $this->render();
 
-        $this->assertArrayNotHasKey('appwrite-hansi', $compose['services']);
+        $this->assertArrayNotHasKey('appwrite-reviews', $compose['services']);
     }
 
     public function testAddsReviewsWhenEnabled(): void
@@ -95,8 +95,11 @@ final class GeneratorTest extends TestCase
             'reviews' => true,
         ]);
 
-        $this->assertArrayHasKey('appwrite-hansi', $compose['services']);
-        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-hansi']);
+        $this->assertArrayHasKey('appwrite-reviews', $compose['services']);
+        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-reviews']);
+        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('host.docker.internal:host-gateway', $compose['services']['appwrite-reviews']['extra_hosts']);
     }
 
     public function testKeepsMongoInitFiles(): void
@@ -224,6 +227,29 @@ final class GeneratorTest extends TestCase
             \version_compare($tag, '1.3.10', '>='),
             "Executor {$tag} follows symlinks when it deletes runtime temp directories; 1.3.10 or later is required",
         );
+    }
+
+    public function testBuildsRunOnTheirOwnNetwork(): void
+    {
+        $compose = $this->render();
+        $environment = $compose['services']['orchestrator']['environment'];
+
+        foreach (['ORCHESTRATOR_NETWORK', 'DOCKER_NETWORK'] as $name) {
+            $this->assertContains("{$name}=builds", $environment, "{$name} would put build containers next to the databases and Redis");
+        }
+
+        $this->assertArrayHasKey('builds', $compose['networks']);
+
+        $members = [];
+        foreach ($compose['services'] as $name => $service) {
+            $networks = $service['networks'] ?? [];
+            if (\in_array('builds', \array_is_list($networks) ? $networks : \array_keys($networks), true)) {
+                $members[] = $name;
+            }
+        }
+        \sort($members);
+
+        $this->assertSame(['appwrite', 'orchestrator'], $members, 'Only the API and the orchestrator may share a network with build containers');
     }
 
     /**

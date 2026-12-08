@@ -1,7 +1,6 @@
 import type { DateRange } from 'react-day-picker'
 import {
   formatCompactCount,
-  formatCompactCountAxis,
 } from '@/lib/usage/format-metric'
 import {
   computeChangePercent,
@@ -50,7 +49,7 @@ export const AUTH_MAU_DESCRIPTION =
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.'
 
 export const AUTH_WAU_DESCRIPTION =
-  'Rolling weekly active user count over time. Each point is the count of users active in the 7 days before that moment, not new users in that interval.'
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.'
 
 export const AUTH_DAU_DESCRIPTION =
   'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.'

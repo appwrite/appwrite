@@ -860,7 +860,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('responseStatusCode', 500)
                 ->setAttribute('status', 'failed')
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
 
             Console::error($th->getMessage());
 
@@ -1125,6 +1125,9 @@ Http::init()
             if (version_compare($requestFormat, '3.0.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
+        }
+        if (!$requestFormat || version_compare($requestFormat, '3.0.0', '>=')) {
+            $request->addFilter(new RequestV28());
         }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));

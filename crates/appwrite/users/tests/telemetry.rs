@@ -337,6 +337,16 @@ async fn a_fallback_is_recorded_as_php_answered_it() {
     let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
     assert!(sizes.iter().all(|n| n.as_f64() >= 12.0), "{sizes:?}");
     assert_eq!(active(&telemetry), 0.0);
+    let counted = |name: &str, attribute: &str| -> Vec<String> {
+        let points = telemetry.points(Kind::Counter, name).unwrap_or_default();
+        let value = |point: &utopia_telemetry::Point| {
+            point.attributes.iter().find(|(k, _)| k == attribute).and_then(|(_, v)| v.as_str().map(str::to_owned))
+        };
+        points.iter().filter_map(value).collect()
+    };
+    assert_eq!(counted("unported.requests", "reason"), ["disabled"]);
+    assert_eq!(counted("fallback.requests", "outcome"), ["forwarded"]);
+    assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
 
     remove_databases("fallback");
 }

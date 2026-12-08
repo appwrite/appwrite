@@ -104,7 +104,10 @@ jobs:
           tags: ${{ env.TAGS }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
 
+      # Older release branches (e.g. 2.7.x) bundle the workers in the root Dockerfile and do not
+      # have standalone per-app Dockerfiles yet.
       - name: Build and push worker-executions
+        if: hashFiles('apps/worker-executions/Dockerfile') != ''
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .
@@ -117,6 +120,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ env.SHA }}
 
       - name: Build and push worker-mails
+        if: hashFiles('apps/worker-mails/Dockerfile') != ''
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .

@@ -33,56 +33,32 @@ pub struct Config {
     /// Maximum concurrent mail deliveries (`_APP_WORKER_MAX_COROUTINES`).
     #[key(env = "_APP_WORKER_MAX_COROUTINES", path = "worker.concurrency", Range::new(1, 512), default = 1)]
     pub concurrency: u64,
-    /// Where utopia-queue and messaging metrics are exported. Without it they are not.
-    #[key(env = "_APP_TELEMETRY_ENDPOINT_METRICS", path = "telemetry.metrics")]
-    pub metrics: Option<String>,
-    /// The pod, the metrics' `service.instance.id`.
-    #[key(env = "HOSTNAME")]
-    pub hostname: Option<String>,
-    /// The spans' `region`.
-    #[key(env = "_APP_REGION", path = "region")]
-    pub region: Option<String>,
-    /// The metrics' `service.namespace`: `cloud` on Appwrite Cloud, `self-hosted` otherwise.
-    #[key(env = "_APP_EDITION", path = "edition", default = "self-hosted")]
-    pub edition: String,
-    /// Sentry DSN in Appwrite's `sentry://PROJECT_ID:KEY@HOST/` format. Without it, errors go to stdout only.
-    #[key(env = "_APP_LOGGING_CONFIG", path = "logging.config")]
-    pub logging: Option<Secret<String>>,
-    /// Appwrite environment (`production`, `staging`, `development`), mapped to Sentry's `environment`.
-    #[key(env = "_APP_ENV", path = "env", default = "development")]
-    pub environment: String,
-    /// Release version tagged on Sentry events.
-    #[key(env = "_APP_VERSION", path = "version", default = "UNKNOWN")]
-    pub version: String,
-    /// Server name tagged on Sentry events; falls back to `HOSTNAME`.
-    #[key(env = "_APP_LOGGING_SERVICE_IDENTIFIER", path = "logging.service_identifier")]
-    pub service_identifier: Option<String>,
+    /// What every worker is configured with: metrics, spans and error reporting.
+    #[config]
+    pub worker: appwrite_worker::Config,
 }
 
 impl Config {
-    /// Queue DSN: `_APP_CONNECTIONS_QUEUE_MAILS`, then `_APP_CONNECTIONS_QUEUE` (`queue=...`),
+    /// Queue DSN, as PHP resolves a worker's: `_APP_CONNECTIONS_QUEUE_MAILS` when it holds a
+    /// DSN, else the connection it names (`queue` when empty) in `_APP_CONNECTIONS_QUEUE`,
     /// otherwise the self-hosted Redis server.
     pub fn queue_dsn(&self) -> String {
-        if let Some(dsn) = &self.queue.dsn {
-            let trimmed = strip_connection_name(dsn.expose());
-            if !trimmed.is_empty() {
-                return trimmed.to_owned();
-            }
+        let own = self.queue.dsn.as_ref().map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
+        if own.contains("://") {
+            return own.to_owned();
         }
-        if let Some(fallback) = &self.queue.fallback {
-            let trimmed = extract_named_connection(fallback.expose(), "queue");
-            if !trimmed.is_empty() {
-                return trimmed.to_owned();
-            }
+        let name = if own.is_empty() { "queue" } else { own };
+        match self.queue.fallback.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), name)) {
+            "" => self.redis.dsn(),
+            dsn => dsn.to_owned(),
         }
-        self.redis.dsn()
     }
 
     /// Cache Redis DSN for the project SMTP circuit breaker, or `None` when cache is disabled.
     pub fn cache_dsn(&self) -> Option<String> {
         if let Some(raw) = &self.cache.dsn {
             let first = raw.expose().split(',').next().unwrap_or("").trim();
-            let dsn = strip_connection_name(first);
+            let dsn = utopia_dsn::list::unnamed(first);
             if dsn.is_empty() || dsn.starts_with("none://") {
                 return None;
             }
@@ -120,7 +96,7 @@ impl Config {
 pub struct Queue {
     #[key(env = "_APP_MAILS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-mails")]
     pub name: String,
-    /// The queue's `nats://` or `redis://` DSN; falls back to `_APP_CONNECTIONS_QUEUE` then `_APP_REDIS_*`.
+    /// The queue's `nats://` or `redis://` DSN, or the name of a connection in `_APP_CONNECTIONS_QUEUE`.
     #[key(env = "_APP_CONNECTIONS_QUEUE_MAILS", path = "queue.dsn")]
     pub dsn: Option<Secret<String>>,
     /// Shared queue connection list (`_APP_CONNECTIONS_QUEUE`, e.g. `queue=nats://...`).
@@ -209,61 +185,6 @@ pub struct Dns {
     pub allowed_internal: String,
 }
 
-/// Extract a named connection (`preferred_name=dsn`) from a comma-separated connection list
-/// such as `feed=redis://queue-dragonfly:6379,queue=nats://nats:4222?backoff=30,120,600`,
-/// without splitting commas inside query parameters like `backoff=30,120,600`.
-pub fn extract_named_connection<'a>(raw: &'a str, preferred_name: &str) -> &'a str {
-    let trimmed = raw.trim();
-    let mut entries = Vec::new();
-    let mut start = 0usize;
-    let bytes = trimmed.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b',' {
-            // A comma starts a new entry only when followed by `<name>=<scheme>://` or `<scheme>://`.
-            let rest = trimmed[i + 1..].trim_start();
-            let starts_new = rest.find("://").is_some_and(|s| !rest[..s].contains('&') && !rest[..s].contains('?'));
-            if starts_new {
-                entries.push(trimmed[start..i].trim());
-                start = i + 1;
-            }
-        }
-        i += 1;
-    }
-    if start < trimmed.len() {
-        entries.push(trimmed[start..].trim());
-    }
-
-    let mut first: Option<&'a str> = None;
-    for entry in entries.into_iter().filter(|e| !e.is_empty()) {
-        if let Some(eq) = entry.find('=') {
-            let before = &entry[..eq];
-            if !before.contains("://") && !before.contains('?') {
-                let dsn = entry[eq + 1..].trim();
-                if before.trim() == preferred_name {
-                    return dsn;
-                }
-                first.get_or_insert(dsn);
-                continue;
-            }
-        }
-        first.get_or_insert(entry);
-    }
-    first.unwrap_or("")
-}
-
-/// Strip an optional `name=` prefix from a `name=scheme://...` connection string.
-pub fn strip_connection_name(entry: &str) -> &str {
-    let trimmed = entry.trim();
-    if let Some(eq) = trimmed.find('=') {
-        let before = &trimmed[..eq];
-        if !before.contains("://") && !before.contains('?') {
-            return trimmed[eq + 1..].trim();
-        }
-    }
-    trimmed
-}
-
 /// Convert `redis-multiplexing://` to `redis://` and strip PHP-only query parameters that
 /// `redis-rs` rejects (such as `readTimeout` / `connectTimeout`).
 pub fn normalize_redis_dsn(dsn: &str) -> String {
@@ -313,14 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_named_queue_dsn_and_normalizes_redis_cache_dsn() {
-        let raw =
-            "feed=redis://dragonfly:6379,queue=nats://nats.cloud:4222?replicas=3&backoff=30,120,600&maxAckPending=12";
-        assert_eq!(
-            extract_named_connection(raw, "queue"),
-            "nats://nats.cloud:4222?replicas=3&backoff=30,120,600&maxAckPending=12"
-        );
-        assert_eq!(extract_named_connection(raw, "feed"), "redis://dragonfly:6379");
+    fn normalizes_redis_cache_dsn() {
         assert_eq!(
             normalize_redis_dsn("redis-multiplexing://cache:6379?readTimeout=0.5&connectTimeout=0.5"),
             "redis://cache:6379"

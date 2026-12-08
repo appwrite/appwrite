@@ -214,7 +214,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-executions:
-    entrypoint: ["/usr/local/bin/worker-executions"]
     build:
       context: .
       dockerfile: apps/worker-executions/Dockerfile
@@ -246,7 +245,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-mails:
-    entrypoint: ["/usr/local/bin/worker-mails"]
     build:
       context: .
       dockerfile: apps/worker-mails/Dockerfile
@@ -496,6 +494,7 @@ services:
         max-size: 10m
     networks:
       - appwrite
+      - builds
     ports:
       - 9515:3000
     volumes:
@@ -722,6 +721,7 @@ services:
     restart: unless-stopped
     networks:
       - appwrite
+      - builds
     environment:
       - MINIO_ROOT_USER=${_APP_STORAGE_S3_ACCESS_KEY:-minio}
       - MINIO_ROOT_PASSWORD=${_APP_STORAGE_S3_SECRET:-minio12345}

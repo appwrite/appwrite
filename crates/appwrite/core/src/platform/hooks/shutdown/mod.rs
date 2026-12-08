@@ -71,6 +71,9 @@ pub(in crate::platform) struct Job {
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
+    /// The user agent the audit names (`$request->getUserAgent('')`): an
+    /// API key's `X-Forwarded-User-Agent`; the usage context's is the one sent.
+    user_agent: String,
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
@@ -115,6 +118,7 @@ pub(in crate::platform) fn prepare(
     action: bool,
 ) -> Job {
     let info = RequestInfo::of(&context);
+    let user_agent = context.user_agent("");
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
     // An action may name the event's user itself (`setUser()`).
@@ -210,6 +214,7 @@ pub(in crate::platform) fn prepare(
         audit_user_id,
         audit_resource: context.events.audit_resource,
         hostname: context.hostname.clone(),
+        user_agent,
         has_user: context.user.is_some(),
         privileged,
         params: context.events.params,
@@ -371,6 +376,12 @@ impl Job {
 
     async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
         if let Err(e) = self.state.publisher.publish(queue, payload).await {
+            tracing::warn!(error = %e, queue, "queue publish failed");
+        }
+    }
+
+    async fn publish_value(&self, queue: &str, payload: Value) {
+        if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
             tracing::warn!(error = %e, queue, "queue publish failed");
         }
     }

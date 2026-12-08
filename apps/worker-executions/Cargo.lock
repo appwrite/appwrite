@@ -12,6 +12,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-logging"
+version = "0.1.0"
+dependencies = [
+ "utopia-dsn",
+ "utopia-span",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2137,9 +2157,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker-executions"
 version = "0.1.0"
 dependencies = [
+ "appwrite-worker",
  "async-nats",
- "opentelemetry",
- "opentelemetry_sdk",
  "serde_json",
  "tokio",
  "utopia-clickhouse",
@@ -2150,7 +2169,6 @@ dependencies = [
  "utopia-query",
  "utopia-queue",
  "utopia-span",
- "utopia-telemetry",
  "utopia-validators",
 ]
 

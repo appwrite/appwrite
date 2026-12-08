@@ -336,6 +336,7 @@ import { Route as PublicOrganizationsOrgIdDomainsDomainIdIndexRouteImport } from
 import { Route as PublicOrganizationsOrgIdDomainsDomainIdSettingsRouteImport } from './routes/_public/organizations.$orgId.domains.$domainId.settings'
 import { Route as PublicOrganizationsOrgIdMarketplaceAppIdIndexRouteImport } from './routes/_public/organizations.$orgId.marketplace.$appId.index'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.index'
+import { Route as PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.releases'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdSettingsRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.settings'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerAppsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.apps'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerSettingsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.settings'
@@ -2369,6 +2370,12 @@ const PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute =
     path: '/',
     getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
   } as any)
+const PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute =
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport.update({
+    id: '/releases',
+    path: '/releases',
+    getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
+  } as any)
 const PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute =
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRouteImport.update({
     id: '/settings',
@@ -4194,6 +4201,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -4690,6 +4698,7 @@ export interface FileRoutesByTo {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -5214,6 +5223,7 @@ export interface FileRoutesById {
   '/_public/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/_public/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/_public/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/_public/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/_public/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/_public/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/_public/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -5753,6 +5763,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -6249,6 +6260,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -6772,6 +6784,7 @@ export interface FileRouteTypes {
     | '/_public/organizations/$orgId/apps/$appId/settings'
     | '/_public/organizations/$orgId/apps/$appId/support'
     | '/_public/organizations/$orgId/domains/$domainId/settings'
+    | '/_public/projects/$projectId/analytics/$propertyId/releases'
     | '/_public/projects/$projectId/analytics/$propertyId/settings'
     | '/_public/projects/$projectId/auth/oauth2-server/apps'
     | '/_public/projects/$projectId/auth/oauth2-server/settings'
@@ -9345,6 +9358,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport
       parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
     }
+    '/_public/projects/$projectId/analytics/$propertyId/releases': {
+      id: '/_public/projects/$projectId/analytics/$propertyId/releases'
+      path: '/releases'
+      fullPath: '/projects/$projectId/analytics/$propertyId/releases'
+      preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
+    }
     '/_public/projects/$projectId/analytics/$propertyId/settings': {
       id: '/_public/projects/$projectId/analytics/$propertyId/settings'
       path: '/settings'
@@ -11321,6 +11341,7 @@ const PublicOrganizationsOrgIdRouteWithChildren =
   )
 
 interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute
@@ -11328,6 +11349,8 @@ interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
 
 const PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren: PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren =
   {
+    PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute:
+      PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute:
       PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute:

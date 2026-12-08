@@ -1,22 +1,27 @@
-//! The PHP API serves the reads this process declines (`_APP_RUST_FALLBACK_ENDPOINT`): a route
+//! The PHP API serves what this process declines (`_APP_RUST_FALLBACK_ENDPOINT`): a route
 //! switched off ([`crate::unported::Disabled`]), a request it has no port of
 //! ([`crate::unported`]) or a path it has no route for ([`crate::unported::NotFound`]), all
-//! answered with the [`HEADER`]. Only a `GET` or `HEAD` is sent on
-//! ([`Fallback::forwards`]): a declined write may already have run Rust's `api` hooks, or more,
-//! and PHP would run them again, so its refusal is the answer. With an endpoint set (the PHP API, `http://appwrite` in the
-//! stack), [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's
-//! response, so a router sends Rust the routes it serves and needs no retry of its own.
+//! answered with the [`HEADER`]. A request of any method is sent on, as a route declines before
+//! anything of it is written ([`crate::unported::refuse`]); the abuse hits its `api` hooks
+//! counted are given back first, so PHP counts the request once. A path with no route is sent on
+//! for a `GET` or `HEAD` only. With an endpoint set (the PHP API, `http://appwrite` in the stack),
+//! [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's response, so
+//! a router sends Rust the routes it serves and needs no retry of its own.
 //!
 //! What PHP gets: the method, target, headers (the `Cookie` lines included) and body as received,
-//! without hop-by-hop headers. `Host` stays the client's, and the socket address is appended to
-//! `X-Forwarded-For`, whose leftmost entry PHP reads as the client's address, as behind Traefik.
-//! What the client gets: PHP's status, headers and body, buffered (the routes Rust serves answer
-//! JSON), with `X-Debug-Speed` measured here. When PHP cannot be reached, the refusal is the
-//! answer and the failure is logged.
+//! without hop-by-hop headers, and with the [`MARKER`] header. `Host` stays the client's, and the
+//! socket address is appended to `X-Forwarded-For`, whose leftmost entry PHP reads as the
+//! client's address, as behind Traefik. What the client gets: PHP's status, headers and body,
+//! buffered (the routes Rust serves answer JSON), with `X-Debug-Speed` measured here. When PHP
+//! cannot be reached in [`TIMEOUT`], or the request already carries the [`MARKER`] header (an
+//! endpoint that routes back to Rust), the refusal is the answer and the failure is logged.
 //!
-//! A request refused by its action already ran Rust's `api` hooks, so PHP repeats them: an abuse
-//! hit, a session's or key's access time. The routes that refuse today are reads without abuse
-//! limits. A switched-off route is refused before any hook runs.
+//! The `api` hooks a declined request ran are run again by PHP: a session's or key's access
+//! time, which only the first of them writes. A switched-off route is refused before any hook
+//! runs.
+//!
+//! `fallback.requests` {`outcome` (`forwarded`, `failed` or `looped`), `http.route`} counts the
+//! declined requests sent on, or that could not be.
 //!
 //! A shadow process never falls back: it must not write.
 
@@ -24,12 +29,19 @@ use std::time::{Duration, Instant};
 
 use utopia_client::Client;
 use utopia_http::{Request, Response};
+use utopia_telemetry::{Counter, Value};
+
+use crate::telemetry::Matched;
+use crate::unported::{NotFound, Reason};
 
 pub use crate::unported::HEADER;
 
-/// How long PHP may take: longer than any API request it serves, so only a PHP that stopped
-/// answering holds a request this long.
-const TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Marks a request this process sent PHP: one that arrives with it is never sent on again.
+pub const MARKER: &str = "x-appwrite-fallback";
+
+/// How long PHP may take: far longer than any request of a route Rust serves, so a PHP that
+/// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Headers of one connection, which a proxy does not pass on (RFC 9110, 7.6.1), and those the
 /// hop recomputes: the body's length, and the time this process took.
@@ -48,22 +60,40 @@ const HOP: [&str; 12] = [
     "x-debug-speed",
 ];
 
+/// What became of a declined request (`fallback.requests`'s `outcome`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// PHP answered it.
+    Forwarded,
+    /// PHP could not be reached in time.
+    Failed,
+    /// It came from a fallback, so it was not sent on again.
+    Looped,
+}
+
+impl Outcome {
+    fn name(self) -> &'static str {
+        match self {
+            Outcome::Forwarded => "forwarded",
+            Outcome::Failed => "failed",
+            Outcome::Looped => "looped",
+        }
+    }
+}
+
 /// The PHP API this process falls back to.
 pub struct Fallback {
     client: Client,
     endpoint: String,
+    /// `fallback.requests`.
+    requests: Counter,
 }
 
 impl Fallback {
-    /// Falls back to the PHP API at `endpoint` (`http://appwrite`).
-    pub fn new(endpoint: &str) -> Self {
+    /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
+    pub fn new(endpoint: &str, requests: Counter) -> Self {
         let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
-        Self { client, endpoint: endpoint.trim_end_matches('/').to_owned() }
-    }
-
-    /// Whether PHP is sent `request` once this process declines it: only a read.
-    pub fn forwards(request: &Request) -> bool {
-        matches!(request.method(), "GET" | "HEAD")
+        Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests }
     }
 
     /// Whether this process declined `response`'s request.
@@ -72,20 +102,36 @@ impl Fallback {
     }
 
     /// PHP's answer to `request`, which this process `declined`, started at `start`; `declined`
-    /// itself when PHP cannot be reached.
+    /// itself for a write to a path with no route, a request from a fallback, or when PHP cannot
+    /// be reached.
     pub async fn forward(&self, request: &Request, mut declined: Response, start: Instant) -> Response {
+        let reason = declined.header_line(HEADER).unwrap_or_default();
+        if reason == NotFound.name() && !matches!(request.method(), "GET" | "HEAD") {
+            return declined;
+        }
+        let route = declined.extensions().get::<Matched>().and_then(|matched| matched.route).unwrap_or("/*");
+        if request.has_header(MARKER) {
+            tracing::error!(reason, path = request.uri(), "fallback endpoint routes back to Rust");
+            self.count(Outcome::Looped, route);
+            return declined;
+        }
         match self.send(request, start).await {
             Ok(mut response) => {
+                self.count(Outcome::Forwarded, route);
                 // The route and project the metrics name stay this process's.
                 *response.extensions_mut() = std::mem::take(declined.extensions_mut());
                 response
             }
             Err(error) => {
-                let reason = declined.header_line(HEADER).unwrap_or_default();
                 tracing::error!(error, reason, path = request.uri(), "fallback to PHP failed");
+                self.count(Outcome::Failed, route);
                 declined
             }
         }
+    }
+
+    fn count(&self, outcome: Outcome, route: &str) {
+        self.requests.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route))]);
     }
 
     async fn send(&self, request: &Request, start: Instant) -> Result<Response, String> {
@@ -117,6 +163,7 @@ impl Fallback {
         if let Some(chain) = chain {
             forwarded = forwarded.header("x-forwarded-for", chain);
         }
+        forwarded = forwarded.header(MARKER, "1");
         let forwarded = forwarded.body(request.body().clone()).map_err(|error| error.to_string())?;
         let (parts, body) = self.client.send(forwarded).await.map_err(|error| error.to_string())?.into_parts();
         let mut response = Response::with_body(parts.status, "", body);

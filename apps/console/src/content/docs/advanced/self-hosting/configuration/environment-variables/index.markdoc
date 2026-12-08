@@ -95,9 +95,10 @@ Appwrite supports PostgreSQL (the default), MariaDB and MongoDB as database back
 | `_APP_DB_PORT`         | Database server TCP port. Default value is: `5432` (`3306` for MariaDB, `27017` for MongoDB).    |
 | `_APP_DB_SCHEMA`       | Database name. Default value is: `appwrite`.                                                     |
 | `_APP_DB_USER`         | Database server user name. Default value is: `user`.                                             |
-| `_APP_DB_PASS`         | Database server user password. Default value is: `password`.                                     |
+| `_APP_DB_PASS`         | Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use `password`. |
 | `_APP_DB_MAX_CONNECTIONS` | **version >= 2.7.0** Maximum number of connections the bundled PostgreSQL server accepts. Every API worker and worker coroutine holds its own connections, so raise it on hosts with many cores and lower it on small hosts. The default value is `500`. |
-| `_APP_DB_ROOT_PASS`    | Database server root password. Default value is: `rootsecretpassword`.                           |
+| `_APP_DB_ROOT_PASS`    | Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use `rootsecretpassword`. |
+| `_APP_USAGE_PASS`      | Password of the `appwrite` user of the bundled ClickHouse server, which stores usage and execution data. The installer generates a random one, or uses the one you choose, and writes it into `_APP_CONNECTIONS_DB_USAGE` and `_APP_CONNECTIONS_DB_EXECUTIONS`. Installs created before 3.0.0 use `appwrite`. **version >= 3.0.0** ClickHouse applies it on every start, so to rotate it, change `_APP_USAGE_PASS` and the password in both DSNs in your `.env` file, then restart Appwrite. |
 
 # SMTP {% #smtp %}
 
@@ -215,6 +216,18 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_VCS_ENTIRE_PRIVATE_KEY` | **version >= 2.6.0** Entire plugin Ed25519 private key in PKCS#8 PEM format. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ISSUER` | **version >= 2.6.0** Issuer registered on the Entire plugin, usually the server URL. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ENDPOINT` | **version >= 2.6.0** Entire control-plane URL. When unset, the server uses `https://us.auth.entire.io`. |
+
+# Reviews {% #reviews %}
+
+AI code review for pull requests, run by the optional `appwrite-reviews` service. See [Code reviews](/docs/advanced/self-hosting/configuration/reviews) to turn it on.
+
+| **Name** | **Description** |
+|---|---|
+| `_APP_REVIEWS_SECRET` | **version >= 2.7.0** Turns on code reviews. The secret the review service sends to Appwrite to report results and request installation tokens. Leave it empty to keep reviews off. **Keep it a secret**. |
+| `_APP_REVIEWS_MODEL` | **version >= 2.7.0** The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`. Required when reviews are on. |
+| `_APP_REVIEWS_VERIFY_MODEL` | **version >= 2.7.0** The model that double-checks findings before they are posted, as `provider:model` with the same provider. Empty uses `_APP_REVIEWS_MODEL`. |
+| `_APP_REVIEWS_AI_KEY` | **version >= 3.0.0** API key of the models' provider. Required when reviews are on, except with `openai-compatible`. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
+| `_APP_REVIEWS_AI_BASE_URL` | **version >= 3.0.0** URL of the models' provider API, such as `http://host.docker.internal:11434/v1` for Ollama. Required with `openai-compatible`; optional otherwise, for a proxy or gateway. |
 
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |

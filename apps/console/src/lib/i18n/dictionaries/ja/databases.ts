@@ -37,6 +37,23 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Suostei Cambodia': 'Suostei Cambodia',
   'Selam Ethiopia': 'Selam Ethiopia',
   'Karibu Tanzania': 'Karibu Tanzania',
+  'Halo Indonesia': 'Halo Indonesia',
+  'Bonjour Cameroon': 'Bonjour Cameroon',
+  "Akwaba Côte d'Ivoire": "Akwaba Côte d'Ivoire",
+  'Nanga def, Senegal': 'Nanga def, Senegal',
+  'Salut Benin': 'Salut Benin',
+  'Woezor Togo': 'Woezor Togo',
+  'Bonjour Burkina Faso': 'Bonjour Burkina Faso',
+  'Muraho Rwanda': 'Muraho Rwanda',
+  'Mulishani Zambia': 'Mulishani Zambia',
+  'Mhoro Zimbabwe': 'Mhoro Zimbabwe',
+  'Moni Malawi': 'Moni Malawi',
+  'Mbote DR Congo': 'Mbote DR Congo',
+  'Olá Angola': 'Olá Angola',
+  'Salama Madagascar': 'Salama Madagascar',
+  'Hola Peru': 'Hola Peru',
+  'Hola Bolivia': 'Hola Bolivia',
+  'Marhaba Jordan': 'Marhaba Jordan',
   'Appwrite Start, a plan built for Bangladeshi developers.':
     'Appwrite Start。バングラデシュの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Filipino developers.':
@@ -67,6 +84,40 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'Appwrite Start。エチオピアの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Tanzanian developers.':
     'Appwrite Start。タンザニアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Indonesian developers.':
+    'Appwrite Start。インドネシアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Cameroonian developers.':
+    'Appwrite Start。カメルーンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ivorian developers.':
+    'Appwrite Start。コートジボワールの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Senegalese developers.':
+    'Appwrite Start。セネガルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Beninese developers.':
+    'Appwrite Start。ベナンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Togolese developers.':
+    'Appwrite Start。トーゴの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Burkinabè developers.':
+    'Appwrite Start。ブルキナファソの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Rwandan developers.':
+    'Appwrite Start。ルワンダの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zambian developers.':
+    'Appwrite Start。ザンビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zimbabwean developers.':
+    'Appwrite Start。ジンバブエの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malawian developers.':
+    'Appwrite Start。マラウイの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Congolese developers.':
+    'Appwrite Start。コンゴ民主共和国の開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Angolan developers.':
+    'Appwrite Start。アンゴラの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malagasy developers.':
+    'Appwrite Start。マダガスカルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Peruvian developers.':
+    'Appwrite Start。ペルーの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Bolivian developers.':
+    'Appwrite Start。ボリビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Jordanian developers.':
+    'Appwrite Start。ヨルダンの開発者向けに設計されたプラン。',
   'New': '新規',
   'PostgreSQL announcement banner': 'PostgreSQL お知らせバナー',
   'Read more': '詳しく見る',
@@ -205,7 +256,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Constraints': '制約',
   'Column updated successfully': '列を更新しました',
   'Columns': '列',
-  'columns': '列',
   'Combined ingress and egress.': '受信と送信の合計。',
   'Combined read and write throughput for instance storage.': 'インスタンスストレージの読み取りと書き込みの合計スループット。',
   'Coming soon': '近日公開',
@@ -471,7 +521,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Exact decimal number': '正確な小数',
   'True or false': 'true または false',
   'Calendar date': '日付',
-  'Time of day': '時刻',
   'Time with time zone': 'タイムゾーン付き時刻',
   'Date and time': '日時',
   'Date and time with time zone': 'タイムゾーン付き日時',
@@ -498,7 +547,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Delete Database': 'データベースの削除',
   'Delete database': 'データベースの削除',
   'Delete Databases': 'データベースの削除',
-  'Delete documents': 'ドキュメントの削除',
   'Delete index': 'インデックスの削除',
   'Delete policy': 'ポリシーの削除',
   'Delete row': '行の削除',
@@ -518,7 +566,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Display names have been updated': '表示名を更新しました',
   'Docs': 'ドキュメント',
   'Document data must be a JSON object': 'ドキュメントデータは JSON オブジェクトである必要があります',
-  'Document ID': 'ドキュメント ID',
   'Document level security': 'ドキュメントレベルセキュリティ',
   'Document permissions will be ignored.': 'ドキュメント権限は無視されます。',
   'Document-based databases with flexible schemas and dedicated compute.': '柔軟なスキーマと専用コンピュートを備えたドキュメントベースのデータベース。',
@@ -623,14 +670,12 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database provisioning failed or timed out. Try again in a moment.':
     'データベースのプロビジョニングに失敗したか、タイムアウトしました。しばらくしてから再試行してください。',
   'Failed to create schema': 'スキーマの作成に失敗しました',
-  'Failed to create table': 'テーブルの作成に失敗しました',
   'Failed to delete backup': 'バックアップの削除に失敗しました',
   'Failed to delete backup policy': 'バックアップポリシーの削除に失敗しました',
   'Failed to delete backups': 'バックアップの削除に失敗しました',
   'Failed to delete databases': 'データベースの削除に失敗しました',
   'Failed to delete row': '行の削除に失敗しました',
   'Failed to delete table': 'テーブルの削除に失敗しました',
-  'Failed to duplicate row': '行の複製に失敗しました',
   'Failed to export SVG': 'SVG のエクスポートに失敗しました',
   'Failed to load connections': '接続の読み込みに失敗しました',
   'Failed to load credentials': '認証情報の読み込みに失敗しました',
@@ -676,7 +721,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Hourly': '毎時',
   'ID': 'ID',
   'ID copied to clipboard': 'ID をクリップボードにコピーしました',
-  'Idle in transaction': 'トランザクション内アイドル',
   'If document security is disabled, users can access documents': 'ドキュメントセキュリティが無効の場合、ユーザーはドキュメントにアクセスできます',
   'If row security is disabled, users can access rows': '行セキュリティが無効の場合、ユーザーは行にアクセスできます',
   'Import': 'インポート',
@@ -725,17 +769,13 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Loading database...': 'データベースを読み込み中...',
   'Loading databases...': 'データベースを読み込み中...',
   'Loading dedicated databases...': '専用データベースを読み込み中...',
-  'Loading documents…': 'ドキュメントを読み込み中…',
   'Loading files…': 'ファイルを読み込み中…',
   'Loading indexes…': 'インデックスを読み込み中…',
   'Loading policies...': 'ポリシーを読み込み中...',
-  'Loading rows…': '行を読み込み中…',
-  'Loading schema...': 'スキーマを読み込み中...',
   'Loading schemas…': 'スキーマを読み込み中…',
   'Loading specifications…': '仕様を読み込み中…',
   'Loading structure…': '構造を読み込み中…',
   'Loading table activity...': 'テーブルアクティビティを読み込み中...',
-  'Loading tables…': 'テーブルを読み込み中…',
   'Loading...': '読み込み中...',
   'Loading…': '読み込み中…',
   'Local file': 'ローカルファイル',
@@ -854,11 +894,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select row': '行を選択',
   'rows selected': '行を選択',
   'documents selected': 'ドキュメントを選択',
-  'Row updated successfully': '行を更新しました',
-  'Row created successfully': '行を作成しました',
   'Document updated successfully': 'ドキュメントを更新しました',
   'Document created successfully': 'ドキュメントを作成しました',
-  'Row duplicated': '行を複製しました',
   'Document duplicated': 'ドキュメントを複製しました',
   'Failed to update row': '行の更新に失敗しました',
   'Failed to create row': '行の作成に失敗しました',
@@ -867,7 +904,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update document': 'ドキュメントの更新に失敗しました',
   'Failed to create document': 'ドキュメントの作成に失敗しました',
   'Failed to duplicate document': 'ドキュメントの複製に失敗しました',
-  'Failed to delete documents': 'ドキュメントの削除に失敗しました',
   'table': 'テーブル',
   'tables': 'テーブル',
   'row': '行',
@@ -878,7 +914,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'documents': 'ドキュメント',
   'columns': '列',
   'attributes': '属性',
-  'Update row': '行の更新',
   'Update document': 'ドキュメントの更新',
   'Row ID': '行 ID',
   'Document ID': 'ドキュメント ID',
@@ -1144,7 +1179,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Selected:': '選択:',
   'Sequential scans': 'シーケンシャルスキャン',
   'Serverless': 'Serverless',
-  'Session': 'セッション',
   'Session signals': 'セッションシグナル',
   'Set to NULL': 'NULL に設定',
   'Settings': '設定',
@@ -1166,7 +1200,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Specifications': '仕様',
   'Rename query tab': 'クエリタブの名前を変更',
   'SQL editor': 'SQL エディター',
-  'Expression': '式',
   'Expression': '式',
   'Stored as data. Quotes and escaping are applied for you.':
     'データとして保存されます。引用符とエスケープは自動で適用されます。',
@@ -1404,8 +1437,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Connection string': '接続文字列',
   'Host flags': 'ホストフラグ',
   'Commands': 'コマンド',
-  'Failed to update database name': 'データベース名の更新に失敗しました',
-  'Failed to delete database': 'データベースの削除に失敗しました',
   'Failed to load schema visualizer': 'スキーマビジュアライザーの読み込みに失敗しました',
   'Failed to update permissions': '権限の更新に失敗しました',
   'Failed to update security': 'セキュリティの更新に失敗しました',
@@ -1739,7 +1770,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Cluster topology': 'クラスタトポロジ',
   Proxy: 'プロキシ',
   'Primary instance': 'プライマリインスタンス',
-  Primary: 'プライマリ',
   'Read replica': '読み取りレプリカ',
   Replica: 'レプリカ',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':

@@ -1390,6 +1390,87 @@ trait DatabasesBase
         $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
     }
 
+    public function testUpdateCollectionKeepsOmittedFlags(): void
+    {
+        if ($this->getSide() === 'client') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Secured',
+            $this->getSecurityParam() => true,
+            'enabled' => false,
+        ]);
+
+        $this->assertEquals(201, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $containerId = $container['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        // A rename alone must not turn security off or re-enable the container
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertSame('Renamed', $container['body']['name']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        $container = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $containerId), $headers);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Explicit nulls keep the stored values too
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => null,
+            'enabled' => null,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertTrue($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertFalse($container['body']['enabled']);
+
+        // Values that are passed still apply
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            $this->getSecurityParam() => false,
+            'enabled' => true,
+        ]);
+
+        $this->assertEquals(200, $container['headers']['status-code']);
+        $this->assertFalse($container['body'][$this->getSecurityResponseKey()]);
+        $this->assertTrue($container['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $container = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $containerId), $headers, [
+            'name' => 'Renamed',
+            'enabled' => 'sometimes',
+        ]);
+
+        $this->assertEquals(400, $container['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_ARGUMENT_INVALID, $container['body']['type']);
+    }
+
     public function testConsoleProject(): void
     {
         if ($this->getSide() === 'server') {
@@ -2776,6 +2857,105 @@ trait DatabasesBase
             $this->assertEquals(200, $plain['headers']['status-code']);
             $this->assertEquals(10, $plain['body']['size']);
         }
+    }
+
+    public function testUpdateIntegerAttributeWidensRange(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Widened integers',
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'integer', [
+            'key' => 'count',
+            'required' => false,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+        $this->waitForAttribute($databaseId, $collectionId, 'count');
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -3000000000,
+            'max' => 3000000000,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-3000000000, $attribute['body']['min']);
+        $this->assertEquals(3000000000, $attribute['body']['max']);
+
+        $documentIds = [];
+
+        foreach ([2147483648, -2147483649] as $value) {
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['count' => $value],
+            ]);
+            $this->assertEquals(201, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+            $documentIds[$value] = $document['body']['$id'];
+        }
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
     }
 
     public function testUpdateAttributeClearsDefault(): void

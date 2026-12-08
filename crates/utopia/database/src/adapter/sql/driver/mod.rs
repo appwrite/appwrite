@@ -120,9 +120,9 @@ pub struct Config {
     /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
     /// `PDO` have and a plain `PDO` does not). `true` by default.
     pub functions: bool,
-    /// MariaDB/MySQL: whether the connection is encrypted with TLS, the server's certificate
-    /// verified against the WebPKI roots for `host` (feature `mariadb-tls`; without it such a
-    /// connection is refused). `false` by default.
+    /// MariaDB/MySQL and PostgreSQL: whether the connection is encrypted with TLS, the server's
+    /// certificate verified against the WebPKI roots for `host` (features `mariadb-tls` and
+    /// `postgres-tls`; without them such a connection is refused). `false` by default.
     pub tls: bool,
 }
 
@@ -214,7 +214,7 @@ impl Config {
         self.hostname.as_deref().unwrap_or(&self.host)
     }
 
-    /// Whether a MariaDB/MySQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
+    /// Whether a MariaDB/MySQL or PostgreSQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
     #[must_use]
     pub fn tls(mut self, tls: bool) -> Self {
         self.tls = tls;

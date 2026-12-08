@@ -1834,14 +1834,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Review',
-                'Show the Review product (AI code review of GitHub pull requests) in projects where the server has reviews enabled.',
-                'reviews',
-                profileId,
-                features.reviews,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
                 'Sandboxes',
                 'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
                 'sandboxes',
@@ -2205,7 +2197,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.zero,
     features.beep,
     features.alerts,
-    features.reviews,
     features.sandboxes,
     features.appwritePush,
     features.runtimeLogs,

@@ -1310,6 +1310,51 @@ fn test_a_new_handle_answers_its_limits_while_every_connection_is_out() {
     });
 }
 
+/// The answers that hang on the engine alone come from the connection a handle last checked
+/// out, so attribute creation and transaction retries keep working while every connection is out.
+#[test]
+fn test_engine_answers_need_no_connection_once_a_handle_checked_one_out() {
+    type Answers = (bool, i64, i64, i64, utopia_query::schema::IndexType, Option<String>);
+    fn answers(pool: &Pool<utopia_pools::Channel<Pooled>>) -> Answers {
+        let failure = utopia_database::Error::new(Kind::Transaction, "deadlock");
+        let collection = collection("c");
+        (
+            pool.is_retryable(&failure),
+            pool.attribute_width(&collection).unwrap(),
+            pool.count_of_attributes(&collection).unwrap(),
+            pool.count_of_indexes(&collection).unwrap(),
+            pool.schema_index_type(utopia_query::schema::IndexType::Fulltext),
+            pool.column_type(&utopia_database::Attribute::string("name", 64)).unwrap(),
+        )
+    }
+
+    without_freezing(|| async {
+        let probe = Arc::new(Probe::new("memory"));
+        let connections = waiting_pool(&probe);
+        let handle = Arc::new(Pool::new(connections.clone()));
+        handle.warm().await.unwrap();
+        let expected = answers(&handle);
+        let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+        let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+        let holder = hold(&connections, entered_tx, release_rx);
+        entered_rx.await.unwrap();
+
+        let checked_out = checkouts(&probe);
+        let calls: Vec<_> = (0..4)
+            .map(|_| {
+                let handle = handle.clone();
+                utopia_async::spawn(async move { answers(&handle) })
+            })
+            .collect();
+        for call in calls {
+            assert_eq!(call.await.unwrap(), expected);
+        }
+        assert_eq!(checkouts(&probe), checked_out, "an engine answer was asked of a connection");
+        release_tx.send(()).unwrap();
+        holder.await.unwrap();
+    });
+}
+
 /// A synchronous call that does need a connection while every one is out
 /// waits for one in place on one thread at most: the others take one only
 /// when it is free at once, so the runtime keeps a thread to run the task

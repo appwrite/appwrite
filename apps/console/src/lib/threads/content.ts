@@ -101,7 +101,7 @@ export async function getThreads({
 
   const normalizedTags = tags?.filter(Boolean) ?? []
 
-  let query = [
+  const query = [
     q ? Query.search('search_meta', q) : undefined,
     Query.orderDesc('$createdAt'),
     Query.limit(THREADS_PAGE_SIZE),
@@ -260,21 +260,32 @@ export async function* iterateAllThreads(total?: number) {
 
   const config = getThreadsAppwriteConfig()
   const databases = getThreadsDatabases()
-  const limit = 100
+  const limit = 5000
   let cursor: string | undefined
   let count = 0
 
   while (true) {
-    const queries = [Query.limit(limit), Query.orderAsc('$id')]
+    const queries = [
+      Query.limit(limit),
+      Query.orderAsc('$id'),
+      Query.select([
+        '$id',
+        'discord_id',
+        'last_activity',
+        '$updatedAt',
+        '$createdAt',
+      ]),
+    ]
     if (cursor) {
       queries.push(Query.cursorAfter(cursor))
     }
 
-    const data = await databases.listDocuments(
-      config.databaseId,
-      config.threadsCollectionId,
+    const data = await databases.listDocuments({
+      databaseId: config.databaseId,
+      collectionId: config.threadsCollectionId,
       queries,
-    )
+      total: false,
+    })
 
     if (data.documents.length === 0) break
 

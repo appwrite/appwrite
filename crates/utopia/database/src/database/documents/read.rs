@@ -282,8 +282,9 @@ impl Database {
 
         // A miss this read is to fill waits for a read of this process filling the same slot,
         // then loads the slot again: one database read for a burst of them. Held until the
-        // read is over, the fill frees the slot's waiters however it ends.
-        let mut _filling = None;
+        // slot is saved, or the read ends without saving it, the fill frees the slot's waiters
+        // however it ends.
+        let mut filling = None;
         let fills = !definition && relationships.is_empty() && decodes_fully && !in_transaction;
         if fills
             && !cache_failed
@@ -291,7 +292,7 @@ impl Database {
             && let Some(epoch) = &fill_epoch
         {
             match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
-                super::fills::Turn::Fill(filling) => _filling = Some(filling),
+                super::fills::Turn::Fill(fill) => filling = Some(fill),
                 super::fills::Turn::Wait(waiting) => {
                     if waiting.done().await {
                         match self.load_cached_document(&document_key, &field, epoch).await {
@@ -365,7 +366,7 @@ impl Database {
         }
 
         let transaction_definition = cacheable && definition && in_transaction && queries.is_empty();
-        let transaction_key = document_key.to_lowercase();
+        let transaction_key = if transaction_definition { document_key.to_lowercase() } else { String::new() };
         if transaction_definition {
             let read_in_transaction = self.context().and_then(|c| {
                 c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get(&field)).cloned()
@@ -427,7 +428,14 @@ impl Database {
                 [(ArrayKey::Str(Str::from(CACHE_EMPTY_MARKER)), Value::Bool(true))].into_iter().collect();
             let saved = match &fill_epoch {
                 Some(epoch) if relationships.is_empty() && missing => {
-                    self.save_cached_document(&document_key, &field, epoch, marker, &version).await
+                    self.save_cached_document(
+                        &document_key,
+                        &field,
+                        epoch,
+                        crate::value::to_plain_array(&marker),
+                        &version,
+                    )
+                    .await
                 }
                 _ if fill_definition => {
                     self.save_cached_definition(&document_key, &field, marker, None, &version).await
@@ -493,7 +501,7 @@ impl Database {
 
         let saved = match &fill_epoch {
             Some(epoch) if relationships.is_empty() && decodes_fully => {
-                self.save_cached_document(&document_key, &field, epoch, document.array_copy(), &version).await
+                self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
             }
             _ if fill_definition && decodes_fully => {
                 let validity = Validity {
@@ -516,6 +524,7 @@ impl Database {
             }
             Err(e) => return Err(e),
         }
+        drop(filling);
 
         if transaction_definition && let Some(context) = self.context() {
             context

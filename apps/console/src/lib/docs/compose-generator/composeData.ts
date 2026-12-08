@@ -51,7 +51,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'traefik',
     block: `  traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
@@ -106,6 +106,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     networks:
       - appwrite
       - browser
+      # Build containers fetch deployment sources and post job callbacks here
+      - builds
     labels:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
@@ -2626,14 +2628,14 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - 8.8.8.8`,
   },
   {
-    name: 'appwrite-hansi',
-    block: `  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+    name: 'appwrite-reviews',
+    block: `  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with \`--profile reviews\`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
@@ -2642,6 +2644,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     restart: unless-stopped
     # A stopped review is not redelivered for about a day, so a running one gets time to finish.
     stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - appwrite
     depends_on:
@@ -2656,7 +2661,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=\${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=\${_APP_REVIEWS_VERIFY_MODEL:-\${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=\${_APP_REVIEWS_AI_GATEWAY_KEY}`,
+      - HANSI_AI_SECRET=\${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=\${_APP_REVIEWS_AI_BASE_URL}`,
   },
   {
     name: 'appwrite-autogravity',
@@ -2794,14 +2800,17 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     user: root
     networks:
       - appwrite
+      - builds
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - ORCHESTRATOR_BACKEND=docker
       # The jobs plane and the serving planes read the network under different
-      # names; both name the network the workload containers join.
-      - ORCHESTRATOR_NETWORK=appwrite
-      - DOCKER_NETWORK=appwrite
+      # names; both name the network the workload containers join. Builds run
+      # customer code, so they join the builds network, away from the
+      # databases, Redis and the executor.
+      - ORCHESTRATOR_NETWORK=builds
+      - DOCKER_NETWORK=builds
       # The key appwrite authenticates with; v5 refuses to start without one.
       - API_KEY=\${_APP_JOBS_SECRET}
       - ALLOWED_VOLUMES=\${_APP_BUILDS_VOLUME:-appwrite-builds}
@@ -2847,7 +2856,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'mongodb',
     block: `  mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
@@ -2989,7 +2998,12 @@ export const COMPOSE_NETWORKS = `networks:
   runtimes:
     name: runtimes
   browser:
-    name: browser`
+    name: browser
+  # Build containers run customer code: only the API and the orchestrator join
+  # it from the stack. A git provider or S3 endpoint hosted alongside the stack
+  # that builds must reach has to join it too.
+  builds:
+    name: builds`
 
 export const COMPOSE_VOLUMES: Array<{ name: string; block: string }> = [
   { name: 'appwrite-mariadb', block: '  appwrite-mariadb: null' },
@@ -3182,7 +3196,8 @@ _APP_JOBS_ENDPOINT=http://appwrite
 _APP_REVIEWS_SECRET=
 _APP_REVIEWS_MODEL=
 _APP_REVIEWS_VERIFY_MODEL=
-_APP_REVIEWS_AI_GATEWAY_KEY=
+_APP_REVIEWS_AI_KEY=
+_APP_REVIEWS_AI_BASE_URL=
 _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
 _APP_DOCKER_HUB_USERNAME=
 _APP_DOCKER_HUB_PASSWORD=
@@ -3351,6 +3366,24 @@ if [ ! -e "$INIT_MARKER" ]; then
   wait "$INIT_SERVER"
   echo "MongoDB data directory initialised."
 fi
+
+# Raise FCV to the running release once primary, as the next MongoDB upgrade requires.
+(
+  until mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --quiet --eval '
+    if (!db.adminCommand({hello: 1}).isWritablePrimary) {
+      quit(1);
+    }
+    const release = db.version().split(".").slice(0, 2).join(".");
+    const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
+    if (fcv.version !== release || fcv.targetVersion) {
+      if (!db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true}).ok) {
+        quit(1);
+      }
+    }
+  ' > /dev/null 2>&1; do
+    sleep 10
+  done
+) &
 
 # Use MongoDB's standard entrypoint with our command
 exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --keyFile "$KEYFILE_PATH"
