@@ -53,11 +53,54 @@ Use an asynchronous execution when the work takes longer than the synchronous li
 
 1. Set your function's [timeout](/docs/products/functions/functions#timeout) high enough for the work. The default is 15 seconds and the maximum is 900 seconds. An asynchronous execution that runs longer than the timeout fails.
 1. Create the execution with `async` set to `true`. Appwrite responds right away with status code `202` and an execution whose `status` is `waiting`, or `scheduled` when you pass `scheduledAt`.
-1. Follow the execution with the [Get execution](/docs/references/cloud/server-nodejs/functions#getExecution) endpoint. The `status` stays `waiting` or `processing` until the run ends as `completed` or `failed`. When a signed-in user created the execution with a Client SDK, that user can also subscribe to the `executions.<ID>` [Realtime channel](/docs/apis/realtime/channels) instead of polling.
+1. Follow the execution with the [Get execution](/docs/references/cloud/server-nodejs/functions#getExecution) endpoint. The `status` stays `waiting` or `processing` until the run ends as `completed` or `failed`. When a signed-in user created the execution with a Client SDK, that user can also subscribe to the `executions.<ID>` [Realtime channel](/docs/apis/realtime/channels) instead of polling. Appwrite publishes one `update` event on that channel when the run finishes. Executions created without a signed-in user, for example with an API key, have no read permissions, so Appwrite publishes no Realtime event for them.
 1. Read the outcome from the execution's `status`, `responseStatusCode`, `duration`, `logs`, and `errors`. `logs` and `errors` are only returned when you read the execution with an API key.
 
 Because the response body is not stored, a function that produces data for later should write it somewhere the caller can read, such as a [table](/docs/products/databases/tables) or a [storage bucket](/docs/products/storage/buckets).
 
+This function does its work in steps, logs progress with `log()`, and saves its result to a row. It still returns a small JSON response, which sets the execution's `responseStatusCode`. A response status code of `500` or higher marks the execution as `failed`.
+
+{% multicode %}
+```server-nodejs
+import { Client, TablesDB } from 'node-appwrite';
+
+export default async ({ req, res, log, error }) => {
+    const client = new Client()
+        .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
+        .setKey(req.headers['x-appwrite-key']);
+
+    const tablesDB = new TablesDB(client);
+    const { rowId } = req.bodyJson;
+
+    try {
+        const steps = 10;
+
+        for (let step = 1; step <= steps; step++) {
+            // Replace with your slow work, for example one LLM call or one chunk of a file
+            await new Promise((resolve) => setTimeout(resolve, 5000));
+            log(`Finished step ${step} of ${steps}`);
+        }
+
+        // The response body is not stored, so save the result where the caller can read it
+        await tablesDB.updateRow({
+            databaseId: '<DATABASE_ID>',
+            tableId: '<TABLE_ID>',
+            rowId,
+            data: { status: 'done' }
+        });
+
+        return res.json({ rowId, status: 'done' });
+    } catch (e) {
+        error(`Row ${rowId} failed: ${e.message}`);
+        return res.json({ rowId, status: 'failed' }, 500);
+    }
+};
+```
+{% /multicode %}
+
+The caller starts the execution and follows it until it finishes.
+
+{% multicode %}
 ```server-nodejs
 const sdk = require('node-appwrite');
 
@@ -70,7 +113,7 @@ const functions = new sdk.Functions(client);
 
 const execution = await functions.createExecution({
     functionId: '<FUNCTION_ID>',
-    body: JSON.stringify({ documentId: '<DOCUMENT_ID>' }),
+    body: JSON.stringify({ rowId: '<ROW_ID>' }),
     async: true
 });
 
@@ -90,6 +133,13 @@ console.log(result.status); // 'completed' or 'failed'
 console.log(result.responseStatusCode);
 console.log(result.logs);
 ```
+{% /multicode %}
+
+## Tune and debug long executions {% #tune-and-debug %}
+
+- **Timeout**: raise the function's [timeout](/docs/products/functions/functions#timeout) above the longest run you expect, up to 900 seconds. Split longer work into several executions.
+- **CPU and memory**: choose a larger runtime specification under [Resource limits](/docs/products/functions/functions#resource-limits) when the work is CPU or memory heavy. See [Compute](/docs/advanced/billing/compute) for the available tiers.
+- **Logs and errors**: keep [execution logs](/docs/products/functions/functions#execution-logs) enabled while you debug. Each execution's `log()` and `error()` output is shown on its [execution details](/docs/products/functions/executions#execution-details) screen in the Console, and in the `logs` and `errors` fields of [Get execution](/docs/references/cloud/server-nodejs/functions#getExecution) when you read it with an API key.
 
 # Domains {% #domains %}
 You can execute a function through HTTP requests, using a browser or by sending an HTTP request.
