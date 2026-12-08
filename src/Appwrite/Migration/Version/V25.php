@@ -614,6 +614,8 @@ class V25 extends Migration
                 case 'videosProfiles':
                 case 'videosCaptions':
                 case 'videosCaptionsSegments':
+                case 'videosProviders':
+                case 'videosKeys':
                 case 'reviews':
                 case 'reviewFindings':
                 case 'reviewEvents':
@@ -656,11 +658,18 @@ class V25 extends Migration
                             }
                             $this->dbForProject->purgeCachedCollection($id);
                         }
-                        // Segments created before each row stored its bytes. An existing
-                        // attribute is skipped; a second migrate hits that path.
-                        if ($existed && $id === 'videosRenditionsSegments') {
+                        // Attributes added to video collections since they were created:
+                        // segment bytes, and DRM protection. An existing attribute is
+                        // skipped; a second migrate hits that path.
+                        $added = match ($id) {
+                            'videosRenditionsSegments' => 'size',
+                            'videos' => 'protection',
+                            'videosRenditions' => 'encryption',
+                            default => null,
+                        };
+                        if ($existed && $added !== null) {
                             try {
-                                $this->createAttributeFromCollection($this->dbForProject, $id, 'size');
+                                $this->createAttributeFromCollection($this->dbForProject, $id, $added);
                             } catch (Duplicate) {
                             }
                             $this->dbForProject->purgeCachedCollection($id);

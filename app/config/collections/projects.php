@@ -448,6 +448,8 @@ return [
             // Populated when the video is read. The filter queries the child rows; nothing is stored.
             Attribute::text(key: 'renditions', size: 65535, filters: ['subQueryRenditions']),
             Attribute::text(key: 'captions', size: 65535, filters: ['subQueryCaptions']),
+            // none or drm. A drm video is encrypted and plays only with a licence.
+            Attribute::string(key: 'protection', size: 16, default: 'none'),
         ],
         'indexes' => [
             Index::key(key: '_key_bucket_file', attributes: ['bucketId', 'fileId']),
@@ -502,6 +504,9 @@ return [
             // Snapshot of the profile codec at create time so playback does
             // not follow a later profile edit.
             Attribute::string(key: 'codec'),
+            // cenc or cbcs, empty in the clear. Snapshot of the video's protection at
+            // create time, so the worker encrypts exactly what the row it claimed says.
+            Attribute::string(key: 'encryption', size: 16, default: ''),
             // Bytes of this rendition on the videos device. StatsResources
             // sums it into the videos.storage gauge.
             Attribute::integer(key: 'size', width: IntegerWidth::Bits64, signed: false, default: 0),
@@ -600,6 +605,57 @@ return [
         'indexes' => [
             Index::key(key: '_key_captionId', attributes: ['captionId']),
             Index::key(key: '_key_captionInternalId', attributes: ['captionInternalId']),
+        ],
+    ],
+
+    // DRM accounts a project connects, one row per provider type.
+    'videosProviders' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('videosProviders'),
+        'name' => 'Videos Providers',
+        'attributes' => [
+            Attribute::string(key: 'name', size: 128),
+            // The adapter this row configures: widevine, playready, fairplay or clearkey.
+            Attribute::string(key: 'provider', size: 64, required: true),
+            Attribute::boolean(key: 'enabled', default: false),
+            // Secrets only. Never part of a response model, queue message or event.
+            Attribute::string(key: 'credentials', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
+            // Settings that are safe to read back: endpoint, signer, licence duration.
+            Attribute::string(key: 'options', size: 16384, default: [], filters: [Filter::Json]),
+            Attribute::string(key: 'search', size: 16384),
+        ],
+        'indexes' => [
+            // One row per provider type per project.
+            Index::unique(key: '_key_provider', attributes: ['provider']),
+            Index::fulltext(key: '_key_search', attributes: ['search']),
+        ],
+    ],
+
+    // Content keys of protected videos. Kept apart from videos and renditions, whose
+    // documents travel whole through the queue and realtime.
+    'videosKeys' => [
+        '$collection' => Id::custom(Database::METADATA),
+        '$id' => Id::custom('videosKeys'),
+        'name' => 'Videos Keys',
+        'attributes' => [
+            Attribute::string(key: 'videoId', required: true),
+            Attribute::string(key: 'videoInternalId', required: true),
+            // cenc or cbcs. One key per video per scheme, shared by every rendition and track.
+            Attribute::string(key: 'scheme', size: 16, required: true),
+            // Key ID, 32 hex characters. Public: it appears in manifests.
+            Attribute::string(key: 'kid', size: 32, required: true),
+            // The content key, 32 hex characters before encryption.
+            Attribute::string(key: 'value', size: 512, required: true, filters: ['encrypt']),
+            // cbcs only, 32 hex characters. Not a secret: every init segment carries it,
+            // which is why it is stored in the clear, like a file's openSSLIV.
+            Attribute::string(key: 'iv', size: 32),
+            // The provider that issued the key. Empty when Appwrite generated it.
+            Attribute::string(key: 'providerId'),
+            Attribute::string(key: 'providerInternalId'),
+        ],
+        'indexes' => [
+            // On the internal ID: a video recreated under the same custom ID must not find the old key.
+            Index::unique(key: '_key_video_scheme', attributes: ['videoInternalId', 'scheme']),
         ],
     ],
 
