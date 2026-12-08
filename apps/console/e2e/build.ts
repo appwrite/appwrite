@@ -10,7 +10,12 @@ if (!SERVER_ENV.VITE_APPWRITE_ENDPOINT) {
 }
 
 const { exitCode } = Bun.spawnSync(['bun', 'run', 'build'], {
-  env: { ...process.env, ...SERVER_ENV },
+  env: {
+    ...process.env,
+    ...SERVER_ENV,
+    SKIP_THREADS_SITEMAP: process.env.SKIP_THREADS_SITEMAP ?? '1',
+    SKIP_GITHUB_STARS: process.env.SKIP_GITHUB_STARS ?? '1',
+  },
   stdout: 'inherit',
   stderr: 'inherit',
 })

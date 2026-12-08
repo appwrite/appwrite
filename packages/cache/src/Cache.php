@@ -239,6 +239,9 @@ class Cache
     /** @param array<int|string, mixed>|string $data */
     public function compareAndSwap(string $key, array|string $data, string $version): string|false
     {
+        if ($data === '' || $data === '0') {
+            return false;
+        }
         $key = $this->key($key);
 
         return $this->versionedAdapter()->compareAndSwap($key, $data, '', $version);
