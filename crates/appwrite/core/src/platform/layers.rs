@@ -180,16 +180,18 @@ where
 /// of it, whatever the route made of the failure.
 async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response: F) -> Result<Response, Infallible> {
     match crate::shadow::shedding(response).await {
-        (Ok(response), true) => Ok(shed(&response)),
+        (Ok(response), true) => Ok(shed(response)),
         (response, _) => response,
     }
 }
 
 /// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
 /// without a body, which the API counts as an `overload` and does not compare. It keeps the
-/// headers of the route's `response` (CORS, security), and is never cached.
-pub(super) fn shed(response: &Response) -> Response {
+/// headers of the route's `response` (CORS, security) and its extensions (the route telemetry
+/// reads), and is never cached.
+pub(super) fn shed(mut response: Response) -> Response {
     let mut shed = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
+    *shed.extensions_mut() = std::mem::take(response.extensions_mut());
     for (name, values) in response.headers().iter() {
         if name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("content-type") {
             continue;
@@ -495,6 +497,9 @@ mod tests {
                 shadow.shed("database_db_main", "find");
                 let mut response = Response::json_bytes(status, "{}");
                 response.set("access-control-allow-origin", "https://example.com");
+                response
+                    .extensions_mut()
+                    .insert(Matched { route: Some("/v1/storage/buckets/:bucketId/files"), ..Matched::default() });
                 Ok(response)
             })
             .await
@@ -507,6 +512,11 @@ mod tests {
                 "the route's headers are kept"
             );
             assert_eq!(response.header_line("cache-control").as_deref(), Some("no-cache, no-store, must-revalidate"));
+            assert_eq!(
+                response.extensions().get::<Matched>().and_then(|m| m.route),
+                Some("/v1/storage/buckets/:bucketId/files"),
+                "telemetry still sees the route"
+            );
         }
         assert_eq!(shadow.shed_total(), 2);
 
