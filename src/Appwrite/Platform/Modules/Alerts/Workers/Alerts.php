@@ -137,9 +137,9 @@ class Alerts extends Action
         $now = new \DateTimeImmutable();
         $value = $this->measure($monitor, $project, $dbForProject, $usageConnection, $now);
         if ($value === null) {
-            // Nothing recorded to compare: an idle project or a stalled usage pipeline is
-            // neither a breach nor a recovery, so the monitor keeps its status and alert,
-            // and shows it was checked without a reading.
+            // Nothing recorded to compare: a metric the project never produced, or a stale
+            // gauge, is neither a breach nor a recovery, so the monitor keeps its status and
+            // alert, and shows it was checked without a reading.
             Span::add('monitor.noData', true);
             $dbForPlatform->updateDocument('monitors', $monitor->getId(), new Document([
                 'value' => null,
