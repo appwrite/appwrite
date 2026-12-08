@@ -1,0 +1,21 @@
+[package]
+name = "appwrite-worker"
+description = "What Appwrite's Rust queue workers share: the configuration they load, the metrics they export and the spans they write."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-logging.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+utopia-config.workspace = true
+utopia-span.workspace = true
+# OTLP/HTTP protobuf over utopia-client, as the API exports its own metrics.
+utopia-telemetry = { workspace = true, features = ["otlp"] }
+
+[dev-dependencies]
+serde_json.workspace = true

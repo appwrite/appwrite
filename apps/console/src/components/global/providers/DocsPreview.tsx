@@ -37,7 +37,6 @@ import { DocsPreviewNavigationProvider } from '@/lib/docs/docs-preview-navigatio
 import { getDocsPage } from '@/lib/docs/content'
 import { isAgentDocsSlug } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsSlug } from '@/lib/docs/analytics-docs-feature'
-import { isReviewsDocsSlug } from '@/lib/docs/reviews-docs-feature'
 import { isVideosDocsSlug } from '@/lib/docs/videos-docs-feature'
 import { isMonitorsDocsSlug } from '@/lib/docs/monitors-docs-feature'
 import { isZeroDocsSlug } from '@/lib/docs/zero-docs-feature'
@@ -78,7 +77,6 @@ export function DocsPreviewContent() {
   const analyticsDocsEnabled = features.analytics
   const videosDocsEnabled = features.videos
   const monitorsDocsEnabled = features.alerts
-  const reviewsDocsEnabled = features.reviews
   const zeroDocsEnabled = features.zero
 
   const showMenu =
@@ -93,7 +91,6 @@ export function DocsPreviewContent() {
     (!isAnalyticsDocsSlug(slug) || analyticsDocsEnabled) &&
     (!isVideosDocsSlug(slug) || videosDocsEnabled) &&
     (!isMonitorsDocsSlug(slug) || monitorsDocsEnabled) &&
-    (!isReviewsDocsSlug(slug) || reviewsDocsEnabled) &&
     (!isZeroDocsSlug(slug) || zeroDocsEnabled)
 
   const { data: page, isLoading, isError } = useQuery({
@@ -111,7 +108,6 @@ export function DocsPreviewContent() {
       (!isAnalyticsDocsSlug(slug!) || analyticsDocsEnabled) &&
       (!isVideosDocsSlug(slug!) || videosDocsEnabled) &&
       (!isMonitorsDocsSlug(slug!) || monitorsDocsEnabled) &&
-      (!isReviewsDocsSlug(slug!) || reviewsDocsEnabled) &&
       (!isZeroDocsSlug(slug!) || zeroDocsEnabled) &&
       isClientQueryEnabled,
     staleTime: 5 * 60 * 1000,
@@ -152,10 +148,6 @@ export function DocsPreviewContent() {
         openDocsPreview('', { view: 'article' })
         return
       }
-      if (isReviewsDocsSlug(nextSlug) && !reviewsDocsEnabled) {
-        openDocsPreview('', { view: 'article' })
-        return
-      }
       if (isZeroDocsSlug(nextSlug) && !zeroDocsEnabled) {
         openDocsPreview('', { view: 'article' })
         return
@@ -172,7 +164,6 @@ export function DocsPreviewContent() {
       monitorsDocsEnabled,
       openDocsPreview,
       partnersDocsEnabled,
-      reviewsDocsEnabled,
       slug,
       videosDocsEnabled,
       zeroDocsEnabled,
@@ -210,10 +201,6 @@ export function DocsPreviewContent() {
       openDocsPreview('', { view: 'article' })
       return
     }
-    if (!reviewsDocsEnabled && isReviewsDocsSlug(slug)) {
-      openDocsPreview('', { view: 'article' })
-      return
-    }
     if (!zeroDocsEnabled && isZeroDocsSlug(slug)) {
       openDocsPreview('', { view: 'article' })
     }
@@ -226,7 +213,6 @@ export function DocsPreviewContent() {
     monitorsDocsEnabled,
     openDocsPreview,
     partnersDocsEnabled,
-    reviewsDocsEnabled,
     slug,
     videosDocsEnabled,
     zeroDocsEnabled,
@@ -307,10 +293,6 @@ export function DocsPreviewContent() {
   }
 
   if (!monitorsDocsEnabled && isMonitorsDocsSlug(slug)) {
-    return null
-  }
-
-  if (!reviewsDocsEnabled && isReviewsDocsSlug(slug)) {
     return null
   }
 

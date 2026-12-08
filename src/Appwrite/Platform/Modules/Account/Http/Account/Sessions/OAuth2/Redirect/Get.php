@@ -915,6 +915,7 @@ class Get extends Base
                 'identity' => $identity->getId(),
             ]);
             $query['userId'] = $user->getId();
+            $query['tokenId'] = $token->getId();
         } else {
             $session = $created;
 

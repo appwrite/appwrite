@@ -9,26 +9,111 @@
 //! let timings = Arc::new(Timings::default());
 //! timings.clone().scope(async { pool.with(async |_: &()| Ok::<_, utopia_pools::Error>(())).await }).await?;
 //! assert_eq!(timings.pops(), 1);
+//! assert_eq!(timings.pools()[0].name(), "db");
 //! # Ok::<(), utopia_pools::Error>(())
 //! # })?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 utopia_async::task_local! {
     static CURRENT: Arc<Timings>;
 }
 
-/// Connections taken, time waited for them and time held.
+/// Connections taken, time waited for them and time held, in all and for each pool, and the
+/// time each kind of call took on them.
 #[derive(Debug, Default)]
 pub struct Timings {
     pops: AtomicU64,
     wait: AtomicU64,
     held: AtomicU64,
+    pools: Mutex<Vec<PoolTimings>>,
+    calls: Mutex<Vec<CallTimings>>,
+}
+
+/// The calls of one kind (`event`, such as `find`) made on the connections of one pool: how
+/// many, their total time and the longest. A call's time is its own, without the wait for its
+/// connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallTimings {
+    pool: Arc<str>,
+    event: &'static str,
+    calls: u64,
+    took: Duration,
+    longest: Duration,
+}
+
+impl CallTimings {
+    /// `calls` calls named `event` on the pool named `pool`, `took` in all, the longest `longest`.
+    pub fn new(pool: &str, event: &'static str, calls: u64, took: Duration, longest: Duration) -> Self {
+        Self { pool: pool.into(), event, calls, took, longest }
+    }
+
+    /// The pool's name.
+    pub fn pool(&self) -> &str {
+        &self.pool
+    }
+
+    /// The kind of call.
+    pub fn event(&self) -> &'static str {
+        self.event
+    }
+
+    /// How many calls.
+    pub fn calls(&self) -> u64 {
+        self.calls
+    }
+
+    /// Their total time.
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
+    /// The longest call's time.
+    pub fn longest(&self) -> Duration {
+        self.longest
+    }
+}
+
+/// The share of one pool in a [`Timings`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolTimings {
+    name: Arc<str>,
+    pops: u64,
+    wait: Duration,
+    held: Duration,
+}
+
+impl PoolTimings {
+    /// A share: `pops` connections taken from the pool named `name`, held for `held`, of
+    /// which `wait` was spent waiting for them.
+    pub fn new(name: &str, pops: u64, wait: Duration, held: Duration) -> Self {
+        Self { name: name.into(), pops, wait, held }
+    }
+
+    /// The pool's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Connections taken from the pool.
+    pub fn pops(&self) -> u64 {
+        self.pops
+    }
+
+    /// Time waited for the pool's connections.
+    pub fn wait(&self) -> Duration {
+        self.wait
+    }
+
+    /// Time the pool's connections were held, including [`PoolTimings::wait`].
+    pub fn held(&self) -> Duration {
+        self.held
+    }
 }
 
 impl Timings {
@@ -52,19 +137,60 @@ impl Timings {
         Duration::from_nanos(self.held.load(Ordering::Relaxed))
     }
 
-    pub(crate) fn popped(waited: Duration, took: bool) {
+    /// Each pool's share, in the order the pools were first popped from.
+    pub fn pools(&self) -> Vec<PoolTimings> {
+        self.pools.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Each kind of call on each pool, in the order they were first made.
+    pub fn calls(&self) -> Vec<CallTimings> {
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Counts a call named `event` that took `took` on a connection of the pool named `pool`,
+    /// when timings are current. The event names the kind of call, never what it was given.
+    pub fn called(pool: &str, event: &'static str, took: Duration) {
+        let _ = CURRENT.try_with(|t| {
+            let mut calls = t.calls.lock().unwrap_or_else(|e| e.into_inner());
+            match calls.iter_mut().find(|c| c.event == event && &*c.pool == pool) {
+                Some(call) => {
+                    call.calls += 1;
+                    call.took += took;
+                    call.longest = call.longest.max(took);
+                }
+                None => calls.push(CallTimings::new(pool, event, 1, took, took)),
+            }
+        });
+    }
+
+    pub(crate) fn popped(pool: &Arc<str>, waited: Duration, took: bool) {
         let _ = CURRENT.try_with(|t| {
             if took {
                 t.pops.fetch_add(1, Ordering::Relaxed);
             }
             t.wait.fetch_add(nanos(waited), Ordering::Relaxed);
+            t.pool(pool, |p| {
+                p.pops += u64::from(took);
+                p.wait += waited;
+            });
         });
     }
 
-    pub(crate) fn released(held: Duration) {
+    pub(crate) fn released(pool: &Arc<str>, held: Duration) {
         let _ = CURRENT.try_with(|t| {
             t.held.fetch_add(nanos(held), Ordering::Relaxed);
+            t.pool(pool, |p| p.held += held);
         });
+    }
+
+    /// Updates the share of the pool named `name`, which starts empty.
+    fn pool(&self, name: &Arc<str>, update: impl FnOnce(&mut PoolTimings)) {
+        let mut pools = self.pools.lock().unwrap_or_else(|e| e.into_inner());
+        let at = pools.iter().position(|p| p.name == *name).unwrap_or_else(|| {
+            pools.push(PoolTimings { name: name.clone(), pops: 0, wait: Duration::ZERO, held: Duration::ZERO });
+            pools.len() - 1
+        });
+        update(&mut pools[at]);
     }
 }
 
@@ -100,6 +226,51 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn calls_are_counted_by_pool_and_kind_within_their_scope_only() {
+        let ms = Duration::from_millis;
+        let timings = Arc::new(Timings::default());
+        timings
+            .clone()
+            .scope(async {
+                Timings::called("project", "find", ms(30));
+                Timings::called("console", "getDocument", ms(2));
+                Timings::called("project", "find", ms(50));
+                Timings::called("project", "count", ms(7));
+            })
+            .await;
+        Timings::called("project", "find", ms(900));
+        assert_eq!(
+            timings.calls(),
+            [
+                CallTimings::new("project", "find", 2, ms(80), ms(50)),
+                CallTimings::new("console", "getDocument", 1, ms(2), ms(2)),
+                CallTimings::new("project", "count", 1, ms(7), ms(7)),
+            ]
+        );
+    }
+
+    /// A call still running when its unit of work is dropped is counted by whatever ends it on drop.
+    #[utopia_async::test]
+    async fn a_call_dropped_with_its_scope_is_still_counted() {
+        struct Running;
+        impl Drop for Running {
+            fn drop(&mut self) {
+                Timings::called("project", "find", Duration::from_millis(5));
+            }
+        }
+        let timings = Arc::new(Timings::default());
+        let scoped = timings.clone().scope(async {
+            let _running = Running;
+            std::future::pending::<()>().await;
+        });
+        let _ = utopia_async::timeout(Duration::from_millis(10), scoped).await;
+        assert_eq!(
+            timings.calls(),
+            [CallTimings::new("project", "find", 1, Duration::from_millis(5), Duration::from_millis(5))]
+        );
+    }
+
+    #[utopia_async::test]
     async fn a_pop_the_pool_cannot_serve_counts_its_wait_and_no_connection() {
         let pool = Pool::new(Channel::new(), "db", 1, || async { Ok::<_, std::io::Error>(()) }, 0.05).unwrap();
         let held = pool.pop().await.unwrap();
@@ -124,5 +295,46 @@ mod tests {
         releaser.await.unwrap();
         assert_eq!(timings.pops(), 1);
         assert!(timings.wait() >= Duration::from_millis(40), "{:?}", timings.wait());
+    }
+
+    #[utopia_async::test]
+    async fn each_pool_has_its_own_share_of_the_pops_and_the_time() {
+        let pool =
+            |name, timeout| Pool::new(Channel::new(), name, 1, || async { Ok::<_, std::io::Error>(()) }, timeout);
+        let (console, project, busy) =
+            (pool("console", 1.0).unwrap(), pool("project", 1.0).unwrap(), pool("busy", 0.05).unwrap());
+        let taken = busy.pop().await.unwrap();
+        let timings = Arc::new(Timings::default());
+        timings
+            .clone()
+            .scope(async {
+                console.with(async |_: &()| Ok::<_, crate::Error>(())).await.unwrap();
+                for _ in 0..2 {
+                    project
+                        .with(async |_: &()| {
+                            utopia_async::sleep(Duration::from_millis(20)).await;
+                            Ok::<_, crate::Error>(())
+                        })
+                        .await
+                        .unwrap();
+                }
+                assert!(busy.pop().await.is_err());
+            })
+            .await;
+        taken.reclaim();
+        console.with(async |_: &()| Ok::<_, crate::Error>(())).await.unwrap();
+
+        let pools = timings.pools();
+        assert_eq!(
+            pools.iter().map(|p| (p.name(), p.pops())).collect::<Vec<_>>(),
+            [("console", 1), ("project", 2), ("busy", 0)]
+        );
+        assert!(pools[1].held() >= Duration::from_millis(40), "{:?}", pools[1]);
+        assert!(pools[0].held() < pools[1].held(), "{pools:?}");
+        assert!(pools[2].wait() >= Duration::from_millis(40), "{:?}", pools[2]);
+        assert_eq!(pools[2].held(), Duration::ZERO);
+        assert_eq!(pools.iter().map(PoolTimings::pops).sum::<u64>(), timings.pops());
+        assert_eq!(pools.iter().map(PoolTimings::wait).sum::<Duration>(), timings.wait());
+        assert_eq!(pools.iter().map(PoolTimings::held).sum::<Duration>(), timings.held());
     }
 }

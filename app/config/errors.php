@@ -1536,6 +1536,11 @@ return [
         'description' => 'Too many messages.',
         'code' => 1013,
     ],
+    Exception::REALTIME_TOO_MANY_CONNECTIONS => [
+        'name' => Exception::REALTIME_TOO_MANY_CONNECTIONS,
+        'description' => 'Too many open connections. Close an existing connection and try again.',
+        'code' => 1013,
+    ],
     Exception::MIGRATION_PROVIDER_ERROR => [
         'name' => Exception::MIGRATION_PROVIDER_ERROR,
         'description' => 'An error occurred on the provider\'s side. Please try again later.',

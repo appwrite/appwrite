@@ -118,6 +118,10 @@ jobs:
       - name: Check for preview SDK pins
         run: bun run lint:sdk-pins
 
+      # Errors only: react-hooks/exhaustive-deps stays a warning.
+      - name: ESLint
+        run: bunx eslint --quiet
+
       - name: Check types against the baseline
         run: bun run lint:types --against HEAD^1
 

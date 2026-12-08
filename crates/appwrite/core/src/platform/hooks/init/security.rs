@@ -33,7 +33,9 @@ pub(in crate::platform) fn security(context: &mut Context) -> Result<()> {
         }
         let allowed = context.allowed_hostnames();
         let schemes = context.allowed_schemes();
-        if let Err(description) = network::validate_origin(&origin, &allowed, &schemes) {
+        if let Err(description) =
+            network::validate_origin(&origin, &allowed, &schemes, context.state.config.force_https)
+        {
             return Err(Error::with_message(ErrorType::GeneralUnknownOrigin, description));
         }
     }

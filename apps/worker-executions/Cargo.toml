@@ -14,14 +14,8 @@ publish = false
 [workspace]
 
 [dependencies]
-# Queue metrics, exported as analytics' are: OTLP over HTTP. The blocking client: the SDK's reader
-# is a plain thread.
-opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
-opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
+appwrite-worker = { path = "../../crates/appwrite/worker" }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
-# ring, the provider async-nats already uses: aws-lc, reqwest's default (via opentelemetry-otlp), needs cmake to build.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
 # key order PHP's json_decode gives it.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

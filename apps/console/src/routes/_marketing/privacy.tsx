@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_marketing/privacy')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: PrivacyPage,
 })

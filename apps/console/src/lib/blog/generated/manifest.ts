@@ -3,6 +3,48 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "migrate-from-plausible-to-appwrite-analytics",
+    "href": "/blog/post/migrate-from-plausible-to-appwrite-analytics",
+    "title": "How to migrate from Plausible to Appwrite Analytics",
+    "description": "Move from Plausible to Appwrite Analytics step by step. Keep cookieless visitor counting and custom events while adding bot and AI crawler visibility, signed-in user activity, and mobile tracking in the same project as your backend.",
+    "date": "2026-12-07",
+    "lastUpdated": "2026-12-07",
+    "timeToRead": 6,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/migrate-from-plausible-to-appwrite-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "announcing-tablesdb-joins-and-aggregations",
+    "href": "/blog/post/announcing-tablesdb-joins-and-aggregations",
+    "title": "Announcing joins and aggregations in TablesDB",
+    "description": "TablesDB now joins tables and aggregates rows on the server, with a query builder in every Appwrite SDK and request-body queries for long query lists.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-tablesdb-joins-and-aggregations/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "tablesdb-performance-benchmarks",
+    "href": "/blog/post/tablesdb-performance-benchmarks",
+    "title": "TablesDB benchmarks: up to 73% faster bulk writes",
+    "description": "We benchmarked the database layer behind TablesDB on PostgreSQL, MariaDB, and MongoDB. Bulk writes are up to 73% faster and nested creates take half the time.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "performance",
+    "featured": false,
+    "cover": "/images/blog/tablesdb-performance-benchmarks/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-reviews",
     "href": "/blog/post/introducing-appwrite-reviews",
     "title": "Introducing Appwrite Reviews: AI code review for every PR",
@@ -12,8 +54,8 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 7,
     "author": "aditya-oberai",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-reviews/cover.avif",
     "hasCover": true
   },

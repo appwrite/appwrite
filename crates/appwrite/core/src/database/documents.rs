@@ -306,6 +306,40 @@ impl Session {
     }
 }
 
+/// An account switching device, with the sessions it holds
+/// (`subQueryDeviceSessions`).
+#[derive(Debug, Clone, Default)]
+pub struct Device {
+    pub id: String,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
+    pub expire: Option<Timestamp>,
+    pub active_session_id: Option<String>,
+    pub secret: Option<String>,
+    pub sessions: Vec<Session>,
+    /// The device cookie's value to issue (`AuthDevice::ATTRIBUTE_COOKIE`): what the request
+    /// carried, or the one a new session minted. Never stored.
+    pub cookie: String,
+    /// The document as stored.
+    pub document: Document,
+}
+
+impl From<&Document> for Device {
+    fn from(d: &Document) -> Self {
+        Self {
+            id: d.id().to_owned(),
+            created_at: d.datetime("$createdAt"),
+            updated_at: d.datetime("$updatedAt"),
+            expire: d.datetime("expire"),
+            active_session_id: d.string("activeSessionId"),
+            secret: d.string("secret"),
+            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            cookie: String::new(),
+            document: d.clone(),
+        }
+    }
+}
+
 /// A token.
 #[derive(Debug, Clone, Default)]
 pub struct Token {
@@ -448,6 +482,9 @@ pub struct Team {
     /// The primary member (`userId`, `userInternalId`), set by editions that
     /// keep one.
     pub user_internal_id: Option<String>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Team {
@@ -461,6 +498,7 @@ impl From<&Document> for Team {
             total: d.get("total").map(utopia_database::value::to_long).unwrap_or(0),
             prefs: d.json("prefs"),
             user_internal_id: d.string("userInternalId"),
+            document: d.clone(),
         }
     }
 }

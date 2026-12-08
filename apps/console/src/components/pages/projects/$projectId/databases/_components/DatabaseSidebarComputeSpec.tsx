@@ -315,7 +315,11 @@ export function DatabaseSidebarComputeSpec({
       {t('Upgrade')}
     </Link>
   ) : showPlanUpgrade ? (
-    <UpgradePlanLink orgId={project?.teamId} className="shrink-0 font-medium">
+    <UpgradePlanLink
+      orgId={project?.teamId}
+      analytics="database-sidebar-upgrade"
+      className="shrink-0 font-medium"
+    >
       {t('Upgrade')}
     </UpgradePlanLink>
   ) : showUpgradeComingSoon ? (

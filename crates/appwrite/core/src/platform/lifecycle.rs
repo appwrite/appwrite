@@ -8,10 +8,14 @@
 //! compression, scheduling the shutdown hooks) is a layer around it
 //! ([`super::layers`]).
 
+use std::any::Any;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use futures_util::FutureExt;
 use http::Method;
 use utopia_http::{Request, Response};
+use utopia_telemetry::Value;
 
 use super::context::Context;
 use super::hooks::init::{
@@ -20,13 +24,15 @@ use super::hooks::init::{
 };
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
-use super::{Credential, Group, Platform, ProjectPhase};
+use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
+use crate::shadow::{DryRun, Outcome};
 use crate::telemetry::Matched;
+use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
@@ -34,8 +40,137 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
         Some(m) => (m.route.clone(), m.params),
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
+    if platform.routes.disabled(&route) {
+        return disabled(&state, &route);
+    }
+    if state.is_shadow() && !crate::shadow::serves(request.method()) {
+        // The shadow layer let the write through as a possible dry run: its route must have
+        // opted in. A replay is unwrapped here, after the route was matched on the path.
+        if !state.shadow.as_ref().is_some_and(|shadow| shadow.admits(&request)) {
+            counted(&state, Outcome::Forbidden, &route);
+            let reason = "A dry run needs the shadow key.";
+            return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralAccessForbidden, reason));
+        }
+        if !route.labels.dry_run {
+            counted(&state, Outcome::Refused, &route);
+            return layers::shadow_refusal(&state);
+        }
+        if crate::shadow::skewed(&request, &state.config.version).is_some() {
+            counted(&state, Outcome::Skewed, &route);
+            let reason = "The write was made by another version than this one.";
+            return refusal(&state, &crate::Error::with_code(crate::ErrorType::GeneralBadRequest, reason, 409));
+        }
+        return match DryRun::of(&mut request) {
+            Ok(run) => {
+                counted(&state, Outcome::Ran, &route);
+                dry_run(platform, run, request, route, params).await
+            }
+            Err(reason) => {
+                counted(&state, Outcome::Invalid, &route);
+                refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason))
+            }
+        };
+    }
+    if crate::shadow::is_replay(&request) || crate::shadow::may_dry_run(&request) {
+        counted(&state, Outcome::Live, &route);
+        let reason = "A dry run is served in shadow mode only.";
+        return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
+    }
+    serve(platform, request, route, params).await
+}
+
+/// The refusal of a route `_APP_RUST_ROUTES_DISABLED` switches off, before anything of it runs.
+fn disabled(state: &super::State, route: &Route) -> Response {
+    let reason = Disabled;
+    tracing::info!(
+        reason = reason.name(),
+        route = route.path,
+        mode = unported::mode(state),
+        "refused as not implemented"
+    );
+    unported::count(state, reason, route.path);
+    let mut response =
+        refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
+    response.set(unported::HEADER, reason.name());
+    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
+    response
+}
+
+/// Counts a dry run under `outcome` and its route (`shadow.dry_runs`).
+fn counted(state: &super::State, outcome: Outcome, route: &Route) {
+    state.dry_runs.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route.path))]);
+}
+
+/// The answer to a dry run or replay that is not run.
+fn refusal(state: &super::State, error: &crate::Error) -> Response {
+    let mut response = error::error_response(state, error);
+    response.set("cache-control", "no-cache, no-store, must-revalidate");
+    response.set("expires", "0");
+    response.set("pragma", "no-cache");
+    response
+}
+
+/// A dry run's answer on its way out through the layers: the run, and the action's body before
+/// compression.
+#[derive(Clone)]
+pub(super) struct Pending {
+    run: Arc<DryRun>,
+    body: bytes::Bytes,
+}
+
+/// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
+/// written. [`finish_dry_run`] ends it once the response is compressed.
+async fn dry_run(
+    platform: &Platform,
+    run: Arc<DryRun>,
+    request: Request,
+    route: Arc<Route>,
+    params: Vec<(String, String)>,
+) -> Response {
+    let mut response = run.scope(serve(platform, request, route, params)).await;
+    let body = response.staged().cloned().unwrap_or_default();
+    response.extensions_mut().insert(Pending { run, body });
+    response
+}
+
+/// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
+/// size the response has now, as the usage of the write would count it. Answers as the action
+/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
+/// (a 200).
+pub(super) async fn finish_dry_run(mut response: Response) -> Response {
+    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+        return response;
+    };
+    if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
+        run.scope(job.capture(&run, response.size())).await;
+    }
+    if !run.wants_effects() {
+        return response;
+    }
+    let body = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(json) => json,
+        Err(_) if body.is_empty() => serde_json::Value::Null,
+        Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
+    };
+    let envelope = serde_json::json!({
+        "mode": run.mode().as_str(),
+        "status": response.status().as_u16(),
+        "body": body,
+        "effects": run.effects(),
+    });
+    let mut enveloped = Response::json_bytes(http::StatusCode::OK, serde_json::to_vec(&envelope).unwrap_or_default());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        enveloped.extensions_mut().insert(matched);
+    }
+    enveloped
+}
+
+/// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
+/// fails the request as any server error does, so the error hook answers and reports it.
+async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
+    let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, route, params);
-    let result = async {
+    let result = AssertUnwindSafe(async {
         // Every init hook is bound to a group (`api`, `web`, ...): a route
         // outside them (the OAuth2 callbacks) runs its action alone.
         if context.route.has_group(Group::Api) {
@@ -54,8 +189,24 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
         }
         let action = context.route.action;
         action(&mut context).await
-    }
+    })
+    .catch_unwind()
     .await;
+    let result = match result {
+        Ok(result) => result,
+        Err(panic) => {
+            // A response a hook staged before the panic is not sent: the error hook answers.
+            context.sent = None;
+            Err(panicked(panic.as_ref()))
+        }
+    };
+    // PHP serves a declined request in this one's place and counts it against the same limits;
+    // one from a fallback (or claiming to be) is not sent on, so it stays counted here.
+    let declined = context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
+    let sent_on = state.config.fallback.is_some() && !context.request.has_header(crate::fallback::MARKER);
+    if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
+        abuse::give_back(&context).await;
+    }
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut context).await;
@@ -70,6 +221,13 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     response
 }
 
+/// The server error of a panic, with its message.
+fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
+    let message =
+        panic.downcast_ref::<&str>().map(|m| (*m).to_owned()).or_else(|| panic.downcast_ref::<String>().cloned());
+    crate::Error::internal(message.unwrap_or_else(|| "The request handler panicked.".to_owned()))
+}
+
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`
 /// I6), in PHP's order: each resource is resolved where a hook first
 /// injects it.
@@ -78,9 +236,17 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
 
     let header_project = context.request.header_or_empty("x-appwrite-project").to_owned();
-    let supplied_project = resources::project::resolve(context, &platform_db, &header_project).await?;
     // -- rule (the custom domain the request comes from) -------------------
-    context.rule = hostnames::rule_domain(&state, &platform_db, &context.project, &context.request).await?;
+    // Its lookup needs no project, so it runs while the project is resolved: one round trip to
+    // the platform database instead of two. The project's failure still comes first.
+    let domain = hostnames::origin_domain(&context.request);
+    let (supplied_project, rule) = futures_util::future::join(
+        resources::project::resolve(context, &platform_db, &header_project),
+        hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+    )
+    .await;
+    let supplied_project = supplied_project?;
+    context.rule = hostnames::rule_for(&state, &context.project, rule?);
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's
@@ -135,16 +301,12 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed);
+    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
     // A bearer is a header credential: any origin reads what it returns, without credentials.
     if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);
     }
-    let https = context
-        .request
-        .header("x-forwarded-proto")
-        .map(|p| p.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"))
-        .unwrap_or(false);
+    let https = context.request.protocol() == "https";
 
     // A response a hook sent stays as it was sent (with the CORS and
     // security headers when they came before it); an error after it only
@@ -201,9 +363,12 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 /// `action`: the action answered, rather than an init hook
 /// (`$response->send()`). A shadow process has no shutdown work: no usage,
 /// audits, events, realtime, queues, deletes, abuse resets or onboarding.
+/// A dry run of a write prepares it, and [`dry_run`] records what it would
+/// have published instead of scheduling it.
 fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
     let is_error = response.status().as_u16() >= 400;
-    if !is_error && api && !context.failed && !context.state.is_shadow() {
+    let scheduled = !context.state.is_shadow() || crate::shadow::dry_run().is_some();
+    if !is_error && api && !context.failed && scheduled {
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);

@@ -110,7 +110,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'רשמו, ייבאו או הזמינו מישהו כדי להתחיל להשתמש ב-Auth.',
   'Add user': 'הוספת משתמש',
   'Manage users': 'ניהול משתמשים',
-  'Create a team': 'יצירת צוות',
   'Group users and assign roles for access control.':
     'קבצו משתמשים והקצו תפקידים לבקרת גישה.',
   'Create team': 'יצירת צוות',
@@ -404,7 +403,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Applies to': 'חל על',
   'Project-wide': 'כלל-פרויקט',
   'All requests': 'כל הבקשות',
-  more: 'עוד',
   'IP:': 'IP:',
   'Path:': 'נתיב:',
   'Country:': 'מדינה:',
@@ -427,13 +425,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Deny: 'דחייה',
   Bypass: 'עקיפה',
   'Rate limit': 'מגבלת קצב',
-  Redirect: 'הפניה',
   Denied: 'נדחו',
   Bypassed: 'עקפו',
   Passed: 'עברו',
   'Rate limited': 'הוגבלו בקצב',
   Redirected: 'הופנו',
-  'Rate limiting': 'הגבלת קצב',
   'OTP abuse protection': 'הגנה מפני שימוש לרעה ב-OTP',
   'Regional compliance': 'תאימות אזורית',
   'Scraping prevention': 'מניעת scraping',
@@ -453,7 +449,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Deny API requests from hosting provider networks.':
     'דחיית בקשות API מרשתות ספקי hosting.',
   'Add-on required': 'נדרש תוסף',
-  'Premium Geo DB': 'Premium Geo DB',
   'Set a per-IP request quota for matching API traffic. Review the impact preview before tightening limits.':
     'הגדירו מכסת בקשות לפי IP לתנועת API תואמת. בדקו את תצוגת ההשפעה לפני הידוק מגבלות.',
   'Created from a scraping prevention preset. Review traffic in the impact preview before tightening limits.':
@@ -535,7 +530,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Email OTP send': 'שליחת OTP באימייל',
   'Phone OTP verification': 'אימות OTP בטלפון',
   'Email OTP verification': 'אימות OTP באימייל',
-  Countries: 'מדינות',
   'Add a country': 'הוספת מדינה',
   'Country OTP restriction': 'הגבלה גיאוגרפית של OTP',
   'Creates one deny rule per selected flow. Denies traffic when the country is not in your allow list. Unresolved geo is allowed.':
@@ -574,7 +568,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Lower numbers are evaluated first.': 'מספרים נמוכים יותר מוערכים קודם.',
   'A rule with priority 10 is stronger than one with priority 100.':
     'כלל עם עדיפות 10 חזק יותר מכלל עם עדיפות 100.',
-  'Resource ID': 'מזהה משאב',
   'Function ID': 'מזהה פונקציה',
   'Site ID': 'מזהה אתר',
   'Request limit': 'מגבלת בקשות',
@@ -596,7 +589,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Windows align to human behaviour. Allows accumulated short bursts, and refills for sustained pace.':
     'החלונות מיושרים לפי התנהגות אנושית. מאפשר פרצים קצרים שנצברו, ומתמלא מחדש לקצב מתמשך.',
   'Redirect location': 'יעד הפניה',
-  'Status code': 'קוד סטטוס',
   'Wrong guesses allowed': 'ניחושים שגויים מותרים',
   '1 to 100 per visitor network.': '1 עד 100 לכל רשת של מבקר.',
   'Counted over (seconds)': 'חלון ספירה (שניות)',
@@ -616,11 +608,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Match requests when all conditions are true.':
     'התאימו בקשות כאשר כל התנאים מתקיימים.',
   'Add condition': 'הוספת תנאי',
-  Attribute: 'מאפיין',
-  Operator: 'אופרטור',
-  Value: 'ערך',
   'Remove condition': 'הסרת תנאי',
-  'IP address': 'כתובת IP',
   'Select method': 'בחרו מתודה',
   'e.g. curl/8.0': 'למשל curl/8.0',
   'Key, e.g. token': 'מפתח, למשל token',
@@ -628,7 +616,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'e.g. 203.0.113.10': 'למשל 203.0.113.10',
   'e.g. 203.0.113.10 or CIDR range 203.0.113.0/24':
     'למשל 203.0.113.10 או טווח CIDR 203.0.113.0/24',
-  'User agent': 'User agent',
   If: 'אם',
   Then: 'אז',
   And: 'וגם',
@@ -768,7 +755,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Queued: 'בתור',
   Processing: 'בעיבוד',
   'In review': 'בבדיקה',
-  Approved: 'אושר',
   Published: 'פורסם',
   Rejected: 'נדחה',
   'Distribution app created': 'אפליקציית ההפצה נוצרה',
@@ -1298,7 +1284,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'קובע אילו חלוניות יוצגו בלוח הבקרה. אפשר לשנות זאת בהמשך בהגדרות.',
   'The site you are tracking. Page paths in reports link to it.':
     'האתר שבמעקב. נתיבי הדפים בדוחות מקשרים אליו.',
-  'Install the SDK': 'התקנת ה-SDK',
   'Initialize tracking': 'אתחול המעקב',
   'Turn on automatic tracking': 'הפעלת מעקב אוטומטי',
   'Send your own events': 'שליחת אירועים משלכם',
@@ -1381,7 +1366,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Remove subscription': 'הסרת הרשמה',
   'Remove query': 'הסרת שאילתה',
   'Remove filter': 'הסרת מסנן',
-  'Search messages...': 'חיפוש הודעות…', // pragma: allowlist secret
   'Clear search': 'ניקוי חיפוש',
   'Message direction': 'כיוון הודעה',
   All: 'הכול',
@@ -1832,7 +1816,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   docs: 'דוקומנטציה',
   'for instructions.': 'להוראות.',
   'MCP server': 'שרת MCP',
-  Install: 'התקנה',
   'MCP servers': 'שרתי MCP',
   '1. Install': '1. התקנה',
   'More tools in the docs': 'כלים נוספים בדוקס',
@@ -2082,8 +2065,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'דוגמת פונקציות: פונקציה בסיסית, פונקציה מונעת אירועים ומשתנה סביבה.',
   'Auth example: a team and a user. Pass passwords through variables (see terraform.tfvars), not hard-coded strings.':
     'דוגמת אימות: צוות ומשתמש. העבירו סיסמאות דרך משתנים (ראו terraform.tfvars), לא כמחרוזות מקודדות.',
-  'Example database, table, columns, and index. Add alongside your provider configuration.':
-    'דוגמה למסד נתונים, טבלה, עמודות ואינדקס. הוסיפו לצד תצורת הספק שלכם.',
   'Provider docs on Terraform Registry':
     'דוקומנטציית הספק ב-Terraform Registry',
   "Provider uses this project's endpoint and project ID. Run":
@@ -2324,6 +2305,16 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Input and output tokens': 'טוקני קלט ופלט',
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     'ספירת משתמשים פעילים חודשיים מתגלגלת לאורך זמן. כל נקודה היא תמונת מצב של MAU באותו רגע, לא משתמשים חדשים באותו מרווח. MAU מעבר למגבלת התוכנית עשוי לגרור חיובים נוספים.',
+  'Active users period': 'תקופת משתמשים פעילים',
+  'Daily active': 'יומי',
+  'Weekly active': 'שבועי',
+  'Monthly active': 'חודשי',
+  'Daily active users': 'משתמשים פעילים יומיים',
+  'Weekly active users': 'משתמשים פעילים שבועיים',
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
+    'ספירת משתמשים פעילים שבועיים מתגלגלת לאורך זמן. כל נקודה היא מספר המשתמשים שהיו פעילים מתחילת היום שלפני 7 ימים, לא משתמשים חדשים באותו מרווח.',
+  'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.':
+    'ספירת משתמשים פעילים יומיים לאורך זמן. כל נקודה היא מספר המשתמשים שהיו פעילים מתחילת היום הקודם, לא משתמשים חדשים באותו מרווח.',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     'ניסיונות אימות OTP בטלפון במהלך התקופה שנבחרה. כל OTP שנשלח ב-SMS או בשיחה קולית נספר במגבלת התוכנית.',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
@@ -2405,6 +2396,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
   HTML: 'HTML',
   'Plain text': 'טקסט פשוט',
   'Custom data': 'נתונים מותאמים אישית',
+  'Data only': 'נתונים בלבד',
+  'Data-only push': 'התראת push עם נתונים בלבד',
+  "Devices don't show a notification for this push. Your app receives the custom data below and handles it.":
+    'המכשירים לא מציגים התראה עבור ההודעה הזו. האפליקציה שלכם מקבלת את הנתונים המותאמים אישית שלמטה ומטפלת בהם.',
   'Content available': 'Content available',
   '1 character': 'תו אחד',
   '{count} characters': '{count} תווים',
@@ -2607,8 +2602,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'פעולות מסד נתונים כולל קריאות, כתיבות וספירת משאבים.',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'חיבורי WebSocket, הודעות שנשלחו ורוחב פס לסנכרון נתונים בזמן אמת.', // pragma: allowlist secret
-  'Authentication metrics including monthly active users, phone OTP usage, and sign-up activity.':
-    'מדדי אימות כולל משתמשים פעילים חודשיים, שימוש ב-OTP בטלפון ופעילות הרשמה.',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
+    'מדדי אימות כולל משתמשים פעילים יומיים, שבועיים וחודשיים, שימוש ב-OTP בטלפון ופעילות הרשמה.',
   'Combined function and site executions plus compute time across your project.':
     'הרצות משולבות של פונקציות ואתרים וכן זמן חישוב בכל הפרויקט.',
   'Function executions and compute time during the selected period.':
@@ -3336,7 +3331,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'מפתחות API של Bird מתחילים ב-bk_ ובאזור שלהם, לדוגמה bk_eu1_.',
   'Send transactional email through SendGrid.':
     'שליחת אימייל טרנזקציוני דרך SendGrid.',
-  Sender: 'שולח',
   'Sender ID': 'מזהה שולח',
   'Sender Name': 'שם שולח',
   'Sender phone': 'טלפון שולח',
@@ -4783,6 +4777,14 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'No pushes with a message ID in this range':
     'אין התראות עם מזהה הודעה בטווח הזה',
   '{count} delivered': '{count} נמסרו',
+  Newest: 'החדשות ביותר',
+  'Most opened': 'הנפתחות ביותר',
+  'Sort messages': 'מיון הודעות',
+  'Filter messages...': 'סינון הודעות...',
+  'No messages match this filter': 'אין הודעות שתואמות לסינון הזה',
+  '1 message': 'הודעה אחת',
+  '{count} messages': '{count} הודעות',
+  'Messages with pushes in this range': 'הודעות עם התראות בטווח הזה',
   'View message': 'הצגת ההודעה',
   Views: 'צפיות',
   'Last seen': 'נראה לאחרונה',
@@ -4881,4 +4883,24 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'השורות שהאתר שלכם כותב ל-stdout ול-stderr יופיעו כאן.',
   'Lines your database writes show up here.':
     'השורות שמסד הנתונים שלכם כותב יופיעו כאן.',
+  'App version': 'גרסת האפליקציה',
+  'All versions': 'כל הגרסאות',
+  Releases: 'גרסאות שפורסמו',
+  'Share of active users': 'חלק מהמשתמשים הפעילים',
+  'First seen': 'נראתה לראשונה',
+  'Sessions per user': 'סשנים למשתמש',
+  'Events per session': 'אירועים לסשן',
+  'No events with an appVersion prop in this range':
+    'אין בטווח הזה אירועים עם המאפיין appVersion',
+  'App versions in the order each was first seen in the retained data':
+    'גרסאות האפליקציה לפי סדר הופעתן הראשונה בנתונים שנשמרו',
+  'Compare with the version first seen before it':
+    'השוואה לגרסה שנראתה לראשונה לפניה',
+  'No version was first seen before it in the retained data':
+    'בנתונים שנשמרו אין גרסה שנראתה לראשונה לפניה',
+  'Order unknown: some versions have no first-seen date':
+    'הסדר לא ידוע: לחלק מהגרסאות אין תאריך הופעה ראשונה',
+  'Unclear which version came before: several were first seen in the same second':
+    'לא ברור איזו גרסה קדמה לה: כמה גרסאות נראו לראשונה באותה שנייה',
+  'No matching data in this range': 'אין נתונים תואמים בטווח הזה',
 }

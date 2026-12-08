@@ -6,7 +6,7 @@
 use php_std::json::Flags;
 use serde::Serialize;
 use serde_json::value::RawValue;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use utopia_database::datetime::Timestamp;
 
 use crate::platform::Group;
@@ -316,7 +316,7 @@ impl<'a> FunctionMessage<'a> {
     }
 }
 
-/// `Func::fromEvent`'s `body`: queue decoders turn nested JSON objects into
+/// `Func::fromEvent`'s and `Webhook::preparePayload()`'s `body`: queue decoders turn nested JSON objects into
 /// associative arrays, so the payload's JSON (`json_encode($payload)`) is
 /// kept only when that conversion changes its shape, else `''`.
 fn preserved_body(payload: &RawValue) -> String {
@@ -368,6 +368,25 @@ pub struct WebhookMessage<'a> {
     pub events: &'a [String],
     #[serde(rename = "eventId")]
     pub event_id: String,
+    /// `Webhook::preparePayload()`'s `body`: the payload's JSON, sent only
+    /// when a queue decoder would change its shape.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+impl<'a> WebhookMessage<'a> {
+    pub fn new(project: &'a Value, user: &'a Value, payload: &'a RawValue, events: &'a [String]) -> Self {
+        Self {
+            project,
+            user,
+            user_id: None,
+            payload,
+            context: [],
+            events,
+            event_id: crate::database::unique_id(),
+            body: preserved_body(payload),
+        }
+    }
 }
 
 /// Realtime publish message.
@@ -455,9 +474,50 @@ pub struct Metric {
     pub query_keys: String,
 }
 
+impl Metric {
+    /// The metric as its `Serialize` writes it, built in a map sized for its fields.
+    pub fn to_value(&self) -> Value {
+        let text = |s: &String| Value::String(s.clone());
+        let fields = [
+            ("key", text(&self.key)),
+            ("value", Value::from(self.value)),
+            ("path", text(&self.path)),
+            ("method", text(&self.method)),
+            ("status", Value::from(self.status)),
+            ("service", text(&self.service)),
+            ("resourceType", text(&self.resource_type)),
+            ("resourceId", text(&self.resource_id)),
+            ("resourceInternalId", text(&self.resource_internal_id)),
+            ("resourcePath", text(&self.resource_path)),
+            ("teamId", text(&self.team_id)),
+            ("teamInternalId", text(&self.team_internal_id)),
+            ("country", text(&self.country)),
+            ("region", text(&self.region)),
+            ("hostname", text(&self.hostname)),
+            ("userAgent", text(&self.user_agent)),
+            ("ip", text(&self.ip)),
+            ("sdk", text(&self.sdk)),
+            ("sdkVersion", text(&self.sdk_version)),
+            ("protocol", text(&self.protocol)),
+            ("accept", text(&self.accept)),
+            ("acceptLanguage", text(&self.accept_language)),
+            ("queryKeys", text(&self.query_keys)),
+        ];
+        let mut map = Map::with_capacity(fields.len());
+        for (name, value) in fields {
+            map.insert(name.to_owned(), value);
+        }
+        Value::Object(map)
+    }
+}
+
 /// Usage queue message.
 pub fn usage_message(project: Value, metrics: &[Metric]) -> Value {
-    json!({ "project": project, "metrics": metrics, "reduce": [] })
+    let mut message = Map::with_capacity(4);
+    message.insert("project".to_owned(), project);
+    message.insert("metrics".to_owned(), Value::Array(metrics.iter().map(Metric::to_value).collect()));
+    message.insert("reduce".to_owned(), Value::Array(Vec::new()));
+    Value::Object(message)
 }
 
 /// Empty actor document as PHP serialises an empty `User`.
@@ -487,6 +547,55 @@ mod tests {
         assert_eq!(body(r#"{"m":{"0":"x","1":"y"}}"#), r#"{"m":{"0":"x","1":"y"}}"#);
         assert_eq!(body(r#"{"m":{"1":"x"}}"#), "");
         assert_eq!(body(r#"{"name":"é😀","p":{}}"#), r#"{"name":"\u00e9\ud83d\ude00","p":{}}"#);
+    }
+
+    #[test]
+    fn a_webhook_carries_its_body_only_when_decoding_changes_the_shape() {
+        let (project, user, events) = (json!({}), json!([]), Vec::new());
+        let message = |payload: &str| {
+            let payload = RawValue::from_string(payload.to_owned()).unwrap();
+            serde_json::to_value(WebhookMessage::new(&project, &user, &payload, &events)).unwrap()
+        };
+        assert_eq!(message(r#"{"$id":"u","prefs":{}}"#)["body"], r#"{"$id":"u","prefs":{}}"#);
+        assert!(message(r#"{"$id":"u","prefs":{"a":1}}"#).get("body").is_none());
+        assert!(message("[]").get("body").is_none());
+    }
+
+    #[test]
+    fn a_metric_is_built_as_serde_writes_it() {
+        let text = |n: usize| format!("v{n}");
+        let metric = Metric {
+            key: text(0),
+            value: -7,
+            path: text(1),
+            method: text(2),
+            status: 201,
+            service: text(3),
+            resource_type: text(4),
+            resource_id: text(5),
+            resource_internal_id: text(6),
+            resource_path: text(7),
+            team_id: text(8),
+            team_internal_id: text(9),
+            country: text(10),
+            region: text(11),
+            hostname: text(12),
+            user_agent: text(13),
+            ip: text(14),
+            sdk: text(15),
+            sdk_version: text(16),
+            protocol: text(17),
+            accept: text(18),
+            accept_language: text(19),
+            query_keys: text(20),
+        };
+        assert_eq!(metric.to_value().to_string(), serde_json::to_string(&metric).unwrap());
+        let project = json!({ "$id": "p1", "$sequence": "1" });
+        let metrics = [metric.clone(), Metric { key: "network.requests".to_owned(), ..metric }];
+        assert_eq!(
+            usage_message(project.clone(), &metrics).to_string(),
+            json!({ "project": project, "metrics": metrics, "reduce": [] }).to_string()
+        );
     }
 
     #[test]

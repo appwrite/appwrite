@@ -253,7 +253,6 @@ export function RepositoryConfigView({
     if (functionName && !domainEditedRef.current) {
       setDomain(generateDomain(functionName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {
@@ -701,7 +700,7 @@ export function RepositoryConfigView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-repository-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

@@ -8,10 +8,6 @@ import {
   isMonitorsDocsEnabled,
   isMonitorsDocsHref,
 } from '../monitors-docs-feature'
-import {
-  isReviewsDocsEnabled,
-  isReviewsDocsHref,
-} from '../reviews-docs-feature'
 import { isVideosDocsEnabled, isVideosDocsHref } from '../videos-docs-feature'
 import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
 import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
@@ -75,9 +71,6 @@ export function getDocsGlobalNav(audience: DocsAudience): DocsNavTree {
   }
   if (!isMonitorsDocsEnabled()) {
     navigation = withoutHref(navigation, isMonitorsDocsHref)
-  }
-  if (!isReviewsDocsEnabled()) {
-    navigation = withoutHref(navigation, isReviewsDocsHref)
   }
   if (!isBeepDocsEnabled()) {
     navigation = withoutHref(navigation, isBeepDocsHref)

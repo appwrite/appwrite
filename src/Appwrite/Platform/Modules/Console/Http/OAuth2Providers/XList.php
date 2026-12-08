@@ -12,7 +12,11 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\ArrayList;
 use Utopia\Validator\Boolean;
+use Utopia\Validator\Nullable;
+use Utopia\Validator\Validator;
+use Utopia\Validator\WhiteList;
 
 class XList extends Action
 {
@@ -70,7 +74,7 @@ class XList extends Action
 
             $providers[] = new Document([
                 '$id' => $providerId,
-                'parameters' => $updateClass::getParameters(),
+                'parameters' => $this->describe(new $updateClass()),
             ]);
         }
 
@@ -78,5 +82,44 @@ class XList extends Action
             'total' => $includeTotal ? \count($providers) : 0,
             'oAuth2Providers' => $providers,
         ]), Response::MODEL_CONSOLE_OAUTH2_PROVIDER_LIST);
+    }
+
+    /**
+     * Adds each field's type and allowed values, read from the validator the
+     * update endpoint applies, so the form always sends what the server accepts.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function describe(OAuth2Base $update): array
+    {
+        $params = $update->getParams();
+        $parameters = [];
+        foreach ($update::getParameters() as $parameter) {
+            $validator = $params[$parameter['$id']]['validator'] ?? null;
+            if (!$validator instanceof Validator) {
+                throw new \LogicException('OAuth2 field "' . $parameter['$id'] . '" is not a param of ' . $update::class);
+            }
+            if ($validator instanceof Nullable) {
+                $validator = $validator->getValidator();
+            }
+
+            $type = $validator->getType();
+            if ($validator->isArray()) {
+                $type = Validator::TYPE_ARRAY;
+            }
+            if ($validator instanceof ArrayList) {
+                $validator = $validator->getValidator();
+                if ($validator instanceof Nullable) {
+                    $validator = $validator->getValidator();
+                }
+            }
+
+            $parameters[] = \array_merge($parameter, [
+                'type' => $type,
+                'values' => $validator instanceof WhiteList ? \array_values($validator->getList()) : [],
+            ]);
+        }
+
+        return $parameters;
     }
 }

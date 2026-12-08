@@ -26,9 +26,11 @@ impl Module for Health {
         vec![Route {
             method: Method::GET,
             path: "/v1/health/version",
+            aliases: &[],
             name: "getVersion",
-            namespace: "health",
-            sdk_method: "getVersion",
+            // PHP declares no `sdk` label here, so the Health service toggle does not apply.
+            namespace: "",
+            sdk_method: "",
             scopes: &["public"],
             event: None,
             audit: None,

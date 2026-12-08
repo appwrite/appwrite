@@ -3,8 +3,8 @@
 use md5::{Digest, Md5};
 
 use super::super::keys::json;
-use super::super::{BoxFuture, Database, METADATA, collection_definition};
-use super::cached::{CACHE_EMPTY_MARKER, Validity};
+use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
+use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -20,6 +20,40 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// What a read found in a cache slot: a definition's document, or a
+/// document's cached copy.
+enum Cached {
+    Definition(Array),
+    Document(CachedCopy),
+}
+
+impl Cached {
+    fn is_marker(&self) -> bool {
+        match self {
+            Cached::Definition(d) => d.get_str(CACHE_EMPTY_MARKER).is_some(),
+            Cached::Document(c) => c.document.get_str(CACHE_EMPTY_MARKER).is_some(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        match self {
+            Cached::Definition(d) => d.is_empty(),
+            Cached::Document(c) => c.document.is_empty(),
+        }
+    }
+}
+
+/// A document's cache slot read while its collection's definition loads:
+/// the slot and field it was read for, and what the cache answered. A read
+/// serves it only in place of loading that same slot and field itself.
+pub(crate) struct Prefetched {
+    document_key: String,
+    field: String,
+    entry: Result<Option<php_std::Value>>,
+    /// When the slot's load started.
+    at: std::time::Instant,
 }
 
 impl Database {
@@ -57,14 +91,52 @@ impl Database {
             if empty(id) {
                 return Ok((self.new_document(collection, Array::new())?, None));
             }
-            let definition = if collection == METADATA && (!self.has_decorators() || self.are_events_silenced()) {
-                collection_definition()
+            let (definition, prefetched) = if collection == METADATA
+                && (!self.has_decorators() || self.are_events_silenced())
+            {
+                (collection_definition(), None)
+            } else if let Some((document_key, field)) = self.prefetchable(collection, id, &queries, for_update).await {
+                let cache = self.cache();
+                let at = std::time::Instant::now();
+                let (definition, entry) = futures_util::future::join(
+                    self.silent(self.get_collection(collection)),
+                    cache.load(&document_key, TTL, &field),
+                )
+                .await;
+                (definition?, Some(Prefetched { document_key, field, entry: entry.map_err(Error::from), at }))
             } else {
-                self.silent(self.get_collection(collection)).await?
+                (self.silent(self.get_collection(collection)).await?, None)
             };
             let queries = self.rewrite_queries(Event::DocumentRead, &definition, queries).await?;
-            self.read_document(&definition, id, queries, for_update).await
+            Box::pin(self.read(&definition, id, queries, for_update, prefetched)).await
         })
+    }
+
+    /// The cache slot and field a read of document `id` without queries
+    /// would load, when it may be read alongside the collection's
+    /// definition: a cache that keeps versions, outside a transaction and
+    /// with no pending invalidation of the collection's slots.
+    async fn prefetchable(
+        &self,
+        collection: &str,
+        id: &str,
+        queries: &[Query],
+        for_update: bool,
+    ) -> Option<(String, String)> {
+        if collection == METADATA
+            || !queries.is_empty()
+            || for_update
+            || !self.cache().supports_versioning()
+            || self.inner.adapter.in_transaction()
+        {
+            return None;
+        }
+        let (collection_key, document_key, hash_key) = self.cache_keys(collection, Some(id), &[]).await.ok()?;
+        let blocked = self.context().is_some_and(|c| {
+            super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
+                .is_some()
+        });
+        (!blocked).then(|| (document_key, md5_hex(hash_key)))
     }
 
     /// [`Database::get_document`] under a definition the caller already
@@ -78,7 +150,7 @@ impl Database {
         queries: Vec<Query>,
         for_update: bool,
     ) -> BoxFuture<'a, Result<(Document, Option<String>)>> {
-        Box::pin(self.read(collection, id, queries, for_update))
+        Box::pin(self.read(collection, id, queries, for_update, None))
     }
 
     async fn read(
@@ -87,6 +159,7 @@ impl Database {
         id: &str,
         queries: Vec<Query>,
         for_update: bool,
+        prefetched: Option<Prefetched>,
     ) -> Result<(Document, Option<String>)> {
         let collection_id = collection.id();
         if collection_id == METADATA && id == METADATA {
@@ -167,21 +240,34 @@ impl Database {
         let mut fill_definition = cacheable && definition && !in_transaction;
         // A read that skips some filters shares the field of a read that skips
         // none, so it may serve that document but must not fill it with one
-        // its skipped filters left out.
-        let decodes_fully = self.document_filter_signatures() == self.active_filter_signatures();
+        // its skipped filters left out. Those filters only populate, and a
+        // definition has no attribute they fill, so a definition is whole.
+        let decodes_fully = definition || self.document_filters_active();
+        // A plain read of a document some of whose decodes are independent remembers its
+        // identity, so its next read from the database can start them early.
+        let decodes_ahead = !definition && joins.is_empty() && self.decodes_ahead(collection, &selections);
 
-        let mut cached: Option<Array> = None;
+        let mut cached: Option<Cached> = None;
         let mut collection_epoch: Option<String> = None;
         let mut cache_failed = false;
+        // When the slot's load started: a fill that ended since may hold what it missed.
+        let mut loaded_at = std::time::Instant::now();
         let loaded = if cacheable && definition {
             self.load_cached_definition(&document_key, &field).await.map(|entry| {
                 entry.map(|e| {
                     collection_epoch = e.collection_epoch;
-                    e.document
+                    Cached::Definition(e.document)
                 })
             })
         } else if let Some(epoch) = &epoch {
-            self.load_cached_document(&document_key, &field, epoch).await
+            match prefetched.filter(|p| p.document_key == document_key && p.field == field) {
+                Some(p) => {
+                    loaded_at = p.at;
+                    p.entry.map(|entry| served_document(entry, &field, epoch))
+                }
+                None => self.load_cached_document(&document_key, &field, epoch).await,
+            }
+            .map(|copy| copy.map(Cached::Document))
         } else {
             Ok(None)
         };
@@ -192,6 +278,38 @@ impl Database {
                 super::super::warning(format!("Warning: Failed to get document from cache: {}", e.message()));
             }
             Err(e) => return Err(e),
+        }
+
+        // A miss this read is to fill waits for a read of this process filling the same slot,
+        // then loads the slot again: one database read for a burst of them. Held until the
+        // slot is saved, or the read ends without saving it, the fill frees the slot's waiters
+        // however it ends.
+        let mut filling = None;
+        let fills = !definition && relationships.is_empty() && decodes_fully && !in_transaction;
+        if fills
+            && !cache_failed
+            && cached.as_ref().is_none_or(Cached::is_empty)
+            && let Some(epoch) = &fill_epoch
+        {
+            match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
+                super::fills::Turn::Fill(fill) => filling = Some(fill),
+                super::fills::Turn::Wait(waiting) => {
+                    if waiting.done().await {
+                        match self.load_cached_document(&document_key, &field, epoch).await {
+                            Ok(c) => cached = c.map(Cached::Document),
+                            Err(e) if !e.is_engine_error() => {
+                                cache_failed = true;
+                                super::super::warning(format!(
+                                    "Warning: Failed to get document from cache: {}",
+                                    e.message()
+                                ));
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+                super::fills::Turn::Alone => {}
+            }
         }
 
         let read_permissions = |document: Option<&Document>| -> Result<Input> {
@@ -206,18 +324,20 @@ impl Database {
         let authorization = self.authorization();
 
         if let Some(cached) = cached {
-            if cached.get_str(CACHE_EMPTY_MARKER).is_some() {
+            if cached.is_marker() {
                 return none();
             }
             if !cached.is_empty() {
-                let document = if definition {
-                    self.create_definition_instance(&document_key, cached)?
-                } else {
-                    self.new_document(collection_id, cached)?
+                let document = match cached {
+                    Cached::Definition(d) => self.create_definition_instance(&document_key, d)?,
+                    Cached::Document(copy) => self.cached_document(&document_key, collection_id, &copy)?,
                 };
                 let document = self.casting(collection, document)?;
                 if !definition && !authorization.is_valid(&read_permissions(Some(&document))?) {
                     return none();
+                }
+                if decodes_ahead {
+                    super::identities::remember(&document_key, &document);
                 }
                 let document = self.decorate_document(Event::DocumentRead, collection, document).await?;
                 self.trigger(Event::DocumentRead, || Domain::DocumentRead {
@@ -246,7 +366,7 @@ impl Database {
         }
 
         let transaction_definition = cacheable && definition && in_transaction && queries.is_empty();
-        let transaction_key = document_key.to_lowercase();
+        let transaction_key = if transaction_definition { document_key.to_lowercase() } else { String::new() };
         if transaction_definition {
             let read_in_transaction = self.context().and_then(|c| {
                 c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get(&field)).cloned()
@@ -272,7 +392,23 @@ impl Database {
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
-        let mut document = if skip_auth { authorization.skip(read()).await? } else { read().await? };
+        let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
+        // A read for update decides a write, so it runs once.
+        let reading = async { if for_update { read_once().await } else { self.replaying(read_once).await } };
+        // The document's independent decodes, for the identity it had when last read, run
+        // while it is read: they only need that identity, which the document read back is
+        // checked to still have before they are used.
+        let identity =
+            if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
+        let (document, mut ahead) = match &identity {
+            Some(identity) => {
+                let (document, ahead) =
+                    futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
+                (document?, ahead)
+            }
+            None => (reading.await?, None),
+        };
+        let mut document = document;
         if self.is_read_from_replica() {
             fill_epoch = None;
             fill_definition = false;
@@ -292,7 +428,14 @@ impl Database {
                 [(ArrayKey::Str(Str::from(CACHE_EMPTY_MARKER)), Value::Bool(true))].into_iter().collect();
             let saved = match &fill_epoch {
                 Some(epoch) if relationships.is_empty() && missing => {
-                    self.save_cached_document(&document_key, &field, epoch, marker, &version).await
+                    self.save_cached_document(
+                        &document_key,
+                        &field,
+                        epoch,
+                        crate::value::to_plain_array(&marker),
+                        &version,
+                    )
+                    .await
                 }
                 _ if fill_definition => {
                     self.save_cached_definition(&document_key, &field, marker, None, &version).await
@@ -331,7 +474,13 @@ impl Database {
         }
 
         document = self.casting(collection, document)?;
-        document = self.decode(collection, document, &selections).await?;
+        if decodes_ahead {
+            if !identity.as_ref().is_some_and(|identity| super::identities::matches(identity, &document)) {
+                ahead = None;
+            }
+            super::identities::remember(&document_key, &document);
+        }
+        document = self.decode_with(collection, document, &selections, ahead).await?;
         if !joins.is_empty() {
             document = self.decode_joins(document, &by_alias).await?;
             for id in &outer_ids {
@@ -352,7 +501,7 @@ impl Database {
 
         let saved = match &fill_epoch {
             Some(epoch) if relationships.is_empty() && decodes_fully => {
-                self.save_cached_document(&document_key, &field, epoch, document.array_copy(), &version).await
+                self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
             }
             _ if fill_definition && decodes_fully => {
                 let validity = Validity {
@@ -375,6 +524,7 @@ impl Database {
             }
             Err(e) => return Err(e),
         }
+        drop(filling);
 
         if transaction_definition && let Some(context) = self.context() {
             context
@@ -569,6 +719,7 @@ mod tests {
 
     #[test]
     fn serves_a_second_read_from_the_cache() {
+        let _filters = crate::database::fixtures::stable_filters();
         block_on(async {
             let adapter = stub(movies(true, false), stored());
             let db = database(adapter.clone());
@@ -578,5 +729,34 @@ mod tests {
             assert_eq!(first, second);
             assert_eq!(adapter.calls_of("getDocument").len(), reads, "both the definition and the document are cached");
         });
+    }
+
+    #[test]
+    fn a_kept_cached_copy_is_built_into_a_document_once() {
+        use super::super::cached::CachedCopy;
+        let db = database(stub(movies(true, false), stored()));
+        let plain = |name: &str| -> php_std::Array {
+            [("$id", "alien"), ("name", name)]
+                .into_iter()
+                .map(|(k, v)| (php_std::ArrayKey::from(k), php_std::Value::from(v)))
+                .collect()
+        };
+        let key = "test-kept-copy:movies:alien";
+        let kept = CachedCopy { document: plain("Alien"), kept: true };
+        let first = db.cached_document(key, "movies", &kept).unwrap();
+        let again = db.cached_document(key, "movies", &kept.clone()).unwrap();
+        assert!(again.as_array().shares(first.as_array()));
+        assert_eq!(again.get("name"), Some(&string("Alien")));
+
+        let other = CachedCopy { document: plain("Aliens"), kept: true };
+        let rebuilt = db.cached_document(key, "movies", &other).unwrap();
+        assert!(!rebuilt.as_array().shares(first.as_array()));
+        assert_eq!(rebuilt.get("name"), Some(&string("Aliens")));
+
+        let unkept = CachedCopy { document: plain("Alien"), kept: false };
+        let once = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
+        let twice = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
+        assert!(!twice.as_array().shares(once.as_array()));
+        assert_eq!(once, twice);
     }
 }

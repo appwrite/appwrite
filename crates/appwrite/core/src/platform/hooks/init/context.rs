@@ -81,7 +81,7 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
     }
     let roles = context.roles.clone();
     let key_user = roles::is_key(&roles);
-    let privileged = roles::is_privileged(&roles);
+    let privileged = context.is_privileged();
     let preview = context.route.path == PREVIEW;
     // `$plan['imageTransformations'] === -1`.
     let disabled = context.state.hooks.plan(context).is_some_and(|plan| {

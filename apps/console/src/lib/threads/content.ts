@@ -101,7 +101,7 @@ export async function getThreads({
 
   const normalizedTags = tags?.filter(Boolean) ?? []
 
-  let query = [
+  const query = [
     q ? Query.search('search_meta', q) : undefined,
     Query.orderDesc('$createdAt'),
     Query.limit(THREADS_PAGE_SIZE),

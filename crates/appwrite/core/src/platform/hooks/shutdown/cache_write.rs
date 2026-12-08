@@ -235,11 +235,11 @@ fn text(value: Option<&str>) -> utopia_database::Value {
     value.map(utopia_database::Value::from).unwrap_or(utopia_database::Value::Null)
 }
 
-/// `Appwrite\Reference\Renderer::render()` over the cache's context: each
+/// `Appwrite\Reference\Renderer::render()` over a hook's context: each
 /// `{namespace.key}` is the value of `key` in `request` (the route's
 /// params) or `response` (the payload, also every other namespace's
 /// fallback); a missing key leaves its placeholder.
-fn render(template: &str, request: &Map<String, Value>, response: &Map<String, Value>) -> String {
+pub(super) fn render(template: &str, request: &Map<String, Value>, response: &Map<String, Value>) -> String {
     if !template.contains('{') {
         return template.to_owned();
     }

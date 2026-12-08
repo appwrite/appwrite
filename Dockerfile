@@ -64,24 +64,21 @@ COPY crates ./crates
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
+# Unset, Cargo.toml's release profile applies. CI sets them on pull requests that change Rust.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
-RUN crates/extension/build.sh
+# The target directory and crate downloads stay out of the layer, so the layer cache holds only the library.
+RUN --mount=type=cache,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    crates/extension/build.sh && cp target/release/libutopia.so /usr/local/src/libutopia.so
 
 # The extension on its own, published as appwrite/utopia-extension so PHP services outside this
 # image (Edge, DNS) can load the same build: COPY --from=appwrite/utopia-extension:<version>
 # /utopia.so. See crates/extension/README.md.
 FROM scratch AS extension
 
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /utopia.so
-
-# The executions queue's worker (apps/worker-executions), a static binary.
-FROM extension-toolchain AS worker-executions
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY apps/worker-executions ./apps/worker-executions
-
-RUN . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml
+COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
 FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS base
 
@@ -124,7 +121,6 @@ COPY --from=composer /usr/local/src/vendor /usr/src/code/vendor
 COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
-COPY --from=worker-executions /usr/local/src/apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev
@@ -201,7 +197,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
     chmod +x /usr/local/bin/worker-functions && \
-    chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
