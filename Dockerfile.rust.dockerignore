@@ -6,8 +6,8 @@
 !rustfmt.toml
 !.cargo/config.toml
 !crates
-!apps/worker-executions/Cargo.toml
-!apps/worker-mails/Cargo.toml
+!apps/worker-executions
+!apps/worker-mails
 !app/config/locale/translations
 !app/config/locale/templates
 !app/config/storage/logos

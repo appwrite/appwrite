@@ -6,6 +6,6 @@
 !Cargo.lock
 !crates
 !app/config/locale/templates
+!apps/worker-executions
 !apps/worker-mails
-!apps/worker-executions/Cargo.toml
 **/target

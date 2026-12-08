@@ -5,5 +5,5 @@
 !Cargo.lock
 !crates
 !apps/worker-executions
-!apps/worker-mails/Cargo.toml
+!apps/worker-mails
 **/target

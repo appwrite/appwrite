@@ -61,11 +61,8 @@ FROM extension-toolchain AS extension-build
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
-# The workspace names the workers under apps/, so Cargo needs their manifests to load it. A
-# placeholder stands in for their source, which this image does not build.
-COPY apps/worker-executions/Cargo.toml ./apps/worker-executions/Cargo.toml
-COPY apps/worker-mails/Cargo.toml ./apps/worker-mails/Cargo.toml
-RUN for app in worker-executions worker-mails; do mkdir "apps/$app/src" && echo 'fn main() {}' > "apps/$app/src/main.rs"; done
+# The workers under apps/ are members of the workspace, which Cargo loads whole.
+COPY apps ./apps
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""

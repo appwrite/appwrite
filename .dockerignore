@@ -12,5 +12,6 @@ packages/*/docker-compose.yml
 packages/*/vendor
 apps/*
 # The Rust workers are members of the Cargo workspace the extension builds from.
-!apps/worker-*/Cargo.toml
+!apps/worker-executions
+!apps/worker-mails
 target
