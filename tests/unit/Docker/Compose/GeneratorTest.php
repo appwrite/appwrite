@@ -217,6 +217,29 @@ final class GeneratorTest extends TestCase
         $this->assertTrue(\version_compare($tag, '1.3.10', '>='), "Executor {$tag} is older than 1.3.10");
     }
 
+    public function testBuildsRunOnTheirOwnNetwork(): void
+    {
+        $compose = $this->render();
+        $environment = $compose['services']['orchestrator']['environment'];
+
+        foreach (['ORCHESTRATOR_NETWORK', 'DOCKER_NETWORK'] as $name) {
+            $this->assertContains("{$name}=builds", $environment, "{$name} would put build containers next to the databases and Redis");
+        }
+
+        $this->assertArrayHasKey('builds', $compose['networks']);
+
+        $members = [];
+        foreach ($compose['services'] as $name => $service) {
+            $networks = $service['networks'] ?? [];
+            if (\in_array('builds', \array_is_list($networks) ? $networks : \array_keys($networks), true)) {
+                $members[] = $name;
+            }
+        }
+        \sort($members);
+
+        $this->assertSame(['appwrite', 'orchestrator'], $members, 'Only the API and the orchestrator may share a network with build containers');
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>

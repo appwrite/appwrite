@@ -58,6 +58,8 @@ services:
     networks:
       - appwrite
       - browser
+      # Build containers fetch deployment sources and post job callbacks here
+      - builds
     labels:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
@@ -2054,14 +2056,17 @@ services:
     user: root
     networks:
       - appwrite
+      - builds
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - ORCHESTRATOR_BACKEND=docker
       # The jobs plane and the serving planes read the network under different
-      # names; both name the network the workload containers join.
-      - ORCHESTRATOR_NETWORK=appwrite
-      - DOCKER_NETWORK=appwrite
+      # names; both name the network the workload containers join. Builds run
+      # customer code, so they join the builds network, away from the
+      # databases, Redis and the executor.
+      - ORCHESTRATOR_NETWORK=builds
+      - DOCKER_NETWORK=builds
       # The key appwrite authenticates with; v5 refuses to start without one.
       - API_KEY=${_APP_JOBS_SECRET}
       - ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}
@@ -2228,6 +2233,11 @@ networks:
     name: runtimes
   browser:
     name: browser
+  # Build containers run customer code: only the API and the orchestrator join
+  # it from the stack. A git provider or S3 endpoint hosted alongside the stack
+  # that builds must reach has to join it too.
+  builds:
+    name: builds
 volumes:
   appwrite-mariadb: null
   appwrite-mongodb: null
