@@ -1,0 +1,40 @@
+//! What the Functions routes refuse as not implemented ([`appwrite_core::unported`]): each a
+//! request PHP serves through a part of the module this port does not have yet.
+
+use appwrite_core::unported::Reason;
+
+/// Why a Functions read was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unported {
+    /// A function for a response format before 1.4.0, whose `V16` filter computes the
+    /// schedule's previous and next runs from its CRON expression.
+    ScheduleRuns,
+}
+
+/// Every reason, in declaration order.
+pub const ALL: [Unported; 1] = [Unported::ScheduleRuns];
+
+impl Reason for Unported {
+    fn name(self) -> &'static str {
+        match self {
+            Unported::ScheduleRuns => "scheduleRuns",
+        }
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Unported::ScheduleRuns => "Functions in a response format before 1.4.0 are not served here yet.",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_reasons_are_a_fixed_set_of_names() {
+        let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
+        assert_eq!(names, ["scheduleRuns"]);
+    }
+}

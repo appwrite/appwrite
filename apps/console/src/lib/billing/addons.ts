@@ -2,6 +2,8 @@ import type { Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 
 export const ADDON_KEY_PREMIUM_GEO_DB = 'premiumGeoDB'
+/** Premium Geo DB for every project in an organization, an organization add-on. */
+export const ADDON_KEY_PREMIUM_GEO_DB_ORG = 'premiumGeoDBOrg'
 export const ADDON_KEY_BAA = 'baa'
 /** Single sign-on for the teams in a project, a project add-on. */
 export const ADDON_KEY_SSO = 'sso'
@@ -19,6 +21,13 @@ export type SupportedAddonKey =
   | keyof Models.BillingPlanSupportedAddons
   | typeof ADDON_KEY_SSO
   | typeof ADDON_KEY_SSO_ORG
+
+/**
+ * `$id` of the plan of a self-hosted installation. `fetchOrganizationPlan` also
+ * answers with that plan when Cloud's could not be read, so on Cloud it means
+ * the plan is unknown, not that it sells no add-ons.
+ */
+export const SELF_HOSTED_PLAN_ID = 'self-hosted'
 
 /** Whether `plan` sells the add-on `key`, as its `supportedAddons` says. */
 export function planSupportsAddon(

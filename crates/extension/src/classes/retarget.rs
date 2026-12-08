@@ -1,8 +1,9 @@
 //! Points a method of a `#[php_class]` class at a handler written by hand, once every class
 //! is registered. ext-php-rs runs each of its methods inside `zend_try` (a `setjmp`) and a
 //! panic catch, which costs more than a getter that returns a string it already holds. The
-//! handlers given here are written as the hand-built classes' are: they do not panic, and
-//! whatever they call reports errors as PHP exceptions.
+//! handlers given here are written as the hand-built classes' are: they run under
+//! [`crate::panic::guard`], which costs nothing until a panic, and whatever they call reports
+//! errors as PHP exceptions.
 //!
 //! The engine copies an internal method into every class that inherits it, so the method
 //! is pointed at the new handler in the class that declares it and in each class that

@@ -151,7 +151,6 @@ import {
   mergeDismissedBannerPrefs,
   clearDismissedBannerPrefs,
   mergeExperimentsSeenAtPrefs,
-  mergeAgentsDismissedProjectIdsPrefs,
   USER_PREFS_KEY_FEATURE_NOTIFICATIONS,
   type UserPrefs,
 } from '@/lib/user-prefs-keys'
@@ -1940,39 +1939,6 @@ export function useMarkExperimentsSeen() {
       const updatedPrefs = mergeExperimentsSeenAtPrefs(account.prefs, seenAt)
 
       return await updateAccountPrefs(updatedPrefs, 'mark-experiments-seen')
-    },
-    onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
-    },
-  })
-}
-
-/**
- * Persist dismissal of the project Agents landing in
- * `console.agents.dismissedProjectIds`.
- */
-export function useDismissProjectAgentsLanding() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (projectId: string) => {
-      const account = getConsoleAccountFromCache(queryClient)
-
-      if (!account) {
-        throw new Error('Account data not available')
-      }
-
-      const updatedPrefs = mergeAgentsDismissedProjectIdsPrefs(
-        account.prefs,
-        projectId,
-      )
-
-      return await updateAccountPrefs(
-        updatedPrefs,
-        'dismiss-project-agents-landing',
-      )
     },
     onSuccess: (updatedAccount) => {
       syncConsoleAccountAfterMutation(queryClient, {

@@ -27,7 +27,8 @@ At this stage, we assume that you have already installed Appwrite. If not, you c
 | `_APP_SMTP_SECURE`              | SMTP secure connection protocol. Change to 'tls' if running on a secure connection. Valid values: empty, 'tls', 'ssl'. | Empty                    |
 | `_APP_SMTP_USERNAME`            | SMTP server user name.                                                                                               | Empty                    |
 | `_APP_SMTP_PASSWORD`            | SMTP server user password.                                                                                           | Empty                    |
-| `_APP_SYSTEM_EMAIL_ADDRESS`     | Configured sender email address, seen by recipients.                                                                  | "team@appwrite.io"       |
+| `_APP_SYSTEM_EMAIL_ADDRESS`     | Configured sender email address, seen by recipients.                                                                  | "noreply@appwrite.io"    |
+| `_APP_RESEND_API_KEY`           | **version >= 3.0.0** Resend API key. When set, Appwrite sends its own emails through Resend instead of the SMTP server.                    | Empty                    |
 
 Here's a sample configuration if you're using SendGrid as your SMTP provider:
 
@@ -42,6 +43,17 @@ _APP_SYSTEM_EMAIL_ADDRESS=YOUR-SENDER-EMAIL
 
 When using SendGrid, the SMTP username should be set to the literal string "apikey".
 
+## Resend {% #resend %}
+
+**version >= 3.0.0** Instead of an SMTP server, you can send Appwrite's emails through [Resend](https://resend.com). Create an API key in Resend, verify the domain of your sender address, and set:
+
+```sh
+_APP_RESEND_API_KEY=YOUR-RESEND-API-KEY
+_APP_SYSTEM_EMAIL_ADDRESS=YOUR-SENDER-EMAIL
+```
+
+When `_APP_RESEND_API_KEY` is set, it takes precedence over the `_APP_SMTP_*` variables. Projects that configure their own custom SMTP server keep sending through it.
+
 {% partial file="update-variables.md" /%}
 
 # Debugging {% #debugging %}
@@ -50,20 +62,11 @@ If you are unable to send emails, there are several common issues to check. Foll
 
 ## Check email worker logs {% #check-logs %}
 
-The first place to look for errors is the emails worker logs. The container name depends on your [worker topology](/docs/advanced/self-hosting/configuration/topologies).
+The first place to look for errors is the mails worker logs. The `appwrite-worker-mails` container sends every email, whichever [worker topology](/docs/advanced/self-hosting/configuration/topologies) you use.
 
-{% tabs %}
-{% tabsitem #logs-combined title="Combined (default)" %}
-```sh
-docker compose logs -f appwrite-worker
-```
-{% /tabsitem %}
-{% tabsitem #logs-separate title="Separate" %}
 ```sh
 docker compose logs -f appwrite-worker-mails
 ```
-{% /tabsitem %}
-{% /tabs %}
 
 Look for error messages that might indicate authentication failures, network issues, or configuration problems.
 
@@ -83,20 +86,11 @@ Make sure the email recipient is added to your provider's authorized recipients 
 
 ## Verify environment variables are loaded {% #verify-env %}
 
-Check if environment variables are properly set in the container:
+Check if environment variables are properly set in the mails worker container:
 
-{% tabs %}
-{% tabsitem #vars-combined title="Combined (default)" %}
 ```sh
-docker compose exec appwrite-worker vars
+docker compose exec appwrite-worker-mails env
 ```
-{% /tabsitem %}
-{% tabsitem #vars-separate title="Separate" %}
-```sh
-docker compose exec appwrite-worker-mails vars
-```
-{% /tabsitem %}
-{% /tabs %}
 
 If environment variables aren't loaded, rebuild your Appwrite stack:
 

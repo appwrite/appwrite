@@ -216,12 +216,8 @@ services:
   appwrite-worker-executions:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
+      dockerfile: apps/worker-executions/Dockerfile
+    image: appwrite-worker-executions-dev
   appwrite-worker-functions:
     build:
       context: .
@@ -251,16 +247,8 @@ services:
   appwrite-worker-mails:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-mails/Dockerfile
+    image: appwrite-worker-mails-dev
     depends_on:
       - maildev
   appwrite-worker-notifications:
@@ -771,7 +759,7 @@ services:
     networks:
       - appwrite
     ports:
-      - 9530:8080
+      - 9530:80
     volumes:
       # The response cache's files, shared with the PHP API.
       - appwrite-cache:/storage/cache:rw
@@ -793,16 +781,18 @@ services:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
       - traefik.docker.network=appwrite
-      - traefik.http.services.appwrite_rust.loadbalancer.server.port=8080
+      - traefik.http.services.appwrite_rust.loadbalancer.server.port=80
+      # The routes of the server's live modules (`MODULES` in crates/appwrite/server/src/main.rs), as
+      # `appwrite-rust traefik` prints them with each `$` doubled: a test fails when they differ.
       # Marks what Rust served, so CI can tell the routing works (the API itself matches PHP header for header).
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && ((Method(`GET`) && (Path(`/v1/users`) || PathRegexp(`^/v1/users/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/prefs$$`) || PathRegexp(`^/v1/users/[^/]+/targets$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/[^/]+/memberships$$`) || Path(`/v1/users/identities`) || PathRegexp(`^/v1/users/[^/]+/mfa/factors$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/challenges/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/[^/]+$$`) || PathRegexp(`^/v1/account/tokens/oauth2/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/callback/[^/]+/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/[^/]+/redirect$$`) || PathRegexp(`^/v1/teams/[^/]+$$`) || Path(`/v1/teams`) || PathRegexp(`^/v1/teams/[^/]+/prefs$$`) || PathRegexp(`^/v1/teams/[^/]+/memberships/[^/]+$$`) || PathRegexp(`^/v1/teams/[^/]+/memberships$$`) || PathRegexp(`^/v1/storage/buckets/[^/]+$$`) || Path(`/v1/storage/buckets`) || PathRegexp(`^/v1/storage/buckets/[^/]+/files/[^/]+$$`) || PathRegexp(`^/v1/storage/buckets/[^/]+/files$$`) || Path(`/v1/messaging/providers`) || PathRegexp(`^/v1/messaging/providers/[^/]+$$`) || Path(`/v1/messaging/topics`) || PathRegexp(`^/v1/messaging/topics/[^/]+$$`) || PathRegexp(`^/v1/messaging/topics/[^/]+/subscribers$$`) || PathRegexp(`^/v1/messaging/topics/[^/]+/subscribers/[^/]+$$`) || Path(`/v1/messaging/messages`) || PathRegexp(`^/v1/messaging/messages/[^/]+/targets$$`) || PathRegexp(`^/v1/messaging/messages/[^/]+$$`))) || (Method(`PATCH`) && (PathRegexp(`^/v1/users/[^/]+/status$$`) || PathRegexp(`^/v1/users/[^/]+/impersonator$$`) || PathRegexp(`^/v1/users/[^/]+/name$$`) || PathRegexp(`^/v1/users/[^/]+/password$$`) || PathRegexp(`^/v1/users/[^/]+/email$$`) || PathRegexp(`^/v1/users/[^/]+/phone$$`) || PathRegexp(`^/v1/users/[^/]+/verification$$`) || PathRegexp(`^/v1/users/[^/]+/verification/phone$$`) || PathRegexp(`^/v1/users/[^/]+/mfa$$`) || PathRegexp(`^/v1/users/[^/]+/prefs$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/status`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || Path(`/v1/account/email`) || Path(`/v1/account/password`) || Path(`/v1/account/phone`))) || (Method(`POST`) && (Path(`/v1/users`) || Path(`/v1/users/argon2`) || Path(`/v1/users/bcrypt`) || Path(`/v1/users/md5`) || Path(`/v1/users/sha`) || Path(`/v1/users/phpass`) || Path(`/v1/users/scrypt`) || Path(`/v1/users/scrypt-modified`) || PathRegexp(`^/v1/users/[^/]+/targets$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/[^/]+/tokens$$`) || PathRegexp(`^/v1/users/[^/]+/jwts$$`) || Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || Path(`/v1/account/mfa/challenges`) || Path(`/v1/account/mfa/challenge`) || Path(`/v1/account/targets/push`) || Path(`/v1/account`) || Path(`/v1/account/sessions/anonymous`) || Path(`/v1/account/sessions/email`) || Path(`/v1/account/sessions`) || Path(`/v1/account/sessions/token`) || Path(`/v1/account/tokens/email`) || Path(`/v1/account/tokens/magic-url`) || Path(`/v1/account/sessions/magic-url`) || Path(`/v1/account/tokens/phone`) || Path(`/v1/account/sessions/phone`) || PathRegexp(`^/v1/account/sessions/oauth2/callback/[^/]+/[^/]+$$`) || Path(`/v1/account/verifications/email`) || Path(`/v1/account/verification`) || Path(`/v1/account/verifications/email/otp`) || Path(`/v1/account/verifications/phone`) || Path(`/v1/account/verification/phone`) || Path(`/v1/account/recovery`) || Path(`/v1/account/recovery/otp`))) || (Method(`PUT`) && (PathRegexp(`^/v1/users/[^/]+/labels$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || Path(`/v1/account/mfa/challenges`) || Path(`/v1/account/mfa/challenge`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`) || Path(`/v1/account/sessions/magic-url`) || Path(`/v1/account/sessions/phone`) || Path(`/v1/account/verifications/email`) || Path(`/v1/account/verification`) || Path(`/v1/account/verifications/email/otp`) || Path(`/v1/account/verifications/phone`) || Path(`/v1/account/verification/phone`) || Path(`/v1/account/recovery`) || Path(`/v1/account/recovery/otp`))) || (Method(`DELETE`) && (PathRegexp(`^/v1/users/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/identities/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/authenticators/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && ((Method(`GET`) && (Path(`/v1/users`) || PathRegexp(`^/v1/users/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/prefs$$`) || PathRegexp(`^/v1/users/[^/]+/targets$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/[^/]+/memberships$$`) || Path(`/v1/users/identities`) || PathRegexp(`^/v1/users/[^/]+/mfa/factors$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/challenges/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/[^/]+$$`) || PathRegexp(`^/v1/account/tokens/oauth2/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/callback/[^/]+/[^/]+$$`) || PathRegexp(`^/v1/account/sessions/oauth2/[^/]+/redirect$$`) || PathRegexp(`^/v1/teams/[^/]+$$`) || Path(`/v1/teams`) || PathRegexp(`^/v1/teams/[^/]+/prefs$$`) || PathRegexp(`^/v1/teams/[^/]+/memberships/[^/]+$$`) || PathRegexp(`^/v1/teams/[^/]+/memberships$$`) || PathRegexp(`^/v1/storage/buckets/[^/]+$$`) || Path(`/v1/storage/buckets`) || PathRegexp(`^/v1/storage/buckets/[^/]+/files/[^/]+$$`) || PathRegexp(`^/v1/storage/buckets/[^/]+/files$$`) || Path(`/v1/messaging/providers`) || PathRegexp(`^/v1/messaging/providers/[^/]+$$`) || Path(`/v1/messaging/topics`) || PathRegexp(`^/v1/messaging/topics/[^/]+$$`) || PathRegexp(`^/v1/messaging/topics/[^/]+/subscribers$$`) || PathRegexp(`^/v1/messaging/topics/[^/]+/subscribers/[^/]+$$`) || Path(`/v1/messaging/messages`) || PathRegexp(`^/v1/messaging/messages/[^/]+/targets$$`) || PathRegexp(`^/v1/messaging/messages/[^/]+$$`))) || (Method(`PATCH`) && (PathRegexp(`^/v1/users/[^/]+/status$$`) || PathRegexp(`^/v1/users/[^/]+/impersonator$$`) || PathRegexp(`^/v1/users/[^/]+/name$$`) || PathRegexp(`^/v1/users/[^/]+/password$$`) || PathRegexp(`^/v1/users/[^/]+/email$$`) || PathRegexp(`^/v1/users/[^/]+/phone$$`) || PathRegexp(`^/v1/users/[^/]+/verification$$`) || PathRegexp(`^/v1/users/[^/]+/verification/phone$$`) || PathRegexp(`^/v1/users/[^/]+/mfa$$`) || PathRegexp(`^/v1/users/[^/]+/prefs$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/status`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || Path(`/v1/account/email`) || Path(`/v1/account/password`) || Path(`/v1/account/phone`))) || (Method(`POST`) && (Path(`/v1/users`) || Path(`/v1/users/argon2`) || Path(`/v1/users/bcrypt`) || Path(`/v1/users/md5`) || Path(`/v1/users/sha`) || Path(`/v1/users/phpass`) || Path(`/v1/users/scrypt`) || Path(`/v1/users/scrypt-modified`) || PathRegexp(`^/v1/users/[^/]+/targets$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/[^/]+/tokens$$`) || PathRegexp(`^/v1/users/[^/]+/jwts$$`) || Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || Path(`/v1/account/mfa/challenges`) || Path(`/v1/account/mfa/challenge`) || Path(`/v1/account/targets/push`) || Path(`/v1/account`) || Path(`/v1/account/sessions/anonymous`) || Path(`/v1/account/sessions/email`) || Path(`/v1/account/sessions`) || Path(`/v1/account/sessions/token`) || Path(`/v1/account/tokens/email`) || Path(`/v1/account/tokens/magic-url`) || Path(`/v1/account/sessions/magic-url`) || Path(`/v1/account/tokens/phone`) || Path(`/v1/account/sessions/phone`) || PathRegexp(`^/v1/account/sessions/oauth2/callback/[^/]+/[^/]+$$`) || Path(`/v1/account/verifications/email`) || Path(`/v1/account/verification`) || Path(`/v1/account/verifications/email/otp`) || Path(`/v1/account/verifications/phone`) || Path(`/v1/account/verification/phone`) || Path(`/v1/account/recovery`) || Path(`/v1/account/recovery/otp`))) || (Method(`PUT`) && (PathRegexp(`^/v1/users/[^/]+/labels$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/recovery-codes$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || Path(`/v1/account/mfa/challenges`) || Path(`/v1/account/mfa/challenge`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`) || Path(`/v1/account/sessions/magic-url`) || Path(`/v1/account/sessions/phone`) || Path(`/v1/account/verifications/email`) || Path(`/v1/account/verification`) || Path(`/v1/account/verifications/email/otp`) || Path(`/v1/account/verifications/phone`) || Path(`/v1/account/verification/phone`) || Path(`/v1/account/recovery`) || Path(`/v1/account/recovery/otp`))) || (Method(`DELETE`) && (PathRegexp(`^/v1/users/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/targets/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/sessions$$`) || PathRegexp(`^/v1/users/identities/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/mfa/authenticators/[^/]+$$`) || PathRegexp(`^/v1/users/[^/]+/passkeys/[^/]+$$`) || Path(`/v1/account`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -835,8 +825,14 @@ services:
       - _APP_SMTP_SECURE
       - _APP_SMTP_USERNAME
       - _APP_SMTP_PASSWORD
-      # PHP's mock OAuth2 provider, which PHP reaches at localhost.
-      - _APP_RUST_MOCK_ENDPOINT=http://appwrite
+      # Port 80, so the mock OAuth2 providers reach this process's own mock routes at
+      # http://localhost, as PHP's reach its own.
+      - _APP_RUST_PORT=80
+      # The PHP API, which serves what Rust declines: a request it has no port of, or a route
+      # switched off (crates/appwrite/core/src/fallback.rs). Unset, the refusal (a 405) is the answer.
+      - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
+      # Modules and routes Rust declines, comma-separated: `databases,GET /v1/functions/:functionId`.
+      - _APP_RUST_ROUTES_DISABLED
       - _APP_EDITION
       - _APP_LOCALE
       - _APP_REGION
@@ -922,8 +918,33 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
-      - _APP_RUST_WORKERS
-      - _APP_RUST_DB_POOL
+      - _APP_LOGGING_CONFIG
+      - _APP_VERSION
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
+      - _APP_CPU_NUM
+      - _APP_CONNECTIONS_MAX
+      - _APP_POOL_CLIENTS
+      - _APP_WORKER_MAX_COROUTINES
+
+  # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
+  # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
+  # Reached by its name on the network only: no Traefik router, no published port.
+  appwrite-rust-shadow:
+    profiles: !override
+      - rust-shadow
+    extends:
+      service: appwrite-rust
+    container_name: appwrite-rust-shadow
+    ports: !reset []
+    labels: !reset []
+    volumes: !reset []
+    environment:
+      - _APP_RUST_SHADOW=enabled
 
 configs:
   redisinsight-connections.json:
