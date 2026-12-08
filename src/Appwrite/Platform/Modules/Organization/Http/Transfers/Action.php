@@ -36,6 +36,21 @@ class Action extends AppwriteAction
     }
 
     /**
+     * The project the transfer moves, or an empty document once it is gone. A project created later with
+     * the same ID is a different project, so it reads as gone too.
+     */
+    protected function getProject(Document $transfer, Database $dbForPlatform, bool $forUpdate = false): Document
+    {
+        $project = $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId'), forUpdate: $forUpdate);
+
+        if ($project->getSequence() !== $transfer->getAttribute('resourceInternalId')) {
+            return new Document();
+        }
+
+        return $project;
+    }
+
+    /**
      * Load the sender and recipient organizations of the transfers in one query.
      *
      * @param array<Document> $transfers

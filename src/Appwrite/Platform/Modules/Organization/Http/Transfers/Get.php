@@ -98,7 +98,7 @@ class Get extends Action
             $transfer->setAttribute('secret', '');
         }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
+        $project = $authorization->skip(fn () => $this->getProject($transfer, $dbForPlatform));
 
         // The project was deleted or moved some other way after the transfer was created
         if ($project->isEmpty() || $project->getAttribute('teamInternalId') !== $transfer->getAttribute('senderInternalId')) {
