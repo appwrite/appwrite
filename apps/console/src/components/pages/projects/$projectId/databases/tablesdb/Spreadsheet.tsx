@@ -184,6 +184,7 @@ import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenu
 import { SampleDataModal } from './SampleData'
 import { InlineTableCell } from './_components/InlineTableCell'
 import { useTableRowsEditSession } from './_components/TableRowsEditSession'
+import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
 import {
   getSystemDateColumnInfo,
   type SystemDateColumnKey,
@@ -7029,36 +7030,18 @@ export function ColumnsSpreadsheet({
       />
 
       {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="sm:max-w-md p-0">
-          <DialogHeader className="px-6 pt-6 text-start">
-            <DialogTitle>{t('Delete Column')}</DialogTitle>
-            <DialogDescription className="text-[13px] mt-2">
-              {t('Are you sure you want to delete the column')}{' '}
-              &quot;{columnToDelete}&quot;?{' '}
-              {t('This action cannot be undone and may affect existing rows.')}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDeleteDialogOpen(false)}
-              disabled={deleteColumnMutation.isPending}
-            >
-              {t('Cancel')}
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleConfirmDelete}
-              disabled={deleteColumnMutation.isPending}
-            >
-              {t('Delete')}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmNameDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        title="Delete Column"
+        description={t(
+          'This action cannot be undone and may affect existing rows.',
+        )}
+        confirmValue={columnToDelete ?? ''}
+        confirmPlaceholder="Enter column name"
+        onConfirm={handleConfirmDelete}
+        isConfirming={deleteColumnMutation.isPending}
+      />
 
       {/* Context Input Dialog */}
       <Dialog
