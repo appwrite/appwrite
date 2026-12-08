@@ -58,7 +58,7 @@ use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
     Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
-    Schemaless, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -1060,6 +1060,16 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
             Some(pinned) => pinned.in_transaction(),
             None => self.state.lock().in_transaction > 0,
         }
+    }
+
+    fn spare_connections(&self) -> Option<Spare> {
+        // A read goes to the replicas unless the handle sticks to the write pool.
+        let pool = match &self.replica {
+            Some(replica) if !replica.is_sticky() => &replica.read,
+            _ => &self.pool,
+        };
+        let free = if self.pin().is_some() { 0 } else { pool.count() };
+        Some(Spare { free, size: pool.size() })
     }
 
     fn is_retryable(&self, failure: &Error) -> bool {

@@ -218,6 +218,11 @@ pub fn remove_databases(test: &str) {
 
 /// One SQLite connection per pool name, in files named after `test`.
 pub async fn pools(test: &str) -> HashMap<String, Connections> {
+    pools_of(test, 1).await
+}
+
+/// [`pools`] of `size` connections each.
+pub async fn pools_of(test: &str, size: usize) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -226,7 +231,7 @@ pub async fn pools(test: &str) -> HashMap<String, Connections> {
         let pool = utopia_pools::Pool::new(
             utopia_pools::Channel::new(),
             name,
-            1,
+            size,
             move || {
                 let path = path.clone();
                 async move {

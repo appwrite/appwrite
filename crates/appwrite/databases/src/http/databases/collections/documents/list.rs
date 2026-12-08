@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::Value as Json;
+use utopia_database::adapter::Spare;
 use utopia_database::database::Hook;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
 use utopia_http::Response;
@@ -160,8 +161,10 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         context.response_headers.push((list_cache::HEADER, if hit { "hit" } else { "miss" }.to_owned()));
         (documents, total, reads)
     } else {
-        let documents = read().await.map_err(|e| failed(api, &collection_id, e))?;
-        let total = if include_total { count().await.map_err(|e| failed(api, &collection_id, e))? } else { 0 };
+        let together = !context.state.is_shadow() && spare(&databases_db);
+        let total = include_total.then(count);
+        let (documents, total) =
+            page_and_total(read(), total, together).await.map_err(|e| failed(api, &collection_id, e))?;
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
     };
@@ -191,6 +194,47 @@ async fn read(
     }
     let find = db.find(&parents.table, queries.to_vec(), PermissionType::Read);
     if selects { find.await } else { db.skip_relationships(find).await }
+}
+
+/// Whether `db` can lend the page and its total a connection each without waiting, and is less
+/// than half busy: a pool outside a transaction. A busier pool (or the database behind it) has
+/// no room for a second statement per list, which would only lengthen the queue. A shadow is
+/// never asked: its pool is short already.
+fn spare(db: &utopia_database::Database) -> bool {
+    db.adapter().spare_connections().is_some_and(room)
+}
+
+/// [`spare`] for a pool with `spare` connections free.
+fn room(spare: Spare) -> bool {
+    spare.free >= 2 && spare.free * 2 > spare.size
+}
+
+/// The page and its total (`0` without `total`): read at once, on two connections, when
+/// `together`, else the page first. The page's error comes first either way, as PHP reads them,
+/// and answers as soon as the page fails: the count still running is dropped with its statement.
+async fn page_and_total<T, E>(
+    page: impl Future<Output = Result<T, E>>,
+    total: Option<impl Future<Output = Result<i64, E>>>,
+    together: bool,
+) -> Result<(T, i64), E> {
+    match total {
+        None => Ok((page.await?, 0)),
+        Some(total) if together => {
+            let mut page = std::pin::pin!(page);
+            let mut total = std::pin::pin!(total);
+            utopia_async::select! {
+                read = &mut page => Ok((read?, total.await?)),
+                counted = &mut total => {
+                    let read = page.await?;
+                    Ok((read, counted?))
+                }
+            }
+        }
+        Some(total) => {
+            let page = page.await?;
+            Ok((page, total.await?))
+        }
+    }
 }
 
 /// The error a database failure of the list is answered with (`XList.php`'s `catch` blocks).
@@ -244,5 +288,75 @@ mod tests {
         assert_eq!(failed(Api::Tables, "people", timeout).kind.name(), "database_timeout");
         let query = utopia_database::Error::new(Failure::Query, "Invalid query");
         assert_eq!(failed(Api::Tables, "people", query).kind.name(), "general_query_invalid");
+    }
+
+    /// Server-ce's pools of 24 read at once while 11 are out at most, Cloud's dedicated pools of
+    /// 4 while one is; a pool of 1, or one over a transaction, never.
+    #[test]
+    fn a_list_reads_at_once_only_on_a_pool_less_than_half_busy() {
+        let spare = |free, size| room(Spare { free, size });
+        assert!(spare(24, 24) && spare(13, 24));
+        assert!(!spare(12, 24) && !spare(1, 24));
+        assert!(spare(4, 4) && spare(3, 4) && !spare(2, 4));
+        assert!(spare(2, 2) && !spare(1, 1) && !spare(0, 24));
+    }
+
+    type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;
+
+    fn ok<T: Send + 'static>(value: T) -> Read<T> {
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn err<T: Send + 'static>(error: &'static str) -> Read<T> {
+        Box::pin(async move { Err(error) })
+    }
+
+    /// The page's error answers when both fail, read at once or one after the other; the total's
+    /// only when the page is read.
+    #[utopia_async::test]
+    async fn the_page_s_error_comes_before_the_total_s() {
+        for together in [true, false] {
+            assert_eq!(page_and_total(err::<()>("page"), Some(err("total")), together).await, Err("page"));
+            assert_eq!(page_and_total(ok(()), Some(err("total")), together).await, Err("total"));
+            assert_eq!(page_and_total(err::<()>("page"), Some(ok(2)), together).await, Err("page"));
+            assert_eq!(page_and_total(ok("page"), Some(ok(2)), together).await, Ok(("page", 2)));
+            assert_eq!(page_and_total(ok("page"), None::<Read<i64>>, together).await, Ok(("page", 0)));
+        }
+    }
+
+    /// One after the other, the total is not read once the page failed.
+    #[utopia_async::test]
+    async fn a_failed_page_is_not_counted_one_after_the_other() {
+        let counted = std::sync::atomic::AtomicBool::new(false);
+        let total = async {
+            counted.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(2)
+        };
+        assert_eq!(page_and_total(err::<()>("page"), Some(total), false).await, Err("page"));
+        assert!(!counted.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Together, a failed page answers at once, without waiting for a count still running.
+    #[utopia_async::test]
+    async fn together_a_failed_page_does_not_wait_for_the_count() {
+        let total = std::future::pending::<std::result::Result<i64, &str>>();
+        let answered = page_and_total(err::<()>("page"), Some(total), true);
+        let answered = utopia_async::timeout(std::time::Duration::from_secs(5), answered).await;
+        assert_eq!(answered.ok(), Some(Err("page")));
+    }
+
+    /// Together, the page sees the total counted before it ends: the two overlap.
+    #[utopia_async::test]
+    async fn together_the_total_is_counted_while_the_page_is_read() {
+        let counted = utopia_async::sync::Notify::new();
+        let page = async {
+            let waited = utopia_async::timeout(std::time::Duration::from_secs(5), counted.notified()).await;
+            Ok::<_, &str>(waited.is_ok())
+        };
+        let total = async {
+            counted.notify_one();
+            Ok(2)
+        };
+        assert_eq!(page_and_total(page, Some(total), true).await, Ok((true, 2)));
     }
 }
