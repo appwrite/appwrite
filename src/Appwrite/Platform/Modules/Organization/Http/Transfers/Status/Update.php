@@ -101,7 +101,7 @@ class Update extends Action
             throw new Exception(Exception::TRANSFER_RECIPIENT_MISMATCH);
         }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
+        $project = $authorization->skip(fn () => $this->getProject($transfer, $dbForPlatform));
 
         // The project was deleted or moved some other way after the transfer was created
         if ($project->isEmpty() || $project->getAttribute('teamInternalId') !== $transfer->getAttribute('senderInternalId')) {
@@ -118,9 +118,10 @@ class Update extends Action
 
         // All or nothing: a failed claim leaves the project where it was and the transfer usable
         $project = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $transfer, $project, $team, $permissions) {
-            // Locked, so a concurrent claim waits here and then finds the transfer gone
+            // Locked, so a concurrent claim waits here and then finds the transfer gone or the project moved
             $locked = $dbForPlatform->getDocument('transfers', $transfer->getId(), forUpdate: true);
-            if ($locked->isEmpty()) {
+            $current = $this->getProject($transfer, $dbForPlatform, forUpdate: true);
+            if ($locked->isEmpty() || $current->getAttribute('teamInternalId') !== $locked->getAttribute('senderInternalId')) {
                 throw new Exception(Exception::TRANSFER_NOT_FOUND);
             }
             $dbForPlatform->deleteDocument('transfers', $locked->getId());

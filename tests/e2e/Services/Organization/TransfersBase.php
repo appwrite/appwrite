@@ -3,12 +3,16 @@
 namespace Tests\E2E\Services\Organization;
 
 use Appwrite\Extend\Exception;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\System\System;
+
+use function Swoole\Coroutine\run;
 
 trait TransfersBase
 {
@@ -125,19 +129,40 @@ trait TransfersBase
         return self::$members[$teamId . ':' . $role];
     }
 
-    protected function createOwnerProject(): string
+    protected function createOwnerProject(?string $projectId = null, string $name = 'Transfer Project'): string
     {
         $project = $this->client->call(Client::METHOD_POST, '/organization/projects', array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => 'console',
         ], $this->getOwnerHeaders()), [
-            'projectId' => Id::unique(),
-            'name' => 'Transfer Project',
+            'projectId' => $projectId ?? Id::unique(),
+            'name' => $name,
             'region' => System::getEnv('_APP_REGION', 'default'),
         ]);
         $this->assertSame(201, $project['headers']['status-code']);
 
         return $project['body']['$id'];
+    }
+
+    /**
+     * Delete the project's document alone. Deleting through the API also queues the cleanup that removes
+     * its transfers, so this holds the window before that cleanup runs open.
+     */
+    protected function deleteProjectDocument(string $projectId): void
+    {
+        $delete = function () use ($projectId): void {
+            global $register;
+            $authorization = new Authorization();
+            $database = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+            $this->assertTrue($authorization->skip(fn () => $database->deleteDocument('projects', $projectId)));
+        };
+
+        if (Coroutine::getCid() >= 0) {
+            $delete();
+        } else {
+            run($delete);
+        }
     }
 
     /**
@@ -479,6 +504,40 @@ trait TransfersBase
             'x-appwrite-project' => 'console',
         ], $this->getOwnerHeaders()));
         $this->assertSame(200, $project['headers']['status-code']);
+    }
+
+    public function testProjectTransferOfRecreatedProject(): void
+    {
+        $projectId = $this->createOwnerProject();
+        $transfer = $this->createTransfer($projectId);
+        $this->assertSame(201, $transfer['headers']['status-code']);
+        $claimer = $this->getClaimer();
+
+        $this->deleteProjectDocument($projectId);
+        $this->createOwnerProject($projectId, 'Transfer Replacement');
+
+        /**
+         * Test for FAILURE
+         */
+        // The link moves the project it was created for, not a later one with the same ID
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transfer['body']['$id'], $claimer['headers'], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transfer['body']['$id'] . '/status', $claimer['headers'], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+
+        $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()));
+        $this->assertSame(200, $project['headers']['status-code']);
+        $this->assertSame(self::$ownerTeamId, $project['body']['teamId']);
+        $this->assertSame('Transfer Replacement', $project['body']['name']);
     }
 
     public function testProjectTransferRequiresOwner(): void
