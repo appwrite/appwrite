@@ -3116,6 +3116,82 @@ trait MessagingBase
         $this->assertEquals($data, $updated['body']['data']['data']);
     }
 
+    public function testCreateDraftPushWithDataOnly(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'body' => 'Check out the new blog post',
+            'dataOnly' => true,
+            'draft' => true,
+        ]);
+
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['data']['dataOnly']);
+        // The stored message keeps its real title and body
+        $this->assertSame('New blog post', $response['body']['data']['title']);
+        $this->assertSame('Check out the new blog post', $response['body']['data']['body']);
+
+        $messageId = $response['body']['$id'];
+        $message = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $messageId, $headers);
+
+        $this->assertSame(200, $message['headers']['status-code']);
+        $this->assertTrue($message['body']['data']['dataOnly']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'dataOnly' => false,
+        ]);
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertFalse($updated['body']['data']['dataOnly']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'dataOnly' => true,
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertTrue($updated['body']['data']['dataOnly']);
+
+        // Omitting it on update leaves it unchanged
+        $updated = $this->client->call(Client::METHOD_PATCH, '/messaging/messages/push/' . $messageId, $headers, [
+            'title' => 'Updated title',
+        ]);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertTrue($updated['body']['data']['dataOnly']);
+
+        // Not stored unless asked for
+        $default = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'body' => 'Check out the new blog post',
+            'draft' => true,
+        ]);
+
+        $this->assertSame(201, $default['headers']['status-code']);
+        $this->assertArrayNotHasKey('dataOnly', $default['body']['data']);
+
+        /**
+         * Test for FAILURE
+         */
+        $invalid = $this->client->call(Client::METHOD_POST, '/messaging/messages/push', $headers, [
+            'messageId' => Id::unique(),
+            'title' => 'New blog post',
+            'dataOnly' => 'yes',
+            'draft' => true,
+        ]);
+
+        $this->assertSame(400, $invalid['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $invalid['body']['type']);
+    }
+
     public function testCreateDraftEmailKeepsNullAttachments(): void
     {
         $headers = [
@@ -3178,6 +3254,7 @@ trait MessagingBase
             'contentAvailable' => null,
             'critical' => null,
             'mutableContent' => null,
+            'dataOnly' => null,
             'priority' => null,
         ]);
         $this->assertSame(201, $response['headers']['status-code']);
