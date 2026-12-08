@@ -121,14 +121,14 @@ export const START_EXPANSION_PROMO_BANNER_END_MS = Date.UTC(
 )
 
 /**
- * Appwrite Start in 17 more countries: fourteen days from 9 Dec 2026
+ * Appwrite Start in 17 more countries: fourteen days from 8 Dec 2026
  * (inclusive, UTC), the day the plan opens there. Each country gets its own
  * copy and landmark.
  */
 export const START_DECEMBER_PROMO_BANNER_START_MS = Date.UTC(
   2026,
   11,
-  9,
+  8,
   0,
   0,
   0,
@@ -137,7 +137,7 @@ export const START_DECEMBER_PROMO_BANNER_START_MS = Date.UTC(
 export const START_DECEMBER_PROMO_BANNER_END_MS = Date.UTC(
   2026,
   11,
-  22,
+  21,
   23,
   59,
   59,

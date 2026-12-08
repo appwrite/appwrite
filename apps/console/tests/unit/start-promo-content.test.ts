@@ -110,18 +110,18 @@ describe('Start expansion banner schedule', () => {
 describe('Start December banner schedule', () => {
   const banner = getConsoleBannerById(START_DECEMBER_PROMO_BANNER_ID)!
 
-  it('runs for fourteen days from 9 Dec 2026 UTC', () => {
+  it('runs for fourteen days from 8 Dec 2026 UTC', () => {
     expect(
-      isConsoleBannerScheduled(banner, new Date('2026-12-08T23:59:59Z')),
+      isConsoleBannerScheduled(banner, new Date('2026-12-07T23:59:59Z')),
     ).toBe(false)
     expect(
-      isConsoleBannerScheduled(banner, new Date('2026-12-09T00:00:00Z')),
+      isConsoleBannerScheduled(banner, new Date('2026-12-08T00:00:00Z')),
     ).toBe(true)
     expect(
-      isConsoleBannerScheduled(banner, new Date('2026-12-22T23:59:59Z')),
+      isConsoleBannerScheduled(banner, new Date('2026-12-21T23:59:59Z')),
     ).toBe(true)
     expect(
-      isConsoleBannerScheduled(banner, new Date('2026-12-23T00:00:00Z')),
+      isConsoleBannerScheduled(banner, new Date('2026-12-22T00:00:00Z')),
     ).toBe(false)
   })
 })
