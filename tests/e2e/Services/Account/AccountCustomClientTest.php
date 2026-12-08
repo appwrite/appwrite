@@ -963,6 +963,24 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
 
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/mfa', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/prefs', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'prefs' => ['theme' => 'dark'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
         /**
          * Test for SUCCESS
          */
@@ -993,8 +1011,21 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEmpty($response['body']['labels']);
         $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['mfa']);
+        $this->assertEmpty($response['body']['prefs']);
         $this->assertCount(1, $response['body']['targets']);
         $this->assertEquals($email, $response['body']['targets'][0]['identifier']);
+
+        // The caller stays signed in as themselves
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($data['id'], $response['body']['$id']);
     }
 
     public function testGetAccount(): void
@@ -1600,7 +1631,7 @@ final class AccountCustomClientTest extends Scope
         ];
 
         $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
-            'userId' => Id::unique(),
+            'userId' => ID::unique(),
             'email' => $email,
             'password' => $password,
             'name' => 'Recovery Email User',
