@@ -83,6 +83,22 @@ final class GeneratorTest extends TestCase
         }
     }
 
+    public function testSeparateTopologyMergesExtendedEnvironmentByName(): void
+    {
+        $compose = $this->render([
+            'topology' => 'separate',
+        ]);
+
+        $combined = $compose['services']['appwrite-worker']['environment'];
+        $environment = $compose['services']['appwrite-worker-distribution-builds']['environment'];
+
+        $this->assertContains('_APP_WORKER_MAX_COROUTINES=8', $environment);
+        $this->assertCount(1, \array_filter($environment, fn (string $entry): bool => \str_starts_with($entry, '_APP_WORKER_MAX_COROUTINES=')));
+        $this->assertCount(\count($combined), $environment);
+        $this->assertSame($combined[0], $environment[0]);
+        $this->assertContains('_APP_MEMORY_LIMIT', $environment);
+    }
+
     public function testLeavesOutReviewsByDefault(): void
     {
         $compose = $this->render();
@@ -206,13 +222,6 @@ final class GeneratorTest extends TestCase
         $this->assertTrue(\version_compare($tag, '5.0.0', '>='), "Orchestrator {$tag} is older than 5.0.0");
     }
 
-    public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
-    {
-        $orchestrator = $this->render()['services']['orchestrator'];
-
-        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
-    }
-
     public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
     {
         $compose = $this->render();
@@ -246,7 +255,7 @@ final class GeneratorTest extends TestCase
      * @param array<string, mixed> $params
      */
     #[DataProvider('installations')]
-    public function testLimitsOrchestratorToBuildsVolume(array $params): void
+    public function testLimitsOrchestratorToJobVolumes(array $params): void
     {
         $compose = $this->render($params);
 
@@ -255,8 +264,9 @@ final class GeneratorTest extends TestCase
             fn (string $variable): bool => \str_starts_with($variable, 'ALLOWED_VOLUMES='),
         ));
 
-        $this->assertSame(['ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}'], $allowed, 'Job containers may only mount the builds volume');
+        $this->assertSame(['ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds},${_APP_DISTRIBUTION_VOLUME:-appwrite-distribution}'], $allowed, 'Job containers may only mount the builds and distribution volumes');
         $this->assertSame('appwrite-builds', $compose['volumes']['appwrite-builds']['name']);
+        $this->assertSame('appwrite-distribution', $compose['volumes']['appwrite-distribution']['name']);
     }
 
     /**
