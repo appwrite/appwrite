@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{as_document, to_long, to_text};
+use utopia_database::value::{Array, as_document, to_long, to_text};
 use utopia_database::{Database, Document, Value};
 
 use crate::{Error, Result};
@@ -154,8 +154,8 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
-            targets: Nested::stored(d.nested("targets").into_iter().cloned().collect()),
-            sessions: Nested::stored(d.nested("sessions").into_iter().cloned().collect()),
+            targets: Nested::of(d, "targets"),
+            sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
             authenticators: d.nested("authenticators").into_iter().map(Authenticator::from).collect(),
             kind: d.string("type"),
@@ -231,8 +231,9 @@ impl User {
 /// them would cost every request O(documents) the user holds.
 #[derive(Debug, Clone)]
 pub struct Nested<T> {
-    /// The documents as stored, read while `typed` is unset.
-    stored: Vec<Document>,
+    /// The attribute's list as stored (shared with the document read, not
+    /// copied), its documents read while `typed` is unset.
+    stored: Array,
     typed: OnceLock<Vec<T>>,
 }
 
@@ -241,31 +242,47 @@ pub type Sessions = Nested<Session>;
 
 impl<T> Default for Nested<T> {
     fn default() -> Self {
-        Self { stored: Vec::new(), typed: OnceLock::new() }
+        Self { stored: Array::new(), typed: OnceLock::new() }
     }
 }
 
 impl<T> Nested<T> {
     /// How many there are, without typing them.
     pub fn count(&self) -> usize {
-        self.typed.get().map_or(self.stored.len(), Vec::len)
+        self.typed.get().map_or_else(|| self.documents().count(), Vec::len)
+    }
+
+    /// The stored documents, in order.
+    fn documents(&self) -> impl Iterator<Item = &Document> {
+        self.stored.values().filter_map(as_document)
     }
 }
 
 impl<T: for<'a> From<&'a Document>> Nested<T> {
     /// The documents of a sub-query, not typed yet.
     pub fn stored(documents: Vec<Document>) -> Self {
-        Self { stored: documents, typed: OnceLock::new() }
+        Self { stored: documents.into_iter().map(Value::from).collect(), typed: OnceLock::new() }
+    }
+
+    /// The documents of `document`'s sub-query `key`, not typed yet. The
+    /// list is shared with `document`, so this costs the same for any number
+    /// of documents.
+    pub fn of(document: &Document, key: &str) -> Self {
+        let stored = match document.get(key) {
+            Some(Value::Array(items)) => items.clone(),
+            _ => Array::new(),
+        };
+        Self { stored, typed: OnceLock::new() }
     }
 
     fn typed(&self) -> &Vec<T> {
-        self.typed.get_or_init(|| self.stored.iter().map(T::from).collect())
+        self.typed.get_or_init(|| self.documents().map(T::from).collect())
     }
 }
 
 impl<T> From<Vec<T>> for Nested<T> {
     fn from(typed: Vec<T>) -> Self {
-        Self { stored: Vec::new(), typed: OnceLock::from(typed) }
+        Self { stored: Array::new(), typed: OnceLock::from(typed) }
     }
 }
 
@@ -344,14 +361,13 @@ impl Sessions {
         &'a self,
         mut keep: impl FnMut(&StoredSession<'_>) -> bool + 'a,
     ) -> impl Iterator<Item = Session> + 'a {
-        let (typed, stored) = match self.typed.get() {
-            Some(typed) => (typed.as_slice(), &[][..]),
-            None => (&[][..], self.stored.as_slice()),
-        };
+        let typed = self.typed.get();
+        let stored = typed.is_none().then(|| self.documents()).into_iter().flatten();
         typed
-            .iter()
+            .into_iter()
+            .flatten()
             .map(StoredSession::Typed)
-            .chain(stored.iter().map(StoredSession::Document))
+            .chain(stored.map(StoredSession::Document))
             .filter(move |s| keep(s))
             .map(|s| s.typed())
     }
@@ -918,6 +934,37 @@ mod tests {
 
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }
+    }
+
+    #[test]
+    fn nested_documents_share_the_users_list_and_read_the_same() {
+        let session = |id: &str| {
+            let mut d = Document::default();
+            d.put("$id", Value::from(id));
+            d.put("provider", Value::from("email"));
+            d
+        };
+        let sessions: Vec<Document> = ["s1", "s2", "s3"].into_iter().map(session).collect();
+        let mut user = Document::default();
+        user.put("$id", Value::from("u1"));
+        user.put("sessions", utopia_database::value::list(sessions.iter().cloned().map(Value::from)));
+        let Some(Value::Array(list)) = user.get("sessions") else { panic!("a list") };
+
+        let typed = User::from(&user);
+        assert!(typed.sessions.stored.shares(list), "the list is shared, not copied");
+        let ids = |s: &Sessions| s.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        let copied = Sessions::stored(sessions);
+        assert_eq!(typed.sessions.count(), 3);
+        assert_eq!(ids(&typed.sessions), ids(&copied));
+        assert_eq!(typed.sessions.matching(|s| s.id() != "s2").map(|s| s.id).collect::<Vec<_>>(), ["s1", "s3"]);
+        assert_eq!(typed.targets.count(), 0);
+        assert!(typed.targets.is_empty());
+
+        let mut changed = typed.clone();
+        changed.sessions.push(Session { id: "s4".to_owned(), ..Session::default() });
+        assert_eq!(changed.sessions.count(), 4);
+        assert_eq!(typed.sessions.count(), 3);
+        assert_eq!(user.nested("sessions").len(), 3, "the user read is unchanged");
     }
 
     #[test]
