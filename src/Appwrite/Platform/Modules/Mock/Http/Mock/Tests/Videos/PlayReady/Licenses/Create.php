@@ -8,7 +8,6 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
-use Utopia\Validator\Text;
 
 /**
  * A PlayReady licence server, for the e2e suite: it answers a SOAP licence
@@ -37,14 +36,17 @@ class Create extends Action
             ->label('scope', 'public')
             ->label('docs', false)
             ->label('mock', true)
-            ->param('cfg', '', new Text(2048, 0), 'Licence configuration, as Microsoft\'s test server takes it.', true)
             ->inject('request')
             ->inject('response')
             ->callback($this->action(...));
     }
 
-    public function action(string $cfg, Request $request, Response $response): void
+    public function action(Request $request, Response $response): void
     {
+        // A POST route takes its params from the body, and this one is SOAP,
+        // so the configuration is read from the query string itself.
+        $cfg = (string) $request->getQuery('cfg', '');
+
         if (System::getEnv('_APP_ENV', 'production') !== 'development') {
             throw new Exception(Exception::GENERAL_NOT_IMPLEMENTED);
         }

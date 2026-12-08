@@ -1885,7 +1885,7 @@ return [
     Exception::VIDEO_LICENSE_FAILED => [
         'name' => Exception::VIDEO_LICENSE_FAILED,
         'description' => 'The DRM provider refused or failed the licence request. Check the provider\'s credentials and endpoint.',
-        'code' => 502,
+        'code' => 424,
     ],
 
     /** Reviews */

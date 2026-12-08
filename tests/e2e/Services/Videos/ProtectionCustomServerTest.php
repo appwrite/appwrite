@@ -178,7 +178,7 @@ final class ProtectionCustomServerTest extends Scope
     private function kid(\DOMDocument $mpd): string
     {
         $generic = $this->protection($mpd)['urn:mpeg:dash:mp4protection:2011'] ?? null;
-        $this->assertNotNull($generic);
+        $this->assertInstanceOf(\DOMElement::class, $generic);
 
         return \str_replace('-', '', $generic->getAttributeNS('urn:mpeg:cenc:2013', 'default_KID'));
     }
@@ -282,7 +282,7 @@ final class ProtectionCustomServerTest extends Scope
         $this->assertSame('cbcs', $protection['urn:mpeg:dash:mp4protection:2011']->getAttribute('value'));
 
         $clearKey = $protection['urn:uuid:e2719d58-a985-b3c9-781a-b030af78d30e'] ?? null;
-        $this->assertNotNull($clearKey, 'the Clear Key provider is enabled, so its system is signalled');
+        $this->assertInstanceOf(\DOMElement::class, $clearKey, 'the Clear Key provider is enabled, so its system is signalled');
         $laurl = \trim((string) $clearKey->getElementsByTagNameNS('https://dashif.org/CPS', 'Laurl')->item(0)?->textContent);
         $this->assertStringStartsWith('http', $laurl, 'a licence URL is absolute: players use it as written');
         $this->assertStringContainsString('/v1/videos/' . $videoId . '/outputs/cmaf/licenses/clearkey?project=' . $this->getProject()['$id'], $laurl);
@@ -346,11 +346,11 @@ final class ProtectionCustomServerTest extends Scope
         $key = $this->clearKey($videoId, 'cmaf', $kid);
 
         $widevine = $protection['urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed'] ?? null;
-        $this->assertNotNull($widevine);
+        $this->assertInstanceOf(\DOMElement::class, $widevine);
         $this->assertNotSame('', \trim((string) $widevine->getElementsByTagNameNS('urn:mpeg:cenc:2013', 'pssh')->item(0)?->textContent));
 
         $playready = $protection['urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95'] ?? null;
-        $this->assertNotNull($playready);
+        $this->assertInstanceOf(\DOMElement::class, $playready);
         $this->assertNotSame('', \trim((string) $playready->getElementsByTagNameNS('urn:microsoft:playready', 'pro')->item(0)?->textContent));
 
         // Widevine: the request is signed for the account and carries the key.
@@ -385,7 +385,7 @@ final class ProtectionCustomServerTest extends Scope
         $refused = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [
             'content-type' => 'text/xml; charset=utf-8',
         ]), '<other/>');
-        $this->assertSame(502, $refused['headers']['status-code']);
+        $this->assertSame(424, $refused['headers']['status-code']);
         $this->assertSame('video_license_failed', $refused['body']['type']);
 
         $empty = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [

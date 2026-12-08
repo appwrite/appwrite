@@ -50,6 +50,16 @@ abstract class Base extends Action
     ): void {
         $this->assertAllowed($type);
 
+        // One account per type. Asked before the enable rules, which would
+        // otherwise report the second account as a conflict with the first.
+        $existing = $authorization->skip(fn () => $dbForProject->findOne('videosProviders', [
+            Query::equal('provider', [$type]),
+        ]));
+
+        if (!$existing->isEmpty()) {
+            throw new Exception(Exception::VIDEO_PROVIDER_ALREADY_EXISTS);
+        }
+
         $providerId = $providerId === 'unique()' ? Id::unique() : $providerId;
 
         $document = new Document([

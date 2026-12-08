@@ -155,7 +155,6 @@ final class ProtectionCustomClientTest extends Scope
         $project = $this->getProject();
         $videoId = $this->protectedVideo(['read("any")']);
 
-        // A fresh project replaces the cached one; the video stays in the first.
         $other = $this->getProject(true);
 
         $response = $this->license($videoId, [
