@@ -8,6 +8,7 @@ use Appwrite\Utopia\Request\Filter;
 use Appwrite\Utopia\Request\Filters\V20;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Utopia\Database\Database;
 use Utopia\Database\Query;
 
 final class V20Test extends TestCase
@@ -59,5 +60,31 @@ final class V20Test extends TestCase
         $result = $this->filter->parse(['queries' => [$select, $cursor]], 'databases.listDocuments');
 
         $this->assertSame([$select, $cursor], $result['queries']);
+    }
+
+    public function testLeavesProjectDatabaseClosedForRoutesItDoesNotRewrite(): void
+    {
+        $filter = new V20(function (): Database {
+            throw new \RuntimeException("Pool 'database_db_nyc3_self_hosted_0_0' not found");
+        }, ['projectId' => 'notes-8800']);
+
+        $content = ['projectId' => 'notes-8800'];
+
+        $this->assertSame($content, $filter->parse($content, 'project.get'));
+    }
+
+    public function testOpensProjectDatabaseOnce(): void
+    {
+        $opened = 0;
+        $database = $this->createStub(Database::class);
+        $filter = new V20(function () use (&$opened, $database): Database {
+            $opened++;
+
+            return $database;
+        });
+
+        $this->assertSame($database, $filter->getDbForProject());
+        $this->assertSame($database, $filter->getDbForProject());
+        $this->assertSame(1, $opened, 'The project database must be opened once per request.');
     }
 }
