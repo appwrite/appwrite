@@ -151,7 +151,7 @@ class Messaging extends Action
                 // reading; the underscore prefix is unreachable, as a bucket ID may not start with one.
                 $attachmentsPath = $this->getLocalDevice($project)->getPath('_attachments/' . Id::unique());
 
-                // Providers a batch ran through, kept when a later page throws.
+                // Providers a batch was queued on, kept when a later batch or page throws.
                 $used = [];
 
                 try {
@@ -211,7 +211,7 @@ class Messaging extends Action
     }
 
     /**
-     * @param array<string, Document> $used Filled with the providers a batch ran through, for the message search and providers; $providers below is only a lookup cache.
+     * @param array<string, Document> $used Filled with the providers a batch was queued on, before it runs so a throwing batch keeps them, for the message search and providers; $providers below is only a lookup cache.
      */
     private function sendExternalMessage(
         Database $dbForProject,
@@ -392,6 +392,7 @@ class Messaging extends Action
 
                     if (!$perUser && $wakeRecipients !== []) {
                         foreach (\array_chunk($wakeRecipients, $adapter->getMaxMessagesPerRequest()) as $wakeBatch) {
+                            $used[$provider->getId()] = $provider;
                             $tasks[] = fn (): array => $semaphore->withLock(
                                 fn (): array => $this->sendBatch(
                                     $wakeBatch,
@@ -414,6 +415,7 @@ class Messaging extends Action
                 }
 
                 foreach (\array_chunk($recipients, $adapter->getMaxMessagesPerRequest()) as $batch) {
+                    $used[$provider->getId()] = $provider;
                     $tasks[] = fn (): array => $semaphore->withLock(
                         fn (): array => $this->sendBatch(
                             $batch,
@@ -445,8 +447,6 @@ class Messaging extends Action
             $results = batch($tasks);
 
             foreach ($results as $result) {
-                $used[$result['provider']->getId()] = $result['provider'];
-
                 // Wake-up signals are billed, but they don't count toward the message's delivered/failed
                 // totals — a dead token here shouldn't fail a message that was already delivered over MQTT.
                 if ($result['wake']) {
@@ -481,8 +481,7 @@ class Messaging extends Action
         // Addressed sends wake every wake-channel device of their MQTT-reached users here, so a device
         // not named in the send still gets woken. Topic sends already woke their devices per page above.
         if (\count($mqttUsers) > 0) {
-            foreach (batch($this->buildWakeTasks($mqttUsers, $providers, $default, $dbForProject, $project, $message, $publisherForUsage, $semaphore)) as $result) {
-                $used[$result['provider']->getId()] = $result['provider'];
+            foreach (batch($this->buildWakeTasks($mqttUsers, $providers, $used, $default, $dbForProject, $project, $message, $publisherForUsage, $semaphore)) as $result) {
                 $wakeSignals += $result['delivered'];
             }
         }
@@ -1005,11 +1004,13 @@ class Messaging extends Action
      *
      * @param array<string, true> $mqttUsers  set of user ids reached over MQTT
      * @param array<string, Document> $providers  resolved-provider cache, shared with the send loop
+     * @param array<string, Document> $used  providers a task was queued on, filled here
      * @return array<callable>
      */
     private function buildWakeTasks(
         array $mqttUsers,
         array &$providers,
+        array &$used,
         Document $default,
         Database $dbForProject,
         Document $project,
@@ -1074,6 +1075,7 @@ class Messaging extends Action
             }
 
             foreach (\array_chunk(\array_keys($identifiers), $adapter->getMaxMessagesPerRequest()) as $batch) {
+                $used[$provider->getId()] = $provider;
                 $tasks[] = fn (): array => $semaphore->withLock(
                     fn (): array => $this->sendBatch(
                         $batch,

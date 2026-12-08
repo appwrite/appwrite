@@ -87,7 +87,7 @@ class Message extends Model
             ])
             ->addRule('providers', [
                 'type' => self::TYPE_STRING,
-                'description' => 'Names of the providers the message was delivered through.',
+                'description' => 'Names of the providers used to send the message.',
                 'default' => [],
                 'array' => true,
                 'example' => ['apns'],
