@@ -4657,6 +4657,107 @@ trait UsersBase
         $this->assertEquals('user_not_found', $response['body']['type']);
     }
 
+    public function testUpdateUserPrefsKeepsDollarKeys(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Prefs Dollar Keys',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        // The prefs come back as stored, `$` keys and all
+        $prefs = ['$permissions' => ['a', 'a'], 'theme' => 'dark'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/prefs', $headers, [
+            'prefs' => $prefs,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($prefs, $response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/prefs', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($prefs, $response['body']);
+    }
+
+    public function testUpdateUserTargetIdentifierTaken(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Target Identifier Taken',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $targets = [];
+        foreach (['one', 'two'] as $name) {
+            $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+                'targetId' => Id::unique(),
+                'providerType' => 'push',
+                'identifier' => 'push-token-' . $name . '-' . $suffix,
+            ]);
+            $this->assertEquals(201, $target['headers']['status-code']);
+            $targets[$name] = $target['body'];
+        }
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targets['two']['$id'], $headers, [
+            'identifier' => $targets['one']['identifier'],
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets/' . $targets['two']['$id'], $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($targets['two']['identifier'], $response['body']['identifier']);
+    }
+
+    public function testListUsersSearchZero(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        // Nothing this user is searched by holds a 0
+        $userId = 'searchnozero' . \str_replace(['0'], 'x', \uniqid());
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => $userId,
+            'email' => $userId . '@appwrite.io',
+            'name' => 'No Zero',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $ids = function (array $response): array {
+            $this->assertEquals(200, $response['headers']['status-code']);
+            return \array_column($response['body']['users'], '$id');
+        };
+
+        $all = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+            'search' => '',
+        ]);
+        $this->assertSame([$userId], $ids($all));
+
+        // "0" is a search term like any other
+        $zero = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+            'search' => '0',
+        ]);
+        $this->assertSame([], $ids($zero));
+    }
+
     public function testCreateUserTargetFailures(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -5875,6 +5976,71 @@ trait UsersBase
             'password' => $passwords['name'],
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testPasswordPersonalDataFalsyAndUnicode(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-personal-data', $headers, [
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // A name of "0" is not personal data, or every password with a 0 in it would be refused
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'password' => 'password01',
+            'name' => '0',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Personal data is matched without regard to case, in any script
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'password' => 'xxjürgen99',
+            'name' => 'JÜRGEN',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('password_personal_data', $response['body']['type']);
+    }
+
+    public function testPasswordStrengthSymbols(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-strength', $headers, [
+            'symbols' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Letters, numbers and spaces of any script are not symbols
+        foreach (['abcdefgh', 'abcdefghé', 'abcdefgh٣', 'abcd efgh'] as $password) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'password' => $password,
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code'], $password . ' has no symbol');
+        }
+
+        // Ⓐ is a symbol (So), though Unicode calls it alphabetic
+        foreach (['abcdefgh!', 'abcdefghⒶ'] as $password) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'password' => $password,
+            ]);
+            $this->assertEquals(201, $response['headers']['status-code'], $password . ' has a symbol');
+        }
     }
 
     /**
