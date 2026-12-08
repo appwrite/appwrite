@@ -84,14 +84,14 @@ impl Config {
     /// and `readTimeout` in seconds, as the PHP `lock` pool reads them, otherwise
     /// `_APP_REDIS_TIMEOUT`. A value that is not a positive number falls back too.
     pub fn lock_timeouts(&self) -> (Duration, Duration) {
-        let fallback = Duration::from_secs(self.redis.timeout);
-        let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
-        let seconds = |key: &str| {
-            let value = dsn.as_ref()?.param(key).ok()??;
-            let seconds: f64 = std::str::from_utf8(value).ok()?.parse().ok()?;
+        let seconds = |value: &str| {
+            let seconds: f64 = value.trim().parse().ok()?;
             (seconds.is_finite() && seconds > 0.0).then(|| Duration::from_secs_f64(seconds))
         };
-        (seconds("connectTimeout").unwrap_or(fallback), seconds("readTimeout").unwrap_or(fallback))
+        let fallback = seconds(&self.redis.timeout).unwrap_or(Redis::TIMEOUT);
+        let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
+        let param = |key: &str| seconds(std::str::from_utf8(dsn.as_ref()?.param(key).ok()??).ok()?);
+        (param("connectTimeout").unwrap_or(fallback), param("readTimeout").unwrap_or(fallback))
     }
 }
 
@@ -107,12 +107,16 @@ pub struct Redis {
     /// It has no place in a file.
     #[key(env = "_APP_REDIS_PASS", default = "")]
     pub pass: Secret<String>,
-    /// Seconds a connect or a reply may take, unless the lock DSN sets its own.
-    #[key(env = "_APP_REDIS_TIMEOUT", path = "redis.timeout", Range::new(1, 3600), default = 3)]
-    pub timeout: u64,
+    /// Seconds a connect or a reply may take, unless the lock DSN sets its own. PHP reads it as a
+    /// float, so fractions count.
+    #[key(env = "_APP_REDIS_TIMEOUT", path = "redis.timeout", Text::new(32), default = "3")]
+    pub timeout: String,
 }
 
 impl Redis {
+    /// PHP's default `_APP_REDIS_TIMEOUT`, also used when the value is not a positive number.
+    const TIMEOUT: Duration = Duration::from_secs(3);
+
     /// The `redis://` URL, credentials percent-encoded so reserved characters stay in them.
     pub fn dsn(&self) -> String {
         let host = self.host.trim();
@@ -212,5 +216,11 @@ mod tests {
             ("_APP_CONNECTIONS_LOCKS", "lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0"),
         ]);
         assert_eq!(config.lock_timeouts(), (Duration::from_secs(5), Duration::from_millis(500)));
+
+        let config = load([("_APP_REDIS_TIMEOUT", "0.5")]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_millis(500), Duration::from_millis(500)));
+
+        let config = load([("_APP_REDIS_TIMEOUT", "soon")]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)));
     }
 }
