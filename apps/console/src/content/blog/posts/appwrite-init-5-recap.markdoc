@@ -2,7 +2,7 @@
 layout: post
 title: "Appwrite Init 5.0 recap: Everything we shipped"
 description: "Recap of Appwrite Init 5.0: Analytics, Videos, Zero, Monitors, Beep, Reviews, and TablesDB joins and aggregations, all in one place."
-date: 2026-12-07
+date: 2026-12-08
 cover: /images/blog/appwrite-init-5-recap/cover.avif
 timeToRead: 7
 author: aishwari
