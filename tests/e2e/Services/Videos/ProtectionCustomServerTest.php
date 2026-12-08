@@ -575,9 +575,11 @@ final class ProtectionCustomServerTest extends Scope
         $this->readyRendition($videoId, 'cmaf');
 
         // The seed made the video's key, and the licence server is asked for that one.
-        $kid = $this->kid($this->mpd($videoId, 'cmaf'));
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $kid = $this->kid($mpd);
         $key = $this->clearKey($videoId, 'cmaf', $kid);
         $this->assertSame(PlayReady::derive((string) \base64_decode(self::PLAYREADY_SEED, true), $kid), $key);
+        $this->assertArrayHasKey('urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95', $this->protection($mpd));
 
         $license = fn () => $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [
             'content-type' => 'text/xml; charset=utf-8',
@@ -619,6 +621,68 @@ final class ProtectionCustomServerTest extends Scope
 
         $changed = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), ['seed' => $other]);
         $this->assertSame(200, $changed['headers']['status-code'], \json_encode($changed['body']) ?: '');
+    }
+
+    /**
+     * A key seed given to a PlayReady account later makes the keys from then
+     * on. A video keyed before it holds a key that seed does not derive, so
+     * PlayReady is neither named nor licensed for it, and the video keeps
+     * playing on the other systems.
+     */
+    public function testAVideoKeyedBeforeTheKeySeedStaysOnTheOtherSystems(): void
+    {
+        $this->clearProviders();
+        $widevineId = $this->connectWidevine();
+        $playreadyId = $this->connectPlayReady();
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        $widevine = 'urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed';
+        $playready = 'urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95';
+        $master = fn () => $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.m3u8', $this->headers(), decode: false);
+
+        // Without a seed the account licenses any key, so both manifests name it.
+        $this->assertArrayHasKey($playready, $this->protection($this->mpd($videoId, 'cmaf')));
+        $this->assertStringContainsString('KEYFORMAT="com.microsoft.playready"', (string) $master()['body']);
+
+        $seeded = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/playready/' . $playreadyId, $this->headers(), ['seed' => self::PLAYREADY_SEED]);
+        $this->assertSame(200, $seeded['headers']['status-code'], \json_encode($seeded['body']) ?: '');
+
+        // Test for SUCCESS
+
+        // Widevine licenses any key, so the video stays named and licensed for it.
+        $protection = $this->protection($this->mpd($videoId, 'cmaf'));
+        $this->assertArrayHasKey($widevine, $protection);
+        $this->assertArrayNotHasKey($playready, $protection);
+
+        $playlist = $master();
+        $this->assertSame(200, $playlist['headers']['status-code']);
+        $this->assertStringContainsString('KEYFORMAT="' . $widevine . '"', (string) $playlist['body']);
+        $this->assertStringNotContainsString('com.microsoft.playready', (string) $playlist['body']);
+
+        $licence = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/widevine', \array_merge($this->headers(), [
+            'content-type' => 'application/octet-stream',
+        ]), "\x08\x01challenge", decode: false);
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+
+        // Test for FAILURE
+
+        // The seed did not make this key, so its licence server is never asked for it.
+        $refused = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [
+            'content-type' => 'text/xml; charset=utf-8',
+            'soapaction' => '"http://schemas.microsoft.com/DRM/2007/03/protocols/AcquireLicense"',
+        ]), '<challenge/>');
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $refused['body']['type']);
+
+        // With no other system left, the manifest is refused: it names none it cannot license.
+        $disabled = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/widevine/' . $widevineId, $this->headers(), ['enabled' => false]);
+        $this->assertSame(200, $disabled['headers']['status-code'], \json_encode($disabled['body']) ?: '');
+
+        $mpd = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.mpd', $this->headers());
+        $this->assertSame(409, $mpd['headers']['status-code']);
+        $this->assertSame('video_protection_unavailable', $mpd['body']['type']);
     }
 
     /**

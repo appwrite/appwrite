@@ -2473,6 +2473,11 @@ class Videos extends Action
      * that a change to the provider takes too: a seed change waits for the key
      * and is then refused, or the key waits for the change and is made from
      * the new seed.
+     *
+     * A provider with no seed makes no keys, so it is not locked. A seed it is
+     * given while a key is being made is a seed given after that key, as it is
+     * for every key made earlier: the video keeps its key, and the provider's
+     * systems are named and licensed only for the keys it made itself.
      */
     private function issuer(Database $dbForProject): ?Document
     {

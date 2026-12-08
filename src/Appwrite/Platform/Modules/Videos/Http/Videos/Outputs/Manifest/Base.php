@@ -111,9 +111,14 @@ abstract class Base extends VideosAction
      * The licence URL of every system the project can license a protected
      * video's $output in, by system, for the systems the manifest can name.
      *
+     * A provider that makes the keys licenses only its own, so the systems of
+     * one are named only for a video whose key it made. A video keyed before
+     * the provider made keys stays on the other systems.
+     *
      * A protected manifest with no system to ask is refused rather than served:
      * a player would download media it can never open.
      *
+     * @param array<string, mixed> $signalling What the video's renditions were packaged with.
      * @param list<string> $named Systems the manifest format can signal.
      * @return array<string, string>
      */
@@ -123,6 +128,7 @@ abstract class Base extends VideosAction
         Request $request,
         Document $video,
         string $output,
+        array $signalling,
         array $named
     ): array {
         $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
@@ -130,15 +136,18 @@ abstract class Base extends VideosAction
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));
 
+        $issuer = \is_string($signalling['issuer'] ?? null) ? $signalling['issuer'] : '';
         $served = [];
 
         foreach ($enabled as $document) {
             $provider = new Provider($document);
 
-            if (Provider::allowed($provider->type())) {
-                foreach ($provider->systems() as $system) {
-                    $served[$system] = true;
-                }
+            if (!Provider::allowed($provider->type()) || ($provider->issues() && $provider->id() !== $issuer)) {
+                continue;
+            }
+
+            foreach ($provider->systems() as $system) {
+                $served[$system] = true;
             }
         }
 
@@ -421,9 +430,10 @@ abstract class Base extends VideosAction
         // can ask for its licence before the first segment.
         $keys = [];
         if ($this->isProtected($video)) {
+            $signalling = $this->signalling($renditions);
             $keys = $this->keys(
-                $this->signalling($renditions),
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+                $signalling,
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
             );
         }
 
@@ -580,9 +590,10 @@ abstract class Base extends VideosAction
         // describes every adaptation set.
         $protection = [];
         if ($this->isProtected($video)) {
+            $signalling = $this->signalling($renditions);
             $protection = Dash::protection(
-                $this->signalling($renditions),
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::WIDEVINE, Protection::PLAYREADY, Protection::CLEARKEY])
+                $signalling,
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::WIDEVINE, Protection::PLAYREADY, Protection::CLEARKEY])
             );
         }
 
@@ -796,9 +807,10 @@ abstract class Base extends VideosAction
 
         $keys = [];
         if ($encrypted) {
+            $signalling = $this->signalling([$rendition]);
             $keys = $this->keys(
-                $this->signalling([$rendition]),
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+                $signalling,
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
             );
         }
 
