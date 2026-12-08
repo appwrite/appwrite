@@ -67,7 +67,11 @@ const keys = (list: unknown[]): string[] => {
   })
 }
 
-const mergeList = (base: unknown[], overlay: unknown[]): unknown[] => {
+const mergeList = (
+  base: unknown[],
+  overlay: unknown[],
+  request: boolean,
+): unknown[] => {
   const merged = [...base]
   const positions = new Map(keys(base).map((key, index) => [key, index]))
 
@@ -77,23 +81,25 @@ const mergeList = (base: unknown[], overlay: unknown[]): unknown[] => {
       positions.set(key, merged.length)
       merged.push(overlay[index])
     } else {
-      merged[position] = merge(merged[position], overlay[index])
+      merged[position] = merge(merged[position], overlay[index], request)
     }
   })
 
   return merged
 }
 
-const merge = (base: unknown, overlay: unknown): unknown => {
+const merge = (base: unknown, overlay: unknown, request = false): unknown => {
   if (Array.isArray(base) && Array.isArray(overlay)) {
-    return mergeList(base, overlay)
+    return mergeList(base, overlay, request)
   }
   if (isObject(base) && isObject(overlay)) {
     const merged = { ...base }
     for (const [key, value] of Object.entries(overlay)) {
-      // This branch's required list wins: a parameter it dropped stays only as optional.
+      // A request body's required list is this branch's: a parameter it dropped stays only as optional.
       merged[key] =
-        key in base && key !== 'required' ? merge(base[key], value) : value
+        key in base && !(request && key === 'required')
+          ? merge(base[key], value, request || key === 'requestBody')
+          : value
     }
     return merged
   }
