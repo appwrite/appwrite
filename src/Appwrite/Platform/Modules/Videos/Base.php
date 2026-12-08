@@ -19,6 +19,7 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Query\Method as QueryMethod;
+use Utopia\Video\Protection;
 
 /**
  * Shared behaviour for the Videos module.
@@ -132,6 +133,27 @@ abstract class Base extends Action
         if (!self::codecSupportsOutput($codec, $output)) {
             throw new Exception(Exception::VIDEO_CODEC_OUTPUT_UNSUPPORTED);
         }
+    }
+
+    public const PROTECTION_NONE = 'none';
+    public const PROTECTION_DRM = 'drm';
+
+    /** How a video can be protected. */
+    public const PROTECTIONS = [self::PROTECTION_NONE, self::PROTECTION_DRM];
+
+    /**
+     * The encryption scheme a protected video's rendition of $output is packaged
+     * with: `cenc` for DASH, which every DASH player reads, and `cbcs` for CMAF,
+     * the one scheme FairPlay plays as well. Empty for HLS: its MPEG-TS segments
+     * cannot be protected.
+     */
+    public static function encryption(string $output): string
+    {
+        return match ($output) {
+            self::OUTPUT_DASH => Protection::CENC,
+            self::OUTPUT_CMAF => Protection::CBCS,
+            default => '',
+        };
     }
 
     /**

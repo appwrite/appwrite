@@ -18,7 +18,9 @@ use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Response\Model\Video as VideoModel;
 use Appwrite\Utopia\Response\Model\VideoCaption as VideoCaptionModel;
 use Appwrite\Utopia\Response\Model\VideoRendition as VideoRenditionModel;
+use Appwrite\Utopia\Video\Transport;
 use Appwrite\Video\Dash as DashManifest;
+use Appwrite\Video\Provider;
 use Appwrite\Video\Uploader;
 use Captioning\Format\SubripFile;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
@@ -31,6 +33,7 @@ use Utopia\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
@@ -54,18 +57,21 @@ use Utopia\Telemetry\Histogram;
 use Utopia\Telemetry\UpDownCounter;
 use Utopia\Video\Adapter\FFmpeg;
 use Utopia\Video\Adapter\FFprobe;
+use Utopia\Video\Adapter\Shaka;
 use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Format\HEVC;
 use Utopia\Video\Format\VP9;
 use Utopia\Video\Format\X264;
 use Utopia\Video\Info;
+use Utopia\Video\Key as ContentKey;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Package;
 use Utopia\Video\Packager;
 use Utopia\Video\Progress;
+use Utopia\Video\Protection;
 use Utopia\Video\Reporter\Silent;
 use Utopia\Video\Representation;
 use Utopia\Video\Tile;
@@ -180,6 +186,7 @@ class Videos extends Action
             ->inject('usage')
             ->inject('publisherForUsage')
             ->inject('telemetry')
+            ->inject('clientForVideos')
             ->callback($this->action(...));
     }
 
@@ -194,6 +201,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
+        Client $clientForVideos,
     ): void {
         $payload = $message->getPayload();
 
@@ -271,7 +279,8 @@ class Videos extends Action
                     $publisherForUsage,
                     $project,
                     $videoMessage,
-                    $telemetry
+                    $telemetry,
+                    $clientForVideos
                 ),
             }, APP_VIDEOS_SUBQUERIES);
         } finally {
@@ -743,7 +752,8 @@ class Videos extends Action
         UsagePublisher $publisherForUsage,
         Document $project,
         VideoMessage $videoMessage,
-        Telemetry $telemetry
+        Telemetry $telemetry,
+        Client $clientForVideos
     ): void {
         $rendition = $videoMessage->rendition;
         $profile = $videoMessage->profile;
@@ -788,6 +798,8 @@ class Videos extends Action
         // abort, error park, e2e seed); it then stops ffmpeg and this pack never
         // resumes DB writes, even if status is set back to `started`.
         $halted = false;
+        // Set once the protect stage has the video's key; null in the clear.
+        $protection = null;
         // Every log line of this run names the job: the span is written only
         // when the job ends, so these lines are all a killed worker leaves.
         $tag = 'Rendition ' . $rendition->getId() . ' (project ' . $projectId . ', video ' . $videoId . ')';
@@ -838,6 +850,24 @@ class Videos extends Action
                 $tag . ' started as ' . $rendition->getAttribute('name', '')
                 . ' (' . $output . ', ' . $codec . ')'
             );
+
+            // The scheme was fixed when the rendition was created, so this run
+            // encrypts exactly what the row it claimed says, whatever the video
+            // says now. Taken before the download, so a key that cannot be made
+            // costs no transfer.
+            $encryption = (string) $rendition->getAttribute('encryption', '');
+            $issuer = '';
+            Span::add('protection.scheme', $encryption);
+            if ($encryption !== '') {
+                $stage = 'protect';
+                if ($encryption !== Base::encryption($output)) {
+                    throw new \Exception('Rendition asks for ' . $encryption . ' on ' . $output . ', which packages ' . (Base::encryption($output) ?: 'nothing encrypted'));
+                }
+                [$protection, $issuer] = $this->protection($dbForProject, $video, $encryption, $clientForVideos);
+                Span::add('protection.systems', \implode(',', $protection->systems));
+                Span::add('provider.id', $issuer);
+            }
+
             $stage = 'download';
             $this->log($tag . ' download start');
             $this->notify(
@@ -883,11 +913,16 @@ class Videos extends Action
             );
             Span::add('encode.timeout', $timeout);
             $threads = $this->threads();
+            $ffmpeg = new FFmpeg(timeout: $timeout, threads: $threads, protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers);
             $packager = new Packager(
-                new FFmpeg(timeout: $timeout, threads: $threads, protocols: Base::SOURCE_PROTOCOLS, formats: Base::SOURCE_FORMATS, options: Base::SOURCE_OPTIONS, headers: $headers),
+                // ffmpeg's muxers cannot encrypt, so a protected rendition is
+                // encoded by ffmpeg and packaged, and encrypted, by Shaka.
+                $protection === null ? $ffmpeg : new Shaka(timeout: $timeout),
+                encoder: $ffmpeg,
                 probe: $probe,
                 reporter: new Silent()
             );
+            Span::add('packager.name', $packager->getName());
 
             $stage = 'probe';
             $this->log($tag . ' probe start');
@@ -963,6 +998,10 @@ class Videos extends Action
                 default => (new Hls())->segment(self::SEGMENT_DURATION)->manifests(false),
             };
 
+            if ($protection !== null) {
+                $target = $target->protect($protection);
+            }
+
             $path = $deviceForVideos->getPath($video->getId())
                 . '/' . $rendition->getAttribute('name')
                 . '-' . $rendition->getId() . '/';
@@ -988,6 +1027,7 @@ class Videos extends Action
             $phaseStart = \microtime(true);
             $advancedAt = $phaseStart;
             $advancedTime = -1.0;
+            $advancedPercent = -1.0;
             try {
                 $package = $packager
                     ->open($inPath)
@@ -1005,7 +1045,7 @@ class Videos extends Action
                         $wrote = true;
                         $uploader->take($written);
                     })
-                    ->on(Packager::PROGRESS, function (mixed $progress) use ($dbForProject, $queueForRealtime, $project, $videoId, &$permissions, &$rendition, &$lastProgress, &$halted, &$last, &$advancedAt, &$advancedTime) {
+                    ->on(Packager::PROGRESS, function (mixed $progress) use ($dbForProject, $queueForRealtime, $project, $videoId, &$permissions, &$rendition, &$lastProgress, &$halted, &$last, &$advancedAt, &$advancedTime, &$advancedPercent) {
                         if (!$progress instanceof Progress) {
                             return;
                         }
@@ -1016,8 +1056,12 @@ class Videos extends Action
 
                         // Throwing from a listener makes the library kill ffmpeg.
                         $now = \microtime(true);
-                        if ($progress->time > $advancedTime) {
-                            $advancedTime = $progress->time;
+                        // Either one counts. A protected rendition is packaged after
+                        // it is encoded, and the report that ends packaging moves
+                        // the bar to 100 with no media time of its own.
+                        if ($progress->time > $advancedTime || $progress->percent > $advancedPercent) {
+                            $advancedTime = \max($advancedTime, $progress->time);
+                            $advancedPercent = \max($advancedPercent, $progress->percent);
                             $advancedAt = $now;
                         } elseif (($now - $advancedAt) > self::STALL_TIMEOUT) {
                             Span::add('ffmpeg.stalled', true);
@@ -1129,6 +1173,9 @@ class Videos extends Action
                 $path,
                 $output
             );
+            if ($protection !== null) {
+                $metadata['protection'] = $this->signalling($package, $protection, $issuer);
+            }
             $this->phase($telemetry, VideoAction::Encode->value, 'persist', $phaseStart);
             Span::add('rendition.segments', \count($package->segments()));
             Span::add('rendition.files', \count($package->files()));
@@ -1262,7 +1309,7 @@ class Videos extends Action
             // A rejected source carries the ffprobe run that rejected it.
             $runtime = $th instanceof Runtime ? $th : $th->getPrevious();
             if ($runtime instanceof Runtime) {
-                $this->runtime($telemetry, $runtime, 'ffmpeg', $stage);
+                $this->runtime($telemetry, $runtime, 'ffmpeg', $stage, $protection === null ? [] : [$protection->key->value()]);
             }
 
             // The owner's problem: recorded as a warning, not raised to the harness.
@@ -2354,6 +2401,106 @@ class Videos extends Action
     }
 
     /**
+     * The video's content key for $scheme, made the first time a rendition needs it.
+     *
+     * One key per video per scheme, shared by every rendition and track: a
+     * licence for one rendition plays them all, and plays no other video. The
+     * one enabled provider that issues keys makes it when there is one, and it
+     * is random otherwise. Two renditions racing to make it both insert, and
+     * the one that loses reads the key that won.
+     *
+     * @return array{0: Protection, 1: string} The protection, and the provider that issued the key, empty when Appwrite made it.
+     */
+    private function protection(Database $dbForProject, Document $video, string $scheme, Client $clientForVideos): array
+    {
+        $find = fn () => $dbForProject->findOne('videosKeys', [
+            Query::equal('videoInternalId', [$video->getSequence()]),
+            Query::equal('scheme', [$scheme]),
+        ]);
+
+        $row = $find();
+
+        if ($row->isEmpty()) {
+            $issuer = null;
+            $enabled = $dbForProject->find('videosProviders', [
+                Query::equal('enabled', [true]),
+                Query::limit(APP_LIMIT_SUBQUERY),
+            ]);
+
+            foreach ($enabled as $document) {
+                if ((new Provider($document))->issues()) {
+                    $issuer = $document;
+                    break;
+                }
+            }
+
+            $key = $issuer === null
+                ? ContentKey::random(iv: $scheme === Protection::CBCS)
+                : (new Provider($issuer))->adapter(new Transport($clientForVideos))->key($video->getId(), $scheme);
+
+            try {
+                $row = $dbForProject->createDocument('videosKeys', new Document([
+                    '$id' => Id::unique(),
+                    'videoId' => $video->getId(),
+                    'videoInternalId' => $video->getSequence(),
+                    'scheme' => $scheme,
+                    'kid' => $key->id,
+                    'value' => $key->value(),
+                    'iv' => $key->iv,
+                    'providerId' => $issuer?->getId() ?? '',
+                    'providerInternalId' => $issuer?->getSequence() ?? '',
+                ]));
+            } catch (DuplicateException) {
+                $row = $find();
+            }
+        }
+
+        $value = (string) $row->getAttribute('value', '');
+
+        // A key that no longer decrypts (its server secret is gone) fails the
+        // encode: an empty key would encrypt nothing a licence could open.
+        if ($value === '') {
+            throw new \Exception('The content key of video ' . $video->getId() . ' could not be read');
+        }
+
+        $iv = (string) $row->getAttribute('iv', '');
+        $key = new ContentKey((string) $row->getAttribute('kid', ''), $value, $iv === '' ? null : $iv);
+
+        return [new Protection($scheme, $key), (string) $row->getAttribute('providerId', '')];
+    }
+
+    /**
+     * What the manifests of a protected rendition name, as the packager read it
+     * back: the scheme, the key ID, the provider that issued the key, and each
+     * system's PSSH box, with PlayReady's header. All of it is public; the key
+     * itself never reaches the rendition.
+     *
+     * @return array{scheme: string, kid: string, issuer: string, systems: array<string, array<string, string>>}
+     */
+    private function signalling(Package $package, Protection $protection, string $issuer): array
+    {
+        if (!$package->encrypted($protection->key->id) || $package->pssh() === []) {
+            throw new \Exception('The packager returned a protected rendition without its signalling');
+        }
+
+        $systems = [];
+
+        foreach ($package->pssh() as $pssh) {
+            $systems[$pssh->system] = \array_filter(
+                ['pssh' => $pssh->box, 'pro' => $pssh->header],
+                fn (string $value) => $value !== ''
+            );
+        }
+
+        return [
+            'scheme' => $protection->scheme,
+            'kid' => $protection->key->id,
+            'issuer' => $issuer,
+            'systems' => $systems,
+        ];
+    }
+
+    /**
      * Persist segment rows and build the metadata shape playback endpoints expect.
      *
      * @return array{0: array<string, mixed>, 1: string|null}
@@ -2730,14 +2877,17 @@ class Videos extends Action
     /**
      * Copies a failed ffmpeg or ffprobe run onto the span under {prefix}.* and
      * counts the exit. The library reports a timeout only through its message.
+     *
+     * @param list<string> $secrets Key material the run was given, kept out of the span
+     *                              should the backend ever repeat it.
      */
-    private function runtime(Telemetry $telemetry, Runtime $runtime, string $prefix, string $purpose): void
+    private function runtime(Telemetry $telemetry, Runtime $runtime, string $prefix, string $purpose, array $secrets = []): void
     {
         $timedOut = \str_contains($runtime->getMessage(), 'timed out after');
         Span::add($prefix . '.exit_code', $runtime->getCode());
         Span::add($prefix . '.timed_out', $timedOut);
-        Span::add($prefix . '.command', \substr($this->withoutSignatures(\implode(' ', $runtime->command())), 0, 2048));
-        Span::add($prefix . '.stderr', \substr($this->withoutSignatures($runtime->output()), -4096));
+        Span::add($prefix . '.command', \substr($this->withoutKeys($this->withoutSignatures(\implode(' ', $runtime->command())), $secrets), 0, 2048));
+        Span::add($prefix . '.stderr', \substr($this->withoutKeys($this->withoutSignatures($runtime->output()), $secrets), -4096));
         $this->record(
             $telemetry->createCounter('worker.videos.ffmpeg.exit', null, 'Failed ffmpeg and ffprobe runs by purpose and exit code'),
             1,
@@ -2794,6 +2944,24 @@ class Videos extends Action
         }
 
         return \mb_substr(\implode(' ', $words), 0, 2048);
+    }
+
+    /**
+     * Masks key material in a command line or a backend's output. The packager
+     * reads its key from a file and the library masks key flags, so this is the
+     * last line, for a backend that repeats what it was given in an error.
+     *
+     * @param list<string> $secrets
+     */
+    private function withoutKeys(string $text, array $secrets): string
+    {
+        foreach ($secrets as $secret) {
+            if ($secret !== '') {
+                $text = \str_ireplace($secret, '***', $text);
+            }
+        }
+
+        return $text;
     }
 
     /**
