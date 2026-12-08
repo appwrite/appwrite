@@ -34,7 +34,7 @@ use std::time::Duration;
 use probe::Probe;
 use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spatial, Timeouts, with_transaction,
+    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -1544,4 +1544,23 @@ async fn test_a_list_inside_a_transaction_takes_no_lane_slot() {
     let outside = pool.find(&collection("rows"), vec![], Find::default()).await;
     assert!(outside.is_err_and(|e| Lane::is_shed(&e)));
     list.abort();
+}
+
+/// A pool lends what it has idle or has yet to open, none inside a transaction (whose calls
+/// share the pinned connection), and a single adapter answers that it is no pool.
+#[utopia_async::test]
+async fn test_spare_connections_are_those_a_read_could_have_at_once() {
+    let probe = Arc::new(Probe::new("memory"));
+    let made = probe.clone();
+    let (connections, _) = connections_of("memory", 2, move || made.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections.clone());
+    let spare = |free| Some(Spare { free, size: 2 });
+    assert_eq!(pool.spare_connections(), spare(2));
+    let lent = connections.pop().await.unwrap();
+    assert_eq!(pool.spare_connections(), spare(1));
+    connections.reclaim(&lent);
+    assert_eq!(pool.spare_connections(), spare(2));
+    let inside = with_transaction(&pool, || async { Ok(pool.spare_connections()) }).await.unwrap();
+    assert_eq!(inside, spare(0));
+    assert_eq!(probe.spare_connections(), None);
 }
