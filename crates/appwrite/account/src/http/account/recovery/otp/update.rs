@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
 );
 
 /// `PUT /v1/account/recovery/otp`: the emailed code sets a new password. The code is named by
-/// its token's ID (older clients' `userId`, which the 3.0.0 request filter renames).
+/// its token's ID (older clients' `userId`, which the 2.8.0 request filter renames).
 pub async fn action(context: &mut Context) -> Result<Response> {
     let token_id = context.required_str("tokenId", &uid())?;
     let secret = context.required_str("secret", &Text::new(256))?;

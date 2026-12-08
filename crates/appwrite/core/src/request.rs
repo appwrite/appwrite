@@ -66,7 +66,7 @@ pub async fn apply(
     if format < Version(2, 0, 0) {
         v27(model, params);
     }
-    if format < Version(3, 0, 0) {
+    if format < Version(2, 8, 0) {
         v28(model, params);
     }
     Ok(())

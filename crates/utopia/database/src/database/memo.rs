@@ -43,6 +43,15 @@ impl<V> Memo<V> {
         self.entries.put(key, (now, value));
     }
 
+    /// Drops the entries `keep` refuses.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&V) -> bool) {
+        let dropped: Vec<String> =
+            self.entries.iter().filter(|(_, (_, value))| !keep(value)).map(|(key, _)| key.clone()).collect();
+        for key in dropped {
+            self.entries.pop(&key);
+        }
+    }
+
     /// The number of entries.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
@@ -86,6 +95,18 @@ mod tests {
         assert_eq!(memo.get("used"), Some(&mut 2));
         assert_eq!(memo.get("old"), None);
         assert_eq!(memo.len(), 1);
+    }
+
+    #[test]
+    fn retain_drops_the_entries_refused() {
+        let mut memo = Memo::new(4);
+        for (key, value) in [("a", 1), ("b", 2), ("c", 3)] {
+            memo.insert(key.to_owned(), value);
+        }
+        memo.retain(|v| *v != 2);
+        assert_eq!(memo.len(), 2);
+        assert_eq!(memo.get("b"), None);
+        assert_eq!(memo.get("c"), Some(&mut 3));
     }
 
     #[test]

@@ -23,6 +23,7 @@
     "extension": [
       "crates/",
       "apps/worker-executions/",
+      "apps/worker-functions/",
       "apps/worker-mails/",
       "Cargo.toml",
       "Cargo.lock",
@@ -85,6 +86,7 @@
     "checks": [
       "crates/",
       "apps/worker-executions/",
+      "apps/worker-functions/",
       "apps/worker-mails/",
       "Cargo.toml",
       "Cargo.lock",
@@ -187,6 +189,7 @@
         "src/Appwrite/Platform/Modules/VCS/",
         "src/Appwrite/Platform/Workers/Functions.php",
         "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
@@ -204,6 +207,7 @@
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/Interval.php"
@@ -328,6 +332,7 @@
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Messaging/Adapter/Realtime.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
@@ -408,6 +413,7 @@
         "src/Appwrite/Platform/Tasks/StatsResources.php",
         "src/Appwrite/Platform/Tasks/UsageSetup.php",
         "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
       ]

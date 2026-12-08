@@ -188,6 +188,12 @@ impl<X: Extension> WeakArray<X> {
     pub fn is(&self, array: &Array<X>) -> bool {
         matches!((&self.repr, &array.repr), (Some(w), Some(a)) if std::ptr::eq(w.as_ptr(), Arc::as_ptr(a)))
     }
+
+    /// Whether an array still holds the elements this handle was taken from.
+    /// Never for an array taken when new and empty.
+    pub fn is_alive(&self) -> bool {
+        self.repr.as_ref().is_some_and(|w| w.strong_count() > 0)
+    }
 }
 
 impl<X: Extension> fmt::Debug for WeakArray<X> {

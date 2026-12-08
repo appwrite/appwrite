@@ -759,4 +759,32 @@ mod tests {
         assert!(!twice.as_array().shares(once.as_array()));
         assert_eq!(once, twice);
     }
+
+    #[test]
+    fn a_document_built_from_a_copy_no_longer_kept_is_let_go() {
+        use super::super::cached::CachedCopy;
+        let db = database(stub(movies(true, false), stored()));
+        let plain = |name: &str| -> php_std::Array {
+            [("$id", "alien"), ("name", name)]
+                .into_iter()
+                .map(|(k, v)| (php_std::ArrayKey::from(k), php_std::Value::from(v)))
+                .collect()
+        };
+        let source = plain("Alien");
+        let built = db
+            .cached_document("test-let-go:movies:alien", "movies", &CachedCopy { document: source.clone(), kept: true })
+            .unwrap();
+        let held = built.as_array().downgrade();
+        drop(built);
+        let other = plain("Aliens");
+        db.cached_document("test-let-go:movies:aliens", "movies", &CachedCopy { document: other.clone(), kept: true })
+            .unwrap();
+        assert!(held.is_alive(), "kept while the cache keeps its copy");
+
+        drop(source);
+        let third = plain("Alien 3");
+        db.cached_document("test-let-go:movies:alien3", "movies", &CachedCopy { document: third.clone(), kept: true })
+            .unwrap();
+        assert!(!held.is_alive(), "let go once the cache no longer keeps its copy");
+    }
 }
