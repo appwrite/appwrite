@@ -28,6 +28,15 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Account settings': 'アカウント設定',
   Abandoned: '未完了',
   'Action required': '対応が必要です',
+  'About processing payments': '処理中の支払いについて',
+  Cancelled: 'キャンセル済み',
+  Disputed: '異議申し立て中',
+  Due: '支払い予定',
+  Overdue: '期限超過',
+  Paid: '支払い済み',
+  Refunded: '返金済み',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    '銀行でこの支払いを処理しています。通常は 1 日以内に完了します。失敗した場合は、ここから再試行できます。',
   'Activating plan': 'プランを有効化中',
   'Add Domain': 'ドメインを追加',
   'Add a new billing address': '新しい請求先住所を追加',
@@ -1231,6 +1240,12 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'プランの上限を超える組織メンバーごとに料金が請求されます。',
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'プレミアム機能へのアクセスを失い、無料プランの上限を超える組織メンバーは削除されます。',
+  'Start another app or a separate environment.':
+    '新しいアプリや別の環境を作成できます。',
+  'Need more projects?':
+    'さらにプロジェクトが必要ですか？',
+  "You've used all the projects your plan includes.":
+    'プランに含まれるプロジェクトをすべて使用しています。',
   "You've reached the limit for projects on your plan":
     'プランのプロジェクト上限に達しました',
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
@@ -1949,4 +1964,9 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Credits only apply to paid plans. Upgrade before {date} to use them.':
     'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
   'View credits': 'クレジットを表示',
+  'Plan usage': 'プランの使用量',
+  'Resets {date}': '{date}にリセット',
+  'Near limit': '上限間近',
+  'Limit reached': '上限に到達',
+  'Usage could not be loaded.': '使用量を読み込めませんでした。',
 }

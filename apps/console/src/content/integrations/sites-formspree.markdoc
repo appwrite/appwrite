@@ -20,7 +20,7 @@ images:
     - /images/sites/templates/job-applications-formspree-light.png
 ---
 
-[Formspree](https://formspree.io) is a form backend. You point a form at a Formspree form, and Formspree receives and stores the submissions, so a static site can collect data without a server of its own. Its React library, `@formspree/react`, submits a form from a React component and reports the submission state.
+[Formspree](https://formspree.io/?utm_source=appwrite&utm_medium=referral&utm_campaign=appwrite-integrations) is a form backend. You point a form at a Formspree form, and Formspree receives and stores the submissions, so a static site can collect data without a server of its own. Its React library, `@formspree/react`, submits a form from a React component and reports the submission state.
 
 # How does the integration work?
 
@@ -46,7 +46,7 @@ To collect job applications with Formspree and Appwrite Sites, there are several
 
 ## Step 1: Create a form on Formspree
 
-[Sign up for Formspree](https://formspree.io) and create a new form in the dashboard. Open the form's **Integration** tab and copy the hashid at the end of the URL shown under **Your form's endpoint is**. This is the form ID the template needs, for example `xrgkpqld`.
+[Sign up for Formspree](https://formspree.io/?utm_source=appwrite&utm_medium=referral&utm_campaign=appwrite-integrations) and create a new form in the dashboard. Open the form's **Integration** tab and copy the hashid at the end of the URL shown under **Your form's endpoint is**. This is the form ID the template needs, for example `xrgkpqld`.
 
 ## Step 2: Create a site from the template
 
@@ -72,5 +72,5 @@ If you would like to learn more about Formspree and Appwrite Sites, we have some
 
 - [Appwrite Sites templates](/docs/products/sites/templates)
 - [Environment variables in Appwrite Sites](/docs/products/sites/environment-variables)
-- [Find your Formspree form's hashid](https://help.formspree.io/articles/the-forms-api/getting-your-form-s-hashid)
-- [Formspree React library](https://help.formspree.io/articles/working-with-react/the-formspree-react-library/)
+- [Find your Formspree form's hashid](https://help.formspree.io/articles/the-forms-api/getting-your-form-s-hashid?utm_source=appwrite&utm_medium=referral&utm_campaign=appwrite-integrations)
+- [Formspree React library](https://help.formspree.io/articles/working-with-react/the-formspree-react-library/?utm_source=appwrite&utm_medium=referral&utm_campaign=appwrite-integrations)

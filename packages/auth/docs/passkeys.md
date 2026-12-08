@@ -6,7 +6,7 @@
 composer require web-auth/webauthn-lib
 ```
 
-Defaults follow the passkey profile: discoverable credentials, user verification required, attestation `none`, ES256 and RS256. Cross-origin (iframe) ceremonies are rejected. Signature counters are only relaxed for backup-eligible (synced) credentials, and backup eligibility may not change after registration.
+Defaults follow the passkey profile: discoverable credentials, user verification required, attestation `none`, ES256 and RS256 (see [Algorithms](#algorithms)). Cross-origin (iframe) ceremonies are rejected. Signature counters are only relaxed for backup-eligible (synced) credentials, and backup eligibility may not change after registration.
 
 ## Relying party
 
@@ -35,6 +35,18 @@ $passkey = $ceremony->verifyRegistration($state, $credentialFromBrowser); // cre
 ```
 
 Passing the user's existing records excludes authenticators that already hold one of them and keeps a single user handle per user.
+
+## Algorithms
+
+`Algorithm` lists the supported signature algorithms by COSE identifier. A ceremony offers ES256, then RS256, unless you pass its own list, most preferred first:
+
+```php
+use Utopia\Auth\Passkeys\Algorithm;
+
+$ceremony = new Ceremony($relyingParty, [Algorithm::ES256]);
+```
+
+Registration only accepts a key whose algorithm was offered. Sign-in verifies every supported algorithm, so removing one from the list stops new passkeys using it without locking out existing ones. `$passkey->algorithm` gives a passkey's algorithm: store it to find passkeys to replace when an algorithm is retired. Supporting a new algorithm is a case on `Algorithm` and its verifier.
 
 ## Sign-in
 

@@ -341,31 +341,33 @@ fn header(b: &[u8]) -> Result<(), Error> {
 }
 
 /// A slot of the reference table.
-#[derive(Clone)]
 enum Slot {
     /// A container still being read.
     Open,
-    /// A container read: where it starts (its type byte), and the strings
-    /// and slots before it, so a back-reference reads it again from there
-    /// (rare, so cheaper than keeping a copy of every container).
-    At { pos: usize, strings: usize, slot: usize },
-    /// A scalar that follows a `REF` marker.
+    /// A container read, or a scalar that follows a `REF` marker: a
+    /// back-reference is a clone (an array clone shares its elements, as
+    /// the engine's back-references share the instance).
     Value(Value),
 }
 
 struct Unserializer<'a> {
     input: &'a Bytes,
     pos: usize,
-    /// The string table: where each string is in the input.
-    strings: Vec<(usize, usize)>,
+    /// The string table, in the order the strings were read.
+    strings: Vec<Str>,
     references: Vec<Slot>,
-    /// The pairs of the arrays being read, innermost last.
-    entries: Vec<(ArrayKey, Value)>,
     depth: usize,
 }
 
 fn invalid<T>(message: impl Into<String>) -> Result<T, Error> {
     Err(Error::Invalid(message.into()))
+}
+
+/// `{func}: end-of-data`, out of the readers' way.
+#[cold]
+#[inline(never)]
+fn end_of_data(func: &str) -> Error {
+    Error::Invalid(format!("{func}: end-of-data"))
 }
 
 impl<'a> Unserializer<'a> {
@@ -374,15 +376,14 @@ impl<'a> Unserializer<'a> {
             input,
             pos: 4,
             // Room for what typical data holds, without growing.
-            strings: Vec::with_capacity((input.len() / 8).min(256)),
-            references: Vec::with_capacity((input.len() / 64).min(16)),
-            entries: Vec::with_capacity((input.len() / 8).min(64)),
+            strings: Vec::with_capacity((input.len() / 16).min(256)),
+            references: Vec::with_capacity((input.len() / 32).min(64)),
             depth: 0,
         }
     }
 
     fn run(&mut self) -> Result<Value, Error> {
-        let value = self.value(false)?;
+        let value = self.value()?;
         if self.pos < self.input.len() {
             return invalid("igbinary_unserialize: received more data to unserialize than expected");
         }
@@ -393,89 +394,87 @@ impl<'a> Unserializer<'a> {
         self.input.len() - self.pos
     }
 
-    /// An unsigned big-endian number of `n` bytes, or `end-of-data` from `func`.
+    /// An unsigned big-endian number of `n` (1, 2, 4 or 8) bytes, or
+    /// `end-of-data` from `func`. Inlined, so `n` is a constant at each use.
+    #[inline(always)]
     fn uint(&mut self, n: usize, func: &str) -> Result<u64, Error> {
-        if self.remaining() < n {
-            return invalid(format!("{func}: end-of-data"));
-        }
-        if n == 1 {
-            self.pos += 1;
-            return Ok(u64::from(self.input[self.pos - 1]));
-        }
-        let mut v = 0u64;
-        for &b in &self.input[self.pos..self.pos + n] {
-            v = v << 8 | u64::from(b);
-        }
+        let Some(b) = self.input.get(self.pos..self.pos + n) else { return Err(end_of_data(func)) };
+        let v = match *b {
+            [a] => u64::from(a),
+            [a, b] => u64::from(u16::from_be_bytes([a, b])),
+            [a, b, c, d] => u64::from(u32::from_be_bytes([a, b, c, d])),
+            [a, b, c, d, e, f, g, h] => u64::from_be_bytes([a, b, c, d, e, f, g, h]),
+            _ => unreachable!("integers are 1, 2, 4 or 8 bytes"),
+        };
         self.pos += n;
         Ok(v)
     }
 
-    fn size_of(t: u8, t8: u8, t16: u8) -> usize {
-        if t == t8 {
-            1
-        } else if t == t16 {
-            2
-        } else {
-            4
-        }
-    }
-
-    fn long(&mut self, t: u8) -> Result<i64, Error> {
-        let n = match t {
-            LONG8P | LONG8N => 1,
-            LONG16P | LONG16N => 2,
-            LONG32P | LONG32N => 4,
-            _ => 8,
-        };
-        let m = self.uint(n, "igbinary_unserialize_long")?;
-        Ok(if matches!(t, LONG8P | LONG16P | LONG32P | LONG64P) { m as i64 } else { (m as i64).wrapping_neg() })
-    }
-
-    /// `igbinary_unserialize_chararray`: a new string, added to the table.
-    fn chararray(&mut self, t: u8) -> Result<Str, Error> {
-        let n = match t {
-            STRING8 | OBJECT8 => 1,
-            STRING16 | OBJECT16 => 2,
-            STRING32 | OBJECT32 => 4,
-            _ => 8,
-        };
-        let len = self.uint(n, "igbinary_unserialize_chararray")?;
-        if (self.remaining() as u64) < len {
-            return invalid("igbinary_unserialize_chararray: end-of-data");
-        }
-        let (start, end) = (self.pos, self.pos + len as usize);
-        self.pos = end;
-        self.strings.push((start, end));
-        Ok(Str::share(self.input, start..end))
-    }
-
-    /// `igbinary_unserialize_string`: a string from the table.
-    fn string_id(&mut self, n: usize) -> Result<Str, Error> {
-        let id = self.uint(n, "igbinary_unserialize_string")? as usize;
-        match self.strings.get(id) {
-            Some(&(start, end)) => Ok(Str::share(self.input, start..end)),
-            None => invalid("igbinary_unserialize_string: string index is out-of-bounds"),
-        }
-    }
-
-    /// A string of any of the string types, or `None` if `t` is not one.
-    fn any_string(&mut self, t: u8) -> Result<Option<Str>, Error> {
-        Ok(Some(match t {
-            STRING_EMPTY => Str::EMPTY,
-            STRING8 | STRING16 | STRING32 | STRING64 => self.chararray(t)?,
-            STRING_ID8 | STRING_ID16 | STRING_ID32 => self.string_id(Self::size_of(t, STRING_ID8, STRING_ID16))?,
-            _ => return Ok(None),
-        }))
-    }
-
+    #[inline(always)]
     fn byte(&mut self, func: &str) -> Result<u8, Error> {
         match self.input.get(self.pos) {
             Some(&b) => {
                 self.pos += 1;
                 Ok(b)
             }
-            None => invalid(format!("{func}: end-of-data")),
+            None => Err(end_of_data(func)),
         }
+    }
+
+    /// An integer of type `t` (one of the `LONG*` types).
+    #[inline(always)]
+    fn long(&mut self, t: u8) -> Result<i64, Error> {
+        const F: &str = "igbinary_unserialize_long";
+        let m = match t {
+            LONG8P | LONG8N => self.uint(1, F)?,
+            LONG16P | LONG16N => self.uint(2, F)?,
+            LONG32P | LONG32N => self.uint(4, F)?,
+            _ => self.uint(8, F)?,
+        };
+        Ok(if matches!(t, LONG8P | LONG16P | LONG32P | LONG64P) { m as i64 } else { (m as i64).wrapping_neg() })
+    }
+
+    /// `igbinary_unserialize_chararray`: a new string of type `t` (a
+    /// `STRING*` or `OBJECT*` type), added to the table.
+    fn chararray(&mut self, t: u8) -> Result<Str, Error> {
+        const F: &str = "igbinary_unserialize_chararray";
+        let len = match t {
+            STRING8 | OBJECT8 => self.uint(1, F)?,
+            STRING16 | OBJECT16 => self.uint(2, F)?,
+            STRING32 | OBJECT32 => self.uint(4, F)?,
+            _ => self.uint(8, F)?,
+        };
+        if (self.remaining() as u64) < len {
+            return Err(end_of_data(F));
+        }
+        let (start, end) = (self.pos, self.pos + len as usize);
+        self.pos = end;
+        let s = Str::share(self.input, start..end);
+        self.strings.push(s.clone());
+        Ok(s)
+    }
+
+    /// `igbinary_unserialize_string`: the string at an index of `n` bytes.
+    #[inline(always)]
+    fn string_id(&mut self, n: usize) -> Result<Str, Error> {
+        let id = self.uint(n, "igbinary_unserialize_string")? as usize;
+        match self.strings.get(id) {
+            Some(s) => Ok(s.clone()),
+            None => invalid("igbinary_unserialize_string: string index is out-of-bounds"),
+        }
+    }
+
+    /// A string of any of the string types, or `None` if `t` is not one.
+    #[inline(always)]
+    fn any_string(&mut self, t: u8) -> Result<Option<Str>, Error> {
+        Ok(Some(match t {
+            STRING_ID8 => self.string_id(1)?,
+            STRING_ID16 => self.string_id(2)?,
+            STRING_ID32 => self.string_id(4)?,
+            STRING8 | STRING16 | STRING32 | STRING64 => self.chararray(t)?,
+            STRING_EMPTY => Str::EMPTY,
+            _ => return Ok(None),
+        }))
     }
 
     /// Opens a reference slot for a container (or a referenced scalar).
@@ -484,104 +483,139 @@ impl<'a> Unserializer<'a> {
         self.references.len() - 1
     }
 
-    /// Closes a scalar's slot, keeping its value for back-references.
+    /// Closes a slot, keeping its value for back-references.
     fn close(&mut self, id: usize, value: &Value) {
         self.references[id] = Slot::Value(value.clone());
     }
 
-    /// Closes a container's slot: `start` is where it began (its type byte)
-    /// and the size of the string table there.
-    fn close_at(&mut self, id: usize, (pos, strings): (usize, usize)) {
-        self.references[id] = Slot::At { pos, strings, slot: id };
-    }
-
-    /// `igbinary_unserialize_ref`: a copy of the value at a reference id.
+    /// `igbinary_unserialize_ref`: a copy of the value at a reference id of `n` bytes.
     fn back_reference(&mut self, n: usize) -> Result<Value, Error> {
         let id = self.uint(n, "igbinary_unserialize_ref")? as usize;
         match self.references.get(id) {
             None => invalid(format!("igbinary_unserialize_ref: invalid reference {id} >= {}", self.references.len())),
             Some(Slot::Open) => Err(Error::Unsupported("a reference to a container that is still being read")),
             Some(Slot::Value(v)) => Ok(v.clone()),
-            Some(&Slot::At { pos, strings, slot }) => {
-                // Read again with the tables as they stood: the same value.
-                let mut again = Unserializer {
-                    input: self.input,
-                    pos,
-                    strings: self.strings[..strings].to_vec(),
-                    references: self.references[..slot].to_vec(),
-                    entries: Vec::new(),
-                    depth: self.depth,
-                };
-                again.value(false)
-            }
         }
     }
 
-    /// `igbinary_unserialize_zval`. `referenced`: the value follows a `REF`
-    /// marker, so a scalar gets a reference slot.
-    fn value(&mut self, referenced: bool) -> Result<Value, Error> {
-        let start = (self.pos, self.strings.len());
+    /// `igbinary_unserialize_zval`.
+    fn value(&mut self) -> Result<Value, Error> {
+        let mut v = Value::Null;
+        self.value_into(&mut v)?;
+        Ok(v)
+    }
+
+    /// `igbinary_unserialize_zval` into `slot`: the value is written where
+    /// it is kept, not returned through the caller's stack (an inline
+    /// string is written in pieces, and reading it back whole right after
+    /// stalls).
+    fn value_into(&mut self, slot: &mut Value) -> Result<(), Error> {
         let t = self.byte("igbinary_unserialize_zval")?;
-        let scalar = |u: &mut Self, v: Value| {
-            if referenced {
-                let id = u.open();
-                u.close(id, &v);
-            }
-            Ok(v)
-        };
+        *slot = self.value_of(t)?;
+        Ok(())
+    }
+
+    /// The value of type `t` (its type byte read).
+    #[inline(always)]
+    fn value_of(&mut self, t: u8) -> Result<Value, Error> {
+        Ok(match t {
+            STRING_ID8 => Value::Str(self.string_id(1)?),
+            STRING_ID16 => Value::Str(self.string_id(2)?),
+            ARRAY8 => self.array(1)?,
+            NULL => Value::Null,
+            FALSE => Value::Bool(false),
+            TRUE => Value::Bool(true),
+            LONG8P | LONG8N | LONG16P | LONG16N | LONG32P | LONG32N | LONG64P | LONG64N => Value::Int(self.long(t)?),
+            STRING_EMPTY => Value::Str(Str::EMPTY),
+            STRING8 | STRING16 | STRING32 | STRING64 => Value::Str(self.chararray(t)?),
+            _ => self.value_of_rare(t)?,
+        })
+    }
+
+    /// The types [`Self::value_of`] does not inline.
+    #[inline(never)]
+    fn value_of_rare(&mut self, t: u8) -> Result<Value, Error> {
         match t {
-            NULL => scalar(self, Value::Null),
-            FALSE => scalar(self, Value::Bool(false)),
-            TRUE => scalar(self, Value::Bool(true)),
-            LONG8P | LONG8N | LONG16P | LONG16N | LONG32P | LONG32N | LONG64P | LONG64N => {
-                let i = self.long(t)?;
-                scalar(self, Value::Int(i))
-            }
+            STRING_ID32 => Ok(Value::Str(self.string_id(4)?)),
             DOUBLE => {
                 let bits = self.uint(8, "igbinary_unserialize_double")?;
-                scalar(self, Value::Float(f64::from_bits(bits)))
+                Ok(Value::Float(f64::from_bits(bits)))
             }
-            STRING_EMPTY | STRING8 | STRING16 | STRING32 | STRING64 | STRING_ID8 | STRING_ID16 | STRING_ID32 => {
-                let s = self.any_string(t)?.unwrap_or_default();
-                scalar(self, Value::Str(s))
-            }
-            REF8 | REF16 | REF32 => self.back_reference(Self::size_of(t, REF8, REF16)),
-            OBJREF8 | OBJREF16 | OBJREF32 => self.back_reference(Self::size_of(t, OBJREF8, OBJREF16)),
-            REF => self.value(true),
-            ARRAY8 | ARRAY16 | ARRAY32 => {
-                let id = self.open();
-                let a = self.entries(t, false)?;
-                self.close_at(id, start);
-                Ok(Value::Array(a))
-            }
-            OBJECT8 | OBJECT16 | OBJECT32 | OBJECT_ID8 | OBJECT_ID16 | OBJECT_ID32 => {
-                let class = match t {
-                    OBJECT8 | OBJECT16 | OBJECT32 => self.chararray(t)?,
-                    _ => self.string_id(Self::size_of(t, OBJECT_ID8, OBJECT_ID16))?,
-                };
-                let id = self.open();
-                let inner = self.byte("igbinary_unserialize_object")?;
-                if !matches!(inner, ARRAY8 | ARRAY16 | ARRAY32) {
-                    return invalid(format!(
-                        "igbinary_unserialize_object: unknown object inner type '{inner:02x}', position {}",
-                        self.pos
-                    ));
-                }
-                let props = self.entries(inner, true)?;
-                if !class.eq_ignore_ascii_case(b"stdClass") {
-                    return Err(Error::Unsupported("an object of a class other than stdClass"));
-                }
-                self.close_at(id, start);
-                Ok(Value::Object(props))
-            }
+            ARRAY16 => self.array(2),
+            ARRAY32 => self.array(4),
+            REF8 | OBJREF8 => self.back_reference(1),
+            REF16 | OBJREF16 => self.back_reference(2),
+            REF32 | OBJREF32 => self.back_reference(4),
+            REF => self.referenced(),
+            OBJECT8 | OBJECT16 | OBJECT32 | OBJECT_ID8 | OBJECT_ID16 | OBJECT_ID32 => self.object(t),
             _ => invalid(format!("igbinary_unserialize_zval: unknown type '{t:02x}', position {}", self.pos)),
         }
     }
 
-    /// `igbinary_unserialize_array` after its type byte: count, then pairs.
-    /// Object properties keep integer keys as strings.
-    fn entries(&mut self, t: u8, object: bool) -> Result<Array, Error> {
-        let n = self.uint(Self::size_of(t, ARRAY8, ARRAY16), "igbinary_unserialize_array")? as usize;
+    /// The value after a `REF` marker: a scalar gets a reference slot too
+    /// (a container has one already).
+    fn referenced(&mut self) -> Result<Value, Error> {
+        let t = self.byte("igbinary_unserialize_zval")?;
+        let v = self.value_of(t)?;
+        let container = matches!(
+            t,
+            ARRAY8 | ARRAY16 | ARRAY32 | OBJECT8 | OBJECT16 | OBJECT32 | OBJECT_ID8 | OBJECT_ID16 | OBJECT_ID32
+        );
+        let reference = matches!(t, REF8 | REF16 | REF32 | OBJREF8 | OBJREF16 | OBJREF32 | REF);
+        if !container && !reference {
+            let id = self.open();
+            self.close(id, &v);
+        }
+        Ok(v)
+    }
+
+    /// An array with a count of `n` bytes, which gets a reference slot.
+    fn array(&mut self, n: usize) -> Result<Value, Error> {
+        let id = self.open();
+        let a = Value::Array(self.entries(n, false)?);
+        self.close(id, &a);
+        Ok(a)
+    }
+
+    /// A `stdClass` object of type `t`.
+    #[cold]
+    fn object(&mut self, t: u8) -> Result<Value, Error> {
+        let class = match t {
+            OBJECT8 | OBJECT16 | OBJECT32 => self.chararray(t)?,
+            OBJECT_ID8 => self.string_id(1)?,
+            OBJECT_ID16 => self.string_id(2)?,
+            _ => self.string_id(4)?,
+        };
+        let id = self.open();
+        let inner = self.byte("igbinary_unserialize_object")?;
+        let n = match inner {
+            ARRAY8 => 1,
+            ARRAY16 => 2,
+            ARRAY32 => 4,
+            _ => {
+                return invalid(format!(
+                    "igbinary_unserialize_object: unknown object inner type '{inner:02x}', position {}",
+                    self.pos
+                ));
+            }
+        };
+        let props = self.entries(n, true)?;
+        if !class.eq_ignore_ascii_case(b"stdClass") {
+            return Err(Error::Unsupported("an object of a class other than stdClass"));
+        }
+        let o = Value::Object(props);
+        self.close(id, &o);
+        Ok(o)
+    }
+
+    /// `igbinary_unserialize_array` after its type byte: a count of `size`
+    /// bytes, then pairs. Object properties keep integer keys as strings.
+    fn entries(&mut self, size: usize, object: bool) -> Result<Array, Error> {
+        let n = match size {
+            1 => self.uint(1, "igbinary_unserialize_array")?,
+            2 => self.uint(2, "igbinary_unserialize_array")?,
+            _ => self.uint(4, "igbinary_unserialize_array")?,
+        } as usize;
         if self.remaining() < n {
             return invalid(format!(
                 "igbinary_unserialize_array: data size {} smaller that requested array length {n}.",
@@ -592,31 +626,71 @@ impl<'a> Unserializer<'a> {
         if self.depth > MAX_DEPTH {
             return Err(Error::Unsupported("nesting deeper than igbinary::MAX_DEPTH"));
         }
-        let start = self.entries.len();
-        for _ in 0..n {
-            let kt = self.byte("igbinary_unserialize_array")?;
-            let key = match kt {
-                NULL => continue,
-                LONG8P | LONG8N | LONG16P | LONG16N | LONG32P | LONG32N | LONG64P | LONG64N => {
-                    let i = self.long(kt)?;
-                    if object { ArrayKey::Str(Str::from(i.to_string())) } else { ArrayKey::Int(i) }
-                }
-                _ => match self.any_string(kt)? {
-                    Some(s) => ArrayKey::Str(s),
-                    None => {
-                        return invalid(format!(
-                            "igbinary_unserialize_array: unknown key type '{kt:02x}', position {}",
-                            self.pos
-                        ));
-                    }
-                },
-            };
-            let v = self.value(false)?;
-            self.entries.push((key, v));
-        }
+        let array = self.pairs(n, object)?;
         self.depth -= 1;
-        // Each pair assigned in order (a repeated key keeps its place).
-        Ok(self.entries.drain(start..).collect())
+        Ok(array)
+    }
+
+    /// The `n` pairs of an array, each assigned in order (a repeated key
+    /// keeps its place). Each array's entries go straight into a vector of
+    /// the size the count gives: a list (keys `0, 1, 2, ...` in order) into
+    /// one of values, as a packed array stores them.
+    fn pairs(&mut self, n: usize, object: bool) -> Result<Array, Error> {
+        let mut left = n;
+        let mut list: Vec<Value> = Vec::new();
+        let first = loop {
+            if left == 0 {
+                return Ok(if list.is_empty() { Array::new() } else { Array::from_list(list) });
+            }
+            left -= 1;
+            match self.key(object)? {
+                None => {}
+                Some(ArrayKey::Int(i)) if i as u64 == list.len() as u64 => {
+                    if list.capacity() == 0 {
+                        list.reserve_exact(left + 1);
+                    }
+                    list.push(Value::Null);
+                    let slot = list.last_mut().expect("pushed");
+                    self.value_into(slot)?;
+                }
+                Some(key) => break key,
+            }
+        };
+        let mut pairs = Vec::with_capacity(list.len() + left + 1);
+        pairs.extend(list.into_iter().enumerate().map(|(i, v)| (ArrayKey::Int(i as i64), v)));
+        pairs.push((first, Value::Null));
+        self.value_into(&mut pairs.last_mut().expect("pushed").1)?;
+        for _ in 0..left {
+            if let Some(key) = self.key(object)? {
+                pairs.push((key, Value::Null));
+                self.value_into(&mut pairs.last_mut().expect("pushed").1)?;
+            }
+        }
+        Ok(Array::from_pairs(pairs))
+    }
+
+    /// A key of an array, or `None` for a `NULL` key (the pair is skipped
+    /// and has no value). Object properties keep integer keys as strings.
+    #[inline(always)]
+    fn key(&mut self, object: bool) -> Result<Option<ArrayKey>, Error> {
+        let kt = self.byte("igbinary_unserialize_array")?;
+        Ok(Some(match kt {
+            STRING_ID8 => ArrayKey::Str(self.string_id(1)?),
+            NULL => return Ok(None),
+            LONG8P | LONG8N | LONG16P | LONG16N | LONG32P | LONG32N | LONG64P | LONG64N => {
+                let i = self.long(kt)?;
+                if object { ArrayKey::Str(Str::from(i.to_string())) } else { ArrayKey::Int(i) }
+            }
+            _ => match self.any_string(kt)? {
+                Some(s) => ArrayKey::Str(s),
+                None => {
+                    return invalid(format!(
+                        "igbinary_unserialize_array: unknown key type '{kt:02x}', position {}",
+                        self.pos
+                    ));
+                }
+            },
+        }))
     }
 }
 

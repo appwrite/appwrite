@@ -390,8 +390,16 @@ impl Database {
                             cursor_direction,
                             for_permission,
                         };
-                        let find = adapter.find(&adapter_collection, queries, options);
-                        let results = if skip_auth { authorization.skip(find).await? } else { find.await? };
+                        let results = if self.replays_reads() {
+                            let find = || {
+                                let find = adapter.find(&adapter_collection, queries.clone(), options.clone());
+                                async { if skip_auth { authorization.skip(find).await } else { find.await } }
+                            };
+                            self.replaying(find).await?
+                        } else {
+                            let find = adapter.find(&adapter_collection, queries, options);
+                            if skip_auth { authorization.skip(find).await? } else { find.await? }
+                        };
 
                         if let (Some(entry), Some(query_cache)) = (&entry, &query_cache)
                             && !self.is_read_from_replica()
@@ -591,8 +599,16 @@ impl Database {
         let count = match prepared {
             None => 0,
             Some((adapter_collection, queries, skip_auth)) => {
-                let count = self.inner.adapter.count(&adapter_collection, queries, max);
-                if skip_auth { self.authorization().skip(count).await? } else { count.await? }
+                if self.replays_reads() {
+                    let count = || {
+                        let count = self.inner.adapter.count(&adapter_collection, queries.clone(), max);
+                        async { if skip_auth { self.authorization().skip(count).await } else { count.await } }
+                    };
+                    self.replaying(count).await?
+                } else {
+                    let count = self.inner.adapter.count(&adapter_collection, queries, max);
+                    if skip_auth { self.authorization().skip(count).await? } else { count.await? }
+                }
             }
         };
 
@@ -726,8 +742,16 @@ impl Database {
         let sum = match prepared {
             None => Value::Int(0),
             Some((adapter_collection, queries, skip_auth)) => {
-                let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries, max);
-                if skip_auth { self.authorization().skip(sum).await? } else { sum.await? }
+                if self.replays_reads() {
+                    let sum = || {
+                        let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries.clone(), max);
+                        async { if skip_auth { self.authorization().skip(sum).await } else { sum.await } }
+                    };
+                    self.replaying(sum).await?
+                } else {
+                    let sum = self.inner.adapter.sum(&adapter_collection, &attribute, queries, max);
+                    if skip_auth { self.authorization().skip(sum).await? } else { sum.await? }
+                }
             }
         };
 

@@ -31,6 +31,10 @@
         "ext-utopia": "*"
     },
     "require-dev": {
+        "ext-mongodb": "*",
+        "ext-pdo_mysql": "*",
+        "ext-pdo_pgsql": "*",
+        "ext-pdo_sqlite": "*",
         "mongodb/mongodb": "^2.0"
     }
 }

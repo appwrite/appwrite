@@ -49,7 +49,6 @@ import {
   MYSQL_SIDEBAR_LIST_PAGE_SIZE,
   type MysqlColumnRow,
   type MysqlListSchemasOptions,
-  type MysqlListTablesOptions,
   type MysqlTableColumnRow,
   type MysqlTableIndexRow,
   type MysqlTableInfoRow,

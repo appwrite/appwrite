@@ -29,7 +29,6 @@ export function View() {
         eyebrow={forAgentsHero.eyebrow}
         title={forAgentsHero.title}
         description={forAgentsHero.description}
-        gradientTitle
       >
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Button

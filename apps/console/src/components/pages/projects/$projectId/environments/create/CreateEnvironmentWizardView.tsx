@@ -507,7 +507,7 @@ function EnvironmentsPlanNotice({
             <Link
               to="/upgrade"
               search={{ orgId }}
-              {...analyticsAttrs('upgrade-clicked')}
+              {...analyticsAttrs('environment-wizard-upgrade')}
             >
               {t('Upgrade')}
             </Link>

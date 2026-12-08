@@ -284,8 +284,17 @@ pub fn encode(queue: &str, payload: &Value, timestamp: i64, pid: &str) -> Result
     if !(payload.is_object() || payload.is_array()) {
         return Err(Error::Payload(format!("A payload must be an array, {payload} given")));
     }
-    let envelope = serde_json::json!({ "pid": pid, "queue": queue, "timestamp": timestamp, "payload": payload });
+    let envelope = Envelope { pid, queue, timestamp, payload };
     serde_json::to_vec(&envelope).map_err(|error| Error::Payload(error.to_string()))
+}
+
+/// The job envelope, with its keys in the order PHP writes them.
+#[derive(serde::Serialize)]
+struct Envelope<'a> {
+    pid: &'a str,
+    queue: &'a str,
+    timestamp: i64,
+    payload: &'a Value,
 }
 
 /// `time()`.
@@ -301,6 +310,17 @@ mod tests {
     fn names_the_stream_and_identity_as_broker_nats_does() {
         assert_eq!(work_stream("v1-stats-usage"), "Q_V1-STATS-USAGE");
         assert_eq!(identity("v1-stats-usage"), "12:utopia-queue:v1-stats-usage");
+    }
+
+    #[test]
+    fn writes_the_envelope_php_writes() {
+        let payload =
+            serde_json::json!({ "project": { "$id": "p1" }, "metrics": [{ "key": "network.requests", "value": 1 }] });
+        assert_eq!(
+            String::from_utf8(encode("v1-stats-usage", &payload, 1_700_000_000, "6566b1e0a1b2c3.12345678").unwrap())
+                .unwrap(),
+            r#"{"pid":"6566b1e0a1b2c3.12345678","queue":"v1-stats-usage","timestamp":1700000000,"payload":{"project":{"$id":"p1"},"metrics":[{"key":"network.requests","value":1}]}}"#
+        );
     }
 
     #[test]

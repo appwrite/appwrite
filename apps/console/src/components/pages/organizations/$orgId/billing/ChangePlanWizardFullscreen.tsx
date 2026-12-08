@@ -123,6 +123,10 @@ import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import {
+  useUpgradePageAnalytics,
+  type UpgradeAttempt,
+} from '@/hooks/use-upgrade-page-analytics'
 import { useT } from '@/lib/i18n/translate'
 
 /**
@@ -643,61 +647,6 @@ export function ChangePlanWizardFullscreen() {
     createOrgMutation.isPending ||
     setupProgress !== null
 
-  // Handle payment confirmation redirect (only once)
-  const paymentConfirmedHandled = useRef(false)
-  useEffect(() => {
-    const paymentType = search?.type as string
-    if (
-      paymentType === 'payment_confirmed' &&
-      orgId &&
-      !paymentConfirmedHandled.current
-    ) {
-      paymentConfirmedHandled.current = true
-      const invites = (search?.invites as string)?.split(',') || []
-      const handlePaymentConfirmation = async (
-        organizationId: string,
-        invites: string[],
-      ) => {
-        try {
-          const validatedOrganization =
-            await validateOrganizationMutation.mutateAsync({
-              organizationId,
-              invites,
-            })
-          await refreshOrganizationBillingResources(
-            organizationId,
-            isOrganizationWriteResult(validatedOrganization)
-              ? validatedOrganization
-              : undefined,
-            (search?.plan as string | undefined) ||
-              (isOrganizationWriteResult(validatedOrganization)
-                ? validatedOrganization.billingPlan
-                : undefined),
-          )
-          toast.success(t('Payment confirmed successfully'))
-          navigate({
-            to: '/organizations/$orgId/settings/billing',
-            params: { orgId: organizationId },
-          })
-        } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : t('Failed to validate payment'),
-          )
-        }
-      }
-      handlePaymentConfirmation(orgId, invites)
-    }
-  }, [
-    search?.type,
-    orgId,
-    validateOrganizationMutation,
-    refreshOrganizationBillingResources,
-    navigate,
-    t,
-  ])
-
   // Initialize selected plan from URL or default (only once)
   const [planInitialized, setPlanInitialized] = useState(false)
   useEffect(() => {
@@ -1121,49 +1070,71 @@ export function ChangePlanWizardFullscreen() {
 
   // Why submit is unavailable, as a sentence to show the user. Returning a
   // reason rather than a bare boolean is the point: the button was previously
-  // disabled with nothing indicating which section was holding it.
-  const submitBlockReason = useMemo<string | null>(() => {
+  // disabled with nothing indicating which section was holding it. The code
+  // tells analytics what held a visit that left without submitting.
+  const submitBlock = useMemo<{ code: string; message: string } | null>(() => {
+    const block = (code: string, message: string) => ({ code, message })
+
     if (!selfService) {
-      return t(
-        'This organization is managed by Appwrite. Contact support to change plans.',
+      return block(
+        'managed_plan',
+        t(
+          'This organization is managed by Appwrite. Contact support to change plans.',
+        ),
       )
     }
-    if (!selectedPlan) return t('Select a plan to continue.')
+    if (!selectedPlan) return block('no_plan', t('Select a plan to continue.'))
     if (isSubmitting) return null
 
     const missingCard = () => {
-      if (!paymentMethodId) return t('Add a payment method.')
+      if (!paymentMethodId) {
+        return block('no_payment_method', t('Add a payment method.'))
+      }
       const selectedMethod = paymentMethods.find(
         (pm: Models.PaymentMethod) => pm.$id === paymentMethodId,
       )
       if (!selectedMethod?.last4) {
-        return t('Finish adding your payment method.')
+        return block(
+          'payment_method_incomplete',
+          t('Finish adding your payment method.'),
+        )
       }
       return null
     }
 
     if (isCreateMode) {
-      if (!organizationName.trim()) return t('Enter an organization name.')
+      if (!organizationName.trim()) {
+        return block('no_name', t('Enter an organization name.'))
+      }
       if (selectedPlanIsFree && hasFreeOrgs) {
-        return t('You already have a free organization.')
+        return block(
+          'free_org_exists',
+          t('You already have a free organization.'),
+        )
       }
       if (isUpgrade) return missingCard()
       return null
     }
 
     if (selectedPlan === currentPlanEnum) {
-      return t('Select a different plan to continue.')
+      return block('same_plan', t('Select a different plan to continue.'))
     }
 
     if (!isUpgrade && !isDowngrade) {
-      return t('This plan change is unavailable. Please contact support.')
+      return block(
+        'unavailable',
+        t('This plan change is unavailable. Please contact support.'),
+      )
     }
 
     // Issues the console cannot resolve on the user's behalf (unsupported
     // addons, resource types with no selection UI, projects the server could
     // not evaluate). The server fails closed on these, so we do too.
     if (hasPlanChangeBlockers) {
-      return t('Resolve the issues listed above to continue.')
+      return block(
+        'plan_change_blocked',
+        t('Resolve the issues listed above to continue.'),
+      )
     }
 
     if (isUpgrade) {
@@ -1173,9 +1144,10 @@ export function ChangePlanWizardFullscreen() {
 
     if (isDowngrade) {
       if (needsDowngradeValidation && !downgradeValidationValid) {
-        return (
+        return block(
+          'downgrade_resources',
           downgradeBlockReason ??
-          t('Finish adjusting your organization for the target plan.')
+            t('Finish adjusting your organization for the target plan.'),
         )
       }
 
@@ -1183,21 +1155,30 @@ export function ChangePlanWizardFullscreen() {
         needsDowngradeValidation &&
         (updateEstimation.isFetching || estimationInputsDebouncing)
       ) {
-        return t('Checking whether the plan can be changed...')
+        return block(
+          'checking_limits',
+          t('Checking whether the plan can be changed...'),
+        )
       }
 
       // For free plan: feedback required (message only, like old console)
       if (shouldCollectDowngradeFeedback && !feedbackMessage.trim()) {
-        return t('Tell us why you are downgrading.')
+        return block('no_feedback', t('Tell us why you are downgrading.'))
       }
 
       if (selectedPlanIsFree && hasFreeOrgs && !orgToDelete) {
-        return t('Choose which organization to delete.')
+        return block(
+          'choose_organization',
+          t('Choose which organization to delete.'),
+        )
       }
 
       // Deleting a whole organization must never ride on an untouched default.
       if (showFreePlanConflict && !freePlanDeleteConfirmed) {
-        return t('Confirm which organization to delete.')
+        return block(
+          'confirm_organization',
+          t('Confirm which organization to delete.'),
+        )
       }
     }
 
@@ -1229,7 +1210,128 @@ export function ChangePlanWizardFullscreen() {
     t,
   ])
 
+  const submitBlockReason = submitBlock?.message ?? null
   const isButtonDisabled = isSubmitting || submitBlockReason !== null
+
+  const noPlansAvailable =
+    !plansLoading && Object.keys(selectablePlans).length === 0
+  const upgradeAnalytics = useUpgradePageAnalytics({
+    ready:
+      (planInitialized || noPlansAvailable) &&
+      (isCreateMode || !!organization) &&
+      !(needsPaymentMethods && paymentMethodsLoading),
+    paymentReturn: search?.type === 'payment_confirmed',
+    mode: isCreateMode ? 'create' : 'change',
+    fromPlan: isCreateMode
+      ? 'none'
+      : getPlanCanonicalFromRecord(currentPlanEnum, comparisonPlans),
+    accountId: accountModel?.$id,
+    preselectedPlan:
+      search?.plan && search.plan in selectablePlans
+        ? getPlanCanonicalFromRecord(search.plan, selectablePlans)
+        : undefined,
+    hasCard:
+      !!organization?.paymentMethodId ||
+      paymentMethods.some((pm: Models.PaymentMethod) => !!pm.last4),
+    hasCoupon: !!couponCodeFromUrl?.trim(),
+    blocker: submitBlock?.code ?? 'none',
+  })
+
+  // The plan change a selection or submission is about, for analytics.
+  const getAttempt = (planId: string): UpgradeAttempt => {
+    const toPlan = getPlanCanonicalFromRecord(planId, selectablePlans)
+    if (isCreateMode) return { toPlan, direction: 'create' }
+    if (toPlan === 'free' && !currentPlanIsFree) {
+      return { toPlan, direction: 'downgrade' }
+    }
+    const comparison = compareBillingPlanRefs(
+      currentPlanEnum,
+      planId,
+      comparisonPlans,
+    )
+    return {
+      toPlan,
+      direction:
+        comparison === 'upgrade' || comparison === 'downgrade'
+          ? comparison
+          : 'same',
+    }
+  }
+
+  // One event per failed estimate, so a stuck price box shows in the report.
+  useEffect(() => {
+    if (estimation.error) upgradeAnalytics.estimateFailed(estimation.error)
+  }, [estimation.error, upgradeAnalytics])
+
+  // Handle payment confirmation redirect (only once)
+  const paymentConfirmedHandled = useRef(false)
+  useEffect(() => {
+    const paymentType = search?.type as string
+    if (
+      paymentType === 'payment_confirmed' &&
+      orgId &&
+      !paymentConfirmedHandled.current
+    ) {
+      paymentConfirmedHandled.current = true
+      const invites = (search?.invites as string)?.split(',') || []
+      const handlePaymentConfirmation = async (
+        organizationId: string,
+        invites: string[],
+      ) => {
+        const planParam = search?.plan as string | undefined
+        const attempt: UpgradeAttempt = {
+          toPlan: planParam
+            ? getPlanCanonicalFromRecord(planParam, selectablePlans)
+            : 'unknown',
+          direction: 'upgrade',
+        }
+        try {
+          const validatedOrganization =
+            await validateOrganizationMutation.mutateAsync({
+              organizationId,
+              invites,
+            })
+          upgradeAnalytics.completed(attempt, {
+            authenticated: true,
+            via: 'redirect',
+          })
+          await refreshOrganizationBillingResources(
+            organizationId,
+            isOrganizationWriteResult(validatedOrganization)
+              ? validatedOrganization
+              : undefined,
+            planParam ||
+              (isOrganizationWriteResult(validatedOrganization)
+                ? validatedOrganization.billingPlan
+                : undefined),
+          )
+          toast.success(t('Payment confirmed successfully'))
+          navigate({
+            to: '/organizations/$orgId/settings/billing',
+            params: { orgId: organizationId },
+          })
+        } catch (error) {
+          upgradeAnalytics.failed(attempt, 'activating', error)
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : t('Failed to validate payment'),
+          )
+        }
+      }
+      handlePaymentConfirmation(orgId, invites)
+    }
+  }, [
+    search?.type,
+    search?.plan,
+    orgId,
+    selectablePlans,
+    upgradeAnalytics,
+    validateOrganizationMutation,
+    refreshOrganizationBillingResources,
+    navigate,
+    t,
+  ])
 
   // OpenAI Ads conversion: a card added or a paid plan submitted.
   const measureCheckoutStarted = () => {
@@ -1245,6 +1347,16 @@ export function ChangePlanWizardFullscreen() {
     if (!orgId || !selectedPlan || !paymentMethodId) return
 
     measureCheckoutStarted()
+
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: !!selectedCoupon,
+      budget: billingBudget !== undefined,
+      taxId: !!taxId,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+    let authenticated = false
 
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showActivationStep = !selectedPlanIsFree
@@ -1290,6 +1402,9 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (resultObj?.clientSecret) {
+        step = 'confirming-payment'
+        authenticated = true
+        upgradeAnalytics.authentication(attempt)
         // Grab the Stripe provider id so confirmPayment can attach the card
         // if the PaymentIntent still needs a payment method.
         setSetupProgress((prev) =>
@@ -1317,6 +1432,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       // Validate the organization after payment (needed regardless of 3DS)
+      step = 'activating'
       if (showActivationStep) {
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'activating' } : prev,
@@ -1332,6 +1448,9 @@ export function ChangePlanWizardFullscreen() {
         : isOrganizationWriteResult(result)
           ? result
           : undefined
+      // The plan is active from here; a failure after this only stales the UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated })
       await refreshOrganizationBillingResources(
         orgId,
         seedOrganization,
@@ -1349,6 +1468,7 @@ export function ChangePlanWizardFullscreen() {
         replace: true,
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       setSetupProgress(null)
       toast.error(
         error instanceof Error ? error.message : t('Failed to update plan'),
@@ -1388,6 +1508,15 @@ export function ChangePlanWizardFullscreen() {
   ) => {
     if (!orgId || !selectedPlan) return
 
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: false,
+      budget: false,
+      taxId: false,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showOrganizationDeletionStep = !!orgToDelete
     const showPlanUpdateStep = orgToDelete?.$id !== orgId
@@ -1418,6 +1547,7 @@ export function ChangePlanWizardFullscreen() {
 
     try {
       if (pendingDeletions && hasStagedDeletions) {
+        step = 'deleting-resources'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-resources' } : prev,
         )
@@ -1444,6 +1574,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (needsDowngradeValidation) {
+        step = 'checking-limits'
         // The query does not retry itself, so one more attempt separates a
         // blip from an outage before either verdict is acted on.
         let estimationResult = await updateEstimation.refetch()
@@ -1464,6 +1595,7 @@ export function ChangePlanWizardFullscreen() {
               { strict: !deletionsRan },
             )
         if (blocked) {
+          upgradeAnalytics.failed(attempt, step, 'plan_limits_exceeded')
           setSetupProgress(null)
           toast.error(
             t(
@@ -1475,6 +1607,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (orgToDelete && orgToDelete.$id !== orgId) {
+        step = 'deleting-organization'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-organization' } : prev,
         )
@@ -1495,10 +1628,16 @@ export function ChangePlanWizardFullscreen() {
           })
         }
 
+        step = 'deleting-organization'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-organization' } : prev,
         )
         await deleteOrganization(orgId)
+        step = 'refreshing'
+        upgradeAnalytics.completed(attempt, {
+          authenticated: false,
+          organizationDeleted: true,
+        })
         await queryClient.refetchQueries({
           queryKey: ['organizations', 'console'],
           type: 'all',
@@ -1517,6 +1656,7 @@ export function ChangePlanWizardFullscreen() {
         return
       }
 
+      step = 'updating-plan'
       setSetupProgress((prev) =>
         prev ? { ...prev, phase: 'updating-plan' } : prev,
       )
@@ -1525,6 +1665,9 @@ export function ChangePlanWizardFullscreen() {
         billingPlan: selectedPlan,
         paymentMethodId,
       })
+      // The plan has changed; a failure after this only loses feedback or UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated: false })
 
       if (shouldCollectDowngradeFeedback) {
         await createDowngradeFeedbackMutation.mutateAsync({
@@ -1550,6 +1693,7 @@ export function ChangePlanWizardFullscreen() {
         params: { orgId },
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       setSetupProgress(null)
       // Whatever was deleted before the failure is gone; re-render the
       // selection against fresh data so the user re-confirms what is left.
@@ -1572,6 +1716,16 @@ export function ChangePlanWizardFullscreen() {
     }
 
     measureCheckoutStarted()
+
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: isUpgrade && !!selectedCoupon,
+      budget: billingBudget !== undefined,
+      taxId: !!taxId,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+    let authenticated = false
 
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showActivationStep = !selectedPlanIsFree
@@ -1630,6 +1784,9 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (resultObj?.clientSecret && paymentMethodId) {
+        step = 'confirming-payment'
+        authenticated = true
+        upgradeAnalytics.authentication(attempt)
         setSetupProgress((prev) =>
           prev
             ? {
@@ -1653,6 +1810,7 @@ export function ChangePlanWizardFullscreen() {
         createdSeedOrganization = result
       }
       if (showActivationStep) {
+        step = 'activating'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'activating' } : prev,
         )
@@ -1665,6 +1823,9 @@ export function ChangePlanWizardFullscreen() {
           createdSeedOrganization = validatedOrganization
         }
       }
+      // The organization is live on its plan; later failures only stale the UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated })
       await refreshOrganizationBillingResources(
         createdOrgId,
         createdSeedOrganization,
@@ -1687,6 +1848,7 @@ export function ChangePlanWizardFullscreen() {
         replace: true,
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       toast.error(
         error instanceof Error
           ? error.message
@@ -1738,6 +1900,7 @@ export function ChangePlanWizardFullscreen() {
   // Handle payment method added
   const handlePaymentMethodAdded = () => {
     setPaymentModalOpen(false)
+    upgradeAnalytics.paymentAdded()
     measureCheckoutStarted()
     // Payment methods will be refetched automatically by the hook
   }
@@ -1926,7 +2089,10 @@ export function ChangePlanWizardFullscreen() {
                 plans={selectablePlans}
                 currentPlan={currentPlanEnum}
                 selectedPlan={selectedPlan}
-                onPlanSelect={setSelectedPlan}
+                onPlanSelect={(planId) => {
+                  setSelectedPlan(planId)
+                  upgradeAnalytics.planSelected(getAttempt(planId))
+                }}
                 selfService={selfService}
                 hasFreeOrgs={hasFreeOrgs}
                 isCreateMode={isCreateMode}
@@ -2140,6 +2306,7 @@ export function ChangePlanWizardFullscreen() {
         onOpenChange={setPaymentModalOpen}
         organizationId={orgId}
         onSuccess={handlePaymentMethodAdded}
+        onError={upgradeAnalytics.paymentFailed}
         elevatedForWizard
       />
 
@@ -2168,6 +2335,7 @@ export function ChangePlanWizardFullscreen() {
         onOpenChange={setCouponModalOpen}
         onCouponApply={(coupon) => {
           setSelectedCoupon(coupon)
+          upgradeAnalytics.couponApplied()
         }}
         elevatedForWizard
       />
