@@ -63,8 +63,7 @@ jobs:
         tags: |
           type=semver,pattern={{major}}.{{minor}}.{{patch}}
           type=semver,pattern={{major}}.{{minor}}
-          type=semver,pattern={{major}}
-        # 3.0.0 owns `latest`: a 2.7.x patch must not take it back.
+        # 2.8.0 owns `latest` and `2`: a 2.7.x patch must not take either back.
         flavor: |
           latest=false
 
