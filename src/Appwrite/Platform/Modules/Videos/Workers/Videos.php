@@ -2421,35 +2421,28 @@ class Videos extends Action
         $row = $find();
 
         if ($row->isEmpty()) {
-            $issuer = null;
-            $enabled = $dbForProject->find('videosDrmProviders', [
-                Query::equal('enabled', [true]),
-                Query::limit(APP_LIMIT_SUBQUERY),
-            ]);
-
-            foreach ($enabled as $document) {
-                if ((new Provider($document))->issues()) {
-                    $issuer = $document;
-                    break;
-                }
-            }
-
-            $key = $issuer === null
-                ? ContentKey::random(iv: $scheme === Protection::CBCS)
-                : (new Provider($issuer))->adapter(new Transport($clientForVideos))->key($video->getId(), $scheme);
-
             try {
-                $row = $dbForProject->createDocument('videosDrmKeys', new Document([
-                    '$id' => Id::unique(),
-                    'videoId' => $video->getId(),
-                    'videoInternalId' => $video->getSequence(),
-                    'scheme' => $scheme,
-                    'kid' => $key->id,
-                    'value' => $key->value(),
-                    'iv' => $key->iv,
-                    'providerId' => $issuer?->getId() ?? '',
-                    'providerInternalId' => $issuer?->getSequence() ?? '',
-                ]));
+                // One transaction from the provider to the key: the provider
+                // that makes the key stays locked until the key is stored.
+                $row = $dbForProject->withTransaction(function () use ($dbForProject, $video, $scheme, $clientForVideos): Document {
+                    $issuer = $this->issuer($dbForProject);
+
+                    $key = $issuer === null
+                        ? ContentKey::random(iv: $scheme === Protection::CBCS)
+                        : (new Provider($issuer))->adapter(new Transport($clientForVideos))->key($video->getId(), $scheme);
+
+                    return $dbForProject->createDocument('videosDrmKeys', new Document([
+                        '$id' => Id::unique(),
+                        'videoId' => $video->getId(),
+                        'videoInternalId' => $video->getSequence(),
+                        'scheme' => $scheme,
+                        'kid' => $key->id,
+                        'value' => $key->value(),
+                        'iv' => $key->iv,
+                        'providerId' => $issuer?->getId() ?? '',
+                        'providerInternalId' => $issuer?->getSequence() ?? '',
+                    ]));
+                });
             } catch (DuplicateException) {
                 $row = $find();
             }
@@ -2467,6 +2460,43 @@ class Videos extends Action
         $key = new ContentKey((string) $row->getAttribute('kid', ''), $value, $iv === '' ? null : $iv);
 
         return [new Protection($scheme, $key), (string) $row->getAttribute('providerId', '')];
+    }
+
+    /**
+     * The enabled provider that makes the content keys, or null when Appwrite
+     * makes them itself.
+     *
+     * A provider derives a key from its key seed, and its licence server
+     * derives it again for every licence, so the key has to be stored while
+     * the seed is still the one it was made from. The provider's row is
+     * therefore read under a lock, held until the caller's transaction ends,
+     * that a change to the provider takes too: a seed change waits for the key
+     * and is then refused, or the key waits for the change and is made from
+     * the new seed.
+     */
+    private function issuer(Database $dbForProject): ?Document
+    {
+        $enabled = $dbForProject->find('videosDrmProviders', [
+            Query::equal('enabled', [true]),
+            Query::limit(APP_LIMIT_SUBQUERY),
+        ]);
+
+        foreach ($enabled as $document) {
+            if (!(new Provider($document))->issues()) {
+                continue;
+            }
+
+            $locked = $dbForProject->getDocument('videosDrmProviders', $document->getId(), forUpdate: true);
+            $provider = new Provider($locked);
+
+            // Disabled, deleted or left without its seed before the lock was
+            // granted: it makes no keys any more.
+            if ($provider->enabled() && $provider->issues()) {
+                return $locked;
+            }
+        }
+
+        return null;
     }
 
     /**
