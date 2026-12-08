@@ -649,3 +649,32 @@ fn with_position<T: Copy>(list: &mut Vec<Option<T>>, position: usize, value: Opt
     }
     list[position] = value;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{built_collection, keep_collection};
+    use crate::database::collection_definition;
+    use crate::value::{Array, Str, Value};
+
+    #[test]
+    fn a_kept_collection_is_reused_only_under_the_same_shared_tables_mode_and_tenant() {
+        let field = "kept-collection-scope-test";
+        let copy = Array::from_list(vec![Value::Str(Str::from("definition"))]);
+        let class = None;
+        let kept = (false, Value::Int(1));
+        keep_collection(
+            field.to_owned(),
+            "slot".to_owned(),
+            class.clone(),
+            kept.clone(),
+            copy.clone(),
+            Some(collection_definition()),
+        );
+
+        let found = built_collection(field, "slot", &class, &kept, &copy);
+        assert_eq!(found, Some(Some(collection_definition())));
+        assert_eq!(built_collection(field, "slot", &class, &(true, Value::Int(1)), &copy), None);
+        assert_eq!(built_collection(field, "slot", &class, &(false, Value::Int(2)), &copy), None);
+        assert_eq!(built_collection(field, "slot", &class, &(false, Value::Str(Str::from("1"))), &copy), None);
+    }
+}

@@ -106,29 +106,6 @@ fn find_collection_carries_the_document_cache_epoch_of_each_read() {
 }
 
 #[test]
-fn find_collection_rechecks_the_tenant_of_a_kept_definition() {
-    block_on(async {
-        let adapter = crate::database::testing_intercepted::Intercepted::new();
-        let (_, cache) = crate::cache::testing::leasable();
-        let db = crate::database::Database::new(adapter, cache);
-        db.authorization().add_role("any");
-        db.set_database("utopiaTests").set_namespace("schema_tenant_scope");
-        db.set_global_collections(&["shelves"]);
-        db.set_shared_tables(true);
-        db.set_tenant(Value::Int(1));
-        db.create(None).await.unwrap();
-        db.create_collection(collection("shelves", Vec::new(), Vec::new())).await.unwrap();
-        for tenant in [1, 2, 1, 2] {
-            db.set_tenant(Value::Int(tenant));
-            for _ in 0..2 {
-                let found = db.find_collection("shelves").await.unwrap();
-                assert_eq!(found.map(|c| c.id().to_owned()), (tenant == 1).then(|| "shelves".to_owned()));
-            }
-        }
-    });
-}
-
-#[test]
 fn find_collection_returns_none_for_a_missing_or_deleted_collection() {
     block_on(async {
         let (_, db) = memory().await;
