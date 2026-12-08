@@ -2,6 +2,7 @@
 
 namespace Appwrite\Migration\Version;
 
+use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
@@ -35,7 +36,7 @@ class V25 extends Migration
         $this->migrateBuckets();
 
         Console::info('Migrating documents');
-        $this->forEachDocument($this->migrateDocument(...));
+        $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
     }
 
     /**
@@ -84,12 +85,6 @@ class V25 extends Migration
                             $this->createAttributeFromCollection($this->dbForProject, $id, 'prefs');
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
-                        }
-
-                        try {
-                            $this->createAttributeFromCollection($this->dbForProject, $id, 'ldap');
-                        } catch (Throwable $th) {
-                            Console::warning("Failed to create attribute \"ldap\" in collection {$id}: {$th->getMessage()}");
                         }
 
                         try {
@@ -222,6 +217,15 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
+                case 'tokens':
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_expire\" from {$id}: {$th->getMessage()}");
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
                 case 'challenges':
                     try {
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
@@ -261,6 +265,11 @@ class V25 extends Migration
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'algorithm');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"algorithm\" in collection {$id}: {$th->getMessage()}");
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
@@ -506,7 +515,7 @@ class V25 extends Migration
                         Console::warning('Failed to create attributes "' . \implode(', ', $attributes) . "\" in collection {$id}: {$th->getMessage()}");
                     }
 
-                    // Added in 2.8.0 for account switching: the device a session belongs to.
+                    // Added in 3.0.0 for account switching: the device a session belongs to.
                     $deviceAttributes = ['deviceInternalId', 'deviceId'];
                     try {
                         $this->createAttributesFromCollection($this->dbForProject, $id, $deviceAttributes);
@@ -524,7 +533,7 @@ class V25 extends Migration
                     break;
 
                 case 'devices':
-                    // Added in 2.8.0 for account switching.
+                    // Added in 3.0.0 for account switching.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
@@ -660,6 +669,7 @@ class V25 extends Migration
                     $attributes = match ($id) {
                         'monitorAlerts' => ['severity', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName', 'escalationId', 'escalationSteps', 'escalationUserIds', 'escalationRepeat', 'escalationStep', 'escalationRound', 'escalatesAt'],
                         'monitors' => ['severity', 'escalationId', 'monitorId'],
+                        'escalations' => ['escalationId'],
                         default => [],
                     };
                     foreach ($attributes as $attribute) {
@@ -668,12 +678,15 @@ class V25 extends Migration
                         } catch (Duplicate) {
                         }
                     }
-                    if ($id === 'monitors') {
-                        foreach (['_key_escalationId', '_key_monitorId_project'] as $index) {
-                            try {
-                                $this->createIndexFromCollection($this->dbForProject, $id, $index);
-                            } catch (Duplicate) {
-                            }
+                    $indexes = match ($id) {
+                        'monitors' => ['_key_escalationId', '_key_monitorId_project'],
+                        'escalations' => ['_key_escalationId_team'],
+                        default => [],
+                    };
+                    foreach ($indexes as $index) {
+                        try {
+                            $this->createIndexFromCollection($this->dbForProject, $id, $index);
+                        } catch (Duplicate) {
                         }
                     }
                     $this->dbForProject->purgeCachedCollection($id);
@@ -695,6 +708,13 @@ class V25 extends Migration
                 case 'ruleRecords':
                     // New with the DNS record checks. A platform collection, so only the console project visits it.
                     $this->createCollection($id);
+                    // What each region saw, added after the collection. An existing attribute is skipped;
+                    // any other failure propagates, since without it no check can be stored.
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'regions');
+                    } catch (Duplicate) {
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
                     break;
 
                 case 'pushLedger':
@@ -772,10 +792,7 @@ class V25 extends Migration
                         // A certificate issued before this release has no expiry, so maintenance would
                         // never check it as it nears expiry. Read it from the certificate in storage.
                         $letsEncrypt = new LetsEncrypt(System::getEnv('_APP_EMAIL_CERTIFICATES', System::getEnv('_APP_SYSTEM_SECURITY_EMAIL_ADDRESS', '')));
-                        foreach ($this->dbForProject->cursor($id, batchSize: 100) as $certificate) {
-                            if (!empty($certificate->getAttribute('expireDate'))) {
-                                continue;
-                            }
+                        foreach ($this->dbForProject->cursor($id, [Query::isNull('expireDate')], batchSize: 100) as $certificate) {
                             $expireDate = $letsEncrypt->getCertificateExpiry($certificate->getAttribute('domain', ''), null);
                             if ($expireDate !== null) {
                                 $this->dbForProject->updateDocument($id, $certificate->getId(), new Document(['expireDate' => $expireDate]));
@@ -790,6 +807,81 @@ class V25 extends Migration
         if ($collectionType === 'console' && $this->dbForProject->findCollection('monitors') !== null) {
             $this->migrateMonitorIds();
         }
+
+        if ($collectionType === 'console' && $this->dbForProject->findCollection('escalations') !== null) {
+            $this->migrateEscalationIds();
+        }
+    }
+
+    /**
+     * Escalation IDs were global, so one organization's ID was refused to every other
+     * one, which told them it was taken. Each is now stored under an ID scoped to its
+     * organization and keeps the chosen ID in `escalationId`, which monitors and alerts
+     * already name it by. The rename keeps `$sequence`. One whose ID the organization
+     * took again after IDs were scoped is moved to `legacy-<sequence>` instead, so it
+     * stays reachable rather than hidden behind the new one. Escalations already moved are
+     * skipped, so a failed run can be repeated; it throws after the last escalation
+     * when any failed, so the migration is not recorded as done.
+     */
+    private function migrateEscalationIds(): void
+    {
+        $sequence = null;
+        $failures = 0;
+
+        do {
+            $queries = [Query::orderAsc('$sequence'), Query::limit($this->limit)];
+            if ($sequence !== null) {
+                $queries[] = Query::greaterThan('$sequence', $sequence);
+            }
+            $escalations = $this->dbForProject->find('escalations', $queries);
+
+            foreach ($escalations as $escalation) {
+                $sequence = $escalation->getSequence();
+                if ((string) $escalation->getAttribute('escalationId', '') !== '') {
+                    continue;
+                }
+
+                $old = $escalation->getId();
+                $teamInternalId = (string) $escalation->getAttribute('teamInternalId', '');
+
+                try {
+                    $this->moveEscalation($old, $teamInternalId, $old, (string) $escalation->getAttribute('search', ''));
+                } catch (Duplicate) {
+                    // The organization created an escalation with this ID after IDs were scoped, and monitors naming
+                    // the ID reach that one now. This one keeps a chosen ID of its own, derived from its sequence so
+                    // a rerun picks the same one, and stays reachable for the organization to repoint monitors to it.
+                    $renamed = 'legacy-' . $escalation->getSequence();
+                    try {
+                        $this->moveEscalation($old, $teamInternalId, $renamed, \implode(' ', \array_filter([$renamed, (string) $escalation->getAttribute('name', '')], fn (string $part) => $part !== '')));
+                        Console::warning("Escalation \"{$old}\" of organization \"{$escalation->getAttribute('teamId')}\" is now \"{$renamed}\": the organization created another escalation with its ID before it was moved, and monitors naming \"{$old}\" use that one.");
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to move escalation \"{$old}\" to \"{$renamed}\" after its ID was taken in the organization: {$th->getMessage()}");
+                        $failures++;
+                    }
+                } catch (Throwable $th) {
+                    Console::warning("Failed to move escalation \"{$old}\" to its organization-scoped ID: {$th->getMessage()}");
+                    $failures++;
+                }
+            }
+        } while (\count($escalations) === $this->limit);
+
+        if ($failures > 0) {
+            throw new Exception("Failed to move {$failures} escalation(s) to organization-scoped IDs; run the migration again to retry them.");
+        }
+    }
+
+    /**
+     * Renames the escalation stored under `$old` to the scoped ID of `$escalationId` in its organization, keeping `$sequence`.
+     *
+     * @throws Duplicate when the organization already has an escalation with that ID
+     */
+    private function moveEscalation(string $old, string $teamInternalId, string $escalationId, string $search): void
+    {
+        $this->dbForProject->updateDocument('escalations', $old, new Document([
+            '$id' => Escalations::id($teamInternalId, $escalationId),
+            'escalationId' => $escalationId,
+            'search' => $search,
+        ]));
     }
 
     /**
@@ -956,6 +1048,12 @@ class V25 extends Migration
             $this->dbForProject->purgeCachedDocument(Database::METADATA, $id);
         }
     }
+
+    /**
+     * The collections migrateDocument() changes: keep the two in step. Reading only these spares
+     * large installs a pass over every execution, session and log on each upgrade.
+     */
+    private const array DOCUMENT_COLLECTIONS = ['monitors', 'monitorAlerts', 'keys', 'functions', 'sites', 'migrations'];
 
     protected function migrateDocument(Document $document): Document
     {

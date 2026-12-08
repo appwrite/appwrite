@@ -93,6 +93,7 @@ export const heCatalog: EnCatalog = {
         blocks: 'Blocks',
         generator: 'Generator',
         impersonate: 'התחזות',
+        hideHolidayDecorations: 'הסתרת קישוטי החג',
       },
       search: {
         ...enCatalog.app.header.search,
@@ -167,6 +168,7 @@ export const heCatalog: EnCatalog = {
           network: 'רשת',
           analytics: 'אנליטיקה',
           firewall: 'Firewall',
+          reviews: 'סקירת קוד',
           mcp1: 'MCP1',
         },
         learn: {
@@ -301,8 +303,8 @@ export const heCatalog: EnCatalog = {
       ...enCatalog.website.home,
       seoDescription:
         'Appwrite היא פלטפורמת פיתוח בקוד פתוח עם אימות, מסדי נתונים, אחסון, פונקציות, הודעות ואתרים. הענן בקוד פתוח לסוכנים ולמפתחים.', // pragma: allowlist secret
-      announcementNew: 'Breaking',
-      announcementText: 'אנחנו נרגשים להכריז על Appwrite 2.0',
+      announcementNew: 'Init 5',
+      announcementText: 'צירופים וצבירות ב-TablesDB',
       heroTitleLineOne: 'הענן בקוד פתוח',
       heroTitleLineTwo: 'לסוכנים ולמפתחים',
       heroDescriptionLineOne:
@@ -316,12 +318,7 @@ export const heCatalog: EnCatalog = {
         'תצוגת הקונסול של Appwrite עם גרפי שימוש, אפליקציות ומפתחות API', // pragma: allowlist secret
       startProject: 'התחילו פרויקט',
       viewDocs: 'צפו בדוקומנטציה',
-      mcpIncluded: 'MCP כלול',
       toolsHeading: 'מותאם לפריימוורקים, לשפות ולסוכני ה-AI שאתם אוהבים',
-      productsHeadingLineOne: 'כל השירותים שאתם צריכים',
-      productsHeadingLineTwo: 'בפלטפורמה אחת',
-      productsDescription:
-        'לבנות עם מוצרים מודולריים שמרגישים אחידים, מהאב-טיפוס הראשון ועד לקנה מידה מלא בפרודקשן.',
       securityHeading: 'אבטחה מובנית בכל שכבות הארכיטקטורה',
       securityDescription:
         'עם גישה שמתחילה מאבטחה, Appwrite עוזרת לשמור על המוצר ועל המשתמשים בטוחים כברירת מחדל, ומקלה על עמידה במדיניות מחמירה.', // pragma: allowlist secret
@@ -378,7 +375,32 @@ export const heCatalog: EnCatalog = {
           'הגנה על אפליקציות עם כללי תעבורה, בקרות ניצול לרעה ואבטחת קצה לכל פרויקט.',
         realtimeDescription:
           'הרשמה ותגובה לאירועים ברחבי הפרויקט בזמן אמת.',
-        firewallNewLabel: 'חדש',
+      },
+      productBoard: {
+        headingLineOne: 'כל השאר',
+        headingLineTwo: 'הוא תת-קבוצה',
+        description:
+          'מהטבלה הראשונה ועד ההתראה של שלוש לפנות בוקר, כל מוצר בנוי לתוך פלטפורמה אחת. קונסול אחד, חשבון אחד, ובלי לחבר חלקים.',
+        newLabel: 'חדש',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          'מעלים פעם אחת ומשדרים HLS, DASH ו-CMAF אדפטיביים עם כתוביות, דרך נגן שמטמיעים בכל מקום.',
+        domainsDescription:
+          'חיפוש, רכישה והעברה של דומיינים ביותר מ-160 סיומות, עם Appwrite DNS ותעודות שמונפקות בשבילכם.',
+        analyticsDescription:
+          'אנליטיקה בלי עוגיות שמובנית ב-Sites וב-Auth. עוקבים אחרי כל משתמש מחובר לפי שם, עמוד אחרי עמוד ואירוע אחרי אירוע, עם בוטים וסוכני AI מסומנים.',
+        monitorsDescription:
+          'התראות על ספי שימוש ועל נקודות קצה שנכשלות. מקבלים אותן בטלפון עם Beep, במייל או ב-webhook.',
+        reviewsDescription:
+          'סקירת קוד מבוססת AI על כל pull request מ-GitHub, GitLab, Gitea ו-Bitbucket, ליד הפריסות שלכם.',
+      },
+      agentZero: {
+        question: 'אתם סוכן AI?',
+        action: 'התחילו עם Zero, בלי התחברות',
       },
     },
     products: {
@@ -388,6 +410,8 @@ export const heCatalog: EnCatalog = {
         startBuilding: 'התחילו לבנות',
         viewDocs: 'צפו בדוקומנטציה',
         viewPricing: 'צפו במחירים',
+        appStore: 'הורידו מ-App Store',
+        googlePlay: 'הורידו מ-Google Play',
       },
       productNames: {
         ...enCatalog.website.products.productNames,
@@ -399,6 +423,7 @@ export const heCatalog: EnCatalog = {
         videos: 'סרטונים',
         sites: 'אתרים',
         analytics: 'אנליטיקה',
+        reviews: 'סקירת קוד',
       },
       explore: {
         ...enCatalog.website.products.explore,
@@ -437,8 +462,11 @@ export const heCatalog: EnCatalog = {
           domainsName: 'Domains',
           domainsTagline: 'חיפוש, רכישה, העברה וניהול דומיינים.',
           analyticsTagline: 'אנליטיקה ללא עוגיות, מובנית ב-Sites וב-Auth שלכם.',
+          monitorsTagline: 'התראות על ספי שימוש ועל נקודות קצה שנכשלות.',
+          beepTagline: 'התראות ושימוש מכל פרויקט, בטלפון שלכם.',
           firewallName: 'חומת אש',
           firewallTagline: 'כללי פרויקט לחסימה, הגבלת קצב והפניית תעבורה.',
+          reviewsTagline: 'סקירת קוד מבוססת AI לכל Pull Request, לצד הפריסות שלכם.',
           advisorName: 'יועץ',
           advisorTagline: 'תובנות אבטחה וביצועים.',
         },

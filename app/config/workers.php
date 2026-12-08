@@ -73,20 +73,10 @@ return [
         'queueEnv' => '_APP_CERTIFICATES_QUEUE_NAME',
         'coroutines' => 8,
     ],
-    'executions' => [
-        'queue' => Event::EXECUTIONS_QUEUE_NAME,
-        'queueEnv' => '_APP_EXECUTIONS_QUEUE_NAME',
-        'coroutines' => 8,
-    ],
     'functions' => [
         'queue' => Event::FUNCTIONS_QUEUE_NAME,
         'queueEnv' => '_APP_FUNCTIONS_QUEUE_NAME',
         'coroutines' => 8,
-    ],
-    'mails' => [
-        'queue' => Event::MAILS_QUEUE_NAME,
-        'queueEnv' => '_APP_MAILS_QUEUE_NAME',
-        'coroutines' => 1,
     ],
     'notifications' => [
         'queue' => Event::NOTIFICATIONS_QUEUE_NAME,

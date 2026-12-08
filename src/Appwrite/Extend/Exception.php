@@ -124,7 +124,6 @@ class Exception extends \Exception
     public const string USER_OAUTH2_TOKEN_INVALID = 'user_oauth2_token_invalid';
     public const string USER_OAUTH2_STATE_INVALID = 'user_oauth2_state_invalid';
     public const string USER_OAUTH2_PROVIDER_ERROR = 'user_oauth2_provider_error';
-    public const string USER_LDAP_DIRECTORY_ERROR = 'user_ldap_directory_error';
     public const string USER_OAUTH2_PROVIDER_FAILURE = 'user_oauth2_provider_failure';
     public const string USER_EMAIL_ALREADY_VERIFIED = 'user_email_already_verified';
     public const string USER_PHONE_ALREADY_VERIFIED = 'user_phone_already_verified';
@@ -338,10 +337,10 @@ class Exception extends \Exception
     public const string TRANSFER_EXPIRED = 'transfer_expired';
     public const string TRANSFER_RECIPIENT_MISMATCH = 'transfer_recipient_mismatch';
     public const string TRANSFER_ALREADY_OWNED = 'transfer_already_owned';
+    public const string TRANSFER_ALREADY_ACCEPTED = 'transfer_already_accepted';
     public const string ACCOUNT_KEY_EXPIRED = 'account_key_expired';
 
     public const string PROJECT_SMTP_CONFIG_INVALID = 'project_smtp_config_invalid';
-    public const string PROJECT_LDAP_CONFIG_INVALID = 'project_ldap_config_invalid';
 
     public const string PROJECT_TEMPLATE_DEFAULT_DELETION = 'project_template_default_deletion';
 
@@ -377,6 +376,7 @@ class Exception extends \Exception
     public const string RULE_RESOURCE_NOT_FOUND = 'rule_resource_not_found';
     public const string RULE_NOT_FOUND = 'rule_not_found';
     public const string RULE_ALREADY_EXISTS = 'rule_already_exists';
+    public const string RULE_CLAIM_REQUIRED = 'rule_claim_required';
     public const string RULE_VERIFICATION_FAILED = 'rule_verification_failed';
 
     /** Keys */
@@ -397,6 +397,7 @@ class Exception extends \Exception
 
     /** Video */
     public const string VIDEO_NOT_FOUND = 'video_not_found';
+    public const string VIDEO_ALREADY_EXISTS = 'video_already_exists';
     public const string VIDEO_NOT_VALID = 'video_not_valid';
     public const string VIDEO_PROFILE_NOT_FOUND = 'video_profile_not_found';
     public const string VIDEO_PROFILE_ALREADY_EXISTS = 'video_profile_already_exists';
@@ -410,11 +411,9 @@ class Exception extends \Exception
     public const string VIDEO_CAPTION_NOT_VALID = 'video_caption_not_valid';
     public const string VIDEO_CAPTION_IN_PROGRESS = 'video_caption_in_progress';
     public const string VIDEO_CAPTION_SEGMENT_NOT_FOUND = 'video_caption_segment_not_found';
-    public const string VIDEO_LANGUAGE_CODE_NOT_VALID = 'video_language_code_not_valid';
     public const string VIDEO_THUMBNAIL_NOT_FOUND = 'video_thumbnail_not_found';
     public const string VIDEO_TIMELINES_NOT_FOUND = 'video_timelines_not_found';
     public const string VIDEO_TIMELINE_IN_PROGRESS = 'video_timeline_in_progress';
-    public const string VIDEO_SECOND_OUT_OF_RANGE = 'video_second_out_of_range';
 
     /** GraphqQL */
     public const string GRAPHQL_NO_QUERY = 'graphql_no_query';
@@ -436,6 +435,7 @@ class Exception extends \Exception
     /** Realtime */
     public const string REALTIME_MESSAGE_FORMAT_INVALID = 'realtime_message_format_invalid';
     public const string REALTIME_TOO_MANY_MESSAGES = 'realtime_too_many_messages';
+    public const string REALTIME_TOO_MANY_CONNECTIONS = 'realtime_too_many_connections';
     public const string REALTIME_POLICY_VIOLATION = 'realtime_policy_violation';
 
     /** Health */

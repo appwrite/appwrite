@@ -17,7 +17,6 @@ type CoverIntegrationGlassCardProps = {
 
 export function CoverIntegrationGlassCard({
   src,
-  alt = '',
   iconSize,
   themeId,
   className,

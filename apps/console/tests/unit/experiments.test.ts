@@ -26,18 +26,8 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists Appwrite Analytics, alerts and Videos', () => {
-    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'analytics',
-      'alerts',
-      'videos',
-    ])
-    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Analytics')
-    expect(EXPERIMENTS[1]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Videos')
-    for (const experiment of EXPERIMENTS) {
-      expect(experiment.description.length).toBeGreaterThan(0)
-    }
+  test('lists no previews', () => {
+    expect(EXPERIMENTS).toEqual([])
   })
 
   test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
@@ -80,15 +70,37 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Videos is off in every profile until the experiment turns it on', () => {
+  test('Appwrite Analytics is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').analytics).toBe(false)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'analytics',
+      ),
+    ).toBe(false)
+  })
+
+  test('Appwrite Videos is generally available on Cloud and self-hosted, without a preview', () => {
+    expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(true)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'videos',
+      ),
+    ).toBe(false)
+  })
+
+  test('Appwrite Reviews is generally available: no feature flag in any profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.videos).toBe(false)
+      expect(profile.features).not.toHaveProperty('reviews')
     }
   })
 
-  test('usage alerts are off in every profile until the experiment turns them on', () => {
+  test('usage alerts are on in every profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.alerts).toBe(false)
+      expect(profile.features.alerts).toBe(true)
     }
   })
 })
@@ -216,6 +228,7 @@ describe('usage alerts flag', () => {
   }
 
   test('a deep link to monitors lands on the overview while the flag is off', () => {
+    setExperimentEnabled('alerts', false)
     const thrown = enter(MonitorsRoute)
     expect(isRedirect(thrown)).toBe(true)
     expect(
@@ -223,8 +236,7 @@ describe('usage alerts flag', () => {
     ).toMatchObject({ to: '/projects/$projectId/overview', params })
   })
 
-  test('the pages open once the experiment turns the flag on', () => {
-    setExperimentEnabled('alerts', true)
+  test('the pages open while the flag is on', () => {
     expect(enter(MonitorsRoute)).toBeNull()
 
     setExperimentEnabled('alerts', false)
@@ -255,6 +267,32 @@ test('an alert link from before the move opens the alert under monitors', () => 
 
 describe('identity servers', () => {
   const params = { projectId: 'project' }
+  const globals = globalThis as { window?: unknown; localStorage?: unknown }
+  const originalWindow = globals.window
+  const originalLocalStorage = globals.localStorage
+
+  afterEach(() => {
+    globals.window = originalWindow
+    globals.localStorage = originalLocalStorage
+  })
+
+  /** Identity servers (LDAP) are an Appwrite Cloud feature, so each test picks a profile. */
+  function useProfile(id: 'cloud' | 'self-hosted') {
+    const storage = new Map<string, string>([
+      ['debug:consoleProfile', JSON.stringify({ id, features: {} })],
+    ])
+    const localStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    }
+    globals.localStorage = localStorage
+    globals.window = {
+      localStorage,
+      location: new URL('https://cloud.appwrite.io/console'),
+      dispatchEvent: () => true,
+    }
+  }
 
   function enter(pathname: string): unknown {
     const beforeLoad = IdentityServersRoute.options
@@ -282,6 +320,7 @@ describe('identity servers', () => {
   })
 
   test('the index opens LDAP, the only identity server so far', () => {
+    useProfile('cloud')
     for (const pathname of [
       '/projects/project/settings/identity-servers',
       '/projects/project/settings/identity-servers/',
@@ -298,6 +337,21 @@ describe('identity servers', () => {
   })
 
   test('the LDAP page opens without a redirect', () => {
+    useProfile('cloud')
     expect(enter('/projects/project/settings/identity-servers/ldap')).toBeNull()
+  })
+
+  test('self-hosted is sent back to project settings', () => {
+    useProfile('self-hosted')
+    for (const pathname of [
+      '/projects/project/settings/identity-servers',
+      '/projects/project/settings/identity-servers/ldap',
+    ]) {
+      const thrown = enter(pathname)
+      expect(isRedirect(thrown)).toBe(true)
+      expect(
+        (thrown as { options: { to: string; params: unknown } }).options,
+      ).toMatchObject({ to: '/projects/$projectId/settings', params })
+    }
   })
 })

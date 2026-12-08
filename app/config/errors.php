@@ -427,11 +427,6 @@ return [
         'description' => 'OAuth2 provider returned some error.',
         'code' => 424,
     ],
-    Exception::USER_LDAP_DIRECTORY_ERROR => [
-        'name' => Exception::USER_LDAP_DIRECTORY_ERROR,
-        'description' => 'The LDAP directory could not be reached or refused the service account.',
-        'code' => 424,
-    ],
     Exception::USER_OAUTH2_PROVIDER_FAILURE => [
         'name' => Exception::USER_OAUTH2_PROVIDER_FAILURE,
         'description' => '%s couldn\'t complete sign-in (%s). Please try again.',
@@ -1246,6 +1241,11 @@ return [
         'description' => 'The resource already belongs to this recipient.',
         'code' => 400,
     ],
+    Exception::TRANSFER_ALREADY_ACCEPTED => [
+        'name' => Exception::TRANSFER_ALREADY_ACCEPTED,
+        'description' => 'This transfer has already been accepted and cannot be used again.',
+        'code' => 409,
+    ],
     Exception::PROJECT_ALREADY_EXISTS => [
         'name' => Exception::PROJECT_ALREADY_EXISTS,
         'description' => 'Project with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',
@@ -1311,6 +1311,11 @@ return [
         'description' => 'Domain is already used. Please try again with a different domain.',
         'code' => 409,
     ],
+    Exception::RULE_CLAIM_REQUIRED => [
+        'name' => Exception::RULE_CLAIM_REQUIRED,
+        'description' => 'Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.',
+        'code' => 409,
+    ],
     Exception::RULE_VERIFICATION_FAILED => [
         'name' => Exception::RULE_VERIFICATION_FAILED,
         'description' => 'Domain verification failed. Please check if your DNS records are correct and try again.',
@@ -1319,11 +1324,6 @@ return [
     Exception::PROJECT_SMTP_CONFIG_INVALID => [
         'name' => Exception::PROJECT_SMTP_CONFIG_INVALID,
         'description' => 'Provided SMTP config is invalid. Please check the configured values and try again.',
-        'code' => 400,
-    ],
-    Exception::PROJECT_LDAP_CONFIG_INVALID => [
-        'name' => Exception::PROJECT_LDAP_CONFIG_INVALID,
-        'description' => 'Provided LDAP config is invalid. Please check the configured values and try again.',
         'code' => 400,
     ],
     Exception::PROJECT_TEMPLATE_DEFAULT_DELETION => [
@@ -1536,6 +1536,11 @@ return [
         'description' => 'Too many messages.',
         'code' => 1013,
     ],
+    Exception::REALTIME_TOO_MANY_CONNECTIONS => [
+        'name' => Exception::REALTIME_TOO_MANY_CONNECTIONS,
+        'description' => 'Too many open connections. Close an existing connection and try again.',
+        'code' => 1013,
+    ],
     Exception::MIGRATION_PROVIDER_ERROR => [
         'name' => Exception::MIGRATION_PROVIDER_ERROR,
         'description' => 'An error occurred on the provider\'s side. Please try again later.',
@@ -1742,6 +1747,11 @@ return [
         'description' => 'Video with the requested ID could not be found.',
         'code' => 404,
     ],
+    Exception::VIDEO_ALREADY_EXISTS => [
+        'name' => Exception::VIDEO_ALREADY_EXISTS,
+        'description' => 'A video with the same ID already exists in this project.',
+        'code' => 409,
+    ],
     Exception::VIDEO_NOT_VALID => [
         'name' => Exception::VIDEO_NOT_VALID,
         'description' => 'The requested file is not a valid video or audio file.',
@@ -1754,7 +1764,7 @@ return [
     ],
     Exception::VIDEO_PROFILE_ALREADY_EXISTS => [
         'name' => Exception::VIDEO_PROFILE_ALREADY_EXISTS,
-        'description' => 'A video profile with the same width, height, bitrates, and codec already exists.',
+        'description' => 'A video profile with the same ID, or the same width, height, bitrates, and codec, already exists.',
         'code' => 409,
     ],
     Exception::VIDEO_CODEC_DISABLED => [
@@ -1807,11 +1817,6 @@ return [
         'description' => 'Video caption segment with the requested ID could not be found.',
         'code' => 404,
     ],
-    Exception::VIDEO_LANGUAGE_CODE_NOT_VALID => [
-        'name' => Exception::VIDEO_LANGUAGE_CODE_NOT_VALID,
-        'description' => 'The caption language code is not a valid ISO 639-2 code.',
-        'code' => 400,
-    ],
     Exception::VIDEO_THUMBNAIL_NOT_FOUND => [
         'name' => Exception::VIDEO_THUMBNAIL_NOT_FOUND,
         'description' => 'Video thumbnail with the requested ID could not be found.',
@@ -1826,11 +1831,6 @@ return [
         'name' => Exception::VIDEO_TIMELINE_IN_PROGRESS,
         'description' => 'Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.',
         'code' => 409,
-    ],
-    Exception::VIDEO_SECOND_OUT_OF_RANGE => [
-        'name' => Exception::VIDEO_SECOND_OUT_OF_RANGE,
-        'description' => 'The requested second is outside the video duration range.',
-        'code' => 400,
     ],
 
     /** Reviews */

@@ -47,7 +47,7 @@ export type ConsoleProfileFeatures = {
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
-  /** Console notifications center (header bell and inbox popover) */
+  /** Console notifications center (header bell and inbox popover). On for Cloud and self-hosted. */
   notifications: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
@@ -59,19 +59,16 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Videos product (transcoding, renditions, subtitles, HLS/DASH playback) via the `videos` SDK service. */
+  /**
+   * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
+   * via the `videos` SDK service. Generally available on Cloud and
+   * self-hosted.
+   */
   videos: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
-  /**
-   * Internal only, switched on from the debug menu. Review product (AI code
-   * review of GitHub pull requests) via the `reviews` service. Even when on, it
-   * shows only where the server reports `_APP_REVIEWS_ENABLED`, since
-   * self-hosted instances run the review service only when they opt in.
-   */
-  reviews: boolean
   /**
    * Organization settings → Single sign-on (Cloud only, owners). Owners verify
    * domains with a DNS record and connect identity providers, so people on
@@ -81,7 +78,12 @@ export type ConsoleProfileFeatures = {
    * API for it.
    */
   sso: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Usage monitors and the alerts they raise: the Usage sidebar's Monitors and Alerts pages, their quick actions, budget monitors in billing, and the alert events in the webhook event picker. */
+  /**
+   * Usage monitors and the alerts they raise: the Usage sidebar's Monitors
+   * and Alerts pages, their quick actions, budget monitors in billing, the
+   * alert events in the webhook event picker, and the Monitors and Beep docs.
+   * Generally available on Cloud and self-hosted.
+   */
   alerts: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
@@ -106,18 +108,27 @@ export type ConsoleProfileFeatures = {
    * instead of 404ing. Preview-only: keep off for public deployments.
    */
   blogDrafts: boolean
-  /** Product analytics: tracked properties, visitor stats, and per-event metrics */
+  /**
+   * Product analytics: tracked properties, visitor stats, and per-event
+   * metrics. Generally available on Cloud; off on self-hosted.
+   */
   analytics: boolean
   /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
   appwritePush: boolean
   /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
   runtimeLogs: boolean
   /**
-   * Appwrite Zero marketing page (`/zero`, `/zero.md`) and its Products menu and
-   * footer links. Off until launch: the page returns 404 while this is off.
-   * Enable from Debug → Feature flags; at launch, default it on.
+   * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
+   * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
+   * On for Cloud; off on self-hosted, where the page returns 404.
    */
   zero: boolean
+  /**
+   * Appwrite Beep marketing page (`/products/beep`), the Beep mobile app's
+   * Products menu and footer links. On for Cloud; off on self-hosted, where
+   * the page returns 404.
+   */
+  beep: boolean
 }
 
 /** Short labels for debug UI (profile comparison, etc.). */
@@ -151,7 +162,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
   alertCtas: 'Alert CTAs',
-  reviews: 'Review',
   sso: 'Single sign-on',
   alerts: 'Alerts',
   multiRegion: 'Multi-region',
@@ -164,6 +174,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   appwritePush: 'Appwrite push',
   runtimeLogs: 'Runtime logs',
   zero: 'Zero',
+  beep: 'Beep',
 }
 
 export type ConsoleProfile = {
@@ -200,30 +211,29 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: true,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: false,
+      videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: false,
       sso: true,
-      alerts: false,
+      alerts: true,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
       affiliates: true,
       cookieBanner: true,
       blogDrafts: false,
-      // Off until launch; enable from Debug → Feature flags.
-      analytics: false,
+      analytics: true,
       appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
-      zero: false,
+      zero: true,
+      beep: true,
     },
   },
   'self-hosted': {
@@ -248,18 +258,17 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: false,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,
       databaseSpecifications: false,
       nativeDbsMongo: false,
-      videos: false,
+      videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: false,
       sso: false,
-      alerts: false,
+      alerts: true,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,
@@ -270,6 +279,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       appwritePush: true,
       runtimeLogs: false,
       zero: false,
+      beep: false,
     },
   },
 }
@@ -551,6 +561,7 @@ function applyCloudOnlyFeatureGates(
       multiTenancy: false,
       sso: false,
       zero: false,
+      beep: false,
     }
   }
   return features

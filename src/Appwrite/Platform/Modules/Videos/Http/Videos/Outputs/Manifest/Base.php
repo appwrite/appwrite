@@ -5,12 +5,14 @@ namespace Appwrite\Platform\Modules\Videos\Http\Videos\Outputs\Manifest;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Videos\Base as VideosAction;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Video\Dash;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Span\Span;
 
 /**
  * Shared behaviour for the master-manifest and stream-playlist endpoints.
@@ -33,6 +35,11 @@ abstract class Base extends VideosAction
      * Never mix codecs in one ABR playlist. Prefer h264 when present; otherwise
      * serve the single remaining codec.
      *
+     * Taken from the video's `renditions` list when it carries one. The list is
+     * read with no default: null means the column is not on this project yet,
+     * and the query runs instead. An empty array means the video has no ready
+     * rendition.
+     *
      * @return array<Document>
      */
     protected function getReadyRenditions(
@@ -41,12 +48,30 @@ abstract class Base extends VideosAction
         Document $video,
         string $output
     ): array {
-        $renditions = $authorization->skip(fn () => $dbForProject->find('videosRenditions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('output', [$output]),
-            Query::equal('status', [self::STATUS_READY]),
-            Query::limit(APP_LIMIT_SUBQUERY),
-        ]));
+        $renditions = $video->getAttribute('renditions');
+
+        if ($renditions === null) {
+            $renditions = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->find('videosRenditions', [
+                    Query::equal('videoInternalId', [$video->getSequence()]),
+                    Query::equal('output', [$output]),
+                    Query::equal('status', [self::STATUS_READY]),
+                    Query::orderAsc('height'),
+                    Query::orderAsc('width'),
+                    Query::orderAsc('videoBitRate'),
+                    Query::limit(APP_LIMIT_SUBQUERY),
+                ]),
+                APP_VIDEOS_SUBQUERIES,
+            ));
+        } else {
+            // The list holds every output; a manifest serves one.
+            $renditions = \array_values(\array_filter(
+                $renditions,
+                fn (Document $rendition) => $rendition->getAttribute('output') === $output
+            ));
+            // Cache order can lag create order; keep the ladder lowest-first.
+            \usort($renditions, self::compareRenditionSize(...));
+        }
 
         if (empty($renditions)) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
@@ -67,7 +92,27 @@ abstract class Base extends VideosAction
     }
 
     /**
+     * Ladder order: height, then width, then video bitrate — lowest first.
+     */
+    private static function compareRenditionSize(Document $a, Document $b): int
+    {
+        foreach (['height', 'width', 'videoBitRate'] as $attribute) {
+            $left = (int) $a->getAttribute($attribute, 0);
+            $right = (int) $b->getAttribute($attribute, 0);
+            if ($left !== $right) {
+                return $left <=> $right;
+            }
+        }
+
+        return 0;
+    }
+
+    /**
      * Ready caption tracks for this video.
+     *
+     * Taken from the video's `captions` list when it carries one, with the
+     * same null rule as the renditions. The list holds captions of every
+     * status, so only the ready ones are kept.
      *
      * @return array<Document>
      */
@@ -76,11 +121,53 @@ abstract class Base extends VideosAction
         Authorization $authorization,
         Document $video
     ): array {
-        return $authorization->skip(fn () => $dbForProject->find('videosCaptions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('status', [self::STATUS_READY]),
-            Query::limit(APP_LIMIT_SUBQUERY),
-        ]));
+        $captions = $video->getAttribute('captions');
+
+        if ($captions === null) {
+            return $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->find('videosCaptions', [
+                    Query::equal('videoInternalId', [$video->getSequence()]),
+                    Query::equal('status', [self::STATUS_READY]),
+                    Query::limit(APP_LIMIT_SUBQUERY),
+                ]),
+                APP_VIDEOS_SUBQUERIES,
+            ));
+        }
+
+        return \array_values(\array_filter(
+            $captions,
+            fn (Document $caption) => $caption->getAttribute('status') === self::STATUS_READY
+        ));
+    }
+
+    /**
+     * Segments of one stream of a rendition, ordered by `$sequence`.
+     *
+     * Taken from the rendition's `segments` list when it carries one. That list
+     * holds every stream in order, and a playlist serves one. Null means the
+     * list was not loaded, and the query runs instead.
+     *
+     * @return array<Document>
+     */
+    protected function getStreamSegments(
+        Database $dbForProject,
+        Authorization $authorization,
+        Document $rendition,
+        int $streamId
+    ): array {
+        $segments = $rendition->getAttribute('segments');
+
+        if ($segments === null) {
+            return $this->getSegments($dbForProject, $authorization, 'videosRenditionsSegments', [
+                Query::equal('renditionInternalId', [$rendition->getSequence()]),
+                Query::equal('streamId', [$streamId]),
+            ]);
+        }
+
+        return \array_values(\array_filter(
+            $segments,
+            fn (Document $segment) => (int) $segment->getAttribute('streamId', 0) === $streamId
+        ));
     }
 
     /**
@@ -166,11 +253,13 @@ abstract class Base extends VideosAction
         string $output,
         Response $response,
         Database $dbForProject,
-        Document $project,
+        Request $request,
         User $user,
         Authorization $authorization
     ): void {
-        $video = $this->authorizeVideo($dbForProject, $authorization, $user, $videoId);
+        // The master is built from the video's own renditions and captions lists.
+        $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId, nested: true);
+        Span::add('video.nested', $video->getAttribute('renditions') !== null);
 
         $renditions = $this->getReadyRenditions($dbForProject, $authorization, $video, $output);
         $captions = $this->getReadyCaptions($dbForProject, $authorization, $video);
@@ -222,17 +311,20 @@ abstract class Base extends VideosAction
                 $audios[] = [
                     'name' => $name,
                     'language' => $language,
-                    'track' => $trackId,
                     'uri' => $this->withProject(
                         $baseUri . '/renditions/' . $rendition->getId() . '/streams/' . ($stream['id'] ?? 0) . '/playlist.m3u8',
-                        $project,
+                        $request,
                         $video
                     ),
                 ];
             }
         }
 
-        $this->distinctAudioNames($audios);
+        $names = $this->audioNames(\array_map(fn (array $audio) => $audio['name'], $audios));
+
+        foreach ($names as $index => $name) {
+            $audios[$index]['name'] = $name;
+        }
 
         $hasAudioGroup = !empty($audios);
 
@@ -265,7 +357,7 @@ abstract class Base extends VideosAction
                     'audio' => $hasAudioGroup ? 'group_audio' : null,
                     'uri' => $this->withProject(
                         $baseUri . '/renditions/' . $rendition->getId() . '/streams/' . ($stream['id'] ?? 0) . '/playlist.m3u8',
-                        $project,
+                        $request,
                         $video
                     ),
                 ];
@@ -285,7 +377,7 @@ abstract class Base extends VideosAction
                 'default' => $caption->getAttribute('default', false) ? 'YES' : 'NO',
                 'uri' => $this->withProject(
                     $this->baseUri($video, $captionOutput) . '/captions/' . $caption->getId() . '/manifest',
-                    $project,
+                    $request,
                     $video
                 ),
             ];
@@ -308,11 +400,14 @@ abstract class Base extends VideosAction
         string $output,
         Response $response,
         Database $dbForProject,
-        Document $project,
+        Request $request,
         User $user,
         Authorization $authorization
     ): void {
-        $video = $this->authorizeVideo($dbForProject, $authorization, $user, $videoId);
+        // The MPD is built from the video's own renditions and captions lists.
+        $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId, nested: true);
+        $listed = $video->getAttribute('renditions') !== null;
+        Span::add('video.nested', $listed);
 
         $renditions = $this->getReadyRenditions($dbForProject, $authorization, $video, $output);
         $captions = $this->getReadyCaptions($dbForProject, $authorization, $video);
@@ -330,6 +425,19 @@ abstract class Base extends VideosAction
                 continue;
             }
 
+            // Renditions inside the video carry no segments, so each one is read
+            // for its own list. Only when the list was used: the query path
+            // already holds the rows it needs and makes no extra read.
+            if ($listed) {
+                $renditionId = $rendition->getId();
+                $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+
+                // Deleted since the video's list was cached.
+                if ($rendition->isEmpty()) {
+                    continue;
+                }
+            }
+
             // Presentation-level attributes are identical across renditions of the
             // same video, so the last one wins.
             $mpd = $parsed['attributes'] ?? $mpd;
@@ -337,10 +445,7 @@ abstract class Base extends VideosAction
             foreach ($parsed['adaptations'] ?? [] as $adaptation) {
                 $streamId = (int) ($adaptation['id'] ?? 0);
 
-                $segments = $this->getSegments($dbForProject, $authorization, 'videosRenditionsSegments', [
-                    Query::equal('renditionInternalId', [$rendition->getSequence()]),
-                    Query::equal('streamId', [$streamId]),
-                ]);
+                $segments = $this->getStreamSegments($dbForProject, $authorization, $rendition, $streamId);
 
                 $init = '';
                 $media = [];
@@ -348,7 +453,7 @@ abstract class Base extends VideosAction
 
                 foreach ($segments as $segment) {
                     // Relative to <BaseURL>, which is what the MPD resolves against.
-                    $uri = $this->withProject($segment->getId(), $project, $video);
+                    $uri = $this->withProject($segment->getId(), $request, $video);
 
                     if ((int) $segment->getAttribute('isInit', 0) === 1) {
                         $init = $uri;
@@ -427,19 +532,45 @@ abstract class Base extends VideosAction
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
         }
 
+        $adaptations = Dash::group($entries);
+
+        // DASH asks for no title, and a player tells audio tracks apart by their
+        // language. Tracks that share one, or have none, look the same to it and
+        // it keeps a single one of them, so those carry the title the HLS master
+        // gives them. A lone track, or a language no other track has, needs none.
+        $languages = [];
+
+        foreach ($adaptations as $index => $adaptation) {
+            if (($adaptation['attributes']['contentType'] ?? '') === 'audio') {
+                $languages[$index] = $adaptation['attributes']['lang'] ?? null;
+            }
+        }
+
+        $names = $this->audioNames(\array_values($languages));
+
+        foreach (\array_keys($languages) as $position => $index) {
+            if (\count($names) > 1 && $names[$position] !== $languages[$index]) {
+                $adaptations[$index]['label'] = $names[$position];
+            }
+        }
+
+        // AdaptationSet@id is an unsignedInt unique within the Period, so caption
+        // sets continue after the media sets.
+        $adaptationId = \count($adaptations);
         $captionEntries = [];
 
         foreach ($captions as $caption) {
             $captionEntries[] = [
+                'adaptationId' => $adaptationId++,
                 'id' => $caption->getId(),
                 'name' => $caption->getAttribute('code', ''),
-                'baseUrl' => $this->withProject($baseUri . '/captions/' . $caption->getId() . '/manifest', $project, $video),
+                'baseUrl' => $this->withProject($baseUri . '/captions/' . $caption->getId() . '/manifest', $request, $video),
             ];
         }
 
         $manifest = $this->renderView('dash', [
             'mpd' => $mpd,
-            'renditions' => Dash::group($entries),
+            'renditions' => $adaptations,
             'captions' => $captionEntries,
         ]);
 
@@ -459,7 +590,7 @@ abstract class Base extends VideosAction
         string $output,
         Response $response,
         Database $dbForProject,
-        Document $project,
+        Request $request,
         User $user,
         Authorization $authorization
     ): void {
@@ -468,7 +599,10 @@ abstract class Base extends VideosAction
         // Loaded by id and then checked against the video, rather than the
         // pre-merge `Query::equal('_uid', ...)` which reached for a raw internal
         // column and never verified the rendition belonged to this video.
+        // The playlist is built from the rendition's own segments list, so this
+        // read keeps the list filters on.
         $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+        Span::add('video.nested', $rendition->getAttribute('segments') !== null);
 
         // Unpublished until ready, and only on the output this rendition was
         // packaged for. A mismatch would advertise the other container's segments.
@@ -481,10 +615,7 @@ abstract class Base extends VideosAction
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
         }
 
-        $segments = $this->getSegments($dbForProject, $authorization, 'videosRenditionsSegments', [
-            Query::equal('renditionInternalId', [$rendition->getSequence()]),
-            Query::equal('streamId', [$streamId]),
-        ]);
+        $segments = $this->getStreamSegments($dbForProject, $authorization, $rendition, $streamId);
 
         if (empty($segments)) {
             throw new Exception(Exception::VIDEO_RENDITION_SEGMENT_NOT_FOUND);
@@ -498,13 +629,13 @@ abstract class Base extends VideosAction
 
         foreach ($segments as $segment) {
             if ((int) $segment->getAttribute('isInit', 0) === 1) {
-                $map = $this->withProject($baseUri . $segment->getId(), $project, $video);
+                $map = $this->withProject($baseUri . $segment->getId(), $request, $video);
                 continue;
             }
 
             $entries[] = [
                 'duration' => $segment->getAttribute('duration', 0),
-                'url' => $this->withProject($baseUri . $segment->getId(), $project, $video),
+                'url' => $this->withProject($baseUri . $segment->getId(), $request, $video),
             ];
         }
 
@@ -518,36 +649,44 @@ abstract class Base extends VideosAction
     }
 
     /**
-     * Give audio renditions that share a label distinct NAME values.
+     * Titles for a video's audio tracks, in track order.
      *
-     * HLS requires NAME, and players present it as the track title. Unnamed
-     * tracks get `Audio {id}`; duplicate labels are disambiguated the same way.
+     * HLS requires NAME and DASH players read Label. Both show it as the title
+     * of the track, and a player cannot tell apart two tracks that share one.
+     * An unnamed track is `Audio {n}`, and a label that repeats gets ` {n}`
+     * appended, where `n` is the track's place among the audio tracks. The
+     * place is the same in every manifest of a video. The packaged stream id is
+     * not: DASH and CMAF count the video stream first.
      *
-     * @param list<array{name: ?string, language: ?string, track: string, uri: string}> $audios
+     * @param list<?string> $labels
+     * @return list<string>
      */
-    private function distinctAudioNames(array &$audios): void
+    private function audioNames(array $labels): array
     {
         $counts = [];
 
-        foreach ($audios as $audio) {
-            $label = \is_string($audio['name']) && $audio['name'] !== '' ? $audio['name'] : '';
+        foreach ($labels as $label) {
+            $label = (string) $label;
             $counts[$label] = ($counts[$label] ?? 0) + 1;
         }
 
-        foreach ($audios as $index => $audio) {
-            $label = \is_string($audio['name']) && $audio['name'] !== '' ? $audio['name'] : '';
-            $track = $audio['track'] !== '' ? $audio['track'] : (string) $index;
+        $names = [];
+
+        foreach ($labels as $position => $label) {
+            $label = (string) $label;
 
             // HLS requires NAME on EXT-X-MEDIA. A single unnamed track used to
             // omit it and players (hls.js, Safari) refuse the master.
             if ($label === '') {
-                $audios[$index]['name'] = 'Audio ' . $track;
-            } elseif (($counts[$label] ?? 0) > 1) {
-                $audios[$index]['name'] = $label . ' ' . $track;
+                $names[] = 'Audio ' . $position;
+            } elseif ($counts[$label] > 1) {
+                $names[] = $label . ' ' . $position;
+            } else {
+                $names[] = $label;
             }
-
-            unset($audios[$index]['track']);
         }
+
+        return $names;
     }
 
     /**

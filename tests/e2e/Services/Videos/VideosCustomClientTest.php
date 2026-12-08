@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Videos;
 
+use Appwrite\Platform\Modules\Videos\Base;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
@@ -13,7 +15,9 @@ use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\System\System;
 use WebSocket\ConnectionException;
 use WebSocket\TimeoutException;
 
@@ -93,6 +97,7 @@ final class VideosCustomClientTest extends Scope
         ]);
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $bucket['body']['$id'],
             'fileId' => $file['$id'],
             'permissions' => [],
@@ -108,6 +113,7 @@ final class VideosCustomClientTest extends Scope
     private function createPublicVideo(): string
     {
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'permissions' => [
@@ -136,7 +142,7 @@ final class VideosCustomClientTest extends Scope
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getCaptionFile()['$id'],
             'name' => 'English',
-            'code' => 'eng',
+            'language' => 'eng',
             'default' => true,
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -185,8 +191,8 @@ final class VideosCustomClientTest extends Scope
 
     /**
      * DASH master, both CMAF masters, caption manifests, and the first HLS
-     * caption segment. These are the play URLs a guest can fetch without
-     * videos.read.
+     * caption segment. Guests with videos.read can fetch these when the video
+     * ACL grants them read.
      *
      * @return list<string>
      */
@@ -250,33 +256,31 @@ final class VideosCustomClientTest extends Scope
     }
 
     /**
-     * Guests hold `videos.play` only. Metadata routes still require
-     * `videos.read` / `videos.write` and must fail at the scope guard.
-     * Play URLs (timeline, manifests) are not in this list — they pass
-     * the scope check and then 404 on an unknown id.
+     * Guests hold `videos.read`. Catalog routes succeed; unknown ids 404 on
+     * the video ACL check rather than failing at the scope guard.
      */
-    public function testGuestsCannotReachVideos(): void
+    public function testGuestReadUnknownVideoNotFound(): void
     {
-        $paths = [
-            '/videos',
-            '/videos/codecs',
+        foreach (['/videos', '/videos/codecs'] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
+            $this->assertEquals(200, $response['headers']['status-code'], $path);
+        }
+
+        foreach ([
             '/videos/someVideoId',
             '/videos/someVideoId/captions',
             '/videos/someVideoId/renditions',
-        ];
-
-        foreach ($paths as $path) {
+        ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
-
-            $this->assertEquals(401, $response['headers']['status-code'], $path . ' is reachable by guests');
-            $this->assertEquals('general_unauthorized_scope', $response['body']['type'], $path);
+            $this->assertEquals(404, $response['headers']['status-code'], $path);
+            $this->assertEquals('video_not_found', $response['body']['type'], $path);
         }
     }
 
     public function testGuestPlayUnknownVideoNotFound(): void
     {
         foreach ([
-            '/videos/doesnotexist/timelines',
+            '/videos/doesnotexist/timeline',
             '/videos/doesnotexist/outputs/hls/master.m3u8',
         ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
@@ -289,15 +293,17 @@ final class VideosCustomClientTest extends Scope
     public function testGuestsCannotWriteVideos(): void
     {
         $response = $this->client->call(Client::METHOD_POST, '/videos', $this->anonymousHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
         ]);
         $this->assertEquals(401, $response['headers']['status-code']);
 
         $response = $this->client->call(Client::METHOD_POST, '/project/videos/profiles', $this->anonymousHeaders(), [
+            'profileId' => Id::unique(),
             'name' => 'guest',
-            'videoBitRate' => 1000,
-            'audioBitRate' => 64,
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
             'width' => 640,
             'height' => 360,
         ]);
@@ -311,6 +317,7 @@ final class VideosCustomClientTest extends Scope
     {
         $userId = $this->getUser()['$id'];
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'permissions' => [
@@ -341,6 +348,7 @@ final class VideosCustomClientTest extends Scope
         $userId = $this->getUser()['$id'];
 
         $readable = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'session-readable-' . Id::unique(),
@@ -352,6 +360,7 @@ final class VideosCustomClientTest extends Scope
         $readableId = $readable['body']['$id'];
 
         $private = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'session-private-' . Id::unique(),
@@ -385,7 +394,7 @@ final class VideosCustomClientTest extends Scope
             '/videos/' . $videoId,
             '/videos/' . $videoId . '/captions',
             '/videos/' . $videoId . '/renditions',
-            '/videos/' . $videoId . '/timelines',
+            '/videos/' . $videoId . '/timeline',
             '/videos/' . $videoId . '/outputs/hls/master.m3u8',
         ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->sessionHeaders());
@@ -399,7 +408,7 @@ final class VideosCustomClientTest extends Scope
         $videoId = $this->createRestrictedVideo();
 
         foreach ([
-            '/videos/' . $videoId . '/timelines',
+            '/videos/' . $videoId . '/timeline',
             '/videos/' . $videoId . '/outputs/hls/master.m3u8',
         ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
@@ -430,6 +439,7 @@ final class VideosCustomClientTest extends Scope
         ]);
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $bucket['body']['$id'],
             'fileId' => $file['$id'],
             'permissions' => [
@@ -452,9 +462,10 @@ final class VideosCustomClientTest extends Scope
     public function testSessionCannotManageProfiles(): void
     {
         $payload = [
+            'profileId' => Id::unique(),
             'name' => 'from-session',
-            'videoBitRate' => 1000,
-            'audioBitRate' => 64,
+            'videoBitRate' => 1000000,
+            'audioBitRate' => 64000,
             'width' => 640,
             'height' => 360,
         ];
@@ -489,16 +500,16 @@ final class VideosCustomClientTest extends Scope
 
     public function testSessionCanReadCodecs(): void
     {
-        $guest = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->anonymousHeaders());
-        $this->assertEquals(401, $guest['headers']['status-code']);
+        // Guests hold videos.read, so codecs is open to them as well.
+        foreach ([$this->anonymousHeaders(), $this->sessionHeaders()] as $headers) {
+            $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $headers);
 
-        $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->sessionHeaders());
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals(1, $response['body']['total']);
-        $this->assertCount(1, $response['body']['codecs']);
-        $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
-        $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals(1, $response['body']['total']);
+            $this->assertCount(1, $response['body']['codecs']);
+            $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
+            $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+        }
     }
 
     /**
@@ -513,6 +524,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals('connected', $connected['type'] ?? '');
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'permissions' => [
@@ -559,7 +571,7 @@ final class VideosCustomClientTest extends Scope
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getCaptionFile()['$id'],
             'name' => 'English',
-            'code' => 'eng',
+            'language' => 'eng',
         ]);
         $this->assertEquals(201, $caption['headers']['status-code']);
         $captionId = $caption['body']['$id'];
@@ -594,6 +606,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals('connected', $connected['type'] ?? '');
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'permissions' => [],
@@ -617,7 +630,7 @@ final class VideosCustomClientTest extends Scope
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getCaptionFile()['$id'],
             'name' => 'English',
-            'code' => 'eng',
+            'language' => 'eng',
         ]);
         $this->assertEquals(201, $caption['headers']['status-code']);
         $captionId = $caption['body']['$id'];
@@ -691,8 +704,73 @@ final class VideosCustomClientTest extends Scope
     }
 
     /**
-     * Guests with videos.play can stream a video that grants read("any").
-     * Guests still lack videos.read, so manage metadata stays closed.
+     * The encode job is queued with the video as it was when the rendition
+     * was created. Once the video is made private, its rendition events must
+     * stop reaching sessions that could only read it before.
+     */
+    public function testRealtimeEventsWithheldAfterVideoMadePrivate(): void
+    {
+        $client = $this->getWebsocket(['videos'], $this->websocketHeaders());
+        $connected = \json_decode($client->receive(), true);
+        $this->assertEquals('connected', $connected['type'] ?? '');
+
+        $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $videoId = $created['body']['$id'];
+
+        $profiles = $this->client->call(Client::METHOD_GET, '/project/videos/profiles', $this->serverHeaders());
+        $this->assertEquals(200, $profiles['headers']['status-code']);
+        $profileId = $profiles['body']['profiles'][0]['$id'] ?? '';
+        $this->assertNotEmpty($profileId);
+
+        $rendition = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->serverHeaders(), [
+            'profileId' => $profileId,
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $rendition['headers']['status-code']);
+        $renditionId = $rendition['body']['$id'];
+
+        $private = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->serverHeaders(), [
+            'permissions' => [],
+        ]);
+        $this->assertEquals(200, $private['headers']['status-code']);
+
+        $body = $this->waitForRenditionTerminalState($videoId, $renditionId);
+        $this->assertEquals('ready', $body['status']);
+
+        // Events published before the change may have arrived; the ones
+        // published after it, such as the final `ready`, must not.
+        $deadline = \time() + 6;
+        try {
+            while (\time() < $deadline) {
+                $frame = \json_decode($client->receive(), true);
+                if (!\is_array($frame) || ($frame['data']['payload']['$id'] ?? '') !== $renditionId) {
+                    continue;
+                }
+
+                $this->assertNotEquals(
+                    'ready',
+                    $frame['data']['payload']['status'] ?? '',
+                    'Rendition event reached a session after the video was made private'
+                );
+            }
+        } catch (TimeoutException | ConnectionException) {
+            // Silence: nothing further queued for this subscriber.
+        }
+
+        $client->close();
+    }
+
+    /**
+     * Guests hold videos.read; a video that grants read("any") is streamable.
+     * Guests still lack videos.write, so manage mutations stay closed.
      */
     public function testGuestCanPlayPublicVideo(): void
     {
@@ -755,7 +833,7 @@ final class VideosCustomClientTest extends Scope
         }
         $this->assertNotNull($beforeUpdatedAt, 'Variant playlist did not carry updatedAt');
 
-        $renamed = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->serverHeaders(), [
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->serverHeaders(), [
             'name' => 'guest-play-renamed-' . Id::unique(),
         ]);
         $this->assertEquals(200, $renamed['headers']['status-code']);
@@ -776,7 +854,7 @@ final class VideosCustomClientTest extends Scope
             (string) $variantAfter['body']
         );
 
-        $guestTimeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->anonymousHeaders());
+        $guestTimeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->anonymousHeaders());
         $this->assertEquals(200, $guestTimeline['headers']['status-code']);
         $this->assertStringContainsString('WEBVTT', (string) $guestTimeline['body']);
 
@@ -806,13 +884,14 @@ final class VideosCustomClientTest extends Scope
     /**
      * A session creates a member-owned video. Guests cannot play it until an
      * API key publishes read("any") — sessions cannot assign Role::any()
-     * themselves. After that, a guest with videos.play can stream it.
+     * themselves. After that, a guest with videos.read can stream it.
      */
     public function testGuestCanPlayMemberCreatedVideo(): void
     {
         $userId = $this->getUser()['$id'];
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'member-public-' . Id::unique(),
@@ -824,12 +903,12 @@ final class VideosCustomClientTest extends Scope
 
         $denied = $this->client->call(
             Client::METHOD_GET,
-            '/videos/' . $videoId . '/timelines',
+            '/videos/' . $videoId . '/timeline',
             $this->anonymousHeaders()
         );
         $this->assertEquals(404, $denied['headers']['status-code']);
 
-        $published = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->serverHeaders(), [
+        $published = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->serverHeaders(), [
             'name' => $created['body']['name'],
             'permissions' => [
                 Permission::read(Role::any()),
@@ -903,7 +982,7 @@ final class VideosCustomClientTest extends Scope
 
         $guestTimeline = $this->client->call(
             Client::METHOD_GET,
-            '/videos/' . $videoId . '/timelines',
+            '/videos/' . $videoId . '/timeline',
             $this->anonymousHeaders()
         );
         $this->assertEquals(200, $guestTimeline['headers']['status-code']);
@@ -914,20 +993,81 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals($videoId, $owner['body']['$id']);
     }
 
-    public function testGuestCannotReadPublicVideoMetadata(): void
+    /**
+     * Guests hold videos.read; a video that grants read("any") is readable,
+     * including ready renditions nested on the video document.
+     */
+    public function testGuestCanReadPublicVideo(): void
     {
         $videoId = $this->createPublicVideo();
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
+
+        $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->anonymousHeaders());
+        $this->assertEquals(200, $get['headers']['status-code']);
+        $this->assertEquals($videoId, $get['body']['$id']);
+        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
+        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
 
         foreach ([
-            '/videos',
-            '/videos/' . $videoId,
             '/videos/' . $videoId . '/captions',
             '/videos/' . $videoId . '/renditions',
         ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
-            $this->assertEquals(401, $response['headers']['status-code'], $path);
-            $this->assertEquals('general_unauthorized_scope', $response['body']['type'], $path);
+            $this->assertEquals(200, $response['headers']['status-code'], $path);
         }
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertContains($videoId, \array_column($list['body']['videos'], '$id'));
+        $listed = $list['body']['videos'][0] ?? [];
+        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+    }
+
+    /**
+     * Guests hold videos.read but see only what the video ACL grants.
+     */
+    public function testGuestCannotReadRestrictedVideo(): void
+    {
+        $videoId = $this->createRestrictedVideo();
+
+        foreach ([
+            '/videos/' . $videoId,
+            '/videos/' . $videoId . '/captions',
+            '/videos/' . $videoId . '/renditions',
+            '/videos/' . $videoId . '/timeline',
+            '/videos/' . $videoId . '/outputs/hls/master.m3u8',
+        ] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
+            $this->assertEquals(404, $response['headers']['status-code'], $path);
+            $this->assertEquals('video_not_found', $response['body']['type'], $path);
+        }
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertNotContains($videoId, \array_column($list['body']['videos'], '$id'));
+        $this->assertSame(0, $list['body']['total']);
+    }
+
+    /**
+     * Guest list is filtered by video-document read ACL.
+     */
+    public function testGuestListShowsOnlyReadableVideos(): void
+    {
+        $publicId = $this->createPublicVideo();
+        $restrictedId = $this->createRestrictedVideo();
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$publicId, $restrictedId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $ids = \array_column($list['body']['videos'], '$id');
+        $this->assertContains($publicId, $ids);
+        $this->assertNotContains($restrictedId, $ids);
+        $this->assertSame(1, $list['body']['total']);
     }
 
     /**
@@ -962,12 +1102,12 @@ final class VideosCustomClientTest extends Scope
                 'bucketId' => $this->getVideoBucket()['$id'],
                 'fileId' => $this->getCaptionFile()['$id'],
                 'name' => 'Guest',
-                'code' => 'eng',
+                'language' => 'eng',
             ]
         );
         $this->assertEquals(401, $caption['headers']['status-code']);
 
-        $update = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->anonymousHeaders(), [
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->anonymousHeaders(), [
             'name' => 'hijacked',
         ]);
         $this->assertEquals(401, $update['headers']['status-code']);
@@ -975,7 +1115,7 @@ final class VideosCustomClientTest extends Scope
         $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->anonymousHeaders());
         $this->assertEquals(401, $delete['headers']['status-code']);
 
-        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->anonymousHeaders());
+        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->anonymousHeaders());
         $this->assertEquals(200, $timeline['headers']['status-code']);
     }
 
@@ -984,7 +1124,7 @@ final class VideosCustomClientTest extends Scope
         $videoId = $this->createPublicVideo();
         $renditionId = $this->createReadyRendition($videoId, 'hls');
 
-        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->sessionHeaders());
+        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->sessionHeaders());
         $this->assertEquals(200, $timeline['headers']['status-code']);
         $this->assertStringContainsString('WEBVTT', (string) $timeline['body']);
 
@@ -1015,7 +1155,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(200, $list['headers']['status-code']);
         $this->assertContains($videoId, \array_column($list['body']['videos'], '$id'));
 
-        $update = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->sessionHeaders(), [
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->sessionHeaders(), [
             'name' => 'nope',
         ]);
         $this->assertEquals(401, $update['headers']['status-code']);
@@ -1058,7 +1198,7 @@ final class VideosCustomClientTest extends Scope
                 'bucketId' => $this->getVideoBucket()['$id'],
                 'fileId' => $this->getCaptionFile()['$id'],
                 'name' => 'Hijack',
-                'code' => 'eng',
+                'language' => 'eng',
             ]
         );
         $this->assertEquals(401, $createCaption['headers']['status-code']);
@@ -1091,7 +1231,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(200, $stillThere['headers']['status-code']);
         $this->assertEquals($renditionId, $stillThere['body']['$id']);
 
-        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->sessionHeaders());
+        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->sessionHeaders());
         $this->assertEquals(200, $timeline['headers']['status-code']);
     }
 
@@ -1136,6 +1276,7 @@ final class VideosCustomClientTest extends Scope
         $userId = $this->getUser()['$id'];
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'guest-then-private-' . Id::unique(),
@@ -1196,7 +1337,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(200, $segment['headers']['status-code']);
         $this->assertNotEmpty($segment['body']);
 
-        $timelinePath = '/videos/' . $videoId . '/timelines';
+        $timelinePath = '/videos/' . $videoId . '/timeline';
         $timeline = $this->client->call(Client::METHOD_GET, $timelinePath, $this->anonymousHeaders());
         $this->assertEquals(200, $timeline['headers']['status-code']);
         $this->assertStringContainsString('WEBVTT', (string) $timeline['body']);
@@ -1212,7 +1353,7 @@ final class VideosCustomClientTest extends Scope
             $this->assertStringContainsString($this->playbackNeedle($path), (string) $playable['body'], $path);
         }
 
-        $restricted = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->serverHeaders(), [
+        $restricted = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->serverHeaders(), [
             'name' => $created['body']['name'],
             'permissions' => [
                 Permission::read(Role::user($userId)),
@@ -1244,6 +1385,7 @@ final class VideosCustomClientTest extends Scope
         $userId = $this->getUser()['$id'];
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'owned-' . Id::unique(),
@@ -1254,7 +1396,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertContains((string) Permission::update(Role::user($userId)), $created['body']['$permissions']);
         $this->assertContains((string) Permission::delete(Role::user($userId)), $created['body']['$permissions']);
 
-        $updated = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->sessionHeaders(), [
+        $updated = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->sessionHeaders(), [
             'name' => 'renamed-owned',
             'permissions' => [
                 Permission::read(Role::user($userId)),
@@ -1270,7 +1412,7 @@ final class VideosCustomClientTest extends Scope
         $profileId = $profiles['body']['profiles'][0]['$id'] ?? '';
         $this->assertNotEmpty($profileId);
 
-        $rendition = $this->client->call(
+        $sessionRendition = $this->client->call(
             Client::METHOD_POST,
             '/videos/' . $videoId . '/renditions',
             $this->sessionHeaders(),
@@ -1279,7 +1421,23 @@ final class VideosCustomClientTest extends Scope
                 'output' => 'hls',
             ]
         );
-        $this->assertEquals(202, $rendition['headers']['status-code']);
+        $this->assertSame(401, $sessionRendition['headers']['status-code']);
+        $this->assertSame('user_unauthorized', $sessionRendition['body']['type']);
+
+        $renditions = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions', $this->serverHeaders());
+        $this->assertSame(200, $renditions['headers']['status-code']);
+        $this->assertSame(0, $renditions['body']['total']);
+
+        $rendition = $this->client->call(
+            Client::METHOD_POST,
+            '/videos/' . $videoId . '/renditions',
+            $this->serverHeaders(),
+            [
+                'profileId' => $profileId,
+                'output' => 'hls',
+            ]
+        );
+        $this->assertSame(202, $rendition['headers']['status-code']);
         $renditionId = $rendition['body']['$id'];
 
         $deleteRendition = $this->client->call(
@@ -1297,7 +1455,7 @@ final class VideosCustomClientTest extends Scope
                 'bucketId' => $this->getVideoBucket()['$id'],
                 'fileId' => $this->getCaptionFile()['$id'],
                 'name' => 'Owned',
-                'code' => 'eng',
+                'language' => 'eng',
             ]
         );
         $this->assertEquals(201, $caption['headers']['status-code']);
@@ -1314,6 +1472,9 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(200, $updateCaption['headers']['status-code']);
         $this->assertEquals('Owned Renamed', $updateCaption['body']['name']);
 
+        // A caption the worker is packaging at this instant answers 409, so let it settle first.
+        $this->waitForCaptionTerminalState($videoId, $captionId);
+
         $deleteCaption = $this->client->call(
             Client::METHOD_DELETE,
             '/videos/' . $videoId . '/captions/' . $captionId,
@@ -1321,7 +1482,7 @@ final class VideosCustomClientTest extends Scope
         );
         $this->assertEquals(204, $deleteCaption['headers']['status-code']);
 
-        $deniedRole = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->sessionHeaders(), [
+        $deniedRole = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->sessionHeaders(), [
             'name' => 'bad-role',
             'permissions' => [
                 Permission::read(Role::user('someoneelse')),
@@ -1330,6 +1491,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(401, $deniedRole['headers']['status-code']);
 
         $readOnly = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'read-only-' . Id::unique(),
@@ -1340,7 +1502,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(201, $readOnly['headers']['status-code']);
         $readOnlyId = $readOnly['body']['$id'];
 
-        $cannotUpdate = $this->client->call(Client::METHOD_PUT, '/videos/' . $readOnlyId, $this->sessionHeaders(), [
+        $cannotUpdate = $this->client->call(Client::METHOD_PATCH, '/videos/' . $readOnlyId, $this->sessionHeaders(), [
             'name' => 'should-fail',
         ]);
         $this->assertContains($cannotUpdate['headers']['status-code'], [401, 404]);
@@ -1368,6 +1530,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertNotEmpty($other['session']);
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'owner-only-' . Id::unique(),
@@ -1382,7 +1545,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(404, $get['headers']['status-code']);
         $this->assertEquals('video_not_found', $get['body']['type']);
 
-        $update = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $headers, [
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $headers, [
             'name' => 'taken-over',
         ]);
         $this->assertEquals(404, $update['headers']['status-code']);
@@ -1417,6 +1580,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertNotEmpty($membership['membership']);
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'team-readable-' . Id::unique(),
@@ -1454,6 +1618,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(201, $private['headers']['status-code']);
 
         $denied = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $private['body']['$id'],
             'fileId' => Id::unique(),
         ]);
@@ -1474,6 +1639,7 @@ final class VideosCustomClientTest extends Scope
         ]);
 
         $missing = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $bucketId,
             'fileId' => $file['$id'],
         ]);
@@ -1490,6 +1656,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertContains((string) Permission::read(Role::user($userId)), $granted['body']['$permissions']);
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $bucketId,
             'fileId' => $file['$id'],
             'name' => 'from-granted-file-' . Id::unique(),
@@ -1515,6 +1682,7 @@ final class VideosCustomClientTest extends Scope
         $foreign = Permission::read(Role::user($otherId));
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'foreign-create-' . Id::unique(),
@@ -1526,6 +1694,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals('user_unauthorized', $created['body']['type']);
 
         $owned = $this->client->call(Client::METHOD_POST, '/videos', $this->sessionHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'foreign-update-' . Id::unique(),
@@ -1533,7 +1702,7 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(201, $owned['headers']['status-code']);
         $videoId = $owned['body']['$id'];
 
-        $updated = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->sessionHeaders(), [
+        $updated = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->sessionHeaders(), [
             'name' => 'foreign-update-rejected',
             'permissions' => [
                 $foreign,
@@ -1561,6 +1730,7 @@ final class VideosCustomClientTest extends Scope
         ];
 
         $created = $this->client->call(Client::METHOD_POST, '/videos', $this->serverHeaders(), [
+            'videoId' => Id::unique(),
             'bucketId' => $this->getVideoBucket()['$id'],
             'fileId' => $this->getVideoFile()['$id'],
             'name' => 'keeps-permissions-' . Id::unique(),
@@ -1573,18 +1743,18 @@ final class VideosCustomClientTest extends Scope
         $timeline = $this->waitForTimeline($videoId);
         $this->assertEquals(200, $timeline['headers']['status-code']);
 
-        $guest = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->anonymousHeaders());
+        $guest = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->anonymousHeaders());
         $this->assertEquals(200, $guest['headers']['status-code']);
         $this->assertStringContainsString('WEBVTT', (string) $guest['body']);
 
-        $updated = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->sessionHeaders(), [
+        $updated = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->sessionHeaders(), [
             'name' => 'renamed-keeps-permissions',
         ]);
         $this->assertEquals(200, $updated['headers']['status-code']);
         $this->assertEquals('renamed-keeps-permissions', $updated['body']['name']);
         $this->assertEqualsCanonicalizing($created['body']['$permissions'], $updated['body']['$permissions']);
 
-        $guestAfter = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->anonymousHeaders());
+        $guestAfter = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->anonymousHeaders());
         $this->assertEquals(200, $guestAfter['headers']['status-code']);
         $this->assertStringContainsString('WEBVTT', (string) $guestAfter['body']);
     }
@@ -1599,7 +1769,7 @@ final class VideosCustomClientTest extends Scope
         $userId = $this->getUser()['$id'];
         $videoId = $this->createPublicVideo();
 
-        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timelines', $this->anonymousHeaders());
+        $timeline = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/timeline', $this->anonymousHeaders());
         $this->assertEquals(200, $timeline['headers']['status-code']);
         $previewIds = $this->timelinePreviewIds((string) $timeline['body']);
         $this->assertNotEmpty($previewIds);
@@ -1628,7 +1798,7 @@ final class VideosCustomClientTest extends Scope
         $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->serverHeaders());
         $this->assertEquals(200, $video['headers']['status-code']);
 
-        $restricted = $this->client->call(Client::METHOD_PUT, '/videos/' . $videoId, $this->serverHeaders(), [
+        $restricted = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->serverHeaders(), [
             'name' => $video['body']['name'],
             'permissions' => [
                 Permission::read(Role::user($userId)),
@@ -1743,5 +1913,107 @@ final class VideosCustomClientTest extends Scope
 
         $gone = $this->client->call(Client::METHOD_GET, $current, $this->anonymousHeaders());
         $this->assertEquals(404, $gone['headers']['status-code']);
+    }
+
+    /**
+     * Any signed-in user holds videos.write, so each one gets VIDEO_LIMIT creates per ENCODE_PERIOD of their own.
+     * One user using up theirs leaves another user's, and the project's API keys', untouched. Uses a fresh
+     * project so the spent counts do not break later creates in this suite.
+     */
+    #[Group('abuseEnabled')]
+    public function testCreateVideoLimitIsPerUser(): void
+    {
+        if (System::getEnv('_APP_OPTIONS_ABUSE') === 'disabled') {
+            $this->markTestSkipped('Abuse is not enabled.');
+        }
+
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', $serverHeaders, [
+            'bucketId' => 'unique()',
+            'name' => 'Per-user video limit bucket',
+            'fileSecurity' => false,
+            'permissions' => [
+                Permission::read(Role::any()),
+            ],
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $source = \realpath(__DIR__ . '/../../../resources/disk-a/short-silence.mov');
+        $this->assertNotFalse($source);
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', [
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'fileId' => 'unique()',
+            'file' => new \CURLFile($source, 'video/quicktime', 'short-silence.mov'),
+        ]);
+        $this->assertEquals(201, $file['headers']['status-code']);
+        $fileId = $file['body']['$id'];
+
+        $create = fn (array $headers): array => $this->client->call(Client::METHOD_POST, '/videos', $headers, [
+            'videoId' => Id::unique(),
+            'bucketId' => $bucketId,
+            'fileId' => $fileId,
+        ]);
+
+        $first = $this->sessionHeadersIn($projectId);
+        for ($i = 0; $i < Base::VIDEO_LIMIT; $i++) {
+            $response = $create($first);
+            $this->assertEquals(201, $response['headers']['status-code'], 'Video create ' . ($i + 1) . ' should be accepted');
+            $this->assertSame(Base::VIDEO_LIMIT, (int) $response['headers']['x-ratelimit-limit']);
+        }
+
+        $limited = $create($first);
+        $this->assertEquals(429, $limited['headers']['status-code']);
+        $this->assertEquals('general_rate_limit_exceeded', $limited['body']['type']);
+
+        $second = $create($this->sessionHeadersIn($projectId));
+        $this->assertEquals(201, $second['headers']['status-code'], 'Another user keeps their own budget');
+        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $second['headers']['x-ratelimit-remaining']);
+
+        $server = $create($serverHeaders);
+        $this->assertEquals(201, $server['headers']['status-code'], 'The project\'s API keys keep their own budget');
+        $this->assertSame(Base::VIDEO_LIMIT - 1, (int) $server['headers']['x-ratelimit-remaining']);
+    }
+
+    /**
+     * Headers for a new user's session in the given project, without replacing the suite's cached user.
+     *
+     * @return array<string, string>
+     */
+    private function sessionHeadersIn(string $projectId): array
+    {
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $email = \uniqid('', true) . \bin2hex(\random_bytes(4)) . '@localhost.test';
+
+        $account = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $account['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/email', $headers, [
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+
+        return \array_merge($headers, [
+            'cookie' => 'a_session_' . $projectId . '=' . $session['cookies']['a_session_' . $projectId],
+        ]);
     }
 }

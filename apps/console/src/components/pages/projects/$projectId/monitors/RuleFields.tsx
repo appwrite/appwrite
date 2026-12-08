@@ -141,6 +141,8 @@ export const SEVERITIES: {
   icon: LucideIcon
   /** The icon's color, always shown. */
   tone: string
+  /** The same color as a CSS value, for chart fills. */
+  color: string
 }[] = [
   {
     value: 'info',
@@ -148,6 +150,7 @@ export const SEVERITIES: {
     hint: 'Worth knowing about. Nothing needs doing yet.',
     icon: Info,
     tone: 'text-blue-600 dark:text-blue-400',
+    color: 'var(--color-blue-500)',
   },
   {
     value: 'warning',
@@ -155,6 +158,7 @@ export const SEVERITIES: {
     hint: 'Look into it soon, before it becomes a problem.',
     icon: TriangleAlert,
     tone: 'text-amber-600 dark:text-amber-400',
+    color: 'var(--color-amber-500)',
   },
   {
     value: 'error',
@@ -162,6 +166,7 @@ export const SEVERITIES: {
     hint: 'Something is broken and needs fixing.',
     icon: CircleX,
     tone: 'text-orange-600 dark:text-orange-400',
+    color: 'var(--color-orange-500)',
   },
   {
     value: 'critical',
@@ -170,6 +175,7 @@ export const SEVERITIES: {
     delivery: 'The push plays a siren through silent mode and Do Not Disturb.',
     icon: BellRing,
     tone: 'text-red-600 dark:text-red-400',
+    color: 'var(--color-red-500)',
   },
 ]
 
@@ -535,14 +541,20 @@ export function ConditionFields({
     setSuggested(seriesKey)
     onChange(thresholdFromPeak(form.metric, peak))
   }
-  const { isCloud } = useConsoleProfile()
+  const { isCloud, features } = useConsoleProfile()
   const definition = metricDefinition(form.metric)
-  // Dedicated databases and analytics exist only on the cloud profile.
+  // Dedicated databases and analytics exist only on the cloud profile, and
+  // video metrics only where Videos are on.
   const metrics = METRIC_NAMES.filter(
     (metric) =>
-      isCloud ||
-      (!metricDefinition(metric).resourceTypes.includes('dedicatedDatabase') &&
-        metricDefinition(metric).category !== 'analytics'),
+      (isCloud ||
+        (!metricDefinition(metric).resourceTypes.includes(
+          'dedicatedDatabase',
+        ) &&
+          metricDefinition(metric).category !== 'analytics' &&
+          !metricDefinition(metric).cloud)) &&
+      (Boolean(features.videos) ||
+        metricDefinition(metric).category !== 'videos'),
   )
   const groups = METRIC_CATEGORIES.map((category) => ({
     ...category,

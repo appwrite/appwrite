@@ -35,7 +35,6 @@ $platformCollections = [
             Attribute::string(key: 'services', size: 16384, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'apis', size: 16384, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'smtp', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
-            Attribute::string(key: 'ldap', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
             // TODO make sure size fits
             Attribute::string(key: 'templates', size: 1_000_000, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'auths', size: 16384, default: [], filters: [Filter::Json]),
@@ -290,6 +289,8 @@ $platformCollections = [
         'name' => 'Escalations',
         'attributes' => [
             Attribute::string(key: 'name', size: 128, required: true, default: ''),
+            // The ID the escalation was created with; `$id` is scoped to the organization (Escalations::id())
+            Attribute::string(key: 'escalationId', default: ''),
             Attribute::string(key: 'teamId', required: true, default: ''),
             Attribute::id(key: 'teamInternalId', required: true, default: ''),
             Attribute::string(key: 'steps', size: 65535, default: [], filters: [Filter::Json]),
@@ -298,6 +299,7 @@ $platformCollections = [
         ],
         'indexes' => [
             Index::key(key: '_key_teamInternalId', attributes: ['teamInternalId']),
+            Index::key(key: '_key_escalationId_team', attributes: ['escalationId', 'teamInternalId']),
             Index::fulltext(key: '_fulltext_search', attributes: ['search']),
         ],
     ],
@@ -444,6 +446,8 @@ $platformCollections = [
             Attribute::string(key: 'expected', required: true),
             // Values DNS returned, at most 10
             Attribute::string(key: 'current', array: true, default: []),
+            // What each region saw, when the record was checked from several: id, name, status and values
+            Attribute::string(key: 'regions', size: 65535, default: [], filters: [Filter::Json]),
             // 'verified', 'missing', 'mismatch', 'misplaced' or 'failed'
             Attribute::string(key: 'status', size: 16, required: true),
             Attribute::string(key: 'message', size: 1000, default: ''),

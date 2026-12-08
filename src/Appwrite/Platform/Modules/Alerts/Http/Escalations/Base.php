@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Alerts\Http\Escalations;
 
 use Appwrite\Alert\Escalation;
+use Appwrite\Alert\Escalations;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Utopia\Config\Config;
@@ -19,7 +20,7 @@ class Base extends Action
 {
     protected function getEscalation(Database $dbForPlatform, Authorization $authorization, Document $team, string $escalationId): Document
     {
-        $escalation = $authorization->skip(fn () => $dbForPlatform->getDocument('escalations', $escalationId));
+        $escalation = $authorization->skip(fn () => $dbForPlatform->getDocument('escalations', Escalations::id((string) $team->getSequence(), $escalationId)));
 
         if ($escalation->isEmpty() || $escalation->getAttribute('teamInternalId') !== (string) $team->getSequence()) {
             throw new Exception(Exception::ESCALATION_NOT_FOUND);

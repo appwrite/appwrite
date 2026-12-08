@@ -255,6 +255,11 @@ export const heReviewsDictionary: Record<string, string> = {
   'Last review': 'סקירה אחרונה',
   'Pull requests reviewed': 'בקשות משיכה שנסקרו',
   '{count} authors': '{count} מחברים',
+  authors: 'מחברים',
+  'Search authors...': 'חיפוש מחברים...',
+  'No authors match your search': 'אין מחברים שתואמים לחיפוש',
+  '{count} pull request': 'בקשת משיכה אחת',
+  '{count} pull requests': '{count} בקשות משיכה',
   '{rate} approved by the first review': '{rate} אושרו בסקירה הראשונה',
   'Findings per pull request': 'ממצאים לבקשת משיכה',
   '{critical} critical, {major} major': '{critical} קריטיים, {major} משמעותיים',
@@ -377,15 +382,51 @@ export const heReviewsDictionary: Record<string, string> = {
     'קרדיטים מעבר להקצאה מחויבים עם השימוש שלכם, עד תקרת התקציב.',
   'Reviews stop when the included credits are used, so you are never billed for extra credits.':
     'הסקירות נעצרות כשהקרדיטים הכלולים נוצלו, כך שלא תחויבו על קרדיטים נוספים.',
-  'A normal review costs 50 credits. Answers to comments are free.':
-    'סקירה רגילה עולה 50 קרדיטים. תשובות לתגובות הן בחינם.',
+  'A normal review costs 50 credits, and an answer to a question costs 1.':
+    'סקירה רגילה עולה 50 קרדיטים, ותשובה לשאלה עולה קרדיט אחד.',
   'Manage budget': 'ניהול תקציב',
   'Upgrade for more credits': 'שדרוג לעוד קרדיטים',
 
   // Row menus
   'Copy text': 'העתקת הטקסט',
   'Copy title': 'העתקת הכותרת',
-  'Open profile on GitHub': 'פתיחת הפרופיל ב-GitHub',
+  'Open profile on {provider}': 'פתיחת הפרופיל ב-{provider}',
   'Open file': 'פתיחת הקובץ',
   'Open comment': 'פתיחת התגובה',
+
+  // Integration
+  'Coding agents': 'סוכני קוד',
+  'Install the Appwrite plugin to give your coding agent the review skills. It can then read the review on a pull request, fix the findings, and teach the reviewer rules for later reviews.':
+    'התקינו את התוסף של Appwrite כדי לתת לסוכן הקוד שלכם את ה-Skills של הסקירה. כך הוא יכול לקרוא את הסקירה של בקשת משיכה, לתקן את הממצאים וללמד את הסוקר כללים לסקירות הבאות.',
+  'The skills use git and the GitHub CLI, or another GitHub client, so the repository needs review turned on in':
+    'ה-Skills משתמשים ב-git וב-GitHub CLI, או בלקוח GitHub אחר, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
+  'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
+    'או הריצו ‎/plugins ב-Codex, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite.',
+  'Install the Appwrite plugin from the Cursor Marketplace.':
+    'התקינו את התוסף של Appwrite מה-Cursor Marketplace.',
+  'Open Cursor Marketplace': 'פתיחת Cursor Marketplace',
+  'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
+    'מתקין Skill אחד בלי תוסף. החליפו את appwrite-review-loop בכל Skill מהרשימה למטה.',
+  'Skills in the docs': 'Skills בתיעוד',
+  'Open your coding agent on a branch with a pull request and ask:':
+    'פתחו את סוכן הקוד בענף שיש לו בקשת משיכה ושאלו:',
+  'What does the review say about my pull request?':
+    'מה הסקירה אומרת על בקשת המשיכה שלי?',
+  'Fix my pull request until the review grades it Tier S.':
+    'תקן את בקשת המשיכה שלי עד שהסקירה תדרג אותה Tier S.',
+  'Tell the reviewer to stop flagging missing comments on private methods.':
+    'תגיד לסוקר להפסיק לסמן הערות חסרות במתודות פרטיות.',
+  'A skill works on the pull request of the current branch, or on the one whose number you pass. Each review it requests uses this project’s review credits.':
+    'Skill עובד על בקשת המשיכה של הענף הנוכחי, או על זו שאת מספרה העברתם. כל סקירה שהוא מבקש משתמשת בקרדיטים לסקירה של הפרויקט הזה.',
+  Skill: 'Skill',
+  'Reads the current tier, the open findings, and the comments the review filtered out. It does not start a review.':
+    'קורא את הדירוג הנוכחי, את הממצאים הפתוחים ואת ההערות שהסקירה סיננה. הוא לא מתחיל סקירה.',
+  'Fixes the pull request until the review grades it Tier S and no findings are left open. It stops after 5 rounds.':
+    'מתקן את בקשת המשיכה עד שהסקירה מדרגת אותה Tier S ולא נשארים ממצאים פתוחים. הוא נעצר אחרי 5 סבבים.',
+  'Replies on a finding with a lasting rule, so later reviews of the repository follow it.':
+    'משיב על ממצא עם כלל קבוע, כך שסקירות הבאות של המאגר פועלות לפיו.',
+  'Writes the repository’s review config and opens a pull request onto the base branch.':
+    'כותב את הגדרות הסקירה של המאגר ופותח בקשת משיכה לענף הבסיס.',
+  'Keeps the agent from resolving review threads. The review clears a thread once a later review sees the fix.':
+    'מונע מהסוכן לסגור שרשורי סקירה. הסקירה סוגרת שרשור ברגע שסקירה מאוחרת יותר רואה את התיקון.',
 }

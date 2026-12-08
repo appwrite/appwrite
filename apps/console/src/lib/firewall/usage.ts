@@ -33,7 +33,12 @@ import type {
   FirewallActionActivityPoint,
   FirewallImpactPoint,
 } from '@/lib/firewall/types'
-import type { CompactFilterKey, FilterMap } from '@/lib/table-filters'
+import {
+  buildFilterQueryString,
+  mapToQueryParam,
+  type CompactFilterKey,
+  type FilterMap,
+} from '@/lib/table-filters'
 
 /** Firewall resourceType → usage.listEvents resourceType. API traffic is tagged `project`. */
 const USAGE_RESOURCE_TYPE: Record<FirewallResourceType, string> = {
@@ -210,6 +215,26 @@ export function canApplyUsageFiltersAsFirewallRule(
   }
 
   return true
+}
+
+/**
+ * `?query=` for the firewall create page matching one usage breakdown value,
+ * the same contract the Usage "Apply as firewall rule" action uses; null when
+ * the dimension has no firewall condition.
+ */
+export function firewallCreateQueryForUsageValue(
+  dimension: string,
+  value: string,
+): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const key: CompactFilterKey = { c: dimension, o: 'equal', v: trimmed }
+  const filters: FilterMap = new Map([
+    [key, buildFilterQueryString('equal', dimension, trimmed)],
+  ])
+  return canApplyUsageFiltersAsFirewallRule(filters)
+    ? mapToQueryParam(filters)
+    : null
 }
 
 /**

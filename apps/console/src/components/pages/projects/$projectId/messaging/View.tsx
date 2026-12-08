@@ -1,7 +1,12 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { useParams, useLocation, useNavigate } from '@tanstack/react-router'
+import {
+  useParams,
+  useLocation,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
-import { Mail, Phone, Bell, Loader2, MessageSquare } from 'lucide-react'
+import { Mail, Phone, Bell, MessageSquare } from 'lucide-react'
 import {
   useProjectMessages,
   useProjectTopics,
@@ -45,7 +50,6 @@ import {
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { localizeResourceStatusLabel } from '@/lib/i18n/resource-status-labels'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import type { Models } from '@appwrite.io/console'
@@ -55,6 +59,10 @@ import { TopicContextMenu } from './_components/TopicContextMenu'
 import { ProviderContextMenu } from './_components/ProviderContextMenu'
 import { MessagingCreateControls } from './_components/MessagingCreateControls'
 import { MessagingEmptyState } from './_components/MessagingEmptyState'
+import { MessageErrorDialog } from './_components/MessageErrorDialog'
+import { MessagePreview } from './_components/MessagePreview'
+import { MessageStatusBadge } from './_components/MessageStatusBadge'
+import { Overview } from './Overview'
 
 function formatDeliveryErrors(
   deliveryErrors: unknown,
@@ -92,23 +100,28 @@ export function View() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  // Derive active tab from pathname
+  // The tab follows the loaded page, not a navigation still loading: while a
+  // message opens, this page stays as it was instead of flashing the overview.
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
   const activeTab = useMemo(() => {
-    const pathParts = location.pathname.split('/').filter(Boolean)
+    const pathParts = resolvedPathname.split('/').filter(Boolean)
     const messagingIndex = pathParts.findIndex((part) => part === 'messaging')
 
     if (messagingIndex >= 0) {
       if (pathParts[messagingIndex + 1]) {
         const tabFromPath = pathParts[messagingIndex + 1]
-        if (['topics', 'providers'].includes(tabFromPath)) {
+        if (['messages', 'topics', 'providers'].includes(tabFromPath)) {
           return tabFromPath
         }
       }
     }
 
-    // Default to messages for index route
-    return 'messages'
-  }, [location.pathname])
+    // Messaging opens on its overview.
+    return 'overview'
+  }, [resolvedPathname])
+  const isOverview = activeTab === 'overview'
 
   const [searchValue, setSearchValue] = useState('')
   const [requestedPage, setRequestedPage] = useState(1)
@@ -185,7 +198,9 @@ export function View() {
       ? messagesFetching
       : activeTab === 'topics'
         ? topicsFetching
-        : providersFetching
+        : activeTab === 'providers'
+          ? providersFetching
+          : false
   // Update displayed page only when requested page data is ready (no flash)
   useEffect(() => {
     if (!activeFetching && requestedPage !== displayedPage) {
@@ -273,22 +288,31 @@ export function View() {
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
 
+  // Create controls belong to the list tabs; on the overview they live in
+  // the Recent messages card, which creates messages.
+  const createTab = (isOverview ? 'messages' : activeTab) as
+    | 'messages'
+    | 'topics'
+    | 'providers'
   const noCreatePermission =
-    activeTab === 'messages'
+    createTab === 'messages'
       ? !canWriteMessages(access, features)
-      : activeTab === 'topics'
+      : createTab === 'topics'
         ? !canWriteTopics(access, features)
         : !canWriteProviders(access, features)
   const createPermissionTooltip = noCreatePermission
-    ? activeTab === 'messages'
+    ? createTab === 'messages'
       ? t("You don't have permission to create messages.") // pragma: allowlist secret
-      : activeTab === 'topics'
+      : createTab === 'topics'
         ? t("You don't have permission to create topics.")
         : t("You don't have permission to create providers.")
     : undefined
 
   const showsFirstRunEmptyState =
-    !searchValue && !activeFetching && (currentData.items ?? []).length === 0
+    !isOverview &&
+    !searchValue &&
+    !activeFetching &&
+    (currentData.items ?? []).length === 0
 
   // Clear selection when navigating or searching
   useEffect(() => {
@@ -408,9 +432,15 @@ export function View() {
   const tabs: Tab[] = useMemo(
     () => [
       {
+        id: 'overview',
+        label: t('Overview'),
+        to: '/projects/$projectId/messaging',
+        params: { projectId: projectId as string },
+      },
+      {
         id: 'messages',
         label: t('Messages'), // pragma: allowlist secret
-        to: '/projects/$projectId/messaging/',
+        to: '/projects/$projectId/messaging/messages',
         params: { projectId: projectId as string },
       },
       {
@@ -437,84 +467,32 @@ export function View() {
     return MessageSquare
   }
 
-  // Get message status badge
+  // Get message status badge, with the delivery errors of a failed message
   const getMessageStatusBadge = (
     status: string,
     deliveryErrors?: unknown,
   ) => {
-    if (status === 'sent') {
-      return (
-        <Badge variant="success" className="text-[10px] shrink-0">
-          {t('Sent')}
-        </Badge>
-      )
-    }
-    if (status === 'processing') {
-      return (
-        <div className="flex items-center gap-2">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-          <Badge variant="processing" className="text-[10px] shrink-0">
-            {t('Processing')}
-          </Badge>
-        </div>
-      )
-    }
-    if (status === 'failed') {
-      const lines = formatDeliveryErrors(deliveryErrors)
-      return (
-        <div className="flex items-center gap-2">
-          <Badge variant="error" className="text-[10px] shrink-0">
-            {t('Failed')}
-          </Badge>
-          {lines.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2 text-xs"
-              onClick={(e) => {
-                e.stopPropagation()
-                setDeliveryErrorLines(lines)
-              }}
-            >
-              {t('Details')}
-            </Button>
-          )}
-        </div>
-      )
-    }
-    if (status === 'draft') {
-      return (
-        <Badge variant="info" className="text-[10px] shrink-0">
-          {t('Draft')}
-        </Badge>
-      )
-    }
-    if (status === 'scheduled') {
-      return (
-        <Badge variant="warning" className="text-[10px] shrink-0">
-          {t('Scheduled')}
-        </Badge>
-      )
+    const lines =
+      status === 'failed' ? formatDeliveryErrors(deliveryErrors) : []
+    if (lines.length === 0) {
+      return <MessageStatusBadge status={status} />
     }
     return (
-      <Badge variant="info" className="text-[10px] shrink-0 capitalize">
-        {localizeResourceStatusLabel(status, t)}
-      </Badge>
+      <div className="flex items-center gap-2">
+        <MessageStatusBadge status={status} />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-2 text-xs"
+          onClick={(e) => {
+            e.stopPropagation()
+            setDeliveryErrorLines(lines)
+          }}
+        >
+          {t('Details')}
+        </Button>
+      </div>
     )
-  }
-
-  // Get message content preview
-  const getMessageContent = (message: Models.Message) => {
-    if (message.providerType === 'push' && message.data?.title) {
-      return message.data.title
-    }
-    if (message.providerType === 'sms' && message.data?.content) {
-      return message.data.content
-    }
-    if (message.providerType === 'email' && message.data?.subject) {
-      return message.data.subject
-    }
-    return t('No content')
   }
 
   return (
@@ -528,26 +506,35 @@ export function View() {
             ? t('Search messages...') // pragma: allowlist secret
             : activeTab === 'topics'
               ? t('Search topics...')
-              : t('Search providers...')
+              : activeTab === 'providers'
+                ? t('Search providers...')
+                : undefined
         }
-        searchValue={searchValue}
-        onSearchChange={handleSearchChange}
+        searchValue={isOverview ? undefined : searchValue}
+        onSearchChange={isOverview ? undefined : handleSearchChange}
         fullWidthBorder
         hideToolbar={showsFirstRunEmptyState}
         beforeCreateButtons={
-          <MessagingCreateControls
-            projectId={projectId}
-            activeTab={
-              activeTab as 'messages' | 'topics' | 'providers'
-            }
-            disabled={noCreatePermission}
-            disabledTooltip={createPermissionTooltip}
-          />
+          isOverview ? undefined : (
+            <MessagingCreateControls
+              projectId={projectId}
+              activeTab={createTab}
+              disabled={noCreatePermission}
+              disabledTooltip={createPermissionTooltip}
+            />
+          )
         }
       />
 
-      <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
-        {(currentData.items ?? []).length > 0 ? (
+      <div
+        className={cn(
+          'mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6',
+          isOverview && 'pt-4 sm:pt-6',
+        )}
+      >
+        {isOverview && projectId ? (
+          <Overview projectId={projectId} />
+        ) : (currentData.items ?? []).length > 0 ? (
             <>
               <div className="rounded-lg border border-border bg-card overflow-hidden">
                 <Table>
@@ -695,7 +682,7 @@ export function View() {
                                     className="block"
                                   >
                                     <p className="text-[13px] font-medium text-foreground">
-                                      {getMessageContent(message)}
+                                      <MessagePreview message={message} />
                                     </p>
                                   </Link>
                                 </TableCell>
@@ -1102,30 +1089,10 @@ export function View() {
           </DialogContent>
         </Dialog>
 
-        <Dialog
-          open={deliveryErrorLines !== null}
-          onOpenChange={(open) => !open && setDeliveryErrorLines(null)}
-        >
-          <DialogContent className="sm:max-w-lg p-0">
-            <DialogHeader className="px-6 pt-6 pb-4 text-start">
-              <DialogTitle>{t('Message error')}</DialogTitle>
-              <DialogDescription className="text-[13px] mt-2">
-                {t('The message failed to deliver. See the details below.')}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="border-t border-border" />
-            <div className="px-6 pb-4 pt-0">
-              <pre className="mt-4 max-h-[min(360px,50dvh)] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/30 p-4 text-[12px] text-foreground">
-                {(deliveryErrorLines ?? []).join('\n')}
-              </pre>
-            </div>
-            <div className="px-6 py-4 border-t border-border bg-muted/30 flex justify-end">
-              <Button variant="outline" onClick={() => setDeliveryErrorLines(null)}>
-                {t('Close')}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <MessageErrorDialog
+          errors={deliveryErrorLines}
+          onClose={() => setDeliveryErrorLines(null)}
+        />
       </div>
     </div>
   )

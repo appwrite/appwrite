@@ -45,7 +45,6 @@ import {
   POSTGRES_SIDEBAR_LIST_PAGE_SIZE,
   type PostgresColumnRow,
   type PostgresListSchemasOptions,
-  type PostgresListTablesOptions,
   type PostgresSchemaRow,
   type PostgresTableColumnRow,
   type PostgresSchemaEnumRow,

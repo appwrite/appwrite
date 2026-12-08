@@ -1072,6 +1072,60 @@ if (class_exists(\Utopia\Database\DateTime::class)) {
     }
 }
 
+if (class_exists(\Utopia\Database\Validator\Key::class)) {
+    class ExtendsUtopiaDatabaseValidatorKey extends \Utopia\Database\Validator\Key
+    {
+    }
+}
+if (class_exists(\Utopia\Database\Validator\Label::class)) {
+    class ExtendsUtopiaDatabaseValidatorLabel extends \Utopia\Database\Validator\Label
+    {
+    }
+}
+if (class_exists(\Utopia\Database\Validator\UID::class)) {
+    class ExtendsUtopiaDatabaseValidatorUID extends \Utopia\Database\Validator\UID
+    {
+    }
+}
+
+if (class_exists(\Utopia\Emails\Validator\Email::class)) {
+    class ExtendsUtopiaEmailsValidatorEmail extends \Utopia\Emails\Validator\Email
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailCorporate::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailCorporate extends \Utopia\Emails\Validator\EmailCorporate
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailDomain::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailDomain extends \Utopia\Emails\Validator\EmailDomain
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailLocal::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailLocal extends \Utopia\Emails\Validator\EmailLocal
+    {
+    }
+}
+if (class_exists(\Utopia\Emails\Validator\EmailNotDisposable::class)) {
+    class ExtendsUtopiaEmailsValidatorEmailNotDisposable extends \Utopia\Emails\Validator\EmailNotDisposable
+    {
+    }
+}
+
+if (class_exists(\Utopia\System\System::class)) {
+    class ExtendsUtopiaSystemSystem extends \Utopia\System\System
+    {
+    }
+}
+
+if (class_exists(\Utopia\Http\Router::class)) {
+    class ExtendsUtopiaHttpRouter extends \Utopia\Http\Router
+    {
+    }
+}
+
 $extended = [];
 foreach ((new ReflectionExtension('utopia'))->getClassNames() as $name) {
     $class = new ReflectionClass($name);

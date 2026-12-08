@@ -13,15 +13,14 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
-use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Span\Span;
 use Utopia\Storage\Device;
-use Utopia\System\System;
 use Utopia\Validator\WhiteList;
 
 class Get extends Base
@@ -40,15 +39,13 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/outputs/:output/captions/:captionId/manifest')
             ->desc('Get caption manifest')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(
                 namespace: 'videos',
                 group: 'playback',
                 name: 'getCaptionManifest',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/get-caption-manifest.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -59,7 +56,7 @@ class Get extends Base
                 ],
                 contentType: ContentType::ANY,
                 type: MethodType::LOCATION,
-                locationAuth: ['Project', 'ImpersonateUserId'],
+                locationAuth: ['Project', 'Environment', 'ImpersonateUserId'],
             ))
             ->param('videoId', '', new UID(), 'Video unique ID.')
             ->param('output', '', new WhiteList(self::OUTPUTS, true), 'Streaming output format.', enum: new Enum(name: 'VideoOutput'))
@@ -67,7 +64,6 @@ class Get extends Base
             ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
-            ->inject('project')
             ->inject('user')
             ->inject('authorization')
             ->inject('deviceForVideos')
@@ -81,14 +77,18 @@ class Get extends Base
         Request $request,
         Response $response,
         Database $dbForProject,
-        Document $project,
         User $user,
         Authorization $authorization,
         Device $deviceForVideos
     ): void {
         $video = $this->authorizeVideo($dbForProject, $authorization, $user, $videoId);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        // The HLS playlist is built from the caption's own segments list. DASH
+        // and CMAF serve the file itself and have no use for it.
+        $read = fn () => $dbForProject->getDocument('videosCaptions', $captionId);
+        $caption = $authorization->skip(fn () => $output === self::OUTPUT_HLS
+            ? $read()
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES));
 
         if (
             $caption->isEmpty()
@@ -119,7 +119,11 @@ class Get extends Base
             return;
         }
 
-        $segments = $this->getSegments($dbForProject, $authorization, 'videosCaptionsSegments', [
+        // No default: null means the list was not loaded, and the query runs.
+        $segments = $caption->getAttribute('segments');
+        Span::add('video.nested', $segments !== null);
+
+        $segments ??= $this->getSegments($dbForProject, $authorization, 'videosCaptionsSegments', [
             Query::equal('captionInternalId', [$caption->getSequence()]),
         ]);
 
@@ -134,7 +138,7 @@ class Get extends Base
         foreach ($segments as $segment) {
             $entries[] = [
                 'duration' => $segment->getAttribute('duration', 0),
-                'url' => $this->withProject($baseUri . $segment->getId(), $project, $video),
+                'url' => $this->withProject($baseUri . $segment->getId(), $request, $video),
             ];
         }
 

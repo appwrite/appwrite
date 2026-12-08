@@ -35,8 +35,8 @@ impl Block {
 
     fn from_bytes(bytes: &[u8; BLOCK_BYTES]) -> Self {
         let mut block = Self::ZERO;
-        for (word, chunk) in block.0.iter_mut().zip(bytes.chunks_exact(8)) {
-            *word = u64::from_le_bytes(chunk.try_into().expect("8 bytes"));
+        for (word, chunk) in block.0.iter_mut().zip(bytes.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*chunk);
         }
         block
     }
@@ -109,8 +109,16 @@ pub(crate) fn hash(params: &Params, password: &[u8], salt: &[u8], out: &mut [u8]
         }
     }
 
-    let fill =
-        Fill { memory: Memory(memory.as_mut_ptr().cast()), params, lanes, segment, lane_length, total, avx2: avx2() };
+    let fill = Fill {
+        memory: Memory(memory.as_mut_ptr().cast()),
+        params,
+        lanes,
+        segment,
+        lane_length,
+        total,
+        #[cfg(target_arch = "x86_64")]
+        avx2: std::arch::is_x86_feature_detected!("avx2"),
+    };
     let threads = lanes.min(MAX_THREADS);
     for pass in 0..params.passes as usize {
         for slice in 0..SYNC_POINTS {
@@ -143,8 +151,8 @@ pub(crate) fn hash(params: &Params, password: &[u8], salt: &[u8], out: &mut [u8]
         last.xor(block(lane * lane_length + lane_length - 1));
     }
     let mut bytes = [0u8; BLOCK_BYTES];
-    for (chunk, word) in bytes.chunks_exact_mut(8).zip(last.0) {
-        chunk.copy_from_slice(&word.to_le_bytes());
+    for (chunk, word) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(last.0) {
+        *chunk = word.to_le_bytes();
     }
     long(&[&bytes], out);
 
@@ -185,6 +193,7 @@ struct Fill<'a> {
     segment: usize,
     lane_length: usize,
     total: usize,
+    #[cfg(target_arch = "x86_64")]
     avx2: bool,
 }
 
@@ -281,18 +290,11 @@ impl Fill<'_> {
     fn compress(&self, x: &Block, y: &Block) -> Block {
         #[cfg(target_arch = "x86_64")]
         if self.avx2 {
-            // SAFETY: the CPU has AVX2 (`avx2()`).
+            // SAFETY: the CPU has AVX2 (checked when `Fill` was built).
             return unsafe { compress_avx2(x, y) };
         }
         compress(x, y)
     }
-}
-
-fn avx2() -> bool {
-    #[cfg(target_arch = "x86_64")]
-    return std::arch::is_x86_feature_detected!("avx2");
-    #[cfg(not(target_arch = "x86_64"))]
-    false
 }
 
 /// `compress` compiled for AVX2, which vectorises its rounds.
@@ -338,7 +340,7 @@ fn compress(x: &Block, y: &Block) -> Block {
     let mut r = *x;
     r.xor(y);
     let mut q = r;
-    for row in q.0.chunks_exact_mut(16) {
+    for row in q.0.as_chunks_mut::<16>().0 {
         #[rustfmt::skip]
         round!(
             row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7],

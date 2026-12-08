@@ -42,8 +42,22 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { GbHoursUnitInfo } from '../../overview/GbHoursUnitInfo'
 import { ComputeMetricBentoCard } from './ComputeMetricBentoCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 
 export type ComputeUsageScope = 'combined' | 'functions' | 'sites'
+
+/** What a monitor on each compute chart watches, as the chart totals it. */
+const COMPUTE_MONITOR_METRICS: Record<
+  ComputeUsageScope,
+  { executions: AlertMetric; gbHours: AlertMetric }
+> = {
+  combined: { executions: 'executions', gbHours: 'compute.mbSeconds' },
+  functions: {
+    executions: 'functions.executions',
+    gbHours: 'functions.mbSeconds',
+  },
+  sites: { executions: 'sites.executions', gbHours: 'sites.mbSeconds' },
+}
 
 type ComputeUsageSectionProps = {
   projectId: string
@@ -222,6 +236,8 @@ export function ComputeUsageSection({
         description={executionsDescription}
         unitLabel="executions"
         chartGradientId={`usage-${scopeKey}-executions-gradient`}
+        // A project monitor counts every execution, so only the combined chart matches it.
+        monitorMetric={COMPUTE_MONITOR_METRICS[scope].executions}
         chartPoints={executionsPoints}
         total={sumUsageChartPoints(executionsPoints)}
         changePercent={executionsQuery.data?.changePercent ?? 0}
@@ -250,6 +266,7 @@ export function ComputeUsageSection({
       <ComputeMetricBentoCard
         projectId={projectId}
         title={gbHoursTitle}
+        monitorMetric={COMPUTE_MONITOR_METRICS[scope].gbHours}
         description={gbHoursDescription}
         unitLabel="GBH"
         chartGradientId={`usage-${scopeKey}-gb-hours-gradient`}
@@ -284,6 +301,7 @@ export function ComputeUsageSection({
         <ComputeMetricBentoCard
           projectId={projectId}
           title="Video encoding GB-hours"
+          monitorMetric="videos.mbSeconds"
           description={COMPUTE_VIDEO_GB_HOURS_DESCRIPTION}
           unitLabel="GBH"
           chartGradientId="usage-compute-video-gb-hours-gradient"

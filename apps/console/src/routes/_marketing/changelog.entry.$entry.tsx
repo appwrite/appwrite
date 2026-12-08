@@ -50,7 +50,7 @@ export const Route = createFileRoute('/_marketing/changelog/entry/$entry')({
       },
     },
   },
-  loader: async ({ context, params }) => {
+  loader: async ({ params }) => {
 
     if (params.entry.endsWith('.md')) {
       throw notFound()

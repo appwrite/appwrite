@@ -8,6 +8,8 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
 use Utopia\Database\Query;
 use Utopia\System\System;
 
@@ -441,6 +443,92 @@ final class ReviewsConsoleClientTest extends Scope
         $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
     }
 
+    /**
+     * Maintenance fails reviews left queued or processing for 12 hours: the service lost them, as
+     * when its worker dies under a review on every delivery. A review still within the window,
+     * or one that has ended, is left alone.
+     */
+    public function testMaintenanceFailsStaleReviews(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+
+        $stalePull = \random_int(1000, 9_999_999);
+        $queuedPull = $stalePull + 1;
+        $freshPull = $stalePull + 2;
+        $endedPull = $stalePull + 3;
+
+        $reviewIds = [];
+        foreach ([$stalePull, $queuedPull, $freshPull, $endedPull] as $pull) {
+            $this->sendPullRequestEvent('opened', $pull, \str_repeat('a', 40));
+            $reviewIds[$pull] = $this->listReviews($pull)['body']['reviews'][0]['$id'];
+        }
+
+        foreach ([$stalePull, $freshPull] as $pull) {
+            $started = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$pull] . '/status', [
+                'projectId' => $projectId,
+                'status' => 'processing',
+                'headSha' => \str_repeat('a', 40),
+                'baseSha' => \str_repeat('c', 40),
+            ]);
+            $this->assertSame(204, $started['headers']['status-code']);
+        }
+        $this->completeReview($projectId, $reviewIds[$endedPull], 'approve', 'A');
+
+        $past = '2020-01-01T00:00:00Z';
+        $this->timeTravelReview($projectId, $reviewIds[$stalePull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$queuedPull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$endedPull], $past);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))->argument('exec')->argument('appwrite')->argument('maintenance')->argument('--type=trigger'),
+            '',
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertEventually(function () use ($reviewIds, $stalePull, $queuedPull) {
+            foreach ([$stalePull, $queuedPull] as $pull) {
+                $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$pull], $this->projectHeaders());
+                $this->assertSame(200, $review['headers']['status-code']);
+                $this->assertSame('failed', $review['body']['status']);
+                $this->assertSame('The review did not finish within 12 hours.', $review['body']['reason']);
+                $this->assertNotEmpty($review['body']['completedAt']);
+            }
+        }, 30000);
+
+        $fresh = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$freshPull], $this->projectHeaders());
+        $this->assertSame('processing', $fresh['body']['status']);
+
+        $ended = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$endedPull], $this->projectHeaders());
+        $this->assertSame('completed', $ended['body']['status']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        // A report from the service after the sweep finds the review ended
+        $late = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$stalePull] . '/status', [
+            'projectId' => $projectId,
+            'status' => 'completed',
+            'verdict' => 'approve',
+            'tier' => 'A',
+        ]);
+        $this->assertSame(409, $late['headers']['status-code']);
+    }
+
     public function testCommentChat(): void
     {
         $projectId = $this->getProject()['$id'];
@@ -476,10 +564,21 @@ final class ReviewsConsoleClientTest extends Scope
             $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $question)['headers']['status-code']);
         }
 
-        // Another app may ask, e.g. an agent answering a finding
+        // Another app may ask on a pull request it opened, e.g. an agent answering a finding
         $agent = $reply + 6;
-        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE');
-        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $agent)['headers']['status-code']);
+        $agentPullRequest = $pullRequest + 2;
+        $this->sendCommentEvent('pull_request_review_comment', $agentPullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE', pullRequestAuthor: 'cursor[bot]');
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $agentPullRequest, $agent)['headers']['status-code']);
+
+        // Anyone whose approval would count may ask, not only the pull request's author
+        $approver = $reply + 12;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $approver, 'Is this safe to merge?', replyTo: $reply - 1, pullRequestAuthor: 'appwrite-contributor');
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $approver)['headers']['status-code']);
+
+        // An answer that resolved or dismissed a finding is not counted, so it costs no credit
+        $dismissal = $reply + 11;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $dismissal, 'This is intended.', replyTo: $reply - 1);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $dismissal, settled: true)['headers']['status-code']);
 
         // Each answered comment is counted once, however many usage reports it sends
         $usageHeaders = [
@@ -487,7 +586,7 @@ final class ReviewsConsoleClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['usage.read']),
         ];
-        $answered = $handle !== '' ? 3 : 2;
+        $answered = $handle !== '' ? 4 : 3;
         $this->assertEventually(function () use ($usageHeaders, $repositoryId, $answered) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
                 'metrics' => ['reviews.chats'],
@@ -506,15 +605,15 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('issue_comment', $pullRequest, $plain, 'Looks good to me.');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $plain);
 
-        // Edits, the reviewer itself, people without write association and the first comment
-        // of a thread without a mention queue nothing
+        // Edits, the reviewer itself, another app on a pull request it did not open, anyone
+        // without write access and the first comment of a thread without a mention queue nothing
         $edited = $reply + 3;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $edited, 'Why?', replyTo: $reply - 1, action: 'edited');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $edited);
 
         if ($handle !== '') {
             $itself = $reply + 4;
-            $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $itself, 'Why?', replyTo: $reply - 1, authorType: 'Bot', author: $handle . '[bot]');
+            $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $itself, 'Why?', replyTo: $reply - 1, authorType: 'Bot', author: $handle . '[bot]', pullRequestAuthor: $handle . '[bot]');
             $this->assertChatNotQueued($repositoryId, $pullRequest, $itself);
 
             $quoted = $reply + 7;
@@ -522,9 +621,20 @@ final class ReviewsConsoleClientTest extends Scope
             $this->assertChatNotQueued($repositoryId, $pullRequest, $quoted);
         }
 
+        $agentElsewhere = $reply + 10;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $agentElsewhere, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE');
+        $this->assertChatNotQueued($repositoryId, $pullRequest, $agentElsewhere);
+
+        // The author's permission on the repository is read when the delivery does not settle
+        // it, so the outsider is an account that is no collaborator on it: opening the pull
+        // request (from a fork) does not let them ask, and neither does commenting on another's.
         $outsider = $reply + 8;
-        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $outsider, 'Why?', replyTo: $reply - 1, association: 'CONTRIBUTOR');
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $outsider, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR', pullRequestAuthor: 'octocat');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $outsider);
+
+        $bystander = $reply + 9;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $bystander, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR');
+        $this->assertChatNotQueued($repositoryId, $pullRequest, $bystander);
 
         $threadStart = $reply + 5;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $threadStart, 'Why?');
@@ -1340,12 +1450,13 @@ final class ReviewsConsoleClientTest extends Scope
         return $reviews;
     }
 
-    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null): array
+    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null, bool $settled = false): array
     {
         return $this->callService(Client::METHOD_POST, '/reviews/repositories/' . $repositoryId . '/usage', [
             'projectId' => $this->getProject()['$id'],
             'pullNumber' => $pullRequest,
             'commentId' => $commentId,
+            'settled' => $settled,
             'usage' => $usage ?? [
                 ['role' => 'chat', 'provider' => 'anthropic', 'model' => 'claude', 'inputTokens' => 800, 'outputTokens' => 120, 'durationMs' => 2100],
             ],
@@ -1359,7 +1470,7 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame('review_chat_not_found', $usage['body']['type']);
     }
 
-    private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER'): array
+    private function sendCommentEvent(string $event, int $pullRequest, int $commentId, string $body, ?int $replyTo = null, string $action = 'created', string $authorType = 'User', string $author = 'appwrite-test', string $association = 'MEMBER', string $pullRequestAuthor = 'appwrite-test'): array
     {
         $comment = [
             'id' => $commentId,
@@ -1383,9 +1494,9 @@ final class ReviewsConsoleClientTest extends Scope
             'installation' => ['id' => (int) $this->providerInstallationId],
         ];
         if ($event === 'issue_comment') {
-            $payload['issue'] = ['number' => $pullRequest, 'pull_request' => ['url' => 'https://api.github.com/repos/appwrite-test/svelte-starter/pulls/' . $pullRequest]];
+            $payload['issue'] = ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor], 'pull_request' => ['url' => 'https://api.github.com/repos/appwrite-test/svelte-starter/pulls/' . $pullRequest]];
         } else {
-            $payload['pull_request'] = ['number' => $pullRequest];
+            $payload['pull_request'] = ['number' => $pullRequest, 'user' => ['login' => $pullRequestAuthor]];
         }
 
         return $this->client->call(Client::METHOD_POST, '/vcs/github/events', [
@@ -1468,5 +1579,22 @@ final class ReviewsConsoleClientTest extends Scope
                 System::getEnv('_APP_VCS_GITHUB_WEBHOOK_SECRET', ''),
             ),
         ], $payload);
+    }
+
+    private function timeTravelReview(string $projectId, string $reviewId, string $updatedAt): void
+    {
+        $command = (new Command('docker'))
+            ->argument('exec')
+            ->argument('appwrite')
+            ->argument('task-time-travel')
+            ->argument('--projectId=' . $projectId)
+            ->argument('--resourceType=review')
+            ->argument('--resourceId=' . $reviewId)
+            ->argument('--updatedAt=' . $updatedAt);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute($command, '', $stdout, $stderr);
+        $this->assertSame(0, $code, "Time-travel command failed with code $code: $stderr ($stdout)");
     }
 }

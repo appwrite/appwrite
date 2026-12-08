@@ -38,6 +38,8 @@ import { getDocsPage } from '@/lib/docs/content'
 import { isAgentDocsSlug } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsSlug } from '@/lib/docs/analytics-docs-feature'
 import { isVideosDocsSlug } from '@/lib/docs/videos-docs-feature'
+import { isMonitorsDocsSlug } from '@/lib/docs/monitors-docs-feature'
+import { isZeroDocsSlug } from '@/lib/docs/zero-docs-feature'
 import {
   isDomainsDocsEnabled,
   isDomainsDocsSlug,
@@ -74,6 +76,8 @@ export function DocsPreviewContent() {
   const agentDocsEnabled = features.agent
   const analyticsDocsEnabled = features.analytics
   const videosDocsEnabled = features.videos
+  const monitorsDocsEnabled = features.alerts
+  const zeroDocsEnabled = features.zero
 
   const showMenu =
     slug !== null &&
@@ -85,7 +89,9 @@ export function DocsPreviewContent() {
     (!isFirewallDocsSlug(slug) || firewallDocsEnabled) &&
     (!isAgentDocsSlug(slug) || agentDocsEnabled) &&
     (!isAnalyticsDocsSlug(slug) || analyticsDocsEnabled) &&
-    (!isVideosDocsSlug(slug) || videosDocsEnabled)
+    (!isVideosDocsSlug(slug) || videosDocsEnabled) &&
+    (!isMonitorsDocsSlug(slug) || monitorsDocsEnabled) &&
+    (!isZeroDocsSlug(slug) || zeroDocsEnabled)
 
   const { data: page, isLoading, isError } = useQuery({
     queryKey: ['docs', 'page', slug],
@@ -101,6 +107,8 @@ export function DocsPreviewContent() {
       (!isAgentDocsSlug(slug!) || agentDocsEnabled) &&
       (!isAnalyticsDocsSlug(slug!) || analyticsDocsEnabled) &&
       (!isVideosDocsSlug(slug!) || videosDocsEnabled) &&
+      (!isMonitorsDocsSlug(slug!) || monitorsDocsEnabled) &&
+      (!isZeroDocsSlug(slug!) || zeroDocsEnabled) &&
       isClientQueryEnabled,
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -136,6 +144,14 @@ export function DocsPreviewContent() {
         openDocsPreview('', { view: 'article' })
         return
       }
+      if (isMonitorsDocsSlug(nextSlug) && !monitorsDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
+      if (isZeroDocsSlug(nextSlug) && !zeroDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
       const resolvedView = resolveDocsPreviewView(nextSlug, nextView)
       if (nextSlug === slug && resolvedView === view) return
       openDocsPreview(nextSlug, { view: nextView })
@@ -145,10 +161,12 @@ export function DocsPreviewContent() {
       analyticsDocsEnabled,
       domainsDocsEnabled,
       firewallDocsEnabled,
+      monitorsDocsEnabled,
       openDocsPreview,
       partnersDocsEnabled,
       slug,
       videosDocsEnabled,
+      zeroDocsEnabled,
       view,
     ],
   )
@@ -177,6 +195,14 @@ export function DocsPreviewContent() {
     }
     if (!videosDocsEnabled && isVideosDocsSlug(slug)) {
       openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!monitorsDocsEnabled && isMonitorsDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!zeroDocsEnabled && isZeroDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
     }
   }, [
     agentDocsEnabled,
@@ -184,10 +210,12 @@ export function DocsPreviewContent() {
     domainsDocsEnabled,
     firewallDocsEnabled,
     isOpen,
+    monitorsDocsEnabled,
     openDocsPreview,
     partnersDocsEnabled,
     slug,
     videosDocsEnabled,
+    zeroDocsEnabled,
   ])
 
   const handleOpenInNewTab = useCallback(() => {
@@ -261,6 +289,14 @@ export function DocsPreviewContent() {
   }
 
   if (!videosDocsEnabled && isVideosDocsSlug(slug)) {
+    return null
+  }
+
+  if (!monitorsDocsEnabled && isMonitorsDocsSlug(slug)) {
+    return null
+  }
+
+  if (!zeroDocsEnabled && isZeroDocsSlug(slug)) {
     return null
   }
 

@@ -435,6 +435,45 @@ final class S3CustomServerTest extends Scope
         $this->assertSame(400, $part['headers']['status-code'], $part['body']);
     }
 
+    public function testObjectKeysAreExact(): void
+    {
+        $bucketId = $this->setupBucket();
+        $folder = Id::unique();
+        $lower = '/' . $bucketId . '/' . $folder . '/report.txt';
+        $upper = '/' . $bucketId . '/' . $folder . '/REPORT.txt';
+        $accented = '/' . $bucketId . '/' . $folder . '/r%C3%A9port.txt';
+
+        $put = $this->call(Client::METHOD_PUT, $lower, body: 'lower');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        // A key differing only by case or accent is another object, not the stored one
+        foreach ([$upper, $accented] as $variant) {
+            $get = $this->call(Client::METHOD_GET, $variant);
+            $this->assertSame(404, $get['headers']['status-code'], $variant);
+        }
+
+        $put = $this->call(Client::METHOD_PUT, $upper, body: 'upper');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('upper', $get['body']);
+
+        $delete = $this->call(Client::METHOD_DELETE, $upper);
+        $this->assertSame(204, $delete['headers']['status-code'], $delete['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(404, $get['headers']['status-code']);
+    }
+
     public function testListObjectsWithDuplicateNames(): void
     {
         $bucketId = $this->setupBucket();
@@ -713,6 +752,83 @@ final class S3CustomServerTest extends Scope
             }
             $redis->close();
         }
+    }
+
+    #[Group('s3')]
+    public function testDeleteObjects(): void
+    {
+        $bucketId = $this->setupBucket();
+        $id = Id::unique();
+        $plainKey = 'report-' . $id . '.txt';
+        $spacedKey = ' ' . $plainKey;
+        $aposKey = "user's-" . $id . '.txt';
+        $namespacedKey = 'notes-' . $id . '.txt';
+
+        $plainPath = '/' . $bucketId . '/' . $plainKey;
+        $spacedPath = '/' . $bucketId . '/' . \rawurlencode($spacedKey);
+        $aposPath = '/' . $bucketId . '/' . \rawurlencode($aposKey);
+        $namespacedPath = '/' . $bucketId . '/' . $namespacedKey;
+
+        foreach ([
+            [$plainPath, 'plain'],
+            [$spacedPath, 'spaced'],
+            [$aposPath, 'apos'],
+            [$namespacedPath, 'namespaced'],
+        ] as [$path, $content]) {
+            $put = $this->call(Client::METHOD_PUT, $path, body: $content);
+            $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $body = '<Delete xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            . '<Object><Key>' . $spacedKey . '</Key></Object>'
+            . '<Object><Key>user&apos;s-' . $id . '.txt</Key></Object>'
+            . '</Delete>';
+        $delete = $this->call(Client::METHOD_POST, '/' . $bucketId, ['delete' => ''], $body);
+        $this->assertSame(200, $delete['headers']['status-code'], $delete['body']);
+
+        $xml = \simplexml_load_string($delete['body']);
+        $this->assertNotFalse($xml);
+        $deletedKeys = [];
+        foreach ($xml->Deleted as $entry) {
+            $deletedKeys[] = (string) $entry->Key;
+        }
+        $this->assertSame([$spacedKey, $aposKey], $deletedKeys);
+
+        $spacedAfter = $this->call(Client::METHOD_GET, $spacedPath);
+        $this->assertSame(404, $spacedAfter['headers']['status-code']);
+
+        $aposAfter = $this->call(Client::METHOD_GET, $aposPath);
+        $this->assertSame(404, $aposAfter['headers']['status-code']);
+
+        // Deleting the leading-space key must leave the unspaced sibling intact.
+        $plainAfter = $this->call(Client::METHOD_GET, $plainPath);
+        $this->assertSame(200, $plainAfter['headers']['status-code']);
+        $this->assertSame('plain', $plainAfter['body']);
+
+        $quietBody = '<s3:Delete xmlns:s3="http://s3.amazonaws.com/doc/2006-03-01/">'
+            . '<s3:Quiet>true</s3:Quiet>'
+            . '<s3:Object><s3:Key>' . $namespacedKey . '</s3:Key></s3:Object>'
+            . '</s3:Delete>';
+        $quietDelete = $this->call(Client::METHOD_POST, '/' . $bucketId, ['delete' => ''], $quietBody);
+        $this->assertSame(200, $quietDelete['headers']['status-code'], $quietDelete['body']);
+        $this->assertStringNotContainsString('<Deleted>', (string) $quietDelete['body']);
+
+        $namespacedAfter = $this->call(Client::METHOD_GET, $namespacedPath);
+        $this->assertSame(404, $namespacedAfter['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $malformed = $this->call(Client::METHOD_POST, '/' . $bucketId, ['delete' => ''], '<Delete><Object><Key>' . $plainKey);
+        $this->assertSame(400, $malformed['headers']['status-code'], $malformed['body']);
+        $this->assertSame('InvalidRequest', (string) \simplexml_load_string($malformed['body'])->Code);
+
+        $stillThere = $this->call(Client::METHOD_GET, $plainPath);
+        $this->assertSame(200, $stillThere['headers']['status-code']);
+        $this->assertSame('plain', $stillThere['body']);
     }
 
     /**

@@ -50,8 +50,6 @@ class Delete extends Base
                 namespace: 'videos',
                 group: 'videos',
                 name: 'delete',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/delete-video.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -127,6 +125,9 @@ class Delete extends Base
         if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video from DB');
         }
+
+        // Drops every cached copy of the video, with and without its lists.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         // The row is already gone, so a later retry of this request cannot
         // enqueue the cascade. Queue it before the purge: a Fastly error must

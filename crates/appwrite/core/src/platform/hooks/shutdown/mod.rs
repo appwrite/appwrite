@@ -1,0 +1,388 @@
+//! Shutdown hooks: events (realtime, functions, webhooks), deletes, audits,
+//! usage and onboarding. They run after the response is produced, in a
+//! background task, exactly like PHP runs them after `send()` (PHP: the
+//! `Http::shutdown()` hooks of `app/controllers/general.php` and
+//! `app/controllers/shared/api.php`).
+//!
+//! One module per `shutdown` entry of `crates/appwrite/hooks.json`, each
+//! adding its step to [`Job`]. PHP's order: `abuse-reset`, `cache-write`,
+//! then (`session-limit` alongside) the function events cache purge, the
+//! deletes, the database listeners' `users.[userId].create` events, the
+//! queued messages, `events`, `audits`, `usage` (with `usage-status`) and
+//! `onboarding`.
+//!
+//! `onboarding` alone runs before the response is returned. PHP runs it
+//! inline in the request's coroutine, right after `send()`, so its project
+//! write and cache purge land as the request completes; at the end of the
+//! background task they waited behind every other step and could land after
+//! the next request began. It writes only the first time a stage completes,
+//! and nothing else here orders against it.
+
+mod abuse_reset;
+mod audits;
+pub(in crate::platform) mod cache_write;
+mod events;
+mod onboarding;
+mod session_limit;
+mod usage;
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use http::StatusCode;
+use serde_json::Value;
+use serde_json::value::RawValue;
+use utopia_database::Authorization;
+
+use crate::auth::{KeyType, roles};
+use crate::database::Project;
+use crate::database::documents::User;
+use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::geo::Geo;
+use crate::platform::context::{Context, Mode};
+use crate::platform::hooks::init::usage_context::RequestInfo;
+use crate::platform::hooks::resources::database_listeners::UsageMetric;
+use crate::platform::{Finished, Group, Route, State};
+
+/// The shutdown work of a successful `api` request, prepared from its
+/// context when the response is final, and scheduled with the response's
+/// sent size once it is compressed ([`crate::platform::layers::ShutdownLayer`]).
+#[derive(Clone)]
+pub(in crate::platform) struct Job {
+    state: Arc<State>,
+    authorization: Arc<Authorization>,
+    /// The request's `geo` ([`Context::geo`]): the state's when `None`.
+    geo: Option<Arc<Geo>>,
+    project: Arc<Project>,
+    route: Arc<Route>,
+    mode: Mode,
+    key_kind: Option<KeyType>,
+    actor: Value,
+    /// Who the audit names (`$auditContext->user`), and the impersonator
+    /// behind them (`impersonatorUser`).
+    audit_actor: Value,
+    impersonator: Value,
+    /// What the audit resource's `{request.*}` and `{user.$id}` read: the
+    /// route's params, and the target user's id.
+    audit_request: serde_json::Map<String, Value>,
+    audit_user_id: String,
+    /// The audit's resource the action set, `None` to render the route's.
+    audit_resource: Option<String>,
+    /// The request's hostname (`$request->getHostname()`), which the audit
+    /// names; the usage context's is the origin's.
+    hostname: String,
+    /// The user agent the audit names (`$request->getUserAgent('')`): an
+    /// API key's `X-Forwarded-User-Agent`; the usage context's is the one sent.
+    user_agent: String,
+    has_user: bool,
+    privileged: bool,
+    params: Vec<(String, String)>,
+    /// The event an action set (`setEvent()`), over the route's.
+    event: Option<String>,
+    payload: Bytes,
+    /// Payload keys left out of realtime messages.
+    sensitive: Vec<&'static str>,
+    created_users: Vec<(String, Bytes)>,
+    /// An API key's disabled metrics: suffixes of the metric keys left out.
+    disabled_metrics: Vec<String>,
+    /// The user whose session the request created (the session limit).
+    session_user: Option<String>,
+    /// What the abuse limits are kept per (the failure limits' release).
+    abuse_params: Vec<(String, String)>,
+    /// A key or a privileged caller: exempt from the limits that do not
+    /// count for everyone.
+    abuse_trusted: bool,
+    /// The response cache entry to write (`cache` routes).
+    cache: Option<cache_write::Entry>,
+    /// A function changed: its events cache is purged.
+    functions_changed: bool,
+    deletes: Vec<Value>,
+    queued: Vec<(String, Value)>,
+    metrics: Vec<UsageMetric>,
+    /// The route's `usage.resource`, rendered, when the edition reads it
+    /// ([`crate::platform::Hooks::usage_resource_path`]).
+    usage_resource_path: Option<String>,
+    request: RequestInfo,
+    status: StatusCode,
+    response_size: usize,
+}
+
+/// The request's shutdown work, from its context and the response's status,
+/// content type and (uncompressed) body; the sent size is set when it is
+/// scheduled.
+pub(in crate::platform) fn prepare(
+    context: Context,
+    status: StatusCode,
+    content_type: String,
+    body: Bytes,
+    action: bool,
+) -> Job {
+    let info = RequestInfo::of(&context);
+    let user_agent = context.user_agent("");
+    // PHP's events carry the `user` resource's context: empty for a project
+    // or an organization key, the account for an account key.
+    // An action may name the event's user itself (`setUser()`).
+    let actor = match (&context.events.actor, &context.key, context.roles_user()) {
+        (Some(actor), _, _) => actor.clone(),
+        (None, Some(key), Some(u)) if key.kind == KeyType::Account => u.message_payload(),
+        (None, Some(_), _) | (None, None, None) => event::empty_user(),
+        (None, None, Some(u)) => u.message_payload(),
+    };
+    let audit_actor = audits::actor(
+        context.roles_user(),
+        context.key.as_ref(),
+        context.mode == Mode::Admin,
+        &context.project.id,
+        &context.hostname,
+    );
+    let impersonator = match (&context.target_user, &context.user) {
+        (Some(_), Some(user)) => audits::impersonator(user, context.mode == Mode::Admin),
+        _ => event::empty_user(),
+    };
+    // The route's params: its path params over the request's.
+    let mut audit_request = serde_json::Map::new();
+    if context.route.audit.is_some() {
+        audit_request = context.request.params().clone();
+        for (name, value) in &context.path_params {
+            audit_request.insert(name.clone(), value.clone());
+        }
+    }
+    let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
+    // The `session` group's session limit: the user of the session created.
+    let session_user = if context.route.has_group(Group::Session) && status.is_success() {
+        serde_json::from_slice::<Value>(&body)
+            .ok()
+            .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))
+            .filter(|id| !id.is_empty())
+    } else {
+        None
+    };
+    // The `cache` routes' entry: the request's key and the payload. Only an
+    // action's response has a payload (PHP's `file()`); a hit the init hook
+    // sent (`send()`) leaves it empty, so the shutdown writes nothing. Writing
+    // it back would recreate an entry the deletes worker purged since the
+    // hit read it, and serve the old bytes for good.
+    let cache = if context.route.labels.cache && action {
+        let negotiated = context.negotiated_params();
+        let key = cache_write::identifier(
+            context.request.uri(),
+            &cache_write::keyed(context.request.params(), &negotiated),
+            context.route.labels.cache_params,
+            context.request.header_or_empty("x-appwrite-project"),
+        );
+        // The route's params: its path params over the request's.
+        let mut params = context.request.params().clone();
+        for (name, value) in &context.path_params {
+            params.insert(name.clone(), value.clone());
+        }
+        let missed =
+            context.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
+        cache_write::Entry::of(key, &context.route.labels, &params, status.as_u16(), &content_type, &body)
+            .map(|entry| cache_write::Entry { missed, ..entry })
+    } else {
+        None
+    };
+    let usage_resource_path = usage_resource_path(&context, &body);
+    let payload = context.events.payload.clone().unwrap_or(body);
+    let listened = std::mem::take(&mut *context.listened.lock().unwrap_or_else(|e| e.into_inner()));
+    // `create-trigger-events`: each created user, as the listener renders it.
+    let created_users = listened
+        .users
+        .iter()
+        .map(|document| {
+            let user = User::from(document);
+            let payload =
+                crate::response::current(&crate::response::UserModel { user: &user, render: context.render() });
+            (user.id.clone(), Bytes::from(payload))
+        })
+        .collect();
+    let privileged = context.is_privileged();
+    let abuse_trusted = context.is_key() || privileged;
+    Job {
+        state: context.state.clone(),
+        authorization: context.authorization.clone(),
+        geo: context.geo.clone(),
+        project: context.project.clone(),
+        route: context.route.clone(),
+        mode: context.mode,
+        key_kind: context.key.as_ref().filter(|k| k.role == roles::KEYS).map(|k| k.kind),
+        disabled_metrics: context.key.as_ref().map(|k| k.disabled_metrics.clone()).unwrap_or_default(),
+        actor,
+        audit_actor,
+        impersonator,
+        audit_request,
+        audit_user_id,
+        audit_resource: context.events.audit_resource,
+        hostname: context.hostname.clone(),
+        user_agent,
+        has_user: context.user.is_some(),
+        privileged,
+        params: context.events.params,
+        event: context.events.event,
+        payload,
+        sensitive: context.events.sensitive,
+        created_users,
+        functions_changed: listened.functions,
+        cache,
+        session_user,
+        abuse_trusted,
+        abuse_params: context.abuse_params,
+        deletes: context.events.deletes,
+        queued: context.events.queued,
+        metrics: listened.metrics,
+        usage_resource_path,
+        request: info,
+        status,
+        response_size: 0,
+    }
+}
+
+/// Cloud's usage hook (`app/controllers/general.php`): the route's `usage.resource` label
+/// rendered by `Reference\Renderer` over `request` (the route's params, its path params over the
+/// request's) and `response` (the response's payload). `None` when the route has no label or
+/// the edition does not read it.
+fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
+    let template = context.route.labels.usage_resource;
+    if template.is_empty() || !context.state.hooks.usage_resource_path() {
+        return None;
+    }
+    let mut request = context.request.params().clone();
+    for (name, value) in &context.path_params {
+        request.insert(name.clone(), value.clone());
+    }
+    // Only a reference outside `request` reads the payload.
+    let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
+    let response = match reads_response.then(|| serde_json::from_slice::<Value>(body)) {
+        Some(Ok(Value::Object(payload))) => payload,
+        _ => serde_json::Map::new(),
+    };
+    Some(cache_write::render(template, &request, &response))
+}
+
+/// An event's payload as queued: the response's, or PHP's empty array
+/// (`$queueForEvents`'s payload when no response sets one).
+fn raw(bytes: &Bytes) -> Box<RawValue> {
+    let text = std::str::from_utf8(bytes).unwrap_or("[]");
+    RawValue::from_string(if text.is_empty() { "[]".to_owned() } else { text.to_owned() })
+        .unwrap_or_else(|_| RawValue::from_string("[]".to_owned()).expect("valid json"))
+}
+
+impl Job {
+    /// Runs onboarding and the cache write, then the rest in a background
+    /// task; `response_size` is the bytes sent (`getSize()`).
+    pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
+        // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
+        if self.state.is_shadow() {
+            return;
+        }
+        self.response_size = response_size;
+        self.onboarding().await;
+        // The response cache is written before the response goes out, as PHP's
+        // shutdown writes it in the request: a purge that follows the response
+        // (an overwrite's) must not be undone by a write still pending.
+        self.cache_write().await;
+        utopia_async::spawn(self.run());
+    }
+
+    /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is
+    /// returned: the steps that only publish (deletes, created users' events, queued
+    /// messages, events, audits, usage) run, and the publishers record them. The steps that
+    /// write elsewhere are skipped and named in the effects: onboarding (the platform
+    /// database), the abuse reset (the limits' Redis), the session limit and the edition's
+    /// shutdown hooks. The response cache is only written for reads.
+    pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
+        self.response_size = response_size;
+        run.skipped("onboarding");
+        if !self.route.labels.abuse.is_empty() {
+            run.skipped("abuse-reset");
+        }
+        if self.session_user.is_some() {
+            run.skipped("session-limit");
+        }
+        run.skipped("edition-shutdown");
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+        self.dispatch(&project_payload, &trimmed).await;
+    }
+
+    async fn run(self) {
+        // Functions, webhooks and events all carry the project's context.
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+
+        abuse_reset::abuse_reset(&self.state, self.route.labels, self.abuse_trusted, &self.abuse_params).await;
+        // The session limit only deletes rows and purges their cache, which
+        // the work below neither reads nor orders against: it runs alongside.
+        utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
+
+        // The edition's shutdown hooks: its groups' come after the `api` group's.
+        let finished = Finished {
+            state: self.state.clone(),
+            project: self.project.clone(),
+            route: self.route.clone(),
+            event: self.event.clone().or_else(|| self.route.event.map(str::to_owned)).filter(|e| !e.is_empty()),
+            params: self.params.clone(),
+            authorization: self.authorization.clone(),
+        };
+        self.state.hooks.shutdown(&finished).await;
+    }
+
+    /// The messages, purges and records of the request, in PHP's order.
+    async fn dispatch(&self, project_payload: &Value, trimmed: &Value) {
+        let (project_payload, trimmed) = (project_payload.clone(), trimmed.clone());
+        // `purge-function-events-cache`.
+        if self.functions_changed
+            && let Some(key) = self.function_events_key().await
+        {
+            let _ = self.state.cache.purge(&key, "").await;
+        }
+
+        for delete in &self.deletes {
+            self.publish(&self.state.config.queue_deletes, delete).await;
+        }
+
+        // Database listener: `users.[userId].create`.
+        for (user_id, payload) in &self.created_users {
+            let params = vec![("userId".to_owned(), user_id.clone())];
+            let Ok(events) = event::generate_events("users.[userId].create", &params) else { continue };
+            let payload = raw(payload);
+            let message =
+                FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
+            self.publish(&self.state.config.queue_functions, &message).await;
+            if !self.project.webhooks.is_empty() {
+                let message = WebhookMessage::new(&trimmed, &self.actor, &payload, &events);
+                self.publish(&self.state.config.queue_webhooks, &message).await;
+            }
+            if !self.project.is_console() {
+                self.realtime(&events, Some(user_id), &payload).await;
+            }
+        }
+
+        for (queue, message) in &self.queued {
+            self.publish(queue, message).await;
+        }
+
+        // An empty event is one the action reset (`$queueForEvents->reset()`).
+        if let Some(pattern) = self.event.as_deref().or(self.route.event).filter(|p| !p.is_empty()) {
+            match event::generate_events(pattern, &self.params) {
+                Ok(events) => self.trigger(&events, &project_payload, &trimmed).await,
+                Err(e) => tracing::warn!(error = %e, pattern, "event generation failed"),
+            }
+        }
+
+        self.audit().await;
+        self.usage().await;
+    }
+
+    async fn publish<T: serde::Serialize>(&self, queue: &str, payload: &T) {
+        if let Err(e) = self.state.publisher.publish(queue, payload).await {
+            tracing::warn!(error = %e, queue, "queue publish failed");
+        }
+    }
+
+    async fn publish_value(&self, queue: &str, payload: Value) {
+        if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
+            tracing::warn!(error = %e, queue, "queue publish failed");
+        }
+    }
+}

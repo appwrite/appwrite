@@ -505,6 +505,7 @@ Checklist (in this order):
 - **Date tooltips**: Always include when showing dates for timezone clarity
 - **Wizard headers are title-only**: Never pass a description, subtitle, or helper line to `WizardLayout`. The header is the title (and close/back). Put explanation in the page body, on a field, or omit it.
 - **Theme colors in code**: Tokens such as `--border` and `--muted` are complete oklch colors. Use `var(--border)` in SVG props and inline styles, and `color-mix(in oklab, var(--muted) 30%, transparent)` for transparency (`color-mix(in_oklab,var(--primary)_35%,transparent)` inside Tailwind arbitrary values). Never wrap a token in `hsl()`: `hsl(var(--border))` computes to no color, so the grid line, border or fill disappears.
+- **Chart grids**: Every chart in a card or panel draws `<CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />`, so all charts read the same. Only sparklines (stat tiles, resource cards, list rows) skip it.
 
 ### Date and time (Appwrite datetimes)
 
@@ -1378,7 +1379,9 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Form Validation Failed`
 - `Resource Created`
 - `Resource Creation Failed`
+- `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
+- `Experiment Exposed`: once per session when an account can see a running A/B test. Props: `action` (`experiment-exposed`), `experiment`, `variant`. Tests live in `AB_TESTS` (`src/lib/ab-tests.ts`); Debug → A/B tests lists them and picks a variant for this browser
 - `Wizard Opened`
 - `Wizard Option Selected`
 - `Overview Quick Start Clicked`, `Overview Resource Create Clicked`, `Overview Resource Opened`, `Overview Resource View All Clicked`: project dashboard cards. Props: `resource` (service id), `placement` (`header`, `filler`, `empty-card`), `action`, `option` (quick start id such as `postgres`, `git-import`, `node`)

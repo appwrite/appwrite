@@ -142,6 +142,8 @@ suspend fun main() {
 
 {% /multicode %}
 
+To page by number instead of computing offsets, use the SDKs' [`Query.page()`](/docs/products/databases/tablesdb/queries#page) helper. It returns the `Query.limit()` and `Query.offset()` queries for a page number, counting from `1`.
+
 {% info title="Drawbacks" %}
 While traditional offset pagination is familiar, it comes with some drawbacks.
 The request gets slower as the number of records increases because the database has to read up to the offset number `M * (N - 1)` of rows to know where it should start selecting data.

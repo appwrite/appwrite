@@ -105,7 +105,7 @@ class Create extends Action
             // Without the secret no review service runs (optional on self-hosted), so nothing would consume the job.
             if (System::getEnv('_APP_REVIEWS_SECRET', '') !== '') {
                 match ($event) {
-                    GitHub::EVENT_PULL_REQUEST => $this->queueReviews('github', $parsedPayload, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
+                    GitHub::EVENT_PULL_REQUEST => $this->queueReviews('github', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
                     GitHub::EVENT_ISSUE_COMMENT, GitHub::EVENT_PULL_REQUEST_REVIEW_COMMENT => $this->queueComment('github', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
                     GitHub::EVENT_INSTALLATION_REPOSITORIES => $this->createReviewRepositories($parsedPayload, $dbForPlatform, $authorization),
                     default => null,
@@ -502,10 +502,36 @@ class Create extends Action
     }
 
     /**
-     * GitHub sends the author's association with each comment.
+     * GitHub sends the author's association with each comment, but it does not say whether their
+     * approval would count: review comments from organization members arrive without MEMBER,
+     * while their conversation comments carry it, and MEMBER or COLLABORATOR is given to people
+     * with read or triage access too. Only OWNER, the account that owns the repository, settles
+     * it. Every other human author is looked up by their permission on the repository, as GitHub
+     * counts an approval from write access up: admin counts as an owner, write (maintain
+     * included) as a collaborator, anything less as neither. A failed read keeps the delivery's
+     * association, so an outage neither locks out the people it trusts nor trusts anyone new.
      */
     protected function getCommentAuthorAssociation(array $parsedPayload, Document $installation, VcsFactory $vcsFactory, InstallationTokens $installationTokens, Database $dbForPlatform): string
     {
-        return \strval($parsedPayload['commentAuthorAssociation'] ?? '');
+        $association = \strval($parsedPayload['commentAuthorAssociation'] ?? '');
+        $author = \strval($parsedPayload['commentAuthor'] ?? '');
+        if ($association === 'OWNER' || ($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $author === '') {
+            return $association;
+        }
+
+        try {
+            $vcs = $vcsFactory->fromInstallation($installation);
+            if (!$vcs instanceof GitHub) {
+                return $association;
+            }
+
+            $permission = $vcs->getCollaboratorPermission(\strval($parsedPayload['owner'] ?? ''), \strval($parsedPayload['repositoryName'] ?? ''), $author);
+        } catch (\Throwable $error) {
+            Console::warning("Failed to read the permission of comment author '{$author}': " . $error->getMessage());
+
+            return $association;
+        }
+
+        return $this->getAssociationFromPermission($permission);
     }
 }

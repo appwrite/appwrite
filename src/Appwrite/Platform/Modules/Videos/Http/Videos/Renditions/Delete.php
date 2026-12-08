@@ -48,8 +48,6 @@ class Delete extends Base
                 namespace: 'videos',
                 group: 'renditions',
                 name: 'deleteRendition',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/delete-rendition.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -88,7 +86,10 @@ class Delete extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+        $rendition = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($rendition->isEmpty() || $rendition->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
@@ -103,7 +104,11 @@ class Delete extends Base
         ], true)) {
             $retention = (int) System::getEnv('_APP_MAINTENANCE_RETENTION_RENDITION', '43200');
             $cutoff = DateTime::addSeconds(new \DateTime(), -1 * $retention);
-            if ($rendition->getUpdatedAt() > $cutoff) {
+            // Instants, not strings: the row's date carries a `T` and an offset,
+            // the cutoff a space and none, and as strings every row updated on
+            // the cutoff's own day looks newer than it.
+            $utc = new \DateTimeZone('UTC');
+            if (new \DateTime((string) $rendition->getUpdatedAt(), $utc) > new \DateTime($cutoff, $utc)) {
                 throw new Exception(Exception::VIDEO_RENDITION_IN_PROGRESS);
             }
         }

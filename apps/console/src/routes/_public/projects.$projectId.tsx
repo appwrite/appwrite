@@ -23,6 +23,7 @@ import { SessionMigrationsProvider } from '@/components/global/providers/Session
 import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/shared/OrganizationFailedInvoiceHeaderBanner'
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
+import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
 import {
   productionProjectQueryOptions,
   projectQueryOptions,
@@ -42,7 +43,7 @@ import {
   resolveProjectTeamIdFromConsole,
   useOrganizationById,
 } from '@/lib/react-query/hooks'
-import { apiExplorerSpecQueryOptions } from '@/lib/react-query/hooks/api-explorer'
+import { onboardingSnapshotQueryOptions } from '@/lib/react-query/hooks/onboarding'
 import {
   getActiveProfileFeatures,
   getActiveProfileId,
@@ -71,6 +72,7 @@ import {
   setInitialLoaderShellGate,
 } from '@/lib/initial-loader/shell-gates'
 import { ProjectEnvironmentBanner } from '@/components/pages/projects/$projectId/shared/ProjectEnvironmentBanner'
+import { MonitorShortcutsProvider } from '@/components/pages/projects/$projectId/monitors/_components/MonitorShortcuts'
 import {
   getActiveEnvironmentId,
   restoreActiveEnvironment,
@@ -347,11 +349,14 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
     }
 
     try {
-      // Fresh fetch so we do not reuse a cached org payload that omitted billingLimits
+      // beforeLoad runs on every navigation inside the project, so a cached
+      // organization answers at once and refreshes in the background once it
+      // is 30 seconds old; only a cold cache waits on the request.
       const organization = await context.queryClient
-        .fetchQuery({
+        .ensureQueryData({
           ...organizationQueryOptions(teamId),
           staleTime: 30 * 1000,
+          revalidateIfStale: true,
         })
         .catch(() => null)
 
@@ -449,8 +454,16 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
     // Fetch project data (needed for header/sidebar and curtains) - CRITICAL
     try {
       const features = getActiveProfileFeatures()
-      const [projectData] = await Promise.all([
-        queryClient.ensureQueryData(projectQueryOptions(projectId)),
+      // beforeLoad resolved the project, so this reads the cache, and every
+      // input to the project shell below loads together in one round trip.
+      const projectData = await queryClient.ensureQueryData(
+        projectQueryOptions(projectId),
+      )
+
+      registerProjectRegionFromProject(projectData)
+
+      const teamId = projectData?.teamId
+      const shellQueries: Promise<unknown>[] = [
         // Header ProjectSelector uses useOrganizations; prefetch so navigation does not flash skeleton
         queryClient
           .ensureQueryData(organizationsQueryOptions())
@@ -458,13 +471,12 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
         queryClient
           .ensureQueryData(consoleAccountQueryOptions())
           .catch(() => {}),
-      ])
-
-      registerProjectRegionFromProject(projectData)
-
-      // These inputs to the project shell are independent once its team is known.
-      const teamId = projectData?.teamId
-      const shellQueries: Promise<unknown>[] = []
+        // Sidebar Get started card hides at 100%; knowing that before first
+        // paint keeps it from showing a skeleton and then collapsing.
+        queryClient
+          .ensureQueryData(onboardingSnapshotQueryOptions(projectId))
+          .catch(() => {}),
+      ]
       if (teamId && features.billing) {
         shellQueries.push(
           queryClient
@@ -473,8 +485,13 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
           queryClient
             .ensureQueryData(organizationQueryOptions(teamId))
             .catch(() => {}),
-          prefetchOrganizationInvoiceDataIfAllowed(queryClient, teamId),
         )
+        // Only the unpaid-invoice banners read this, and it takes two requests
+        // in a row: load it alongside the page rather than ahead of it.
+        void prefetchOrganizationInvoiceDataIfAllowed(
+          queryClient,
+          teamId,
+        ).catch(() => {})
       }
       if (teamId && features.orgRoles) {
         shellQueries.push(
@@ -491,16 +508,6 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
         )
       }
       await Promise.all(shellQueries)
-
-      if (!planUsageLimitReached) {
-        // Warm API explorer specs in the background so Explorer opens without a loading state.
-        void queryClient
-          .prefetchQuery(apiExplorerSpecQueryOptions('server'))
-          .catch(() => {})
-        void queryClient
-          .prefetchQuery(apiExplorerSpecQueryOptions('client'))
-          .catch(() => {})
-      }
 
       // Return project for first paint so paused/plan curtains can show immediately
       return projectData
@@ -549,6 +556,9 @@ function ProjectLayout() {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [hidePausedCurtain, setHidePausedCurtain] = useState(false)
+  // The resume flips the cached project to active before the curtain's restore
+  // progress ends; this keeps the curtain up until it opens the project.
+  const [restoringPausedProject, setRestoringPausedProject] = useState(false)
   const isZero = useIsZeroAccount()
   const loaderData = Route.useLoaderData() as ProjectLayoutLoaderData
   const routeContext = Route.useRouteContext()
@@ -704,7 +714,7 @@ function ProjectLayout() {
     !budgetLimitReached &&
     !planUsageLimitReached &&
     !projectBlocked &&
-    (isPausedFromProject || isPausedFromLoader) &&
+    (isPausedFromProject || isPausedFromLoader || restoringPausedProject) &&
     !hidePausedCurtain
 
   const budgetCurtainTeamId =
@@ -897,6 +907,7 @@ function ProjectLayout() {
         <PausedProjectCurtain
           projectId={projectForPaused.$id}
           teamId={projectForPaused.teamId}
+          onRestoringChange={setRestoringPausedProject}
           onRestoreSuccess={() => setHidePausedCurtain(true)}
         />
       )}
@@ -932,12 +943,28 @@ function ProjectLayout() {
                   show={showPlanUsageLimitBanner}
                   billingLimits={planUsageBillingLimits}
                 />
+                <OrganizationCreditsExpiryHeaderBanner
+                  organizationId={teamIdForBilling}
+                  suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
               </>
             }
             fixedLayout={isFixedLayoutView}
           >
-            {/* Keep outlet mounted under the curtain (same as paused) so layout stays stable */}
-            <Outlet />
+            {/* Keep the outlet mounted under the billing curtains so the layout stays
+                stable. A paused project refuses every project-scoped request with a
+                403, and a page left mounted under its curtain refetched those
+                errored queries without end, so the page waits for the restore. */}
+            {isPaused ? null : (
+              <MonitorShortcutsProvider projectId={projectId}>
+                <Outlet />
+              </MonitorShortcutsProvider>
+            )}
           </ProjectCliShellLayout>
         </RealtimeProvider>
       </SessionMigrationsProvider>

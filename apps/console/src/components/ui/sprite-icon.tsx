@@ -1,9 +1,13 @@
 import type { LucideIcon } from 'lucide-react'
+import type { ComponentType, SVGProps } from 'react'
 import { getSpriteId, SPRITE_URL, spriteIcons } from '@/lib/icons/sprite'
 import { cn } from '@/lib/utils'
 
+/** Lucide icons, or a custom SVG icon component drawn inline (it is not in the sprite). */
+type SpriteIconComponent = LucideIcon | ComponentType<SVGProps<SVGSVGElement>>
+
 type SpriteIconProps = {
-  icon: LucideIcon
+  icon: SpriteIconComponent
   className?: string
   strokeWidth?: number
 }

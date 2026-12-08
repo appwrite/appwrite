@@ -14,6 +14,7 @@ use Utopia\Bus\Bus;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
@@ -31,6 +32,26 @@ class Action extends PlatformAction
      * naming the project the domain's owner assigned it to
      */
     public const string OWNERSHIP_PREFIX = '_appwrite.';
+
+    /**
+     * Type of the ruleRecords row holding a rule's ownership proof. Its name is the
+     * bare domain, as the record name OWNERSHIP_PREFIX adds may not fit the row.
+     */
+    public const string OWNERSHIP_TYPE = 'TXT';
+
+    public const string RECORD_STATUS_VERIFIED = 'verified';
+
+    public const string RECORD_STATUS_MISSING = 'missing';
+
+    public const string RECORD_STATUS_MISMATCH = 'mismatch';
+
+    public const string RECORD_STATUS_MISPLACED = 'misplaced';
+
+    public const string RECORD_STATUS_FAILED = 'failed';
+
+    private const int DEMOTION_ATTEMPTS = 3;
+
+    private const int TRANSITION_ATTEMPTS = 2;
 
     public function __construct(protected string $dnsValidatorClass = ValidatorDNS::class)
     {
@@ -82,13 +103,18 @@ class Action extends PlatformAction
      */
     protected function updateRecords(Document $rule, Database $dbForPlatform): Document
     {
+        $existing = [];
         $stale = [];
-        $existing = $dbForPlatform->find('ruleRecords', [
+        foreach ($dbForPlatform->find('ruleRecords', [
             Query::equal('ruleInternalId', [$rule->getSequence()]),
             Query::limit(APP_LIMIT_SUBQUERY),
-        ]);
-        foreach ($existing as $record) {
-            $stale[$record->getId()] = true;
+        ]) as $record) {
+            $existing[$record->getId()] = true;
+
+            // A check that started before another project contested the domain does not clear the contest
+            if (!self::isContestMarker($record)) {
+                $stale[$record->getId()] = true;
+            }
         }
 
         // A check that finds DNS unchanged writes nothing, so the update time is set on every check
@@ -101,12 +127,13 @@ class Action extends PlatformAction
                 'name' => $record['name'],
                 'expected' => $record['expected'],
                 'current' => $record['current'],
+                'regions' => $record['regions'] ?? [],
                 'status' => $record['status'],
                 'message' => $record['message'],
                 'required' => $record['required'],
             ];
 
-            if (isset($stale[$recordId])) {
+            if (isset($existing[$recordId])) {
                 unset($stale[$recordId]);
                 $dbForPlatform->updateDocument('ruleRecords', $recordId, new Document($check));
                 continue;
@@ -178,8 +205,16 @@ class Action extends PlatformAction
             return false;
         }
 
+        // Appwrite's own rules belong to the console project, which is built from config and
+        // never stored in the projects collection, so the lookup below would read it as deleted
+        if ($projectId === 'console') {
+            throw new Exception(Exception::RULE_ALREADY_EXISTS);
+        }
+
         $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
         if (!$project->isEmpty() && !$this->hasOwnershipProof($rule)) {
+            $this->refuseClaim($existingRule, $rule, $dbForPlatform, $authorization);
+
             return false;
         }
 
@@ -199,6 +234,263 @@ class Action extends PlatformAction
         $bus->dispatch(new RuleDeleted($existingRule->getArrayCopy()));
 
         return true;
+    }
+
+    /**
+     * @param Document $held Rule holding the domain
+     * @param Document $claim Rule claiming the domain
+     * @throws Exception Always, telling the claimant how to prove the domain is theirs
+     */
+    protected function refuseClaim(Document $held, Document $claim, Database $dbForPlatform, Authorization $authorization): void
+    {
+        if ($held->getAttribute('owner') === RULE_OWNER_APPWRITE || $this->isAppwriteOwned($held->getAttribute('domain', ''))) {
+            throw new Exception(Exception::RULE_ALREADY_EXISTS);
+        }
+
+        $this->markContested($held, $dbForPlatform, $authorization);
+
+        throw new Exception(Exception::RULE_CLAIM_REQUIRED, 'Domain is already used by another project. Add a TXT record ' . self::OWNERSHIP_PREFIX . $claim->getAttribute('domain', '') . ' with the value ' . $claim->getAttribute('projectId', '') . ', to claim the domain.');
+    }
+
+    /**
+     * Require a held rule to prove its domain before it verifies, unless it is verified,
+     * Appwrite's own, or already proven
+     *
+     * The rule is demoted before its marker is written, so a promotion that read it earlier
+     * conflicts instead of verifying it, and a rule that verified first keeps its domain.
+     */
+    protected function markContested(Document $held, Database $dbForPlatform, Authorization $authorization): void
+    {
+        // Records loaded with an earlier read can predate a stored proof, so they are read again
+        $held = $this->withRecords((clone $held)->removeAttribute('records'), $dbForPlatform, $authorization);
+        if (!$this->isContestable($held, $dbForPlatform, $authorization)) {
+            return;
+        }
+
+        $demoted = $this->demote($held, $dbForPlatform, $authorization);
+        if ($demoted === null) {
+            return;
+        }
+
+        $domain = $held->getAttribute('domain', '');
+        $projectId = $held->getAttribute('projectId', '');
+        $recordId = \md5($held->getSequence() . ':' . self::OWNERSHIP_TYPE);
+        $marker = [
+            'name' => $domain,
+            'expected' => $projectId,
+            'current' => [],
+            'regions' => [],
+            'status' => self::RECORD_STATUS_MISSING,
+            'message' => $this->contestMessage($domain, $projectId),
+            'required' => true,
+        ];
+
+        $authorization->skip(function () use ($dbForPlatform, $held, $recordId, $marker): void {
+            try {
+                $dbForPlatform->createDocument('ruleRecords', new Document([
+                    '$id' => $recordId,
+                    '$permissions' => [],
+                    'projectInternalId' => $held->getAttribute('projectInternalId', ''),
+                    'ruleInternalId' => $held->getSequence(),
+                    'ruleId' => $held->getId(),
+                    'type' => self::OWNERSHIP_TYPE,
+                    ...$marker,
+                ]));
+            } catch (Duplicate) {
+                $dbForPlatform->updateDocument('ruleRecords', $recordId, new Document($marker));
+            }
+        });
+
+        // Moved again, so a promotion that read the rule before the marker existed conflicts and finds it
+        if ($this->demote($demoted, $dbForPlatform, $authorization) === null) {
+            $authorization->skip(fn () => $dbForPlatform->deleteDocument('ruleRecords', $recordId));
+        }
+
+        $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('rules', $held->getId()));
+    }
+
+    private function isContestable(Document $held, Database $dbForPlatform, Authorization $authorization): bool
+    {
+        if ($held->isEmpty() || $held->getAttribute('status') === RULE_STATUS_VERIFIED || $held->getAttribute('owner') === RULE_OWNER_APPWRITE || $this->isAppwriteOwned($held->getAttribute('domain', ''))) {
+            return false;
+        }
+
+        foreach ($held->getAttribute('records', []) as $record) {
+            $record = $record instanceof Document ? $record : new Document($record);
+            if ($record->getAttribute('type') === self::OWNERSHIP_TYPE && $record->getAttribute('status') === self::RECORD_STATUS_VERIFIED) {
+                return false;
+            }
+        }
+
+        try {
+            return !$this->isOwnershipProven($held, $dbForPlatform, $authorization);
+        } catch (Exception) {
+            return true;
+        }
+    }
+
+    /**
+     * Send a contested rule back to created, re-reading it after each concurrent write
+     *
+     * Out of attempts, the rule keeps its status but its update time moves, so a promotion
+     * that read it earlier conflicts and finds the contest.
+     *
+     * @return Document|null The stored rule, or null when it was verified or deleted meanwhile, so it keeps no contest
+     */
+    private function demote(Document $held, Database $dbForPlatform, Authorization $authorization): ?Document
+    {
+        $rule = $held->getUpdatedAt() === null ? $this->reread($held, $dbForPlatform, $authorization) : $held;
+
+        for ($attempt = 0; $attempt < self::DEMOTION_ATTEMPTS; $attempt++) {
+            if ($rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
+                return null;
+            }
+
+            try {
+                return $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp($this->readAt($rule), fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
+                    'status' => RULE_STATUS_CREATED,
+                    '$updatedAt' => DateTime::now(),
+                ]))));
+            } catch (Conflict) {
+                $rule = $this->reread($held, $dbForPlatform, $authorization);
+            }
+        }
+
+        if ($rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
+            return null;
+        }
+
+        $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $held->getId(), new Document([
+            '$updatedAt' => DateTime::now(),
+        ])));
+
+        $rule = $this->reread($held, $dbForPlatform, $authorization);
+
+        return $rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED ? null : $rule;
+    }
+
+    /**
+     * Whether another project tried to add the rule's domain while the rule had not proven it
+     *
+     * Reads only the records loaded with the rule: internal callers load them with withRecords() first.
+     */
+    public static function isContested(Document $rule): bool
+    {
+        if (empty($rule->getSequence())) {
+            return false;
+        }
+
+        foreach ($rule->getAttribute('records', []) as $record) {
+            if (self::isContestMarker($record)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the owner of a contested rule's domain assigned the domain to the rule's project
+     */
+    protected function isOwnershipProven(Document $rule, Database $dbForPlatform, Authorization $authorization): bool
+    {
+        return $this->resolveOwnership($rule) === true;
+    }
+
+    /**
+     * Whether a rule may not be promoted until its domain's ownership is proven
+     *
+     * A proof that cannot be resolved proves nothing.
+     */
+    protected function needsOwnershipProof(Document $rule, Database $dbForPlatform, Authorization $authorization): bool
+    {
+        if ($rule->getAttribute('status') === RULE_STATUS_VERIFIED || !self::isContested($this->withRecords($rule, $dbForPlatform, $authorization))) {
+            return false;
+        }
+
+        try {
+            return !$this->isOwnershipProven($rule, $dbForPlatform, $authorization);
+        } catch (Exception) {
+            return true;
+        }
+    }
+
+    /**
+     * Move a rule out of the status it was read in, only as it was read
+     *
+     * A write in between, such as a deployment activation, is no contest: the rule is read again
+     * and, still in its starting status and owing no proof for a promotion, written once more.
+     *
+     * @param Document $rule Rule as read
+     * @param string $from Status the rule was read in
+     * @param Document $changes Status and the attributes changed with it
+     * @return Document|null The stored rule, or null when it was left in its stored status
+     */
+    protected function transitionRule(Document $rule, string $from, Document $changes, Database $dbForPlatform, Authorization $authorization): ?Document
+    {
+        $promoting = \in_array($changes->getAttribute('status'), [RULE_STATUS_CERTIFICATE_GENERATING, RULE_STATUS_VERIFIED], true);
+        $current = $rule;
+
+        for ($attempt = 0; $attempt < self::TRANSITION_ATTEMPTS; $attempt++) {
+            if ($attempt > 0 || $current->getUpdatedAt() === null) {
+                $current = $this->reread($rule, $dbForPlatform, $authorization);
+                if ($current->isEmpty() || $current->getAttribute('status') !== $from || ($promoting && $this->needsOwnershipProof($current, $dbForPlatform, $authorization))) {
+                    return null;
+                }
+            }
+
+            try {
+                return $dbForPlatform->withRequestTimestamp($this->readAt($current), fn () => $dbForPlatform->updateDocument('rules', $current->getId(), $changes));
+            } catch (Conflict) {
+                continue;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Load a rule's records when it was read without them
+     */
+    protected function withRecords(Document $rule, Database $dbForPlatform, Authorization $authorization): Document
+    {
+        if ($rule->isSet('records') || empty($rule->getSequence())) {
+            return $rule;
+        }
+
+        return $rule->setAttribute('records', $authorization->skip(fn () => $dbForPlatform->find('ruleRecords', [
+            Query::equal('ruleInternalId', [$rule->getSequence()]),
+            Query::limit(APP_LIMIT_SUBQUERY),
+        ])));
+    }
+
+    /**
+     * @param Document|array<string, mixed> $record
+     */
+    private static function isContestMarker(Document|array $record): bool
+    {
+        $record = $record instanceof Document ? $record : new Document($record);
+
+        return $record->getAttribute('type') === self::OWNERSHIP_TYPE && $record->getAttribute('required') === true;
+    }
+
+    protected function contestMessage(string $domain, string $projectId): string
+    {
+        return 'Another project tried to add this domain. Add a TXT record ' . self::OWNERSHIP_PREFIX . $domain . ' with the value ' . $projectId . ', then verify the domain again.';
+    }
+
+    private function reread(Document $rule, Database $dbForPlatform, Authorization $authorization): Document
+    {
+        return $authorization->skip(function () use ($dbForPlatform, $rule): Document {
+            $dbForPlatform->purgeCachedDocument('rules', $rule->getId());
+
+            return $dbForPlatform->getDocument('rules', $rule->getId());
+        });
+    }
+
+    private function readAt(Document $rule): \DateTime
+    {
+        return new \DateTime((string) $rule->getUpdatedAt());
     }
 
     /**
@@ -271,11 +563,15 @@ class Action extends PlatformAction
     /**
      * Verify or re-verify a rule
      *
+     * A rule another project contested verifies only once its domain's ownership is proven too.
+     *
      * @param Document $rule Rule to verify
      * @return void
      */
-    protected function verifyRule(Document $rule): void
+    protected function verifyRule(Document $rule, Database $dbForPlatform, Authorization $authorization): void
     {
+        $contested = $rule->getAttribute('status') !== RULE_STATUS_VERIFIED && self::isContested($this->withRecords($rule, $dbForPlatform, $authorization));
+
         // A domain that cannot be checked keeps no record checks
         $rule->setAttribute('records', []);
 
@@ -299,6 +595,12 @@ class Action extends PlatformAction
             'name' => $record['name'],
             'expected' => $record['expected'],
             'current' => \array_map(fn (string $value) => \mb_strcut($value, 0, 255), \array_slice($record['current'], 0, 10)),
+            'regions' => \array_map(fn (array $region) => [
+                'id' => $region['id'],
+                'name' => $region['name'],
+                'status' => $region['status'],
+                'current' => \array_map(fn (string $value) => \mb_strcut($value, 0, 255), \array_slice($region['current'], 0, 10)),
+            ], \array_slice($record['regions'], 0, 20)),
             'status' => $record['status'],
             'message' => \mb_strcut($record['message'], 0, 1000),
             'required' => $record['required'],
@@ -307,7 +609,8 @@ class Action extends PlatformAction
         // The targets checked below are identical for every project on the instance,
         // so they only prove the domain reaches Appwrite, never whose domain it is.
         // Only its owner can say that, with the ownership proof resolved here.
-        if ($this->resolveOwnership($rule) === false) {
+        $ownership = $this->resolveOwnership($rule);
+        if ($ownership === false) {
             throw new Exception(Exception::RULE_VERIFICATION_FAILED, 'DNS verification failed as domain ' . $domain->get() . ' is assigned to another project. Point its ' . self::OWNERSHIP_PREFIX . $domain->get() . ' TXT record at project ' . $rule->getAttribute('projectId', '') . ' to use it here.');
         }
 
@@ -323,7 +626,7 @@ class Action extends PlatformAction
                 throw $record['error'];
             }
 
-            if ($record['status'] !== 'verified') {
+            if ($record['status'] !== self::RECORD_STATUS_VERIFIED) {
                 Span::add('dns.timing_caa', \microtime(true) - $validationStart);
                 Span::add('dns.domain', $domain->get());
                 throw new Exception(Exception::RULE_VERIFICATION_FAILED, $record['message']);
@@ -334,10 +637,50 @@ class Action extends PlatformAction
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'At least one of domain targets environment variable must be configured.');
         }
 
-        if (\in_array('verified', \array_column($targets, 'status'), true)) {
-            return;
+        if (!\in_array(self::RECORD_STATUS_VERIFIED, \array_column($targets, 'status'), true)) {
+            $this->failTargets($targets, $domain, $validationStart);
         }
 
+        if ($contested) {
+            $this->proveOwnership($rule, $domain, $ownership, $dbForPlatform, $authorization);
+        }
+    }
+
+    /**
+     * Require the ownership proof of a contested rule, apart from the records pointing it here
+     *
+     * @throws Exception When the proof does not name the rule's project
+     */
+    private function proveOwnership(Document $rule, Domain $domain, ?bool $ownership, Database $dbForPlatform, Authorization $authorization): void
+    {
+        $projectId = $rule->getAttribute('projectId', '');
+        $proven = $ownership === true || $this->isOwnershipProven($rule, $dbForPlatform, $authorization);
+        $message = $proven ? '' : $this->contestMessage($domain->get(), $projectId);
+
+        $rule->setAttribute('records', [...$rule->getAttribute('records', []), [
+            'type' => self::OWNERSHIP_TYPE,
+            'name' => $domain->get(),
+            'expected' => $projectId,
+            'current' => [],
+            'regions' => [],
+            'status' => $proven ? self::RECORD_STATUS_VERIFIED : self::RECORD_STATUS_MISSING,
+            'message' => $message,
+            'required' => !$proven,
+        ]]);
+
+        if (!$proven) {
+            throw new Exception(Exception::RULE_VERIFICATION_FAILED, $message);
+        }
+    }
+
+    /**
+     * Explain why no target points the domain here
+     *
+     * @param array<array{type: string, name: string, expected: string, current: array<string>, regions: array<mixed>, status: string, message: string, required: bool, error: ?\Throwable}> $targets
+     * @throws \Throwable Always
+     */
+    private function failTargets(array $targets, Domain $domain, float $validationStart): never
+    {
         // A target that threw only decides the outcome when no other target passed
         foreach ($targets as $target) {
             if (!\is_null($target['error'])) {
@@ -364,7 +707,7 @@ class Action extends PlatformAction
         // the wrong name, rather than a CNAME it was never meant to have. An apex cannot hold a CNAME, so it is told about A or AAAA.
         $explained = $domain->get() === $domain->getApex() ? ($apex ?? $main) : $main;
         foreach ($targets as $target) {
-            if ($target['status'] !== 'missing') {
+            if ($target['status'] !== self::RECORD_STATUS_MISSING) {
                 $explained = $target;
                 break;
             }
@@ -381,7 +724,7 @@ class Action extends PlatformAction
      * 'misplaced' when it was found one zone too deep, at the domain followed by its zone.
      *
      * @param Document $rule Rule to check
-     * @return array<array{type: string, name: string, expected: string, current: array<string>, status: string, message: string, required: bool, error: ?\Throwable}>
+     * @return array<array{type: string, name: string, expected: string, current: array<string>, regions: array<array{id: string, name: string, status: string, current: array<string>}>, status: string, message: string, required: bool, error: ?\Throwable}>
      */
     protected function checkRecords(Document $rule): array
     {
@@ -503,18 +846,20 @@ class Action extends PlatformAction
             }
 
             $status = match (true) {
-                $verified => 'verified',
-                !\is_null($error), $validator->reason !== '' => 'failed',
-                $validator->count === 0 => 'missing',
-                default => 'mismatch',
+                $verified => self::RECORD_STATUS_VERIFIED,
+                !\is_null($error), $validator->reason !== '' => self::RECORD_STATUS_FAILED,
+                $validator->count === 0 => self::RECORD_STATUS_MISSING,
+                default => self::RECORD_STATUS_MISMATCH,
             };
 
             $records[] = [
                 'type' => $type,
                 // A blocking CAA record can sit on a parent of the domain, so it names where it was found
-                'name' => $type === 'CAA' && $status === 'mismatch' && $validator->value !== '' ? $validator->value : $domain->get(),
+                'name' => $type === 'CAA' && $status === self::RECORD_STATUS_MISMATCH && $validator->value !== '' ? $validator->value : $domain->get(),
                 'expected' => $expected,
                 'current' => \array_values($current),
+                // Set by a validator that checks from several regions
+                'regions' => $validator->regions ?? [],
                 'status' => $status,
                 'message' => match (true) {
                     $verified => '',
@@ -533,12 +878,12 @@ class Action extends PlatformAction
         $registerable = $domain->getRegisterable();
         $pointed = false;
         foreach ($records as $record) {
-            if (!$record['required'] && $record['status'] === 'verified') {
+            if (!$record['required'] && $record['status'] === self::RECORD_STATUS_VERIFIED) {
                 $pointed = true;
                 break;
             }
         }
-        $missing = \array_keys(\array_filter($records, fn (array $record) => $record['type'] === 'CNAME' && $record['status'] === 'missing'));
+        $missing = \array_keys(\array_filter($records, fn (array $record) => $record['type'] === 'CNAME' && $record['status'] === self::RECORD_STATUS_MISSING));
         if ($pointed || empty($missing) || $registerable === '' || $domain->get() === $registerable) {
             return $records;
         }
@@ -550,7 +895,7 @@ class Action extends PlatformAction
         }
 
         foreach ($missing as $key) {
-            $records[$key]['status'] = 'misplaced';
+            $records[$key]['status'] = self::RECORD_STATUS_MISPLACED;
             $records[$key]['current'] = $found;
             $records[$key]['message'] = 'Domain ' . $domain->get() . ' has no CNAME record, but one was found at ' . $misplaced . '. Your DNS provider added the domain to the host you entered: enter only ' . $domain->getSub() . ' as the host.';
         }

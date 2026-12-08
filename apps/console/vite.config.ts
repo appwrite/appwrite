@@ -1,9 +1,11 @@
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { cp, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type UserConfig } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
-import viteTsConfigPaths from 'vite-tsconfig-paths'
 import tailwindcss from '@tailwindcss/vite'
 import devtoolsJson from 'vite-plugin-devtools-json'
 import { docsContentHmrPlugin } from './src/lib/docs/vite-docs-content-hmr-plugin'
@@ -20,11 +22,144 @@ import {
 } from './src/lib/init/init-prerender-paths'
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url))
+const srcRoot = path.resolve(projectRoot, 'src')
 const decimalJsLightShim = path.resolve(
   projectRoot,
   'src/lib/shims/decimal-js-light.ts',
 )
 const decimalJsShim = path.resolve(projectRoot, 'src/lib/shims/decimal-js.ts')
+const coverLucideIconNodesPath = path
+  .resolve(projectRoot, 'src/lib/cover-generator/lucide-icon-nodes.ts')
+  .replaceAll('\\', '/')
+
+/**
+ * Replaces `lucide-icon-nodes.ts` with a single lazy-loaded module containing
+ * every lucide-react icon's `__iconNode` geometry. Without this, importing
+ * `lucide-react/dist/esm/dynamicIconImports.js` emits ~1,636 separate JS chunks
+ * in both the client and SSR builds (~3,272 chunks total).
+ */
+function coverLucideIconsPlugin() {
+  let cachedCode: string | null = null
+
+  function buildModuleCode(): string {
+    if (cachedCode) return cachedCode
+
+    const lucideEsmDir = path.resolve(
+      projectRoot,
+      'node_modules/lucide-react/dist/esm',
+    )
+    const dynamicImportsSource = readFileSync(
+      path.join(lucideEsmDir, 'dynamicIconImports.js'),
+      'utf8',
+    )
+    const entryPattern =
+      /"([^"]+)":\s*\(\)\s*=>\s*import\(['"]\.\/icons\/([^'"]+)['"]\)/g
+
+    const varByFile = new Map<string, string>()
+    const declarations: string[] = []
+    const entries: string[] = []
+
+    for (const match of dynamicImportsSource.matchAll(entryPattern)) {
+      const iconName = match[1]!
+      const iconFile = match[2]!
+      let varName = varByFile.get(iconFile)
+      if (!varName) {
+        const iconSource = readFileSync(
+          path.join(lucideEsmDir, 'icons', iconFile),
+          'utf8',
+        )
+        const nodeMatch = iconSource.match(/const __iconNode = (\[[\s\S]*?\]);/)
+        if (!nodeMatch) continue
+        varName = `_${varByFile.size}`
+        varByFile.set(iconFile, varName)
+        declarations.push(`const ${varName} = ${nodeMatch[1]};`)
+      }
+      entries.push(`${JSON.stringify(iconName)}:${varName}`)
+    }
+
+    if (entries.length === 0) {
+      throw new Error(
+        'cover-lucide-icons: failed to extract icon nodes from lucide-react',
+      )
+    }
+
+    cachedCode = [
+      ...declarations,
+      `const ICONS = {${entries.join(',')}};`,
+      'const NAMES = Object.keys(ICONS).sort();',
+      'export async function getCoverLucideIconNode(iconName: string) {',
+      '  if (!Object.hasOwn(ICONS, iconName)) return null;',
+      '  const node = ICONS[iconName as keyof typeof ICONS];',
+      '  return node.length ? node : null;',
+      '}',
+      'export async function getCoverLucideIconNames() {',
+      '  return NAMES;',
+      '}',
+    ].join('\n')
+
+    return cachedCode
+  }
+
+  return {
+    name: 'cover-lucide-icons',
+    enforce: 'pre' as const,
+    load(id: string) {
+      const cleanId = id.split('?', 1)[0]!.replaceAll('\\', '/')
+      if (cleanId === coverLucideIconNodesPath) {
+        return buildModuleCode()
+      }
+      return null
+    },
+  }
+}
+
+async function copyPublicDirFast(publicDir: string, outDir: string): Promise<void> {
+  if (!existsSync(publicDir)) return
+  await mkdir(outDir, { recursive: true })
+
+  if (process.platform === 'linux') {
+    const ok = await new Promise<boolean>((resolve) => {
+      const child = spawn(
+        'cp',
+        ['-a', '--reflink=auto', `${publicDir}/.`, outDir],
+        { stdio: 'ignore' },
+      )
+      child.on('error', () => resolve(false))
+      child.on('close', (code) => resolve(code === 0))
+    })
+    if (ok) return
+  }
+
+  await cp(publicDir, outDir, { recursive: true })
+}
+
+/**
+ * Copies `public/` into `dist/client` using native `cp -a --reflink=auto`
+ * asynchronously while the SSR environment builds, avoiding Vite's slower
+ * single-threaded JS file copy over ~3,800 static files (~314 MB).
+ */
+function fastCopyPublicDirPlugin() {
+  const publicDir = path.resolve(projectRoot, 'public')
+  let copyPromise: Promise<void> | null = null
+
+  return {
+    name: 'fast-copy-public-dir',
+    apply: 'build' as const,
+    closeBundle() {
+      const envName = (this as { environment?: { name?: string } }).environment
+        ?.name
+      if (envName === 'client') {
+        const outDir = path.resolve(projectRoot, 'dist', 'client')
+        copyPromise = copyPublicDirFast(publicDir, outDir)
+        copyPromise.catch(() => {})
+      } else if (copyPromise) {
+        const pending = copyPromise
+        copyPromise = null
+        return pending
+      }
+    },
+  }
+}
 
 /**
  * Fail the client build when Rolldown emits empty hashed JS/CSS assets.
@@ -95,6 +230,31 @@ function getTanstackStartSitesOptions() {
   }
 }
 
+/**
+ * Marketing and docs loaders read content (blog, changelog, integrations,
+ * docs manifests). Left in the route file, that content loads with the route
+ * tree on every page, console pages included, so it ships in the chunk with
+ * the route's component. Console loaders stay in the route tree, where they
+ * start fetching the moment a link is clicked. `/` stays too: its loader sends
+ * signed-in users to the console and must not wait on the homepage chunk.
+ */
+function splitContentRouteLoaders({
+  routeId,
+}: {
+  routeId: string
+}):
+  | Array<
+      Array<'loader' | 'component' | 'errorComponent' | 'notFoundComponent'>
+    >
+  | undefined {
+  const isContentRoute =
+    (routeId.startsWith('/_marketing/') && routeId !== '/_marketing/') ||
+    routeId === '/docs' ||
+    routeId.startsWith('/docs/')
+  if (!isContentRoute) return undefined
+  return [['loader', 'component'], ['errorComponent'], ['notFoundComponent']]
+}
+
 function getTanstackStartCloudOptions() {
   return {
     prerender: {
@@ -108,7 +268,7 @@ function getTanstackStartCloudOptions() {
   }
 }
 
-export default defineConfig(async () => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const isSitesBuild = process.env.FOR_SITES === 'true'
   // Source-map upload is a build-time concern, gated only on the auth token.
   // The runtime Sentry DSN is injected via runtime config (see runtime-config.ts).
@@ -128,21 +288,22 @@ export default defineConfig(async () => {
       : '/',
     plugins: [
       silenceAbortedSsrPlugin(),
-      // this is the plugin that enables path aliases
-      viteTsConfigPaths({
-        projects: ['./tsconfig.json'],
-      }),
+      coverLucideIconsPlugin(),
       tailwindcss(),
       tanstackStart({
-        router: { basepath: '/' },
+        router: {
+          basepath: '/',
+          codeSplittingOptions: { splitBehavior: splitContentRouteLoaders },
+        },
         ...(isSitesBuild
           ? getTanstackStartSitesOptions()
           : getTanstackStartCloudOptions()),
       }),
-      devtoolsJson(),
+      ...(command === 'serve' ? [devtoolsJson()] : []),
       viteReact(),
       docsContentHmrPlugin(),
       rejectEmptyBuildAssetsPlugin(),
+      fastCopyPublicDirPlugin(),
       ...sentryPlugins,
     ],
     server: {
@@ -157,6 +318,10 @@ export default defineConfig(async () => {
     resolve: {
       dedupe: ['react', 'react-dom', 'use-sync-external-store'],
       alias: [
+        {
+          find: /^@\//,
+          replacement: `${srcRoot}/`,
+        },
         {
           find: /^decimal\.js-light$/,
           replacement: decimalJsLightShim,
@@ -238,6 +403,8 @@ export default defineConfig(async () => {
     },
     build: {
       outDir: 'dist',
+      copyPublicDir: false,
+      reportCompressedSize: false,
       sourcemap: isSitesBuild
         ? false
         : process.env.SENTRY_AUTH_TOKEN
