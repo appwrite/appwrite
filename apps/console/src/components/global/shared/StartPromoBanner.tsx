@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent,
-} from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
@@ -25,10 +19,7 @@ import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { useVisitorCountryCode } from '@/hooks/use-visitor-country'
 import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
-import {
-  isConsoleBannerDismissed,
-  type UserPrefs,
-} from '@/lib/user-prefs-keys'
+import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
 
 const START_PROMO_IMAGE_MASK_STYLE = {
   WebkitMaskImage:
@@ -93,6 +84,7 @@ export function StartPromoBanner() {
   const scheduledVisible = isConsoleBannerVisible(banner, {
     preview,
     dismissed,
+    country: countryCode,
   })
 
   const showBanner =
@@ -195,7 +187,7 @@ export function StartPromoBanner() {
         >
           <Link
             to={BLOG_POST_PATH}
-            {...analyticsAttrs(banner.event)}
+            {...analyticsAttrs(banner.event!)}
             aria-label={`${headline}. ${subline} ${ctaLabel}`}
             className="group relative z-0 flex w-full cursor-pointer items-center justify-between gap-3 py-3 ps-4 pe-12 transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-28 sm:justify-center sm:gap-7 sm:px-9 sm:pe-12"
           >
@@ -234,7 +226,9 @@ export function StartPromoBanner() {
                 <span className="text-[24px] font-medium tracking-[-0.02em]">
                   $10
                 </span>
-                <span className="text-[14px] text-[#a8a8b3]">{t('/month')}</span>
+                <span className="text-[14px] text-[#a8a8b3]">
+                  {t('/month')}
+                </span>
               </div>
             </div>
 
