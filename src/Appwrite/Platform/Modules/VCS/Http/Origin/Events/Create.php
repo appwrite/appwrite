@@ -261,12 +261,12 @@ class Create extends Action
     }
 
     /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
+     * Repositories with this provider repository id that are connected through the installation that sent the delivery.
      *
      * @param array<Query> $queries
      * @return array<Document>
      */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
+    private function findRepositories(string $providerRepositoryId, string $providerInstallationId, array $queries, Database $dbForPlatform, Authorization $authorization): array
     {
         $found = [];
         $cursor = null;
@@ -283,6 +283,7 @@ class Create extends Action
             $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
                 Query::equal('$id', $installationIds),
                 Query::equal('provider', ['origin']),
+                Query::equal('providerInstallationId', [$providerInstallationId]),
                 Query::limit(\count($installationIds)),
             ]));
             $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
@@ -353,7 +354,7 @@ class Create extends Action
         ]));
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [], $dbForPlatform, $authorization);
 
         // Create new deployment only on push (not committed by us) and not when branch is deleted
         if (!\in_array($providerCommitAuthorEmail, [APP_VCS_GITHUB_EMAIL, APP_VCS_ORIGIN_EMAIL], true) && !$providerBranchDeleted) {
@@ -420,7 +421,7 @@ class Create extends Action
                 ...array_filter(array_column($prFiles, 'previousFilename'))
             ];
 
-            $repositories = $this->findRepositories($providerRepositoryId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
 
             $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, \strval($providerPullRequestId), $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
         }
