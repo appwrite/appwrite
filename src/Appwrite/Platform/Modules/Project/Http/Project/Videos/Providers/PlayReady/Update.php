@@ -59,7 +59,7 @@ class Update extends Base
             ->param('providerId', '', new UID(), 'Video provider unique ID.')
             ->param('name', null, new Nullable(new Text(128)), 'Video provider name. Max length: 128 chars.', true)
             ->param('endpoint', null, new Nullable(new Text(2048, 0)), 'PlayReady licence server URL. It may carry the placeholders `{kid}`, `{kid:base64}`, `{key:base64}`, `{key:hex}` and `{type}`. Pass an empty string to clear it.', true)
-            ->param('seed', null, new Nullable(new Text(256, 0)), 'Key seed the licence server derives content keys from, base64 of at least 30 bytes. Pass an empty string to clear it. Stored encrypted and never returned.', true)
+            ->param('seed', null, new Nullable(new Text(256, 0)), 'Key seed the licence server derives content keys from, base64 of at least 30 bytes. Pass an empty string to clear it. It can neither change nor be cleared while videos hold keys made from it. Stored encrypted and never returned.', true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
             ->inject('dbForProject')

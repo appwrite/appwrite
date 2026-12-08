@@ -15,6 +15,7 @@ use Utopia\Console\Console;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Video\DRM\PlayReady;
 
 use function Swoole\Coroutine\run;
 
@@ -40,6 +41,9 @@ final class ProtectionCustomServerTest extends Scope
     private const WIDEVINE_SECRET = '1ae8ccd0e7985cc0b6203a55855a1034afc252980e970ca90e5202689f947ab9';
 
     private const WIDEVINE_IV = 'd58ce954203b7c9a9a9d467f59839249';
+
+    /** Microsoft's published test key seed. */
+    private const PLAYREADY_SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
 
     /**
      * @return array<string, string>
@@ -539,6 +543,82 @@ final class ProtectionCustomServerTest extends Scope
         $renditionId = $this->readyRendition($videoId, 'cmaf');
         $rendition = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/renditions/' . $renditionId, $this->headers());
         $this->assertSame('', $rendition['body']['encryption']);
+    }
+
+    /**
+     * A PlayReady account given a key seed makes the keys itself: its licence
+     * server derives each one from the key ID, so it can only be asked for the
+     * keys that seed derives. The seed stays for as long as a video holds one.
+     */
+    public function testAKeySeedChangesOnlyWithoutKeysMadeFromIt(): void
+    {
+        $this->clearProviders();
+        $this->connect('clearkey');
+        $providerId = $this->connect('playready', [
+            'endpoint' => self::SELF . '/playready/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})',
+            'seed' => self::PLAYREADY_SEED,
+        ]);
+
+        $path = '/project/videos/providers/playready/' . $providerId;
+        $other = \base64_encode(\str_repeat('s', 30));
+
+        // Test for SUCCESS
+
+        // No video holds a key yet, so the seed is free to change.
+        $free = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), ['seed' => $other]);
+        $this->assertSame(200, $free['headers']['status-code'], \json_encode($free['body']) ?: '');
+
+        $back = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), ['seed' => self::PLAYREADY_SEED]);
+        $this->assertSame(200, $back['headers']['status-code'], \json_encode($back['body']) ?: '');
+
+        $videoId = $this->protectedVideo();
+        $this->readyRendition($videoId, 'cmaf');
+
+        // The seed made the video's key, and the licence server is asked for that one.
+        $kid = $this->kid($this->mpd($videoId, 'cmaf'));
+        $key = $this->clearKey($videoId, 'cmaf', $kid);
+        $this->assertSame(PlayReady::derive((string) \base64_decode(self::PLAYREADY_SEED, true), $kid), $key);
+
+        $license = fn () => $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/playready', \array_merge($this->headers(), [
+            'content-type' => 'text/xml; charset=utf-8',
+            'soapaction' => '"http://schemas.microsoft.com/DRM/2007/03/protocols/AcquireLicense"',
+        ]), '<challenge/>', decode: false);
+
+        $licence = $license();
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertStringContainsString('contentkey:' . \base64_encode((string) \hex2bin($key)) . ',ckt:aescbc', (string) $licence['body']);
+
+        // Test for FAILURE
+
+        // Another seed, or none, would leave the video's key with no server to ask.
+        foreach ([$other, ''] as $seed) {
+            $refused = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), ['seed' => $seed]);
+            $this->assertSame(409, $refused['headers']['status-code'], \json_encode($refused['body']) ?: '');
+            $this->assertSame('video_provider_in_use', $refused['body']['type']);
+        }
+
+        $this->assertSame(200, $license()['headers']['status-code'], 'a refused change leaves the video licensed');
+
+        // Test for SUCCESS
+
+        // The same seed is no change, and everything else still saves.
+        $renamed = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), [
+            'name' => 'Renamed',
+            'seed' => self::PLAYREADY_SEED,
+        ]);
+        $this->assertSame(200, $renamed['headers']['status-code'], \json_encode($renamed['body']) ?: '');
+        $this->assertSame('Renamed', $renamed['body']['name']);
+
+        // Deleting the video destroys its key, which frees the seed.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($videoId) {
+            $this->assertSame(0, $this->keys($videoId), 'the deleted video still has keys');
+        }, 60000, 500);
+
+        $changed = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), ['seed' => $other]);
+        $this->assertSame(200, $changed['headers']['status-code'], \json_encode($changed['body']) ?: '');
     }
 
     /**

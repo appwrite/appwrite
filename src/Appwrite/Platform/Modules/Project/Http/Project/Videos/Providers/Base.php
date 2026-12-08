@@ -152,6 +152,20 @@ abstract class Base extends Action
 
         $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $clientForVideos);
 
+        // Keys this provider issued were derived from its key seed, and its
+        // licence server derives them again for every licence: under another
+        // seed it would derive other keys. So the seed stays, neither changed
+        // nor cleared, for as long as a video holds a key made from it.
+        if ((new Provider($provider))->issues() && $updates['credentials'] !== $stored) {
+            $issued = $authorization->skip(fn () => $dbForProject->findOne('videosDrmKeys', [
+                Query::equal('providerInternalId', [$provider->getSequence()]),
+            ]));
+
+            if (!$issued->isEmpty()) {
+                throw new Exception(Exception::VIDEO_PROVIDER_IN_USE);
+            }
+        }
+
         $provider = $authorization->skip(fn () => $dbForProject->updateDocument('videosDrmProviders', $provider->getId(), new Document($updates)));
 
         $queueForEvents

@@ -419,6 +419,7 @@ class Exception extends \Exception
     public const string VIDEO_PROVIDER_INCORRECT_TYPE = 'video_provider_incorrect_type';
     public const string VIDEO_PROVIDER_MISSING_CREDENTIALS = 'video_provider_missing_credentials';
     public const string VIDEO_PROVIDER_CONFLICT = 'video_provider_conflict';
+    public const string VIDEO_PROVIDER_IN_USE = 'video_provider_in_use';
     public const string VIDEO_PROTECTION_OUTPUT_UNSUPPORTED = 'video_protection_output_unsupported';
     public const string VIDEO_PROTECTION_UNAVAILABLE = 'video_protection_unavailable';
     public const string VIDEO_PROTECTION_IN_USE = 'video_protection_in_use';
