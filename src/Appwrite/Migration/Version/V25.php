@@ -564,7 +564,7 @@ class V25 extends Migration
                     break;
 
                 case 'qrTokens':
-                    // Added in 3.0.0 for QR code sign-in.
+                    // Added in 2.9.0 for QR code sign-in.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
