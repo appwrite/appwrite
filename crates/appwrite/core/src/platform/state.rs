@@ -313,7 +313,8 @@ fn shared_cache(adapter: Arc<dyn utopia_cache::DynAdapter>, namespace: &str) -> 
 
 /// The Redis connection of each concern; `None` for one that is `none://`.
 struct RedisConnections {
-    cache: Option<ConnectionManager>,
+    /// Several connections, each command on the next ([`utopia_cache::RoundRobin`]).
+    cache: Option<utopia_cache::RoundRobin<ConnectionManager>>,
     abuse: Option<ConnectionManager>,
     locks: ConnectionManager,
     pubsub: Option<ConnectionManager>,
@@ -322,11 +323,15 @@ struct RedisConnections {
 }
 
 impl RedisConnections {
-    /// Connects to each server once. A server that holds the cache, locks or
-    /// abuse limits and also pub/sub or the queues gets `count` multiplexed
-    /// connections: the former use the first, the latter the last (one
-    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
-    /// variables split them).
+    /// Connects to each server with TCP_NODELAY, as phpredis does. The
+    /// cache's server, and a server that holds the locks or abuse limits and
+    /// also pub/sub or the queues, gets `count` multiplexed connections;
+    /// any other server gets one. The cache spreads its commands over them,
+    /// so one slow connection slows only its share; the locks and abuse
+    /// limits use the first, and pub/sub and the queues the last, which the
+    /// cache leaves to them when there are two or more (one server,
+    /// `_APP_REDIS_*`, holds them all unless Cloud's connection variables
+    /// split them).
     ///
     /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
     /// no connection is opened for them.
@@ -341,6 +346,7 @@ impl RedisConnections {
             redis_scheme(&servers.queue)?;
         }
         let queue = servers.queue.is_redis().then_some(&servers.queue);
+        let cache = unless_none(&servers.cache).map(RedisDsn::url);
         let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
             .into_iter()
             .flatten()
@@ -354,10 +360,10 @@ impl RedisConnections {
             if opened.contains_key(url) {
                 continue;
             }
-            let shared = first.contains(url) && last.contains(url);
-            let client = utopia_cache::redis::Client::open(url.as_str())?;
+            let many = cache.as_ref() == Some(url) || (first.contains(url) && last.contains(url));
+            let client = redis_client(url)?;
             let mut connections = Vec::new();
-            for _ in 0..if shared { count.max(1) } else { 1 } {
+            for _ in 0..if many { count.max(1) } else { 1 } {
                 connections.push(ConnectionManager::new(client.clone()).await?);
             }
             opened.insert(url.clone(), connections);
@@ -366,14 +372,34 @@ impl RedisConnections {
             let connections = &opened[&dsn.url()];
             connections[if last { connections.len() - 1 } else { 0 }].clone()
         };
+        let cache = cache.map(|url| {
+            let connections = &opened[&url];
+            let spread = if last.contains(&url) && connections.len() > 1 {
+                &connections[..connections.len() - 1]
+            } else {
+                &connections[..]
+            };
+            utopia_cache::RoundRobin::new(spread.to_vec())
+        });
         Ok(Self {
-            cache: unless_none(&servers.cache).map(|dsn| pick(dsn, false)),
+            cache,
             abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
             locks: pick(&servers.locks, false),
             pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
             queue: queue.map(|dsn| pick(dsn, true)),
         })
     }
+}
+
+/// A client for `url` whose connections set TCP_NODELAY: redis-rs leaves
+/// Nagle's algorithm on, which can hold a small command back for up to a
+/// round trip while an earlier reply is outstanding on the same socket.
+fn redis_client(url: &str) -> utopia_cache::redis::RedisResult<utopia_cache::redis::Client> {
+    use utopia_cache::redis::IntoConnectionInfo;
+    use utopia_cache::redis::io::tcp::TcpSettings;
+    utopia_cache::redis::Client::open(
+        url.into_connection_info()?.set_tcp_settings(TcpSettings::default().set_nodelay(true)),
+    )
 }
 
 /// `dsn` unless it is `none://`.
@@ -681,6 +707,143 @@ mod tests {
             e.to_string(),
             "_APP_CONNECTIONS_LOCKS uses 'none'; the Rust API supports redis and redis-multiplexing"
         );
+    }
+
+    /// Commands a fake Redis received: the connection (by the order it was
+    /// accepted) and the command's name.
+    type Received = Arc<std::sync::Mutex<Vec<(usize, String)>>>;
+
+    /// A Redis that answers every command `+OK` (`HGET` misses, `PUBLISH`
+    /// reaches no one) and records which connection sent it. Returns its port.
+    fn tagging_redis(received: Received) -> u16 {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().flatten().enumerate() {
+                let received = received.clone();
+                std::thread::spawn(move || {
+                    let mut writer = stream.try_clone().unwrap();
+                    let mut reader = BufReader::new(stream);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let Some(Ok(count)) = line.trim_end().strip_prefix('*').map(str::parse::<usize>) else {
+                            return;
+                        };
+                        let mut name = String::new();
+                        for i in 0..count {
+                            line.clear();
+                            reader.read_line(&mut line).unwrap();
+                            let length: usize = line.trim_end().trim_start_matches('$').parse().unwrap();
+                            let mut arg = vec![0; length + 2];
+                            reader.read_exact(&mut arg).unwrap();
+                            if i == 0 {
+                                name = String::from_utf8_lossy(&arg[..length]).to_uppercase();
+                            }
+                        }
+                        let reply: &[u8] = match name.as_str() {
+                            "HGET" => b"$-1\r\n",
+                            "PUBLISH" => b":0\r\n",
+                            _ => b"+OK\r\n",
+                        };
+                        received.lock().unwrap().push((n, name));
+                        if writer.write_all(reply).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        port
+    }
+
+    fn local(source: &str, port: u16) -> RedisDsn {
+        RedisDsn { host: "127.0.0.1".to_owned(), port, ..redis(source, "redis") }
+    }
+
+    /// The connections that received `command`, in order.
+    fn senders(received: &Received, command: &str) -> Vec<usize> {
+        received.lock().unwrap().iter().filter(|(_, name)| name == command).map(|(n, _)| *n).collect()
+    }
+
+    /// A cache on a server of its own opens `count` connections and sends
+    /// each command on the next; the locks' server gets one.
+    #[utopia_async::test]
+    async fn the_cache_spreads_over_count_connections() {
+        let (cache, locks) = (Received::default(), Received::default());
+        let none = |source: &str| redis(source, "none");
+        let servers = RedisServers {
+            cache: local("_APP_CONNECTIONS_CACHE", tagging_redis(cache.clone())),
+            abuse: none("_APP_CONNECTIONS_TIMELIMIT"),
+            locks: local("_APP_CONNECTIONS_LOCKS", tagging_redis(locks.clone())),
+            pubsub: none("_APP_CONNECTIONS_PUBSUB"),
+            queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
+        };
+        let redis = RedisConnections::open(&servers, 4).await.unwrap();
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        for i in 0..8 {
+            assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
+        }
+        let mut sent = senders(&cache, "HGET");
+        sent.sort_unstable();
+        assert_eq!(sent.len(), 8);
+        let used: HashSet<usize> = sent.iter().copied().collect();
+        assert_eq!(used.len(), 4, "every connection takes its share: {sent:?}");
+        assert_eq!(sent.iter().filter(|n| **n == sent[0]).count(), 2);
+        drop(redis.locks);
+        let opened: HashSet<usize> = locks.lock().unwrap().iter().map(|(n, _)| *n).collect();
+        assert!(opened.len() <= 1, "the locks open one connection: {opened:?}");
+    }
+
+    /// On a server shared with pub/sub, the cache leaves pub/sub the last
+    /// connection: a `PUBLISH` never waits behind a cache command.
+    #[utopia_async::test]
+    async fn the_cache_leaves_pubsub_its_own_connection() {
+        let received = Received::default();
+        let port = tagging_redis(received.clone());
+        let servers = RedisServers {
+            cache: local("_APP_CONNECTIONS_CACHE", port),
+            abuse: local("_APP_CONNECTIONS_TIMELIMIT", port),
+            locks: local("_APP_CONNECTIONS_LOCKS", port),
+            pubsub: local("_APP_CONNECTIONS_PUBSUB", port),
+            queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
+        };
+        let redis = RedisConnections::open(&servers, 3).await.unwrap();
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        for i in 0..6 {
+            assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
+        }
+        let mut pubsub = redis.pubsub.unwrap();
+        utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
+        let publisher = senders(&received, "PUBLISH");
+        assert_eq!(publisher.len(), 1);
+        let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
+        assert_eq!(cache.len(), 2, "two of the three connections: {cache:?}");
+        assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
+    }
+
+    /// With a count of one, everything shares the one connection, as before.
+    #[utopia_async::test]
+    async fn one_connection_is_shared_by_all() {
+        let received = Received::default();
+        let port = tagging_redis(received.clone());
+        let servers = RedisServers {
+            cache: local("_APP_CONNECTIONS_CACHE", port),
+            abuse: local("_APP_CONNECTIONS_TIMELIMIT", port),
+            locks: local("_APP_CONNECTIONS_LOCKS", port),
+            pubsub: local("_APP_CONNECTIONS_PUBSUB", port),
+            queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
+        };
+        let redis = RedisConnections::open(&servers, 1).await.unwrap();
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
+        let mut pubsub = redis.pubsub.unwrap();
+        utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
+        assert_eq!(senders(&received, "HGET"), senders(&received, "PUBLISH"));
     }
 
     /// A pool of `size` connections that counts how many it opens and fails
