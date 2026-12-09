@@ -11,6 +11,7 @@ import {
 import { GitRepositoryCard } from './GitRepositoryCard'
 import { GitSilentModeCard } from './GitSilentModeCard'
 import { PreviewDatabaseCard } from '../../shared/PreviewDatabaseCard'
+import { PREVIEW_DATABASE_OFF } from '@/lib/databases/preview-database'
 import { RepositoryReviewCard } from '../../reviews/_components/RepositoryReviewCard'
 import { useReviewsAccess } from '../../reviews/_components/useReviewsAccess'
 import { useT } from '@/lib/i18n/translate'
@@ -97,7 +98,7 @@ export function View() {
           <PreviewDatabaseCard
             projectId={projectId}
             kind="sites"
-            previewDatabaseId={site.previewDatabaseId}
+            previewDatabaseId={site.previewDatabaseId ?? PREVIEW_DATABASE_OFF}
             onUpdate={updatePreviewDatabase.mutateAsync}
             isPending={updatePreviewDatabase.isPending}
           />

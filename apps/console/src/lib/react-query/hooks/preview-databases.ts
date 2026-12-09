@@ -61,10 +61,10 @@ export function useUpdateFunctionPreviewDatabase(
         .forProject(projectId)
         .functions.updatePreviewDatabase({ functionId, databaseId })
     },
-    onSuccess: async (func) => {
+    onSuccess: async (resource) => {
       queryClient.setQueryData(
         projectFunctionQueryOptions(projectId, functionId).queryKey,
-        func,
+        resource,
       )
       await queryClient.invalidateQueries({
         queryKey: ['functions', 'project', projectId],

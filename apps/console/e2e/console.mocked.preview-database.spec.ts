@@ -2,15 +2,6 @@ import type { Page, Request, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
-/**
- * Preview database setting in Settings > Git of a site and a function: off by
- * default, lists only the project's native PostgreSQL and MySQL databases,
- * and saves through the preview-database endpoint, where an empty id turns
- * it off.
- *
- * The API is mocked at the network layer.
- */
-
 const NOW = '2026-12-01T08:00:00.000+00:00'
 
 const ACCOUNT = {
@@ -153,7 +144,7 @@ function site(options: Options, previewDatabaseId: string) {
   }
 }
 
-function func(options: Options, previewDatabaseId: string) {
+function functionModel(options: Options, previewDatabaseId: string) {
   return {
     $id: FUNCTION_ID,
     $createdAt: NOW,
@@ -194,7 +185,6 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** Answers every `/v1` call and records the preview-database updates. */
 async function mockAppwriteApi(page: Page, options: Options) {
   let previewDatabaseId = options.previewDatabaseId
   const updates: Request[] = []
@@ -227,7 +217,6 @@ async function mockAppwriteApi(page: Page, options: Options) {
         body: JSON.stringify(body),
       })
 
-    // Preview database
     if (
       method === 'PATCH' &&
       (apiPath === `/sites/${SITE_ID}/preview-database` ||
@@ -239,11 +228,10 @@ async function mockAppwriteApi(page: Page, options: Options) {
         200,
         apiPath.startsWith('/sites/')
           ? site(options, previewDatabaseId)
-          : func(options, previewDatabaseId),
+          : functionModel(options, previewDatabaseId),
       )
     }
 
-    // Dedicated databases
     if (apiPath === '/postgresql')
       return json(200, {
         total: POSTGRES_DATABASES.length,
@@ -257,11 +245,10 @@ async function mockAppwriteApi(page: Page, options: Options) {
     if (apiPath === '/mongo')
       return json(404, { message: 'Not found', code: 404 })
 
-    // Sites and functions
     if (apiPath === `/sites/${SITE_ID}`)
       return json(200, site(options, previewDatabaseId))
     if (apiPath === `/functions/${FUNCTION_ID}`)
-      return json(200, func(options, previewDatabaseId))
+      return json(200, functionModel(options, previewDatabaseId))
     if (apiPath.endsWith('/deployments'))
       return json(200, { total: 0, deployments: [] })
     if (apiPath.endsWith('/variables'))
@@ -273,7 +260,6 @@ async function mockAppwriteApi(page: Page, options: Options) {
     if (apiPath === '/functions/specifications')
       return json(200, { total: 0, specifications: [] })
 
-    // Git
     if (apiPath === '/vcs/installations')
       return json(200, { total: 1, installations: [INSTALLATION] })
     if (apiPath === `/vcs/installations/${INSTALLATION.$id}`)
@@ -285,7 +271,6 @@ async function mockAppwriteApi(page: Page, options: Options) {
     if (apiPath === `${repositoryPath}/contents`)
       return json(200, { total: 0, contents: [] })
 
-    // Shell
     if (apiPath === '/account') return json(200, ACCOUNT)
     if (apiPath === '/account/prefs') {
       return method === 'PATCH'
