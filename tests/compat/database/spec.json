@@ -108,9 +108,11 @@
             "core-Pool"
         ],
         "mirror": [
-            "Scope-Mirror-",
             "MirrorTest",
             "core-Mirror"
+        ],
+        "mirror-scope": [
+            "Scope-Mirror-"
         ]
     },
     "weights": {
