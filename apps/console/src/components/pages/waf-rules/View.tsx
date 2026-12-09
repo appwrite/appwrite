@@ -140,6 +140,11 @@ export function WafRulesConsoleView() {
               Firewall rules for the console itself. Lower priority numbers run
               first.
             </p>
+            <p className="text-[13px] text-muted-foreground">
+              These rules apply to every console user. Operators are not
+              blocked by them, so a rule that is too broad can still be fixed
+              here.
+            </p>
           </div>
           <Button
             className="h-9 gap-2 text-[13px]"
