@@ -139,8 +139,23 @@ class XList extends Action
             }
 
             $documentId = $cursor->getValue();
+            $type = ucfirst($this->getContext());
 
             try {
+                // resolveCursor() reads the cursor document with authorization skipped and copies its
+                // order values into the cursor, so a cursor the caller cannot read would let them learn
+                // that it exists and bisect its values. Read it as the caller first, and answer an
+                // unreadable cursor exactly like one that does not exist.
+                if (!$isAPIKey && !$isPrivilegedUser) {
+                    $readable = $dbForDatabases->skipRelationships(fn () => $dbForDatabases->getDocument($collectionTableId, (string) $documentId));
+                    if ($readable->isEmpty() && $transactionId !== null) {
+                        $readable = $transactionState->getDocument($database, $collectionTableId, (string) $documentId, $transactionId);
+                    }
+                    if ($readable->isEmpty()) {
+                        throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "$type '{$documentId}' for the 'cursor' value not found.");
+                    }
+                }
+
                 $cursorDocument = $dbForDatabases->resolveCursor(
                     $collectionTableId,
                     (string) $documentId,
@@ -161,7 +176,6 @@ class XList extends Action
             }
 
             if ($cursorDocument->isEmpty()) {
-                $type = ucfirst($this->getContext());
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "$type '{$documentId}' for the 'cursor' value not found.");
             }
 
