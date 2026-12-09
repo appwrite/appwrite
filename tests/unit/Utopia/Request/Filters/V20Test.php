@@ -75,6 +75,7 @@ final class V20Test extends TestCase
 
     public function testOpensProjectDatabaseOnce(): void
     {
+        /** @var \ArrayObject<int, Database> $opened */
         $opened = new \ArrayObject();
         $filter = new V20(function () use ($opened): Database {
             $database = $this->createStub(Database::class);
