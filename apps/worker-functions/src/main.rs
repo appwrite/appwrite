@@ -11,6 +11,7 @@
 
 mod config;
 mod db;
+mod environment;
 mod events;
 mod executor;
 mod runtimes;
@@ -724,50 +725,57 @@ async fn execute(
         None => data.unwrap_or(""),
     };
 
-    // Assemble env vars in exact PHP precedence: V2 -> varsProject -> vars -> Appwrite system/VCS.
-    let mut vars = Map::new();
+    let environment =
+        state.db.get_deployment_environment(project, &deployment.id).await.map_err(|e| (QueueFailure::Retry, e))?;
+    let mut platform_variables = Map::new();
     if function.version == "v2" {
-        vars.insert("APPWRITE_FUNCTION_TRIGGER".into(), Value::String(trigger.to_owned()));
-        vars.insert("APPWRITE_FUNCTION_DATA".into(), Value::String(body.to_owned()));
-        vars.insert("APPWRITE_FUNCTION_EVENT_DATA".into(), Value::String(body.to_owned()));
-        vars.insert("APPWRITE_FUNCTION_EVENT".into(), Value::String(event.unwrap_or("").to_owned()));
-        vars.insert("APPWRITE_FUNCTION_USER_ID".into(), Value::String(user.id.clone()));
-        vars.insert("APPWRITE_FUNCTION_JWT".into(), Value::String(jwt.unwrap_or("").to_owned()));
-    }
-    for (k, v) in &function.vars_project {
-        vars.insert(k.clone(), Value::String(v.clone()));
-    }
-    for (k, v) in &function.vars {
-        vars.insert(k.clone(), Value::String(v.clone()));
+        platform_variables.insert("APPWRITE_FUNCTION_TRIGGER".into(), Value::String(trigger.to_owned()));
+        platform_variables.insert("APPWRITE_FUNCTION_DATA".into(), Value::String(body.to_owned()));
+        platform_variables.insert("APPWRITE_FUNCTION_EVENT_DATA".into(), Value::String(body.to_owned()));
+        platform_variables.insert("APPWRITE_FUNCTION_EVENT".into(), Value::String(event.unwrap_or("").to_owned()));
+        platform_variables.insert("APPWRITE_FUNCTION_USER_ID".into(), Value::String(user.id.clone()));
+        platform_variables.insert("APPWRITE_FUNCTION_JWT".into(), Value::String(jwt.unwrap_or("").to_owned()));
     }
     let api_hostname =
         platform.get("apiHostname").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&state.config.domain);
     let endpoint = format!("{}://{api_hostname}/v1", state.config.protocol());
 
-    vars.insert("APPWRITE_FUNCTION_API_ENDPOINT".into(), Value::String(endpoint));
-    vars.insert("APPWRITE_FUNCTION_ID".into(), Value::String(function.id.clone()));
-    vars.insert("APPWRITE_FUNCTION_NAME".into(), Value::String(function.name.clone()));
-    vars.insert("APPWRITE_FUNCTION_DEPLOYMENT".into(), Value::String(deployment.id.clone()));
-    vars.insert("APPWRITE_FUNCTION_PROJECT_ID".into(), Value::String(project.id.clone()));
-    vars.insert("APPWRITE_FUNCTION_RUNTIME_NAME".into(), Value::String(runtime.name.to_owned()));
-    vars.insert("APPWRITE_FUNCTION_RUNTIME_VERSION".into(), Value::String(runtime.version.to_owned()));
-    vars.insert("APPWRITE_FUNCTION_CPUS".into(), Value::from(spec.cpus));
-    vars.insert("APPWRITE_FUNCTION_MEMORY".into(), Value::from(spec.memory));
-    vars.insert("APPWRITE_VERSION".into(), Value::String(APP_VERSION_STABLE.to_owned()));
-    vars.insert("APPWRITE_REGION".into(), Value::String(project.region.clone()));
-    vars.insert("APPWRITE_DEPLOYMENT_TYPE".into(), Value::String(deployment.deploy_type.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_ID".into(), Value::String(deployment.provider_repository_id.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_NAME".into(), Value::String(deployment.provider_repository_name.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_OWNER".into(), Value::String(deployment.provider_repository_owner.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_URL".into(), Value::String(deployment.provider_repository_url.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_BRANCH".into(), Value::String(deployment.provider_branch.clone()));
-    vars.insert("APPWRITE_VCS_REPOSITORY_BRANCH_URL".into(), Value::String(deployment.provider_branch_url.clone()));
-    vars.insert("APPWRITE_VCS_COMMIT_HASH".into(), Value::String(deployment.provider_commit_hash.clone()));
-    vars.insert("APPWRITE_VCS_COMMIT_MESSAGE".into(), Value::String(deployment.provider_commit_message.clone()));
-    vars.insert("APPWRITE_VCS_COMMIT_URL".into(), Value::String(deployment.provider_commit_url.clone()));
-    vars.insert("APPWRITE_VCS_COMMIT_AUTHOR_NAME".into(), Value::String(deployment.provider_commit_author.clone()));
-    vars.insert("APPWRITE_VCS_COMMIT_AUTHOR_URL".into(), Value::String(deployment.provider_commit_author_url.clone()));
-    vars.insert("APPWRITE_VCS_ROOT_DIRECTORY".into(), Value::String(deployment.provider_root_directory.clone()));
+    platform_variables.insert("APPWRITE_FUNCTION_API_ENDPOINT".into(), Value::String(endpoint));
+    platform_variables.insert("APPWRITE_FUNCTION_ID".into(), Value::String(function.id.clone()));
+    platform_variables.insert("APPWRITE_FUNCTION_NAME".into(), Value::String(function.name.clone()));
+    platform_variables.insert("APPWRITE_FUNCTION_DEPLOYMENT".into(), Value::String(deployment.id.clone()));
+    platform_variables.insert("APPWRITE_FUNCTION_PROJECT_ID".into(), Value::String(project.id.clone()));
+    platform_variables.insert("APPWRITE_FUNCTION_RUNTIME_NAME".into(), Value::String(runtime.name.to_owned()));
+    platform_variables.insert("APPWRITE_FUNCTION_RUNTIME_VERSION".into(), Value::String(runtime.version.to_owned()));
+    platform_variables.insert("APPWRITE_FUNCTION_CPUS".into(), Value::from(spec.cpus));
+    platform_variables.insert("APPWRITE_FUNCTION_MEMORY".into(), Value::from(spec.memory));
+    platform_variables.insert("APPWRITE_VERSION".into(), Value::String(APP_VERSION_STABLE.to_owned()));
+    platform_variables.insert("APPWRITE_REGION".into(), Value::String(project.region.clone()));
+    platform_variables.insert("APPWRITE_DEPLOYMENT_TYPE".into(), Value::String(deployment.deploy_type.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_ID".into(), Value::String(deployment.provider_repository_id.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_NAME".into(), Value::String(deployment.provider_repository_name.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_OWNER".into(), Value::String(deployment.provider_repository_owner.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_URL".into(), Value::String(deployment.provider_repository_url.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_BRANCH".into(), Value::String(deployment.provider_branch.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_REPOSITORY_BRANCH_URL".into(), Value::String(deployment.provider_branch_url.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_COMMIT_HASH".into(), Value::String(deployment.provider_commit_hash.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_COMMIT_MESSAGE".into(), Value::String(deployment.provider_commit_message.clone()));
+    platform_variables.insert("APPWRITE_VCS_COMMIT_URL".into(), Value::String(deployment.provider_commit_url.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_COMMIT_AUTHOR_NAME".into(), Value::String(deployment.provider_commit_author.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_COMMIT_AUTHOR_URL".into(), Value::String(deployment.provider_commit_author_url.clone()));
+    platform_variables
+        .insert("APPWRITE_VCS_ROOT_DIRECTORY".into(), Value::String(deployment.provider_root_directory.clone()));
+    let variables = environment::merge(function, &environment, platform_variables);
 
     let cmd = start_command(&deployment.start_command, runtime.start_command);
     let runtime_entrypoint =
@@ -783,7 +791,7 @@ async fn execute(
             project_id: project.id.clone(),
             deployment_id: deployment.id.clone(),
             body: (!body.is_empty()).then(|| body.to_owned()),
-            variables: vars,
+            variables,
             timeout: function.timeout,
             image: runtime.image.clone(),
             source: deployment.build_path.clone(),

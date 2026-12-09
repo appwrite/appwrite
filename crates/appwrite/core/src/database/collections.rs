@@ -203,6 +203,7 @@ pub const DEPLOYMENTS_SELECTABLE: &[&str] = &[
     "buildLogs",
     "adapter",
     "fallbackFile",
+    "environment",
 ];
 
 /// `Queries\Variables`.

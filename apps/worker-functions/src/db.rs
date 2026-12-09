@@ -18,6 +18,7 @@ use tokio_postgres::{Client as PgClient, NoTls};
 use utopia_dsn::Dsn;
 
 use crate::config::{Config, OpenSslKeys};
+use crate::environment;
 use crate::events::{DeploymentPayload, FunctionRecord, ProjectContext, UserContext};
 
 /// Decrypted claim of a one-shot execution schedule (`schedules` collection).
@@ -913,6 +914,67 @@ impl Databases {
                 }))
             }
         }
+    }
+
+    /// The deployment's decrypted `environment`, empty when the column is missing (a project the
+    /// migration has not reached yet), unset, or cannot be decrypted.
+    pub async fn get_deployment_environment(
+        &self,
+        project: &ProjectContext,
+        deployment_id: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        if deployment_id.is_empty() {
+            return Ok(Vec::new());
+        }
+        let target = self.resolve_project_shard(project)?;
+        let table = target.table("deployments");
+        let stored: Option<String> = match target.backend {
+            SqlBackend::Mysql(pool) => {
+                let mut connection = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
+                let row: Result<Option<MysqlRow>, _> = if let Some(tenant) = target.tenant {
+                    connection
+                        .exec_first(
+                            format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
+                            (deployment_id, tenant),
+                        )
+                        .await
+                } else {
+                    connection
+                        .exec_first(
+                            format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
+                            (deployment_id,),
+                        )
+                        .await
+                };
+                row.ok().flatten().map(|row| mysql_str(&row, 0))
+            }
+            SqlBackend::Postgres { cfg, client } => {
+                let guard = pg_guard(cfg, client).await?;
+                let client = guard.as_ref().expect("pg_guard ensures client");
+                let row = if let Some(tenant) = target.tenant {
+                    client
+                        .query_opt(
+                            &format!(
+                                r#"SELECT COALESCE("environment", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#
+                            ),
+                            &[&deployment_id, &tenant],
+                        )
+                        .await
+                } else {
+                    client
+                        .query_opt(
+                            &format!(r#"SELECT COALESCE("environment", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
+                            &[&deployment_id],
+                        )
+                        .await
+                };
+                row.ok().flatten().map(|row| row.get(0))
+            }
+        };
+        Ok(stored
+            .and_then(|stored| decrypt_openssl_aes128_gcm(&stored, |version| self.keys.versions.get(version).cloned()))
+            .map(|plain| environment::parse(&plain))
+            .unwrap_or_default())
     }
 
     fn decrypt_or_plain(&self, stored: &str) -> String {
