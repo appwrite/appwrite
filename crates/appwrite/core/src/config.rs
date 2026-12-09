@@ -254,7 +254,10 @@ pub struct Config {
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
-    /// `_APP_GEO_SECRET`: the secret of an edition's geo service ([`ProjectPhase::geo_secret`]).
+    /// A geo service to ask where IPs are in place of the embedded database. No environment
+    /// variable sets it: a test's fake service does.
+    pub geo_endpoint: Option<String>,
+    /// `_APP_GEO_SECRET`: the secret of that service and of an edition's ([`ProjectPhase::geo_secret`]).
     ///
     /// [`ProjectPhase::geo_secret`]: crate::platform::ProjectPhase::geo_secret
     pub geo_secret: Option<String>,
@@ -465,6 +468,7 @@ impl Config {
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
+            geo_endpoint: None,
             geo_secret: env("_APP_GEO_SECRET"),
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
