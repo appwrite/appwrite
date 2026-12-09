@@ -14,7 +14,10 @@ use Appwrite\Utopia\Database\Validator\CustomId;
 use Throwable;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\PermissionType;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
+use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 use Utopia\Query\Schema\ColumnType;
 
@@ -377,6 +380,40 @@ abstract class Action extends DatabasesAction
     /**
      * Get the correct collections context for Events queue.
      */
+    /**
+     * Whether the caller may read the document a write answers with. API keys and privileged users read every
+     * document; anyone else needs read on the collection, or on the document itself under document security.
+     * A grant to update or create a document does not include one to read it.
+     */
+    protected function canRead(Authorization $authorization, Document $collection, Document $document, bool $trusted): bool
+    {
+        if ($trusted || !$authorization->getStatus()) {
+            return true;
+        }
+
+        if ($authorization->isValid(new Input(PermissionType::Read, $collection->getPermissionsByType(PermissionType::Read)))) {
+            return true;
+        }
+
+        return $collection->getAttribute('documentSecurity', false)
+            && $authorization->isValid(new Input(PermissionType::Read, $document->getPermissionsByType(PermissionType::Read)));
+    }
+
+    /**
+     * What a write answers a caller who may not read the document: its ID, parents and timestamps, none of its
+     * attributes or permissions.
+     */
+    protected function withoutContent(Document $document): Document
+    {
+        return new Document(\array_intersect_key($document->getArrayCopy(), \array_flip([
+            '$id',
+            '$databaseId',
+            '$' . $this->getCollectionsEventsContext() . 'Id',
+            '$createdAt',
+            '$updatedAt',
+        ])));
+    }
+
     /**
      * A document staged in a transaction is read from its log, not through the metadata decorator; main stamped
      * every document it read.

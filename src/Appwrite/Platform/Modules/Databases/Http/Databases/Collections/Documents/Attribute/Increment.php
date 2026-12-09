@@ -211,7 +211,8 @@ class Increment extends Action
             ->setResourceInternalId((string) $database->getSequence())
             ->addMetric($this->getDatabasesOperationWriteMetric(), 1);
 
-        $response->dynamic($document, $this->getResponseModel());
+        $readable = $this->canRead($authorization, $collection, $document, $isAPIKey || $isPrivilegedUser);
+        $response->dynamic($readable ? $document : $this->withoutContent($document), $this->getResponseModel());
 
         $queueForEvents
             ->setParam('databaseId', $databaseId)
@@ -221,6 +222,6 @@ class Increment extends Action
             ->setParam('rowId', $documentId)
             ->setContext('database', $database)
             ->setContext($this->getCollectionsEventsContext(), $collection)
-            ->setPayload($response->getPayload(), sensitive: $relationships);
+            ->setPayload($readable ? $response->getPayload() : $response->output($document, $this->getResponseModel()), sensitive: $relationships);
     }
 }

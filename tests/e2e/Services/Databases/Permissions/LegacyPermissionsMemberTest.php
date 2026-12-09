@@ -289,6 +289,66 @@ final class LegacyPermissionsMemberTest extends Scope
         $this->assertGreaterThanOrEqual($docOnlyCount, $documents['body']['total']);
     }
 
+    public function testWritesWithoutReadDoNotReturnTheDocument(): void
+    {
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $user = $data['users']['user1'];
+        $session = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user['session'],
+        ];
+
+        // Collection-level update without read, and document-level update without read.
+        $writeOnly = $this->createNestedCollection($databaseId, 'Write only', [Permission::create(Role::users()), Permission::update(Role::users())], false);
+        $documentSecurity = $this->createNestedCollection($databaseId, 'Update granted per document', [], true);
+
+        foreach ([$writeOnly => [], $documentSecurity => [Permission::update(Role::user($user['$id']))]] as $collectionId => $permissions) {
+            $count = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $collectionId, 'integer'), $this->getServerHeader(), [
+                'key' => 'count',
+                'required' => false,
+                'default' => 0,
+            ]);
+            $this->assertSame(202, $count['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $collectionId, 'count');
+
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getServerHeader(), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => 'secret', 'count' => 41],
+                'permissions' => $permissions,
+            ]);
+            $this->assertSame(201, $document['headers']['status-code']);
+            $url = $this->getRecordUrl($databaseId, $collectionId, $document['body']['$id']);
+
+            $read = $this->client->call(Client::METHOD_GET, $url, $session);
+            $this->assertSame(404, $read['headers']['status-code'], 'The caller cannot read the document');
+
+            $writes = [
+                'update' => $this->client->call(Client::METHOD_PATCH, $url, $session, ['data' => ['count' => 1]]),
+                'increment' => $this->client->call(Client::METHOD_PATCH, $url . '/count/increment', $session, ['value' => 1]),
+                'decrement' => $this->client->call(Client::METHOD_PATCH, $url . '/count/decrement', $session, ['value' => 1]),
+                'upsert' => $this->client->call(Client::METHOD_PUT, $url, $session, ['data' => ['count' => 2]]),
+            ];
+            foreach ($writes as $name => $write) {
+                $this->assertSame(200, $write['headers']['status-code'], $name . ': ' . (\json_encode($write['body']) ?: ''));
+                $this->assertSame($document['body']['$id'], $write['body']['$id'], $name);
+                $this->assertArrayNotHasKey('title', $write['body'], $name . ' must not return attributes the caller cannot read');
+                $this->assertArrayNotHasKey('count', $write['body'], $name . ' must not return attributes the caller cannot read');
+                $this->assertEmpty($write['body']['$permissions'] ?? [], $name . ' must not return the document permissions');
+            }
+
+            $stored = $this->client->call(Client::METHOD_GET, $url, $this->getServerHeader());
+            $this->assertSame('secret', $stored['body']['title']);
+            $this->assertSame(2, $stored['body']['count'], 'Every write was applied');
+
+            $byKey = $this->client->call(Client::METHOD_PATCH, $url, $this->getServerHeader(), ['data' => ['count' => 3]]);
+            $this->assertSame(200, $byKey['headers']['status-code']);
+            $this->assertSame('secret', $byKey['body']['title'], 'API keys still get the whole document');
+        }
+    }
+
     public function testNestedRelatedDocumentsFollowTheirCollectionsPermissions(): void
     {
         $data = $this->setupDatabase();

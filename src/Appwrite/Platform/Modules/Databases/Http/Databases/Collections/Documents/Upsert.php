@@ -335,6 +335,7 @@ class Upsert extends Action
         }
 
         $document = $upserted[0];
+        $readable = $this->canRead($authorization, $collection, $document, $isAPIKey || $isPrivilegedUser);
 
         $relationships = \array_map(
             fn ($document) => $document->getAttribute('key'),
@@ -352,10 +353,10 @@ class Upsert extends Action
             ->setParam('documentId', $document->getId())
             ->setParam('rowId', $document->getId())
             ->setContext($this->getCollectionsEventsContext(), $collection)
-            ->setPayload($response->getPayload(), sensitive: $relationships);
+            ->setPayload($readable ? $response->getPayload() : $response->output($document, $this->getResponseModel()), sensitive: $relationships);
 
         $response->dynamic(
-            $document,
+            $readable ? $document : $this->withoutContent($document),
             $this->getResponseModel()
         );
     }

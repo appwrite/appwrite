@@ -261,7 +261,10 @@ class Update extends Action
 
             $response
                 ->setStatusCode(SwooleResponse::STATUS_CODE_OK)
-                ->dynamic($mockDocument, $this->getResponseModel());
+                ->dynamic(
+                    $this->canRead($authorization, $collection, $mockDocument, $isAPIKey || $isPrivilegedUser) ? $mockDocument : $this->withoutContent($mockDocument),
+                    $this->getResponseModel(),
+                );
             return;
         }
 
@@ -300,7 +303,8 @@ class Update extends Action
             throw new Exception($this->getLimitException(), $e->getMessage());
         }
 
-        $response->dynamic($document, $this->getResponseModel());
+        $readable = $this->canRead($authorization, $collection, $document, $isAPIKey || $isPrivilegedUser);
+        $response->dynamic($readable ? $document : $this->withoutContent($document), $this->getResponseModel());
 
         $relationships = \array_map(
             fn ($document) => $document->getAttribute('key'),
@@ -318,6 +322,6 @@ class Update extends Action
             ->setParam('rowId', $document->getId())
             ->setContext('database', $database)
             ->setContext($this->getCollectionsEventsContext(), $collection)
-            ->setPayload($response->getPayload(), sensitive: $relationships);
+            ->setPayload($readable ? $response->getPayload() : $response->output($document, $this->getResponseModel()), sensitive: $relationships);
     }
 }
