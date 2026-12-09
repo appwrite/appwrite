@@ -175,6 +175,8 @@ async function mockAppwriteApi(
       if (path === '/manager/organizations/status' && method === 'PATCH') {
         return json(200, { ...organization, status: 'blocked' })
       }
+      const one = THREATS.find((t) => path === `/admin/threats/${t.$id}`)
+      if (one && method === 'GET') return json(200, one)
       const status = THREATS.find((t) => path === `/admin/threats/${t.$id}/status`)
       if (status && method === 'PATCH') return json(200, { ...status, ...JSON.parse(request.postData() || '{}') })
       if (path === '/users' && method === 'GET') {
@@ -375,6 +377,20 @@ test.describe('admin explorer (mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Rows per page' })).toBeVisible()
     await bar.getByRole('button', { name: 'Cancel' }).click()
     await expect(bar).toBeHidden()
+  })
+
+  test('decides on a threat from its panel and moves to the next', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats?threatId=threat1', { waitUntil: 'domcontentloaded' })
+    const decision = page.getByRole('group', { name: 'Decision' })
+    await expect(decision.getByRole('button')).toHaveText([/Resolve/, /Dismiss/, /Block/])
+    await decision.getByRole('button', { name: 'Resolve' }).click()
+
+    await expect(page).toHaveURL(/threatId=threat2/)
+    const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
+    expect(resolve?.body).toMatchObject({ status: 'resolved' })
   })
 
   test('opens the same menu from a right-click as from the row button', async ({ page }) => {

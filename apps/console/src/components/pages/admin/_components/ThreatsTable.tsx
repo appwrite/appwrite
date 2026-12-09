@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useState,
   type ComponentType,
@@ -90,13 +91,18 @@ const STATUS_DONE: Record<ThreatStatus, string> = {
   [ThreatStatus.Dismissed]: 'dismissed',
 }
 
-function useThreatStatus() {
+/**
+ * Sets one threat's status. `quiet` skips the success toast where the screen
+ * already shows the change: the threat panel moves on, and a toast there
+ * would cover its decision bar.
+ */
+function useThreatStatus({ quiet = false }: { quiet?: boolean } = {}) {
   const refresh = useAdminRefresh()
   return useMutation({
     mutationFn: (args: { threatId: string; status: ThreatStatus }) =>
       sdk.forAdmin().updateThreatStatus(args),
     onSuccess: async (_, args) => {
-      toast.success(`Threat ${STATUS_DONE[args.status]}`)
+      if (!quiet) toast.success(`Threat ${STATUS_DONE[args.status]}`)
       await refresh()
     },
     onError: toastActionError,
@@ -248,15 +254,6 @@ export function ThreatQueueProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({ ids, setIds }), [ids])
   return (
     <ThreatQueueContext.Provider value={value}>{children}</ThreatQueueContext.Provider>
-  )
-}
-
-/** A key shown beside the action it runs. */
-function Key({ children }: { children: string }) {
-  return (
-    <kbd className="ms-1 rounded border border-current/25 px-1 font-mono text-[10px] leading-4 opacity-70">
-      {children}
-    </kbd>
   )
 }
 
@@ -856,7 +853,7 @@ export function ThreatSheet() {
   const { search, setSearch } = useAdminSearch()
   const threatId = search.threatId ?? ''
   const threat = useQuery(adminThreatQueryOptions(threatId))
-  const status = useThreatStatus()
+  const status = useThreatStatus({ quiet: true })
   const [blocking, setBlocking] = useState<Models.Threat[]>([])
   const t = threat.data
   const open = !!threatId
@@ -869,7 +866,10 @@ export function ThreatSheet() {
   // close at the end of the page.
   const setStatus = (nextStatus: ThreatStatus) => {
     if (!t) return
-    status.mutate({ threatId: t.$id, status: nextStatus }, { onSuccess: () => go(next) })
+    status.mutate(
+      { threatId: t.$id, status: nextStatus },
+      { onSuccess: () => nextStatus !== ThreatStatus.Open && go(next) },
+    )
   }
   const keys = open && !!t && !search.action && blocking.length === 0 && !status.isPending
   useKeyboardShortcut('j', () => next && go(next), { enabled: keys })
@@ -931,14 +931,17 @@ export function ThreatSheet() {
         ) : !t ? (
           <p className="text-[13px] text-muted-foreground">Loading</p>
         ) : (
-          <ThreatDetails
-            threat={t}
-            pending={status.isPending}
-            onStatus={setStatus}
-            onBlockAndResolve={() => setBlocking([t])}
-          />
+          <ThreatDetails threat={t} />
         )}
       </div>
+      {t ? (
+        <Decisions
+          threat={t}
+          pending={status.isPending}
+          onStatus={setStatus}
+          onBlock={() => setBlocking([t])}
+        />
+      ) : null}
       <BlockAndResolve
         threats={blocking}
         onClose={() => setBlocking([])}
@@ -948,17 +951,123 @@ export function ThreatSheet() {
   )
 }
 
-function ThreatDetails({
-  threat: t,
+/**
+ * The decision on a threat, kept in reach at the foot of the panel while the
+ * details scroll: each choice with what it means and its key. The threat's
+ * status shows as the picked choice; picking it again reopens the threat.
+ * Block stays neutral: its dialog confirms in red.
+ */
+function Decisions({
+  threat,
   pending,
   onStatus,
-  onBlockAndResolve,
+  onBlock,
 }: {
   threat: Models.Threat
   pending: boolean
   onStatus: (status: ThreatStatus) => void
-  onBlockAndResolve: () => void
+  onBlock: () => void
 }) {
+  const resolved = threat.status === ThreatStatus.Resolved
+  const dismissed = threat.status === ThreatStatus.Dismissed
+  return (
+    <div
+      role="group"
+      aria-label="Decision"
+      className="grid shrink-0 grid-cols-3 gap-2 border-t border-border bg-background px-6 py-4"
+    >
+      <Decision
+        icon={Check}
+        tone="text-emerald-600 dark:text-emerald-400"
+        label={resolved ? 'Resolved' : 'Resolve'}
+        caption={resolved ? 'Click to reopen' : 'Handled'}
+        shortcut={resolved ? undefined : 'R'}
+        pressed={resolved}
+        disabled={pending}
+        onClick={() => onStatus(resolved ? ThreatStatus.Open : ThreatStatus.Resolved)}
+      />
+      <Decision
+        icon={X}
+        tone="text-muted-foreground"
+        label={dismissed ? 'Dismissed' : 'Dismiss'}
+        caption={dismissed ? 'Click to reopen' : 'False alarm'}
+        shortcut={dismissed ? undefined : 'D'}
+        pressed={dismissed}
+        disabled={pending}
+        onClick={() => onStatus(dismissed ? ThreatStatus.Open : ThreatStatus.Dismissed)}
+      />
+      <Decision
+        icon={ShieldBan}
+        tone="text-red-600 dark:text-red-400"
+        label="Block"
+        caption="And resolve it"
+        shortcut="B"
+        disabled={pending}
+        onClick={onBlock}
+      />
+    </div>
+  )
+}
+
+/** One choice: a neutral tile with a colored glyph, its meaning and its key. */
+function Decision({
+  icon: Icon,
+  tone,
+  label,
+  caption,
+  shortcut,
+  pressed,
+  disabled,
+  onClick,
+}: {
+  icon: LucideIcon
+  tone: string
+  label: string
+  caption: string
+  shortcut?: string
+  pressed?: boolean
+  disabled: boolean
+  onClick: () => void
+}) {
+  const captionId = useId()
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-describedby={captionId}
+      aria-pressed={pressed}
+      aria-keyshortcuts={shortcut}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-lg border p-3 text-start transition-colors outline-none',
+        'focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+        pressed
+          ? 'border-foreground/30 bg-muted'
+          : 'border-border bg-muted/30 hover:bg-muted/70',
+      )}
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background">
+          <Icon className={cn('h-4 w-4', tone)} />
+        </span>
+        {shortcut ? (
+          <kbd className="rounded border border-border px-1.5 font-mono text-[10px] leading-4 text-muted-foreground">
+            {shortcut}
+          </kbd>
+        ) : null}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] font-medium text-foreground">{label}</span>
+        <span id={captionId} className="block truncate text-[12px] text-muted-foreground">
+          {caption}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
   const names = useAdminNames({
     organizations: [t.teamId],
     users: [t.userId],
@@ -966,29 +1075,6 @@ function ThreatDetails({
   })
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        {t.status !== ThreatStatus.Resolved ? (
-          <Button size="sm" className="h-8 text-[13px]" disabled={pending} onClick={() => onStatus(ThreatStatus.Resolved)}>
-            Resolve
-            <Key>R</Key>
-          </Button>
-        ) : null}
-        {t.status !== ThreatStatus.Dismissed ? (
-          <Button size="sm" variant="outline" className="h-8 text-[13px]" disabled={pending} onClick={() => onStatus(ThreatStatus.Dismissed)}>
-            Dismiss
-            <Key>D</Key>
-          </Button>
-        ) : null}
-        {t.status !== ThreatStatus.Open ? (
-          <Button size="sm" variant="outline" className="h-8 text-[13px]" disabled={pending} onClick={() => onStatus(ThreatStatus.Open)}>
-            Reopen
-          </Button>
-        ) : null}
-        <Button size="sm" variant="destructive" className="h-8 text-[13px]" onClick={onBlockAndResolve}>
-          Block and resolve
-          <Key>B</Key>
-        </Button>
-      </div>
       {t.description ? (
         <p className="whitespace-pre-wrap rounded-lg border border-border bg-muted/30 px-3 py-2 text-[13px] text-foreground">
           {t.description}
