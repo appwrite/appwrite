@@ -69,12 +69,13 @@ final class Redaction
         $offset = 0;
         while (($start = \strpos($logs, $prefix, $offset)) !== false) {
             $token = \substr($logs, $start + \strlen($prefix), \strspn($logs, self::JWT_CHARACTERS, $start + \strlen($prefix)));
-            $segments = \explode('.', \rtrim($token, '.'));
+            // The first three segments are the key; dotted text printed right after it (`.json`) is not
+            $segments = \array_slice(\explode('.', $token), 0, 3);
             if (\count($segments) !== 3 || \in_array('', $segments, true)) {
                 $offset = $start + \strlen($prefix);
                 continue;
             }
-            $length = \strlen($prefix) + \strlen(\rtrim($token, '.'));
+            $length = \strlen($prefix) + \strlen(\implode('.', $segments));
             $logs = \substr_replace($logs, self::MASK, $start, $length);
             $offset = $start + \strlen(self::MASK);
         }

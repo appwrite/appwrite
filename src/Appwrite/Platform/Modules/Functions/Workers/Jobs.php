@@ -78,7 +78,7 @@ class Jobs extends Action
     /** How often a deployment's secret values are reread for log redaction, so a new one is picked up. */
     private const SECRETS_REFRESH = 30;
 
-    /** How long secret values are kept for a deployment that stopped logging. */
+    /** How long secret values outlive the longest a deployment's build may run. */
     private const SECRETS_TTL = 3600;
     private const LOCK_TTL = 30;
     private const LOCK_TIMEOUT = 10.0;
@@ -123,7 +123,7 @@ class Jobs extends Action
     /**
      * Secret values to mask in each deployment's build logs, keyed by deployment lock.
      *
-     * @var array<string, array{refreshed: float, used: float, values: list<string>}>
+     * @var array<string, array{refreshed: float, expires: float, values: list<string>}>
      */
     private array $secrets = [];
 
@@ -405,7 +405,7 @@ class Jobs extends Action
                         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
                         if (!$deployment->isEmpty() && $deployment->getAttribute('status') !== 'canceled') {
                             // Mask secrets before anything is stored or broadcast
-                            $chunk = $chunks === [] ? '' : Redaction::redact(\implode("\n", $chunks), $this->secrets($key, $dbForProject, $deployment));
+                            $chunk = $chunks === [] ? '' : Redaction::redact(\implode("\n", $chunks), $this->secrets($key, $dbForProject, $dbForPlatform, $project, $deployment));
                             $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, $chunk, \array_keys($events), $vcsFactory, $platform, $cache);
                             $this->broadcast($queueForRealtime, $project, $deployment, $deploymentId);
                         }
@@ -434,20 +434,21 @@ class Jobs extends Action
      * streams many log batches, so they are read once per SECRETS_REFRESH rather
      * than per batch. A reread adds to the values already seen and never drops
      * one: the build keeps the values it started with, so one rotated or deleted
-     * mid-build must stay masked.
+     * mid-build must stay masked. They are kept for the build timeout plus
+     * SECRETS_TTL from first use, so they outlive any build, however quiet.
      *
      * @return list<string>
      */
-    private function secrets(string $key, Database $dbForProject, Document $deployment): array
+    private function secrets(string $key, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment): array
     {
         $now = \microtime(true);
         foreach ($this->secrets as $cached => $entry) {
-            if ($entry['used'] + self::SECRETS_TTL <= $now) {
+            if ($entry['expires'] <= $now) {
                 unset($this->secrets[$cached]);
             }
         }
 
-        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'used' => $now, 'values' => []];
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'values' => []];
         if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
             $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', ''));
             if (!$resource->isEmpty()) {
@@ -455,7 +456,6 @@ class Jobs extends Action
             }
             $entry['refreshed'] = $now;
         }
-        $entry['used'] = $now;
         $this->secrets[$key] = $entry;
 
         return $entry['values'];

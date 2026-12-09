@@ -67,6 +67,13 @@ final class RedactionTest extends TestCase
         $this->assertSame('first *** second ***. done', Redaction::redact("first {$key} second {$key}. done", []));
     }
 
+    public function testRedactsBuildKeyFollowedByDottedText(): void
+    {
+        $key = API_KEY_EPHEMERAL . '_aaa.bbb.ccc';
+
+        $this->assertSame('wrote ***.json', Redaction::redact("wrote {$key}.json", []));
+    }
+
     public function testLeavesKeyLookalikesIntact(): void
     {
         $logs = API_KEY_EPHEMERAL . '_storage ' . API_KEY_EPHEMERAL . '_a.b ' . API_KEY_EPHEMERAL . '_a..c';
