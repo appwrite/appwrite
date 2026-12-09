@@ -42,27 +42,35 @@ class Ceremony
      */
     public const int TIMEOUT = 300;
 
+    /** @var array<Algorithm> */
+    public readonly array $algorithms;
+
     private readonly SerializerInterface $serializer;
 
     private readonly CeremonyStepManagerFactory $steps;
 
     /**
-     * @param array<Algorithm> $algorithms offered at registration, most preferred first
+     * @param array<Algorithm>|null $algorithms offered at registration, most preferred first
      */
     public function __construct(
         public readonly RelyingParty $relyingParty,
-        public readonly array $algorithms = [Algorithm::ES256, Algorithm::RS256],
+        ?array $algorithms = null,
     ) {
+        $supported = \array_filter(Algorithm::cases(), fn (Algorithm $algorithm): bool => $algorithm->isSupported());
+        $algorithms ??= \array_values($supported);
+
         // An empty list would let the library fall back to its own defaults
         if ($algorithms === []) {
             throw new \InvalidArgumentException('At least one algorithm is required.');
         }
 
         foreach ($algorithms as $algorithm) {
-            if (!$algorithm->isSupported()) {
+            if (!\in_array($algorithm, $supported, true)) {
                 throw new \InvalidArgumentException($algorithm->name . ' is unavailable on this platform.');
             }
         }
+
+        $this->algorithms = $algorithms;
 
         $attestation = new AttestationStatementSupportManager();
 
@@ -74,7 +82,7 @@ class Ceremony
         // Verify every supported algorithm so dropping one from the offered list doesn't lock out existing passkeys
         $this->steps->setAlgorithmManager(Manager::create()->add(...\array_map(
             fn (Algorithm $algorithm): Signature => $algorithm->getSignature(),
-            \array_filter(Algorithm::cases(), fn (Algorithm $algorithm): bool => $algorithm->isSupported()),
+            $supported,
         )));
     }
 

@@ -64,8 +64,7 @@ final class CeremonyTest extends TestCase
             self::markTestSkipped('ML-DSA provider unavailable');
         }
 
-        $ceremony = new Ceremony($this->ceremony->relyingParty, [$algorithm]);
-        $registration = $ceremony->register('user@example.com', 'User');
+        $registration = $this->ceremony->register('user@example.com', 'User');
         $authenticator = new Authenticator();
         $publicKey = Authenticator::decode(self::RFC_ML_DSA_44_PUBLIC_KEY);
         $key = MapObject::create()
@@ -73,7 +72,7 @@ final class CeremonyTest extends TestCase
             ->add(UnsignedIntegerObject::create(3), NegativeIntegerObject::create(-48))
             ->add(NegativeIntegerObject::create(-1), ByteStringObject::create($publicKey));
         $attestation = $authenticator->register($registration->options, self::ORIGIN, publicKey: $key);
-        $credential = $ceremony->verifyRegistration($registration->state, $attestation);
+        $credential = $this->ceremony->verifyRegistration($registration->state, $attestation);
         self::assertSame($algorithm, $credential->algorithm);
 
         // Replay an independent signature with the challenge it was made for.
@@ -137,7 +136,8 @@ final class CeremonyTest extends TestCase
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'residentKey'));
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'userVerification'));
         $this->assertSame('none', Authenticator::string($options, 'attestation'));
-        $this->assertSame([['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -257]], $options['pubKeyCredParams']);
+        $expected = Algorithm::MLDSA44->isSupported() ? [-7, -257, -48, -49, -50] : [-7, -257];
+        $this->assertSame(\array_map(fn (int $id): array => ['type' => 'public-key', 'alg' => $id], $expected), $options['pubKeyCredParams']);
 
         $ceremony = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
         $this->assertSame([['type' => 'public-key', 'alg' => -257]], $ceremony->register('user@example.com', 'User')->options['pubKeyCredParams']);
