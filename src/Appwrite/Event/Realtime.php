@@ -2,6 +2,7 @@
 
 namespace Appwrite\Event;
 
+use Appwrite\Deployment\Environment;
 use Appwrite\Messaging\Adapter;
 use Appwrite\Messaging\Adapter\Realtime as RealtimeAdapter;
 use Utopia\Console\Console;
@@ -48,7 +49,7 @@ class Realtime extends Event
      */
     public function getRealtimePayload(): array
     {
-        $hidden = $this->sensitive + $this->hiddenMembershipFields();
+        $hidden = $this->sensitive + $this->hiddenMembershipFields() + $this->hiddenDeploymentFields();
 
         $payload = [];
 
@@ -91,6 +92,22 @@ class Realtime extends Event
         }
 
         return $hidden;
+    }
+
+    /**
+     * Workers publish the deployment document itself, which carries the decrypted environment.
+     *
+     * @return array<string, true>
+     */
+    private function hiddenDeploymentFields(): array
+    {
+        $parts = \explode('.', $this->event);
+
+        if (($parts[2] ?? '') !== 'deployments' && ($this->payload['$collection'] ?? '') !== 'deployments') {
+            return [];
+        }
+
+        return [Environment::ATTRIBUTE => true];
     }
 
     /**
