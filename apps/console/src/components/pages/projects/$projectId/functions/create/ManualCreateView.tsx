@@ -126,7 +126,6 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   const { frameworks } = useFunctionFrameworks(projectId)
   const selectedFramework = frameworks.find((f) => f.key === framework)
   const allRuntimes = runtimesData?.runtimes ?? []
-  // A framework runs on some runtimes only (Express: Node.js 18+).
   const runtimes = selectedFramework
     ? allRuntimes.filter((r) =>
         selectedFramework.runtimes.includes(r.$id || r.key),
@@ -143,7 +142,6 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
       )
       setRuntime(allowed ? allowed.$id || allowed.key : '')
     }
-    // Fill in the framework's defaults, keeping what the owner already typed.
     if (!entrypoint.trim()) setEntrypoint(chosen.entrypoint)
     if (!commands.trim()) setCommands(chosen.installCommand)
   }

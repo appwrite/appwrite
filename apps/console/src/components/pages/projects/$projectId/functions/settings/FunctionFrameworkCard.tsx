@@ -23,10 +23,7 @@ interface FunctionFrameworkCardProps {
   func: Models.Function
 }
 
-/**
- * The web framework the function runs (Express, …), or none. Takes effect on the
- * next deployment, like the other build settings.
- */
+/** Takes effect on the next deployment, like the other build settings. */
 export function FunctionFrameworkCard({
   projectId,
   functionId,

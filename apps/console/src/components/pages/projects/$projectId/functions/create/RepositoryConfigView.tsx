@@ -177,7 +177,6 @@ export function RepositoryConfigView({
   const { frameworks } = useFunctionFrameworks(projectId)
   const selectedFramework = frameworks.find((f) => f.key === framework)
   const allRuntimes = runtimesData?.runtimes ?? []
-  // A framework runs on some runtimes only (Express: Node.js 18+).
   const runtimes = selectedFramework
     ? allRuntimes.filter((r) =>
         selectedFramework.runtimes.includes(r.$id || r.key),
@@ -194,10 +193,14 @@ export function RepositoryConfigView({
       )
       setRuntime(allowed ? allowed.$id || allowed.key : '')
     }
-    // Fill in the framework's defaults, keeping what detection or the owner set.
     if (!entrypoint.trim()) setEntrypoint(chosen.entrypoint)
     if (!commands.trim()) setCommands(chosen.installCommand)
   }
+  // Detection can finish after a framework was picked: read the current one there.
+  const selectedFrameworkRef = useRef(selectedFramework)
+  useEffect(() => {
+    selectedFrameworkRef.current = selectedFramework
+  }, [selectedFramework])
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -234,7 +237,12 @@ export function RepositoryConfigView({
         entrypoint?: string
         commands?: string
       }
-      if (r.runtime) setRuntime(r.runtime)
+      // A picked framework wins over detection.
+      const chosen = selectedFrameworkRef.current
+      if (r.runtime && (!chosen || chosen.runtimes.includes(r.runtime))) {
+        setRuntime(r.runtime)
+      }
+      if (chosen) return
       if (r.entrypoint != null) setEntrypoint(r.entrypoint)
       if (r.commands != null) setCommands(r.commands)
     },
