@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createElement } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { join } from 'node:path'
 import type { DedicatedDatabaseSource } from '@/lib/databases/dedicated-database-source'
 import * as actualHooks from '../../src/lib/react-query/hooks/index.ts'
@@ -60,6 +60,23 @@ mock.module(hooksPath, () => ({
   },
 }))
 
+// Radix mounts a dialog's portal only if a DOM existed when it first loaded,
+// which depends on the files run before this one, so the dialog renders in
+// place. The real module is copied to put it back afterwards.
+const dialogPath = join(consoleRoot, 'src/components/ui/dialog.tsx')
+const realDialog = { ...(await import(dialogPath)) }
+const part = ({ children }: { children?: ReactNode }) =>
+  createElement('div', null, children)
+mock.module(dialogPath, () => ({
+  ...realDialog,
+  Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+    open ? createElement('div', null, children) : null,
+  DialogContent: part,
+  DialogHeader: part,
+  DialogTitle: part,
+  DialogDescription: part,
+}))
+
 const { RestorePitrDialog } = await import(
   join(
     consoleRoot,
@@ -103,6 +120,7 @@ afterEach(() => {
 })
 
 afterAll(async () => {
+  mock.module(dialogPath, () => realDialog)
   mock.module(hooksPath, () => realHooks)
   mock.restore()
   await GlobalRegistrator.unregister()
