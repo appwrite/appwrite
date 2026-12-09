@@ -597,6 +597,25 @@ pub struct Spare {
     pub size: usize,
 }
 
+/// A caller's leave to read on a second connection of a pool at once with its first
+/// ([`Adapter::extra_connection`]), given back when dropped.
+pub struct ExtraConnection {
+    _held: Box<dyn Send + Sync>,
+}
+
+impl ExtraConnection {
+    /// The leave `held` stands for, given back when `held` drops.
+    pub fn new(held: impl Send + Sync + 'static) -> Self {
+        ExtraConnection { _held: Box::new(held) }
+    }
+}
+
+impl std::fmt::Debug for ExtraConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ExtraConnection").finish_non_exhaustive()
+    }
+}
+
 /// The storage engine under a database.
 ///
 /// PHP: `Utopia\Database\Adapter`. Its abstract methods are the required
@@ -912,6 +931,15 @@ pub trait Adapter: Send + Sync + 'static {
     /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
     /// counterpart: PHP never reads at once.
     fn spare_connections(&self) -> Option<Spare> {
+        None
+    }
+
+    /// Leave to read on a second connection at once, while fewer than `most` callers of the
+    /// pool hold one: `None` for an adapter that is no pool, inside a transaction, and when
+    /// `most` callers already do. Callers that each saw the pool idle at once take their
+    /// second connections together; the leave bounds how many they add. No PHP counterpart.
+    fn extra_connection(&self, most: usize) -> Option<ExtraConnection> {
+        let _ = most;
         None
     }
 

@@ -1564,3 +1564,23 @@ async fn test_spare_connections_are_those_a_read_could_have_at_once() {
     assert_eq!(inside, spare(0));
     assert_eq!(probe.spare_connections(), None);
 }
+
+/// Handles over one pool share its extra connections: at most `most` at once, each given back
+/// when dropped. None inside a transaction, nor from an adapter that is no pool.
+#[utopia_async::test]
+async fn test_extra_connections_are_bounded_per_pool() {
+    let probe = Arc::new(Probe::new("memory"));
+    let made = probe.clone();
+    let (connections, _) = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>);
+    let (one, other) = (handle(connections.clone()), handle(connections.clone()));
+    let first = one.extra_connection(2).unwrap();
+    let second = other.extra_connection(2).unwrap();
+    assert!(one.extra_connection(2).is_none());
+    drop(first);
+    assert!(other.extra_connection(2).is_some());
+    drop(second);
+    let inside = with_transaction(&one, || async { Ok(one.extra_connection(2).is_none()) }).await.unwrap();
+    assert!(inside);
+    assert!(probe.extra_connection(2).is_none());
+    assert_eq!(one.spare_connections(), Some(Spare { free: 4, size: 4 }));
+}
