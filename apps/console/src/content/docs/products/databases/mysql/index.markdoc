@@ -35,7 +35,7 @@ Per-database connection pooler with automatic read/write split when high availab
 Scheduled backups, manual backups, restores, and point-in-time recovery.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/mysql/branches" title="Branches" %}
-Spin up an ephemeral copy of your database in seconds from a storage snapshot.
+Spin up an isolated copy of your database in seconds from a storage snapshot.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/mysql/high-availability" title="High availability" %}
 Up to five synchronous, semi-synchronous, or asynchronous replicas with automatic failover.

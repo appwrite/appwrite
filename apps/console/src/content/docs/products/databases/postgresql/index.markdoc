@@ -40,7 +40,7 @@ Install PostgreSQL extensions like PostGIS, pgvector, and pg_trgm.
 Scheduled backups, manual backups, restores, and point-in-time recovery.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/postgresql/branches" title="Branches" %}
-Spin up an ephemeral copy of your database in seconds from a storage snapshot.
+Spin up an isolated copy of your database in seconds from a storage snapshot.
 {% /cards_item %}
 {% cards_item href="/docs/products/databases/postgresql/high-availability" title="High availability" %}
 Up to five replicas with asynchronous, synchronous, or quorum replication, and automatic failover.

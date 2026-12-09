@@ -704,7 +704,7 @@ Branch creation does not deduplicate by name. Calling it twice with the same `br
 
 # Preview branches for Sites and Functions {% #preview %}
 
-Sites and Functions deployed from Git can get their own database branch for every preview deployment, with no CI pipeline to maintain. Preview branches are off by default. To turn them on, open the Git settings of a Site or Function and choose a PostgreSQL database as its preview database.
+Sites and Functions deployed from Git can get their own database branch for every preview deployment, with no CI pipeline to maintain. Preview branches are off by default. To turn them on, open your Site or Function's **Settings** > **Version control (Git)**, choose a PostgreSQL database in the **Preview database** card, and click **Update**.
 
 Once a preview database is set:
 
