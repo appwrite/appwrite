@@ -148,8 +148,9 @@ final class Relocation
         $pairs = $this->build($source, $destination, $main, $structure);
         $rows = $this->fill($source, $destination, $main, $pairs);
 
-        $hosts = $this->hosts($this->rows($source, self::DATABASES), $host, legacy: true);
-        $products = $this->products($project, $hosts, $main->resolver(), $structure, purge: true);
+        $databases = $this->rows($source, self::DATABASES);
+        $hosts = $this->hosts($databases, $host, legacy: true);
+        $products = $this->products($project, $hosts, $this->schemaless($databases), $main->resolver(), $structure, purge: true);
 
         $this->sweep->run($destination, $this->swept($pairs));
 
@@ -183,7 +184,8 @@ final class Relocation
         $host = $dsn->getHost();
         $destination = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''));
 
-        $hosts = $this->hosts($this->rows($destination, self::DATABASES), $host, legacy: true);
+        $databases = $this->rows($destination, self::DATABASES);
+        $hosts = $this->hosts($databases, $host, legacy: true);
 
         if ($hosts === []) {
             return;
@@ -193,7 +195,7 @@ final class Relocation
 
         $parents = new Resolver($destination, $destination, static fn (string $collection, Document $row): Document => $row, true);
         $structure = new Structure();
-        $products = $this->products($project, $hosts, $parents, $structure, purge: false);
+        $products = $this->products($project, $hosts, $this->schemaless($databases), $parents, $structure, purge: false);
 
         $this->warn($project, [...$products['discrepancies'], ...$structure->discrepancies()]);
 
@@ -209,12 +211,13 @@ final class Relocation
 
     /**
      * @param list<string> $hosts
+     * @param list<string> $schemaless the hosts among $hosts that serve documentsdb databases
      * @param bool $purge whether everything the tenant holds on the product hosts is an earlier
      *        attempt's copy; otherwise only the tables this copy writes are cleared, since the
      *        tenant may already keep live databases there
      * @return array{rows: int, issues: list<string>, discrepancies: list<string>}
      */
-    private function products(Document $project, array $hosts, Resolver $parents, Structure $structure, bool $purge): array
+    private function products(Document $project, array $hosts, array $schemaless, Resolver $parents, Structure $structure, bool $purge): array
     {
         $rows = 0;
         $issues = [];
@@ -223,8 +226,9 @@ final class Relocation
         foreach ($hosts as $host) {
             $this->prepare($host, audit: false);
 
-            $source = $this->handles->source($project, $host);
-            $destination = $this->handles->destination($project, $host, Factory::projectNamespace());
+            $documents = \in_array($host, $schemaless, true);
+            $source = $this->handles->source($project, $host, schemaless: $documents);
+            $destination = $this->handles->destination($project, $host, Factory::projectNamespace(), schemaless: $documents);
 
             if ($purge) {
                 $this->purge->run($destination, (string) $project->getSequence());
@@ -499,6 +503,25 @@ final class Relocation
 
             if ($host !== $main) {
                 $hosts[$host] = true;
+            }
+        }
+
+        return \array_map(\strval(...), \array_keys($hosts));
+    }
+
+    /**
+     * @param list<Document> $databases
+     * @return list<string>
+     */
+    private function schemaless(array $databases): array
+    {
+        $hosts = [];
+
+        foreach ($databases as $row) {
+            $value = (string) $row->getAttribute(self::DATABASE, '');
+
+            if ($value !== '' && $row->getAttribute(self::TYPE) === DATABASE_TYPE_DOCUMENTSDB) {
+                $hosts[self::dsn($value)->getHost()] = true;
             }
         }
 
