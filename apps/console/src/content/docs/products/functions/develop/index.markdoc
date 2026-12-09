@@ -424,8 +424,8 @@ using Appwrite.Models;
 public class Handler {
 
     // This is your Appwrite function
-    // It"s executed each time we get a request
-    public async Task Main(RuntimeContext Context)
+    // It's executed each time we get a request
+    public async Task<RuntimeOutput> Main(RuntimeContext Context)
     {
         // Why not try the Appwrite SDK?
         //
@@ -448,7 +448,7 @@ public class Handler {
         }
 
         // `Context.Res.Json()` is a handy helper for sending JSON
-        return Context.Res.Json(new Dictionary()
+        return Context.Res.Json(new Dictionary<string, object?>()
         {
             { "motto", "The open-source cloud for agents and developers_" },
             { "learn", "https://appwrite.io/docs" },
@@ -1092,12 +1092,12 @@ func main(context: RuntimeContext) async throws -> RuntimeOutput {
 public class Handler {
     public async Task<RuntimeOutput> Main(RuntimeContext Context)
     {
-        switch (Context.Request.Query["type"])
+        switch (Context.Req.Query.GetValueOrDefault("type"))
         {
             case "empty":
                 return Context.Res.Empty();
             case "json":
-                return Context.Res.Text(new Dictionary<string, object>() { { "type", "This is a JSON response" } });
+                return Context.Res.Json(new Dictionary<string, object?>() { { "type", "This is a JSON response" } });
             case "binary":
                 return Context.Res.Binary(File.ReadAllBytes("file.png"));
             case "redirect":
@@ -2612,9 +2612,9 @@ namespace DotNetRuntime
 {
     public class Handler
     {
-        public async Task Main(RuntimeContext Context)
+        public async Task<RuntimeOutput> Main(RuntimeContext Context)
         {
-            // Set API
+            // Set project and set API key
             var client = new Client()
                 .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
                 .SetKey(Context.Req.Headers["x-appwrite-key"]);
@@ -2622,17 +2622,17 @@ namespace DotNetRuntime
             var tablesDB = new TablesDB(client);
 
             try {
-                await databases.createRow(
+                await tablesDB.CreateRow(
                     databaseId: "<DATABASE_ID>",
                     tableId: "<TABLE_ID>",
                     rowId: ID.Unique(),
                     data: new Dictionary<string, object>());
             } catch (Exception e) {
                 Context.Error("Failed to create row: " + e.Message);
-                return Context.Response.Text("Failed to create row");
+                return Context.Res.Text("Failed to create row");
             }
 
-            return Context.Response.Text("Row created");
+            return Context.Res.Text("Row created");
         }
     }
 }
@@ -3038,10 +3038,10 @@ namespace DotNetRuntime
 {
     public class Handler
     {
-        public async Task Main(RuntimeContext Context)
+        public async Task<RuntimeOutput> Main(RuntimeContext Context)
         {
             var client = new Client()
-               .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+               .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"));
 
             if (Context.Req.Headers.ContainsKey("x-appwrite-user-jwt")) {
                 client.SetJWT(Context.Req.Headers["x-appwrite-user-jwt"]);
@@ -3052,7 +3052,7 @@ namespace DotNetRuntime
             var tablesDB = new TablesDB(client);
 
             try {
-                await databases.createRow(
+                await tablesDB.CreateRow(
                     databaseId: "<DATABASE_ID>",
                     tableId: "<TABLE_ID>",
                     rowId: ID.Unique(),

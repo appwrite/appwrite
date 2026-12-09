@@ -1,0 +1,15 @@
+---
+layout: changelog
+title: "Run .NET functions on Appwrite Cloud"
+date: 2026-12-09
+cover: /images/blog/announcing-dotnet-runtime/cover.avif
+tags: functions, cli
+---
+
+.NET runtimes are now available for [Appwrite Functions](/docs/products/functions/runtimes) on Cloud. Pick `dotnet-10` or `dotnet-11` to write functions in C#, add NuGet packages through your project file, and call Appwrite from your function with the .NET SDK and the ephemeral API key each execution receives.
+
+Scaffold a .NET function with `appwrite init functions` in the Appwrite CLI, then deploy it with `appwrite push functions` or from a connected Git repository.
+
+{% arrow_link href="/blog/post/announcing-dotnet-runtime" %}
+Read the announcement
+{% /arrow_link %}
