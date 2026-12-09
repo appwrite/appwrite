@@ -81,6 +81,8 @@ class Jobs extends Action
 
     private const string INTERNAL_ERROR_MESSAGE = 'Internal server error. Please try again.';
 
+    private const string ACTIVATION_SKIPPED_MESSAGE = 'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.';
+
     private const array USER_ARTIFACT_ERRORS = [
         ErrorCode::ArchiveEmpty->value => 'The source archive is empty.',
         ErrorCode::ArchiveUnknownFormat->value => 'The source archive format is not recognized.',
@@ -990,12 +992,12 @@ class Jobs extends Action
 
         $collection = $deployment->getAttribute('resourceType', 'functions');
         $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId'));
-        if ($success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty()) {
-            $this->clear($dbForProject, $project, $deployment);
-        }
+        $activate = $success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty();
+        $skipped = $activate && ! $this->clear($dbForProject, $project, $deployment);
+        $activate = $activate && ! $skipped;
 
         $applied = 0;
-        $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, &$applied): Document {
+        $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, $activate, $skipped, &$applied): Document {
             $applied = 0;
             $deployment = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
             if ($deployment->isEmpty() || \in_array($deployment->getAttribute('status'), ['ready', 'failed', 'canceled'], true)) {
@@ -1014,6 +1016,9 @@ class Jobs extends Action
             $trailer = $success
                 ? "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[32m Deployment finished. \033[0m\n"
                 : "\n" . ($message !== '' ? $message : 'Build failed.') . "\n";
+            if ($success && $skipped) {
+                $trailer .= "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[33m " . self::ACTIVATION_SKIPPED_MESSAGE . " \033[0m\n";
+            }
             $update = [
                 'status' => $success ? 'ready' : 'failed',
                 'buildEndedAt' => $deployment->getAttribute('buildEndedAt') ?: DateTime::now(),
@@ -1038,7 +1043,7 @@ class Jobs extends Action
                 }
                 // Publish the final latest-deployment state before activation exposes this build.
                 $this->updateLatestDeployment($dbForProject, $resource);
-                if ($success && $deployment->getAttribute('activate') === true) {
+                if ($success && $activate) {
                     $this->activate($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus);
                 }
             }
@@ -1129,16 +1134,32 @@ class Jobs extends Action
     /**
      * Drop the preview environment and the runtime started with it, outside
      * the activation transaction. The lease is renewed first so the executor
-     * calls get a full TTL, and again after so activation never commits under
-     * a lapsed one.
+     * calls get a full TTL, and again after so neither activation nor the
+     * outcome commits under a lapsed one.
+     *
+     * Returns false when the environment could not be cleared. The build
+     * still finalizes without going live: a rejected callback is never
+     * redelivered on the Redis broker, so throwing would lose its outcome.
      */
-    private function clear(Database $dbForProject, Document $project, Document $deployment): void
+    private function clear(Database $dbForProject, Document $project, Document $deployment): bool
     {
         $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
 
         $this->renew($lease);
-        Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+
+        $cleared = true;
+
+        try {
+            Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+        } catch (\Throwable $error) {
+            $cleared = false;
+            Span::add('deployment.id', $deployment->getId());
+            Span::add('activation.skipped', $error->getMessage());
+        }
+
         $this->renew($lease);
+
+        return $cleared;
     }
 
     private function renew(?Distributed $lease): void

@@ -16,6 +16,7 @@ use Appwrite\Platform\Modules\Functions\Workers\Jobs;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Executor\Exception as ExecutorException;
+use Executor\Exception\Timeout as ExecutorTimeout;
 use Executor\Executor;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -255,21 +256,62 @@ final class JobsTest extends TestCase
         $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
-    public function testAutoActivationThatCannotDropTheRuntimeLeavesTheFunctionOnItsLiveDeployment(): void
+    /**
+     * @return \Iterator<string, array{int, ExecutorException, list<string>}>
+     */
+    public static function runtimeFailures(): \Iterator
+    {
+        yield 'first deletion unavailable' => [1, new ExecutorException('executor unavailable', 503), [self::LEASE_RENEWED, self::LEASE_RENEWED, self::TRANSACTION_OPENED]];
+        yield 'second deletion timed out' => [2, new ExecutorTimeout('Executor request timed out after 30 seconds'), [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED]];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('runtimeFailures')]
+    public function testAutoActivationThatCannotDropTheRuntimeKeepsTheBuildWithoutGoingLive(int $failing, ExecutorException $error, array $expected): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $deletions = 0;
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnCallback(function () use (&$deletions, $failing, $error): bool {
+            if (++$deletions === $failing) {
+                throw $error;
+            }
+            $this->steps[] = self::RUNTIME_DELETED;
+
+            return true;
+        });
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->never())->method('enqueue');
+
+        $this->finish($dbForProject, $executor, publisherForJobs: $publisherForJobs);
+
+        $deployment = $this->documents['deployments'][self::DEPLOYMENT];
+        $this->assertSame($expected, $this->steps, 'The pointer must never switch to a deployment whose environment was not cleared');
+        $this->assertSame('ready', $deployment['status'], 'A rejected callback is never redelivered, so the build outcome must still be written');
+        $this->assertStringContainsString(
+            'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.',
+            (string) $deployment['buildLogs'],
+        );
+        $this->assertSame(self::PREVIEW, $deployment['environment'], 'Manual activation must still see the environment, or it skips dropping the runtime');
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+        $this->assertSame($error->getMessage(), $this->span->get('activation.skipped'));
+    }
+
+    public function testAutoActivationWhoseLeaseLapsedAfterAFailedClearIsRequeuedWithoutFinalizing(): void
     {
         $dbForProject = $this->builtFunction(self::PREVIEW);
         $executor = $this->createStub(Executor::class);
         $executor->method('deleteRuntime')->willThrowException(new ExecutorException('executor unavailable', 503));
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
 
-        try {
-            $this->finish($dbForProject, $executor);
-            $this->fail('The executor failure was expected to fail the callback so it is retried');
-        } catch (ExecutorException $error) {
-            $this->assertSame('executor unavailable', $error->getMessage());
-        }
+        $this->finish($dbForProject, $executor, renewals: [true, false], publisherForJobs: $publisherForJobs);
 
-        $this->assertSame([self::LEASE_RENEWED], $this->steps, 'The failure surfaces before the activation transaction opens');
-        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'A retry must still see the environment, or it skips dropping the runtime');
+        $this->assertSame([self::LEASE_RENEWED, self::LEASE_RENEWED], $this->steps);
+        $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The requeued callback finalizes the build itself');
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback clears the environment again');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
