@@ -723,4 +723,22 @@ export const heSitesDictionary: Record<string, string> = {
   'Connecting...': 'מתחבר...',
   'Install on another account': 'התקנה בחשבון אחר',
   'Failed to connect GitHub account': 'חיבור חשבון GitHub נכשל',
+  'Preview database': 'מסד נתונים לתצוגות מקדימות',
+  'Give each preview deployment of this site its own branch of a database, so previews never touch production data.':
+    'כל פריסת תצוגה מקדימה של האתר הזה מקבלת Branch משלה של מסד נתונים, כך שתצוגות מקדימות אף פעם לא נוגעות בנתוני סביבת הייצור.',
+  'Preview deployments are built from any git branch other than the production branch. Each git branch gets its own database branch.':
+    'פריסות תצוגה מקדימה נבנות מכל Branch ב-Git מלבד ה-Branch של סביבת הייצור. כל Branch ב-Git מקבל Branch משלו של מסד הנתונים.',
+  'In preview deployments, DATABASE_URL and the APPWRITE_DATABASE_* variables are overridden to connect to the branch.':
+    'בפריסות תצוגה מקדימה, הערכים של DATABASE_URL ושל משתני APPWRITE_DATABASE_* מוחלפים כדי להתחבר ל-Branch.',
+  'The branch is deleted when its pull request closes, or after 7 days without a push.':
+    'ה-Branch נמחק כשה-pull request שלו נסגר, או אחרי 7 ימים בלי Push.',
+  'Branch storage and running hours are billed.':
+    'האחסון ושעות הפעילות של ה-Branch מחויבים.',
+  'Databases could not be loaded. Try reloading this page.':
+    'לא ניתן לטעון את מסדי הנתונים. נסו לטעון את הדף מחדש.',
+  'This project has no PostgreSQL or MySQL databases yet. Create one to give previews their own branch.':
+    'בפרויקט הזה עדיין אין מסדי נתונים של PostgreSQL או MySQL. צרו אחד כדי לתת לתצוגות המקדימות Branch משלהן.',
+  'Preview database updated': 'מסד הנתונים לתצוגות מקדימות עודכן',
+  'Preview database turned off': 'מסד הנתונים לתצוגות מקדימות כובה',
+  'Failed to update preview database': 'עדכון מסד הנתונים לתצוגות מקדימות נכשל',
 }

@@ -1,17 +1,22 @@
 import { useMemo } from 'react'
 import { useParams } from '@tanstack/react-router'
-import { useProjectSite } from '@/lib/react-query/hooks'
+import {
+  useProjectSite,
+  useUpdateSitePreviewDatabase,
+} from '@/lib/react-query/hooks'
 import {
   SettingsCardsList,
   type SettingsCardItem,
 } from '@/components/global/shared/settings-search/SettingsCardsList'
 import { GitRepositoryCard } from './GitRepositoryCard'
 import { GitSilentModeCard } from './GitSilentModeCard'
+import { PreviewDatabaseCard } from '../../shared/PreviewDatabaseCard'
 import { RepositoryReviewCard } from '../../reviews/_components/RepositoryReviewCard'
 import { useReviewsAccess } from '../../reviews/_components/useReviewsAccess'
 import { useT } from '@/lib/i18n/translate'
 import { useActiveEnvironmentId } from '@/lib/active-environment'
 import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 
 export function View() {
   const t = useT()
@@ -19,6 +24,8 @@ export function View() {
   const { data: site, isLoading } = useProjectSite(projectId, siteId)
   const { visible: reviewsVisible } = useReviewsAccess(projectId)
   const environmentId = useActiveEnvironmentId(projectId)
+  const { isCloud } = useConsoleProfile()
+  const updatePreviewDatabase = useUpdateSitePreviewDatabase(projectId, siteId)
 
   const hasRepository = Boolean(
     site?.installationId && site?.providerRepositoryId,
@@ -70,6 +77,33 @@ export function View() {
         ),
       })
     }
+    if (hasRepository && isCloud) {
+      items.push({
+        id: 'preview-database',
+        search: {
+          title: 'Preview database',
+          keywords: [
+            'preview database',
+            'database branch',
+            'branch',
+            'preview',
+            'pull request',
+            'postgresql',
+            'mysql',
+            'database_url',
+          ],
+        },
+        node: (
+          <PreviewDatabaseCard
+            projectId={projectId}
+            kind="sites"
+            previewDatabaseId={site.previewDatabaseId}
+            onUpdate={updatePreviewDatabase.mutateAsync}
+            isPending={updatePreviewDatabase.isPending}
+          />
+        ),
+      })
+    }
     if (hasRepository && reviewsVisible && projectId) {
       items.push({
         id: 'code-review',
@@ -88,7 +122,16 @@ export function View() {
       })
     }
     return items
-  }, [site, projectId, siteId, hasRepository, reviewsVisible])
+  }, [
+    site,
+    projectId,
+    siteId,
+    hasRepository,
+    reviewsVisible,
+    isCloud,
+    updatePreviewDatabase.mutateAsync,
+    updatePreviewDatabase.isPending,
+  ])
 
   if (environmentId) return <EnvironmentGitNotice />
 

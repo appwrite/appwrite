@@ -52,6 +52,8 @@ export const FUNCTION_SETTINGS_NAV: ResourceSettingsNavItem[] = [
       'root directory',
       'production',
       'deployment',
+      'preview database',
+      'database branch',
     ],
   },
   {

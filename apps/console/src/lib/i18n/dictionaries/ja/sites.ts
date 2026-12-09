@@ -685,4 +685,23 @@ export const jaSitesDictionary: Record<string, string> = {
   'Connecting...': '接続中...',
   'Install on another account': '別のアカウントにインストール',
   'Failed to connect GitHub account': 'GitHub アカウントの接続に失敗しました',
+  'Preview database': 'プレビュー用データベース',
+  'Give each preview deployment of this site its own branch of a database, so previews never touch production data.':
+    'このサイトのプレビューデプロイごとにデータベースの専用ブランチを用意し、プレビューが本番データに触れないようにします。',
+  'Preview deployments are built from any git branch other than the production branch. Each git branch gets its own database branch.':
+    'プレビューデプロイは、本番ブランチ以外の Git ブランチからビルドされます。Git ブランチごとに専用のデータベースブランチが作成されます。',
+  'In preview deployments, DATABASE_URL and the APPWRITE_DATABASE_* variables are overridden to connect to the branch.':
+    'プレビューデプロイでは、DATABASE_URL と APPWRITE_DATABASE_* 変数がブランチに接続する値で上書きされます。',
+  'The branch is deleted when its pull request closes, or after 7 days without a push.':
+    'ブランチは、そのプルリクエストがクローズされたとき、または 7 日間プッシュがないと削除されます。',
+  'Branch storage and running hours are billed.':
+    'ブランチのストレージと稼働時間は課金されます。',
+  'Databases could not be loaded. Try reloading this page.':
+    'データベースを読み込めませんでした。ページを再読み込みしてください。',
+  'This project has no PostgreSQL or MySQL databases yet. Create one to give previews their own branch.':
+    'このプロジェクトにはまだ PostgreSQL または MySQL のデータベースがありません。作成すると、プレビューに専用のブランチを用意できます。',
+  'Preview database updated': 'プレビュー用データベースを更新しました',
+  'Preview database turned off': 'プレビュー用データベースをオフにしました',
+  'Failed to update preview database':
+    'プレビュー用データベースを更新できませんでした',
 }
