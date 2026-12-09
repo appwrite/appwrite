@@ -86,6 +86,24 @@ final class Relocation
             && !self::shared($dsn);
     }
 
+    /**
+     * @param list<Document> $databases the project's `databases` rows, whose DSNs may name more shared namespaces
+     */
+    public static function live(Document $project, array $databases = []): bool
+    {
+        $namespaces = [Factory::projectNamespace()];
+
+        foreach ([$project, ...$databases] as $row) {
+            $value = (string) $row->getAttribute(self::DATABASE, '');
+
+            if ($value !== '' && self::shared($value)) {
+                $namespaces[] = self::dsn($value)->getParam(self::NAMESPACE, '');
+            }
+        }
+
+        return \in_array(self::legacy($project), $namespaces, true);
+    }
+
     public function source(Document $project): Database
     {
         return $this->handles->source($project, self::dsn((string) $project->getAttribute(self::DATABASE, ''))->getHost());
@@ -142,15 +160,17 @@ final class Relocation
         $structure = new Structure();
 
         $destination = $this->handles->destination($project, $host, Factory::projectNamespace());
-        $this->purge->run($destination, (string) $project->getSequence());
+        $databases = $this->rows($source, self::DATABASES);
+        $hosts = $this->hosts($databases, $host, legacy: true);
+        $schemaless = $this->schemaless($databases);
+
+        $this->restart($project, $source, $destination, $hosts, $schemaless);
 
         $main = new ProjectScope($source, $destination, $this->system);
         $pairs = $this->build($source, $destination, $main, $structure);
         $rows = $this->fill($source, $destination, $main, $pairs);
 
-        $databases = $this->rows($source, self::DATABASES);
-        $hosts = $this->hosts($databases, $host, legacy: true);
-        $products = $this->products($project, $hosts, $this->schemaless($databases), $main->resolver(), $structure, purge: true);
+        $products = $this->products($project, $hosts, $schemaless, $main->resolver(), $structure);
 
         $this->sweep->run($destination, $this->swept($pairs));
 
@@ -170,6 +190,22 @@ final class Relocation
         $rows += $products['rows'];
 
         Console::info("Project {$project->getId()}: copied {$rows} row(s) onto the shared tables and verified them");
+    }
+
+    /**
+     * The product tables an earlier attempt copied are named after the destination
+     * `databases` rows that attempt wrote, so they are cleared before the purge removes those rows.
+     *
+     * @param list<string> $hosts
+     * @param list<string> $schemaless
+     */
+    private function restart(Document $project, Database $source, Verbatim $destination, array $hosts, array $schemaless): void
+    {
+        if ($this->rows($destination, self::DATABASES) !== []) {
+            $this->clear($project, $hosts, $schemaless, (new ProjectScope($source, $destination, $this->system))->resolver());
+        }
+
+        $this->purge->run($destination, (string) $project->getSequence());
     }
 
     /**
@@ -194,8 +230,11 @@ final class Relocation
         $this->guard($project);
 
         $parents = new Resolver($destination, $destination, static fn (string $collection, Document $row): Document => $row, true);
+        $schemaless = $this->schemaless($databases);
         $structure = new Structure();
-        $products = $this->products($project, $hosts, $this->schemaless($databases), $parents, $structure, purge: false);
+
+        $this->clear($project, $hosts, $schemaless, $parents);
+        $products = $this->products($project, $hosts, $schemaless, $parents, $structure);
 
         $this->warn($project, [...$products['discrepancies'], ...$structure->discrepancies()]);
 
@@ -212,34 +251,19 @@ final class Relocation
     /**
      * @param list<string> $hosts
      * @param list<string> $schemaless the hosts among $hosts that serve documentsdb databases
-     * @param bool $purge whether everything the tenant holds on the product hosts is an earlier
-     *        attempt's copy; otherwise only the tables this copy writes are cleared, since the
-     *        tenant may already keep live databases there
      * @return array{rows: int, issues: list<string>, discrepancies: list<string>}
      */
-    private function products(Document $project, array $hosts, array $schemaless, Resolver $parents, Structure $structure, bool $purge): array
+    private function products(Document $project, array $hosts, array $schemaless, Resolver $parents, Structure $structure): array
     {
         $rows = 0;
         $issues = [];
         $discrepancies = [];
 
         foreach ($hosts as $host) {
-            $this->prepare($host, audit: false);
-
-            $documents = \in_array($host, $schemaless, true);
-            $source = $this->handles->source($project, $host, schemaless: $documents);
-            $destination = $this->handles->destination($project, $host, Factory::projectNamespace(), schemaless: $documents);
-
-            if ($purge) {
-                $this->purge->run($destination, (string) $project->getSequence());
-            }
+            [$source, $destination] = $this->product($project, $host, $schemaless);
 
             if (!$this->holds($source)) {
                 continue;
-            }
-
-            if (!$purge) {
-                $this->clear(new ProjectScope($source, $destination, $this->system, $parents), $destination);
             }
 
             $scope = new ProjectScope($source, $destination, $this->system, $parents);
@@ -258,21 +282,53 @@ final class Relocation
         return ['rows' => $rows, 'issues' => $issues, 'discrepancies' => $discrepancies];
     }
 
-    private function clear(ProjectScope $scope, Verbatim $destination): void
+    /**
+     * Drops only the product tables a copy of the legacy ones writes, never every table the
+     * tenant owns on a product host: the tenant may keep live databases there.
+     *
+     * @param list<string> $hosts
+     * @param list<string> $schemaless
+     * @param Resolver $parents names the destination databases an earlier attempt copied
+     */
+    private function clear(Document $project, array $hosts, array $schemaless, Resolver $parents): void
     {
-        $pairs = \array_reverse($scope->pairs([CollectionKind::Collection, CollectionKind::Junction]));
+        foreach ($hosts as $host) {
+            [$source, $destination] = $this->product($project, $host, $schemaless);
 
-        $destination->getAuthorization()->skip(static function () use ($pairs, $destination): void {
-            foreach ($pairs as $pair) {
-                Drop::table($destination, $pair['destination']);
-
-                if (!$destination->getDocument(Database::METADATA, $pair['destination'])->isEmpty()) {
-                    $destination->deleteDocument(Database::METADATA, $pair['destination']);
-                }
-
-                $destination->purgeCachedCollection($pair['destination']);
+            if (!$this->holds($source)) {
+                continue;
             }
-        });
+
+            $pairs = \array_reverse((new ProjectScope($source, $destination, $this->system, $parents))->pairs([CollectionKind::Collection, CollectionKind::Junction]));
+
+            $destination->getAuthorization()->skip(static function () use ($pairs, $destination): void {
+                foreach ($pairs as $pair) {
+                    Drop::table($destination, $pair['destination']);
+
+                    if (!$destination->getDocument(Database::METADATA, $pair['destination'])->isEmpty()) {
+                        $destination->deleteDocument(Database::METADATA, $pair['destination']);
+                    }
+
+                    $destination->purgeCachedCollection($pair['destination']);
+                }
+            });
+        }
+    }
+
+    /**
+     * @param list<string> $schemaless
+     * @return array{0: Database, 1: Verbatim}
+     */
+    private function product(Document $project, string $host, array $schemaless): array
+    {
+        $this->prepare($host, audit: false);
+
+        $documents = \in_array($host, $schemaless, true);
+
+        return [
+            $this->handles->source($project, $host, schemaless: $documents),
+            $this->handles->destination($project, $host, Factory::projectNamespace(), schemaless: $documents),
+        ];
     }
 
     /**
@@ -390,7 +446,7 @@ final class Relocation
         $destination = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''));
         $databases = $this->rows($destination, self::DATABASES);
 
-        if ($this->live($project, [$dsn->getParam(self::NAMESPACE, ''), ...$this->namespaces($databases)])) {
+        if (self::live($project, $databases)) {
             Console::warning("Project {$project->getId()}: namespace " . self::legacy($project) . ' is a shared-tables namespace, not a legacy one, so nothing was dropped');
 
             return;
@@ -435,17 +491,9 @@ final class Relocation
      */
     private function guard(Document $project): void
     {
-        if ($this->live($project, [])) {
+        if (self::legacy($project) === Factory::projectNamespace()) {
             throw new \RuntimeException("Project {$project->getId()} cannot be relocated: its dedicated namespace " . self::legacy($project) . ' is the shared namespace _APP_DATABASE_SHARED_NAMESPACE names. Set _APP_DATABASE_SHARED_NAMESPACE to a namespace no project uses and run migrate again.');
         }
-    }
-
-    /**
-     * @param list<string> $namespaces
-     */
-    private function live(Document $project, array $namespaces): bool
-    {
-        return \in_array(self::legacy($project), [Factory::projectNamespace(), ...$namespaces], true);
     }
 
     private function forget(Database $destination): void
@@ -526,25 +574,6 @@ final class Relocation
         }
 
         return \array_map(\strval(...), \array_keys($hosts));
-    }
-
-    /**
-     * @param list<Document> $databases
-     * @return list<string>
-     */
-    private function namespaces(array $databases): array
-    {
-        $namespaces = [];
-
-        foreach ($databases as $row) {
-            $value = (string) $row->getAttribute(self::DATABASE, '');
-
-            if ($value !== '' && self::shared($value)) {
-                $namespaces[] = self::dsn($value)->getParam(self::NAMESPACE, '');
-            }
-        }
-
-        return $namespaces;
     }
 
     /**

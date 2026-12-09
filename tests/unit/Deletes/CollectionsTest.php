@@ -16,9 +16,9 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 
 /**
- * Two projects on one host's shared tables, as the deletes worker finds them. Deleting one
- * must leave every collection the projects share, the audit collection included, intact
- * for the other: its tenantless `_metadata` row is visible to, and deletable by, either.
+ * Two projects on one host's shared tables, as the deletes worker finds them. The audit
+ * collection's `_metadata` row is tenantless, so either project's handle can delete it:
+ * deleting one project must keep that row and remove only its own audit rows.
  */
 final class CollectionsTest extends TestCase
 {

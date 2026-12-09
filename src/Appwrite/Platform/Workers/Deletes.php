@@ -7,6 +7,7 @@ use Appwrite\Bus\Events\RuleDeleted;
 use Appwrite\Database\Factory;
 use Appwrite\Database\Migration\Drop;
 use Appwrite\Database\Migration\Handles;
+use Appwrite\Database\Migration\Relocation;
 use Appwrite\Deletes\Collections;
 use Appwrite\Deletes\Identities;
 use Appwrite\Deletes\Targets;
@@ -1653,6 +1654,12 @@ class Deletes extends Action
             } catch (Throwable $th) {
                 Console::error("Failed to list the legacy databases of project {$project->getId()}: " . $th->getMessage());
             }
+        }
+
+        if (Relocation::live($project, $databases)) {
+            Console::warning("Project {$project->getId()}: namespace _{$project->getSequence()} is a shared-tables namespace, not a legacy one, so nothing was dropped");
+
+            return;
         }
 
         $hosts = [];
