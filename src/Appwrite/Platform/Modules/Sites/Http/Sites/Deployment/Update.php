@@ -105,7 +105,7 @@ class Update extends Base
             throw new Exception(Exception::BUILD_NOT_READY);
         }
 
-        Environment::clear($dbForProject, $executor, $project->getId(), $deployment);
+        Environment::promote($dbForProject, $executor, $project->getId(), $deployment);
 
         $site = $dbForProject->updateDocument('sites', $site->getId(), new Document(array_merge($site->getArrayCopy(), [
             'deploymentInternalId' => $deployment->getSequence(),

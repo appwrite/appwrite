@@ -251,15 +251,84 @@ final class JobsTest extends TestCase
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
-    public function testAutoActivatedBuildWithoutAnEnvironmentGoesLiveWithItsRuntimeUntouched(): void
+    public function testAutoActivatedBuildWithoutAnEnvironmentDropsItsRuntimeBeforeGoingLive(): void
     {
         $dbForProject = $this->builtFunction([]);
         $executor = $this->createMock(Executor::class);
-        $executor->expects($this->never())->method('deleteRuntime');
+        $executor->expects($this->once())
+            ->method('deleteRuntime')
+            ->with(self::PROJECT, self::DEPLOYMENT)
+            ->willReturnCallback(function (): bool {
+                $this->assertFalse($this->transaction, 'Executor calls must not hold the activation transaction open');
+                $this->steps[] = self::RUNTIME_DELETED;
+
+                return true;
+            });
 
         $this->finish($dbForProject, $executor);
 
-        $this->assertSame([self::LEASE_RENEWED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED], $this->steps);
+        $this->assertSame(
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED],
+            $this->steps,
+            'A warm runtime may have been started with variables the deployment no longer stores',
+        );
+        $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testAutoActivationWithoutAnEnvironmentThatCannotDropTheRuntimeKeepsTheBuildWithoutGoingLive(): void
+    {
+        $dbForProject = $this->builtFunction([]);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willThrowException(new ExecutorException('executor unavailable', 503));
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->never())->method('enqueue');
+
+        $this->finish($dbForProject, $executor, publisherForJobs: $publisherForJobs);
+
+        $deployment = $this->documents['deployments'][self::DEPLOYMENT];
+        $this->assertSame([self::LEASE_RENEWED, self::LEASE_RENEWED, self::TRANSACTION_OPENED], $this->steps, 'The pointer must never switch to a deployment whose runtime was not dropped');
+        $this->assertSame('ready', $deployment['status']);
+        $this->assertStringContainsString(
+            'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.',
+            (string) $deployment['buildLogs'],
+        );
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+        $this->assertSame('executor unavailable', $this->span->get('activation.skipped'));
+    }
+
+    public function testAutoActivationRequeuedAfterTheEnvironmentWasRemovedDropsTheRuntimeBeforeGoingLive(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $this->restorable = false;
+        $deletions = 0;
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnCallback(function () use (&$deletions): bool {
+            $this->assertFalse($this->transaction, 'Executor calls must not hold the activation transaction open');
+            if (++$deletions === 2) {
+                throw new ExecutorTimeout('Executor request timed out after 30 seconds');
+            }
+            $this->steps[] = self::RUNTIME_DELETED;
+
+            return true;
+        });
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
+
+        $this->finish($dbForProject, $executor, renewals: [true, false], publisherForJobs: $publisherForJobs);
+
+        $this->assertSame([self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED], $this->steps);
+        $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The lost lease requeues the callback');
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback finds no environment left');
+
+        $this->steps = [];
+        $this->finish($dbForProject, $executor);
+
+        $this->assertSame(
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED],
+            $this->steps,
+            'The retry must drop the runtime that may still hold the preview credentials before going live',
+        );
+        $this->assertSame('ready', $this->documents['deployments'][self::DEPLOYMENT]['status']);
         $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
@@ -301,7 +370,7 @@ final class JobsTest extends TestCase
             'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.',
             (string) $deployment['buildLogs'],
         );
-        $this->assertSame(self::PREVIEW, $deployment['environment'], 'Manual activation must still see the environment, or it skips dropping the runtime');
+        $this->assertSame(self::PREVIEW, $deployment['environment'], 'Manual activation must still see the environment, so it clears it');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
         $this->assertSame($error->getMessage(), $this->span->get('activation.skipped'));
     }
@@ -350,10 +419,9 @@ final class JobsTest extends TestCase
         $this->assertSame('ready', $deployment['status'], 'The build outcome must be recorded, not left building');
         $this->assertSame([], $deployment['environment']);
         $this->assertStringContainsString(
-            'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Redeploy from the git branch to restore its preview variables.',
+            'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.',
             (string) $deployment['buildLogs'],
         );
-        $this->assertStringNotContainsString('Activate this deployment manually', (string) $deployment['buildLogs'], 'Without an environment, a manual activation would not stop the runtime');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
         $this->assertSame(self::RESTORE_FAILURE, $this->span->get('activation.skipped.cause'));
     }
@@ -390,7 +458,7 @@ final class JobsTest extends TestCase
 
         $this->assertSame($expected, $this->steps, 'Nothing may commit under a lease that could not be renewed');
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The requeued callback finalizes the build itself');
-        $this->assertSame($environment, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback repeats the clear, which is idempotent');
+        $this->assertSame($environment, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback repeats the runtime drop, which is idempotent');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 

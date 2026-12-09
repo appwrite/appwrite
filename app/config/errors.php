@@ -831,7 +831,7 @@ return [
     ],
     Exception::DEPLOYMENT_ENVIRONMENT_REMOVED => [
         'name' => Exception::DEPLOYMENT_ENVIRONMENT_REMOVED,
-        'description' => 'The deployment\'s preview environment was removed, but its runtime could not be stopped and the environment could not be restored, so the deployment was not activated. Redeploy from its git branch to restore its preview variables.',
+        'description' => 'The deployment\'s preview environment was removed, but its runtime could not be stopped and the environment could not be restored, so the deployment was not activated. Activating it again stops the runtime first. Redeploy from its git branch to restore its preview variables.',
         'code' => 500,
     ],
 

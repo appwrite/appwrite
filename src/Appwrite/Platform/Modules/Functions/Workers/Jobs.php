@@ -84,7 +84,7 @@ class Jobs extends Action
 
     private const string ACTIVATION_SKIPPED_MESSAGE = 'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.';
 
-    private const string ENVIRONMENT_REMOVED_MESSAGE = 'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Redeploy from the git branch to restore its preview variables.';
+    private const string ENVIRONMENT_REMOVED_MESSAGE = 'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.';
 
     private const array USER_ARTIFACT_ERRORS = [
         ErrorCode::ArchiveEmpty->value => 'The source archive is empty.',
@@ -1026,7 +1026,7 @@ class Jobs extends Action
         $collection = $deployment->getAttribute('resourceType', 'functions');
         $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId'));
         $activate = $success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty();
-        $skipped = $activate ? $this->clear($dbForProject, $project, $deployment) : null;
+        $skipped = $activate ? $this->promote($dbForProject, $project, $deployment) : null;
         $activate = $activate && $skipped === null;
 
         $applied = 0;
@@ -1165,19 +1165,19 @@ class Jobs extends Action
     }
 
     /**
-     * Drop the preview environment and the runtime started with it, outside
-     * the activation transaction. The lease is renewed first so the executor
-     * calls get a full TTL, and again after so neither activation nor the
-     * outcome commits under a lapsed one.
+     * Drop the deployment's runtime, and its preview environment when it has
+     * one, outside the activation transaction. The lease is renewed first so
+     * the executor calls get a full TTL, and again after so neither activation
+     * nor the outcome commits under a lapsed one.
      *
-     * Returns why activation is skipped, or null once the environment is
-     * cleared. The build still finalizes without going live: a rejected
-     * callback is never redelivered on the Redis broker, so throwing would
-     * lose its outcome. When the environment stays removed it is not retried:
-     * a deployment without one goes live on the next activation without
-     * stopping its runtime, so only a redeploy is safe to suggest.
+     * Returns why activation is skipped, or null once the runtime is dropped.
+     * The build still finalizes without going live: a rejected callback is
+     * never redelivered on the Redis broker, so throwing would lose its
+     * outcome. Every activation drops the runtime whether or not an
+     * environment is stored, so a requeued callback or a manual activation
+     * never promotes a runtime started with the preview variables.
      */
-    private function clear(Database $dbForProject, Document $project, Document $deployment): ?string
+    private function promote(Database $dbForProject, Document $project, Document $deployment): ?string
     {
         $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
 
@@ -1186,7 +1186,7 @@ class Jobs extends Action
         $skipped = null;
 
         try {
-            Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+            Environment::promote($dbForProject, $this->executor, $project->getId(), $deployment);
         } catch (\Throwable $error) {
             $skipped = $error instanceof Exception && $error->getType() === Exception::DEPLOYMENT_ENVIRONMENT_REMOVED
                 ? self::ENVIRONMENT_REMOVED_MESSAGE
@@ -1211,8 +1211,8 @@ class Jobs extends Action
 
     /**
      * Any failure to renew is contention: the lease may have lapsed, so
-     * nothing may commit under it, and the requeued callback repeats a clear
-     * that is idempotent.
+     * nothing may commit under it, and the requeued callback repeats the
+     * runtime drop, which is idempotent.
      */
     private function renew(?Distributed $lease): void
     {
@@ -1223,11 +1223,11 @@ class Jobs extends Action
         try {
             $renewed = $lease->refresh();
         } catch (\Throwable $error) {
-            throw new Contention('Deployment lease could not be renewed while clearing its environment: ' . $lease->token(), previous: $error);
+            throw new Contention('Deployment lease could not be renewed while stopping its runtime: ' . $lease->token(), previous: $error);
         }
 
         if (! $renewed) {
-            throw new Contention('Deployment lease lost while clearing its environment: ' . $lease->token());
+            throw new Contention('Deployment lease lost while stopping its runtime: ' . $lease->token());
         }
     }
 

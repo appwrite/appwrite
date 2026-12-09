@@ -55,13 +55,30 @@ final class Environment
     }
 
     /**
+     * Drop the deployment's runtime before it goes live, clearing its
+     * environment first when it stores one.
+     *
+     * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
+     */
+    public static function promote(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
+    {
+        if (self::isEmpty($deployment->getAttribute(self::ATTRIBUTE))) {
+            $executor->deleteRuntime($projectId, $deployment->getId());
+
+            return;
+        }
+
+        self::clear($dbForProject, $executor, $projectId, $deployment);
+    }
+
+    /**
      * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
      */
     public static function clear(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
         $environment = $deployment->getAttribute(self::ATTRIBUTE);
 
-        if (self::isAbsent($environment) || $environment === []) {
+        if (self::isEmpty($environment)) {
             return;
         }
 
@@ -80,6 +97,11 @@ final class Environment
     private static function isAbsent(mixed $environment): bool
     {
         return $environment === null || $environment === '';
+    }
+
+    private static function isEmpty(mixed $environment): bool
+    {
+        return self::isAbsent($environment) || $environment === [];
     }
 
     private static function restore(Database $dbForProject, Document $deployment, mixed $environment): void

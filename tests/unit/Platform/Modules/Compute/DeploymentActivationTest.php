@@ -11,6 +11,7 @@ use Appwrite\Platform\Modules\Sites\Http\Sites\Deployment\Update as SiteDeployme
 use Appwrite\Utopia\Response;
 use Executor\Exception as ExecutorException;
 use Executor\Executor;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
@@ -62,20 +63,55 @@ final class DeploymentActivationTest extends TestCase
         $this->assertSame(['environment' => []], $this->updates[0][2]);
     }
 
-    public function testActivatingADeploymentWithoutAnEnvironmentLeavesItAndItsRuntimeUntouched(): void
+    /**
+     * @return \Iterator<string, array{string, string, string}>
+     */
+    public static function resources(): \Iterator
     {
-        $dbForProject = $this->project('sites', 'site1', []);
+        yield 'site' => [SiteDeploymentUpdate::class, 'sites', 'site1'];
+        yield 'function' => [FunctionDeploymentUpdate::class, 'functions', 'function1'];
+    }
+
+    /**
+     * @param class-string<SiteDeploymentUpdate|FunctionDeploymentUpdate> $endpoint
+     */
+    #[DataProvider('resources')]
+    public function testActivatingADeploymentWithoutAnEnvironmentDropsItsRuntimeBeforeSwitchingThePointer(string $endpoint, string $resourceType, string $resourceId): void
+    {
+        $dbForProject = $this->project($resourceType, $resourceId, []);
         $executor = $this->createMock(Executor::class);
-        $executor->expects($this->never())->method('deleteRuntime');
+        $executor->expects($this->once())
+            ->method('deleteRuntime')
+            ->with('project1', 'deployment1')
+            ->willReturnCallback(function (): bool {
+                $this->assertSame([], $this->updates, 'The runtime must be dropped before the pointer switches');
+
+                return true;
+            });
 
         try {
-            (new SiteDeploymentUpdate())->action('site1', 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor);
-            $this->fail('The site update was expected to run');
+            $this->activate($endpoint, $resourceId, $dbForProject, $executor);
+            $this->fail('The update was expected to run');
         } catch (\RuntimeException $error) {
             $this->assertSame(self::ACTIVATED, $error->getMessage());
         }
 
-        $this->assertSame(['sites'], \array_column($this->updates, 0));
+        $this->assertSame([$resourceType], \array_column($this->updates, 0), 'A warm runtime may have been started with variables the deployment no longer stores');
+    }
+
+    /**
+     * @param class-string<SiteDeploymentUpdate|FunctionDeploymentUpdate> $endpoint
+     */
+    #[DataProvider('resources')]
+    public function testAFailedRuntimeDeletionWithoutAnEnvironmentLeavesTheResourceOnItsCurrentDeployment(string $endpoint, string $resourceType, string $resourceId): void
+    {
+        $dbForProject = $this->project($resourceType, $resourceId, []);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willThrowException(new ExecutorException(self::UNAVAILABLE, 503));
+
+        $this->assertExecutorFailure(fn () => $this->activate($endpoint, $resourceId, $dbForProject, $executor));
+
+        $this->assertSame([], $this->updates, 'The pointer must never switch to a deployment whose runtime was not dropped');
     }
 
     public function testAFailedRuntimeDeletionBeforeTheClearLeavesTheSiteOnItsCurrentDeployment(): void
@@ -119,6 +155,14 @@ final class DeploymentActivationTest extends TestCase
         }
 
         $this->assertSame(['deployments', 'deployments'], \array_column($this->updates, 0), 'The site must not go live while a runtime may still hold the preview credentials');
+    }
+
+    /**
+     * @param class-string<SiteDeploymentUpdate|FunctionDeploymentUpdate> $endpoint
+     */
+    private function activate(string $endpoint, string $resourceId, Database $dbForProject, Executor $executor): void
+    {
+        (new $endpoint())->action($resourceId, 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor);
     }
 
     private function assertExecutorFailure(callable $activate): void

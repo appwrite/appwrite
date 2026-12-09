@@ -240,6 +240,54 @@ final class EnvironmentTest extends TestCase
         $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
     }
 
+    #[DataProvider('absent')]
+    public function testPromoteDropsTheRuntimeOfADeploymentWithoutAnEnvironment(mixed $environment): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
+
+        Environment::promote($this->database($deployment), $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE], $this->calls, 'A warm runtime may have been started with variables the deployment no longer stores');
+        $this->assertSame($environment, $deployment->getAttribute('environment'));
+    }
+
+    public function testPromoteClearsAStoredEnvironmentBetweenTwoRuntimeDrops(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+
+        Environment::promote($this->database($deployment), $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+        $this->assertSame([], $deployment->getAttribute('environment'));
+    }
+
+    public function testPromoteAfterTheEnvironmentWasRemovedStillDropsTheRuntime(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+        $database = $this->database($deployment, restorable: false);
+
+        try {
+            Environment::promote($database, $this->executor([2]), 'project1', $deployment);
+            $this->fail('A restore that fails must report the environment removed');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, $error->getType());
+        }
+
+        $this->calls = [];
+        Environment::promote($database, $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE], $this->calls, 'The retry must drop the runtime that may still hold the preview credentials');
+    }
+
+    public function testPromoteReportsAFailedRuntimeDropWithoutAnEnvironment(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
+
+        $this->assertFailure(fn () => Environment::promote($this->database($deployment), $this->executor([1]), 'project1', $deployment));
+
+        $this->assertSame([self::DELETE], $this->calls);
+    }
+
     /**
      * @return \Iterator<string, array{mixed}>
      */
