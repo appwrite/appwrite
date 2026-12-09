@@ -671,7 +671,7 @@ jobs:
       - name: Set up cargo-nextest
         id: nextest
         if: matrix.task == 'tests'
-        uses: ./.github/actions/nextest
+        uses: $/.github/actions/nextest
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
       # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
