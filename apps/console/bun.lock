@@ -5,7 +5,7 @@
     "": {
       "name": "template-tanstack-start",
       "dependencies": {
-        "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@aa2137c056d6f0aef1e720ae8b647cecefa26b4c",
+        "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5e697b0e8b38666f8aa8e750f4e93e5338b76a19",
         "@appwrite.io/specs": "github:appwrite/specs#3d0b7f4294022cfa5f8adbfc049ee605972feeca",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
@@ -151,7 +151,7 @@
     "use-sync-external-store": "^1.6.0",
   },
   "packages": {
-    "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@aa2137c056d6f0aef1e720ae8b647cecefa26b4c", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.16.1" } }, "sha512-Ta4TF/RAdynMoGCZc6Ggp09lL0v7aLVlIwUalNV3TzV0npPKZAEpW7n40uwCEe7sg1X/CNY51ZMhebHHHAp2Bw=="],
+    "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5e697b0e8b38666f8aa8e750f4e93e5338b76a19", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.16.1" } }, "sha512-tAZwLywUx4B+FjN1DEiKJxEgdG2CGiuEk0cBYJOTu+HKF6FwATKuGH++zK60Ej9ssX93nD+IBcre8OUTzohz8A=="],
 
     "@appwrite.io/specs": ["@appwrite.io/specs@github:appwrite/specs#3d0b7f4", {}, "appwrite-specs-3d0b7f4", "sha512-PIBUT/dZAUsj2SRkrSv7aUG1FfFzGvLSXTbD2/ThZKdJnLvvGAsbgCY/y2/zBEIHn0tToWM9qFG4qbdaqMIlgA=="],
 
