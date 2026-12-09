@@ -164,6 +164,18 @@ const PRE_LAUNCH_PRERENDER_ALLOWED = new Set([
 ])
 const MARKDOWN_TWIN_PAGE_SET = new Set<string>(MARKDOWN_TWIN_PAGES)
 
+function isBlogIndexOrPaginationPath(urlPath: string): boolean {
+  if (urlPath === '/blog') return true
+  if (!urlPath.startsWith('/blog/')) return false
+  const segment = urlPath.slice('/blog/'.length)
+  if (!segment) return false
+  for (let i = 0; i < segment.length; i++) {
+    const code = segment.charCodeAt(i)
+    if (code < 48 || code > 57) return false
+  }
+  return true
+}
+
 function shouldBypassPrerenderedMarketingRoute(
   req: Request,
   urlPath: string,
@@ -176,7 +188,7 @@ function shouldBypassPrerenderedMarketingRoute(
   if ((req.headers.get('cookie') ?? '').includes('debug_console_profile=')) {
     return true
   }
-  if (urlPath === '/blog') {
+  if (isBlogIndexOrPaginationPath(urlPath)) {
     if (BLOG_DRAFTS_ENABLED) return true
     try {
       const params = new URL(req.url).searchParams
