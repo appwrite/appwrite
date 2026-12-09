@@ -13,24 +13,6 @@ export function getMessagePreview(message: Models.Message): string | null {
   return null
 }
 
-/**
- * The provider services a message was delivered through, such as `['apns']`
- * or `['appwrite', 'apns']`. Older servers don't send them, and the SDK's
- * `Models.Message` doesn't type them yet.
- */
-export function getMessageProviders(message: Models.Message): string[] {
-  const providers = (message as { providers?: unknown }).providers
-  if (!Array.isArray(providers)) return []
-  return [
-    ...new Set(
-      providers.filter(
-        (provider): provider is string =>
-          typeof provider === 'string' && provider !== '',
-      ),
-    ),
-  ]
-}
-
 function getPushData(message: Models.Message): Record<string, unknown> {
   const data = (message.data as { data?: unknown } | undefined)?.data
   return data && typeof data === 'object'

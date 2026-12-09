@@ -5,10 +5,8 @@ import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { EmailPreview } from '@/components/global/shared/EmailPreview'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useT } from '@/lib/i18n/translate'
-import { getMessageProviders } from '@/lib/messaging/message-preview'
 import { cn } from '@/lib/utils'
 import { EmailAttachmentRow } from './EmailAttachmentRow'
-import { MessageProviders } from './MessageProviders'
 
 type EmailBodyView = 'preview' | 'source'
 
@@ -82,12 +80,6 @@ export function MessageContentCard({
           <p className="flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
             <Icon className="h-3.5 w-3.5" aria-hidden />
             {channelLabel}
-            {getMessageProviders(message).length > 0 && (
-              <>
-                <span aria-hidden>·</span>
-                <MessageProviders message={message} named />
-              </>
-            )}
           </p>
         </div>
       </div>
