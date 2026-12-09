@@ -10,7 +10,6 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Audit\Adapter\Database as AuditDatabase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
-use Utopia\Config\Config;
 use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
@@ -172,7 +171,7 @@ final class ReferenceTest extends TestCase
 
     public function testEveryInternalIdOfTheRealProjectSchemaIsClassified(): void
     {
-        $collections = Config::getParam('collections', []);
+        $collections = Schema::collections();
         $audit = new AuditDatabase(new Database(new SQLite(new PDO('sqlite::memory:')), new Cache(new NoCache())));
         $system = [...\array_map(\strval(...), \array_keys($collections['projects'])), $audit->getCollectionName()];
 

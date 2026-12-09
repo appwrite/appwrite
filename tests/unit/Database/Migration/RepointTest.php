@@ -356,7 +356,7 @@ final class RepointTest extends TestCase
             'repositories.resourceInternalId' => ['function', 'site', RESOURCE_TYPE_REVIEWS],
             'insights.resourceInternalId' => [RESOURCE_TYPE_DATABASES, RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES, 'tables', 'indexes'],
             'insights.parentResourceInternalId' => [RESOURCE_TYPE_DATABASES, 'tables'],
-            'monitors.resourceInternalId' => \array_map(\strval(...), \array_keys(Config::getParam('alerts', [])['resources'])),
+            'monitors.resourceInternalId' => \array_map(\strval(...), \array_keys(Schema::alerts()['resources'])),
         ];
 
         $references = $this->references();
@@ -374,14 +374,14 @@ final class RepointTest extends TestCase
     {
         $monitors = $this->references()['monitors.resourceInternalId'];
 
-        foreach (Config::getParam('alerts', [])['resources'] as $type => $resource) {
+        foreach (Schema::alerts()['resources'] as $type => $resource) {
             $this->assertSame($resource['collection'] ?? null, $monitors->resolve($type), "a monitor of a {$type} must point where the monitor writer resolved it");
         }
     }
 
     public function testEveryPlatformInternalIdIsAPointerOrPlatformInternal(): void
     {
-        $collections = Config::getParam('collections', []);
+        $collections = Schema::collections();
         $references = $this->references();
         $projects = \array_keys($collections['projects']);
 
