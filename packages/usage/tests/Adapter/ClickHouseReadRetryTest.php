@@ -98,7 +98,7 @@ final class ResettingServer implements ClientInterface
     /** @var list<string> */
     public array $bodies = [];
 
-    public function __construct(private int $failures, private string $message = 'Connection reset by peer')
+    public function __construct(private int $failures, private readonly string $message = 'Connection reset by peer')
     {
     }
 
