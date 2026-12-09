@@ -283,11 +283,14 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
         $databaseFactory = $container->get('databaseFactory');
         $bootstrap = new Bootstrap($collections['projects']);
 
+        $documentsdb = System::getEnv('_APP_DOCUMENTSDB', 'disabled') === 'enabled';
+        $vectorsdb = System::getEnv('_APP_VECTORSDB', 'disabled') === 'enabled';
+
         $hosts = \array_fill_keys(Config::getParam('pools-database', []), true);
-        if (System::getEnv('_APP_DOCUMENTSDB', 'disabled') === 'enabled') {
+        if ($documentsdb) {
             $hosts += \array_fill_keys(Config::getParam('pools-documentsdb', []), false);
         }
-        if (System::getEnv('_APP_VECTORSDB', 'disabled') === 'enabled') {
+        if ($vectorsdb) {
             $hosts += \array_fill_keys(Config::getParam('pools-vectorsdb', []), false);
         }
 
@@ -309,12 +312,36 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
 
         try {
             $dbForPlatform = $container->get('dbForPlatform');
-            $dedicated = $container->get('authorization')->skip(fn (): int => $dbForPlatform->count('projects', [
-                Query::notStartsWith('database', Factory::SCHEME . '://'),
+            $authorization = $container->get('authorization');
+            $scheme = Factory::SCHEME . '://';
+
+            $dedicated = $authorization->skip(fn (): int => $dbForPlatform->count('projects', [
+                Query::notStartsWith('database', $scheme),
+                Query::notEqual('database', ''),
             ]));
 
+            if ($documentsdb || $vectorsdb) {
+                $dedicated += $authorization->skip(function () use ($dbForPlatform, $databaseFactory, $scheme): int {
+                    $projects = 0;
+
+                    foreach ($dbForPlatform->cursor('projects', [Query::startsWith('database', $scheme)]) as $project) {
+                        $legacy = $databaseFactory->project($project)->count('databases', [
+                            Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
+                            Query::notStartsWith('database', $scheme),
+                            Query::notEqual('database', ''),
+                        ], max: 1);
+
+                        if ($legacy > 0) {
+                            $projects++;
+                        }
+                    }
+
+                    return $projects;
+                });
+            }
+
             if ($dedicated > 0) {
-                Console::warning("[Setup] - {$dedicated} project(s) still use dedicated tables and are unavailable until `docker compose exec appwrite migrate` runs.");
+                Console::warning("[Setup] - {$dedicated} project(s) still keep data on dedicated tables, which is unavailable until `docker compose exec appwrite migrate` runs.");
             }
         } catch (\Throwable $error) {
             Console::warning('[Setup] - Could not count projects on dedicated tables: ' . $error->getMessage());

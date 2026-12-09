@@ -8,6 +8,7 @@ use Appwrite\Database\Bootstrap;
 use Appwrite\Database\Factory;
 use Appwrite\Database\Migration\Drop;
 use Appwrite\Database\Migration\Relocation;
+use Appwrite\Database\Migration\Unverified;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Database\Attribute;
@@ -18,13 +19,6 @@ use Utopia\Database\Permission;
 use Utopia\Database\Relationship;
 use Utopia\Database\Role;
 
-/**
- * Two legacy dedicated projects whose rows share uids and sequences move onto a shared
- * namespace another tenant already occupies, each with a vectorsdb database on a product
- * host. Every row lands under its own tenant with its references resolved to the
- * destination sequences, the project and its databases point at the shared tables, and
- * the dedicated tables are gone.
- */
 final class RelocationTest extends TestCase
 {
     private const string SEVEN = 'Seven';
@@ -34,6 +28,8 @@ final class RelocationTest extends TestCase
     private const string EXPIRES = '2030-01-01 00:00:00.000';
 
     private const string STALE = '999';
+
+    private const string LIVE = '_9';
 
     private const array ENVIRONMENT = [
         '_APP_DATABASE_SHARED_NAMESPACE' => Fixture::NAMESPACE,
@@ -211,6 +207,150 @@ final class RelocationTest extends TestCase
         $this->assertSame(0, $this->total($this->fixture->destination($this->eight), 'users'));
     }
 
+    public function testACopyThatDoesNotVerifyLeavesTheProjectUnflipped(): void
+    {
+        $source = $this->fixture->source($this->seven);
+        $bucket = $this->fixture->read($source, 'buckets', 'bucket');
+        $source->createAttribute('bucket_' . $bucket->getSequence(), Attribute::string('previewInternalId', 64));
+
+        try {
+            $this->relocation->move($this->seven);
+            $this->fail('A copy holding an internal id no classification covers must not verify');
+        } catch (Unverified $error) {
+            $this->assertSame($this->seven->getId(), $error->project);
+            $this->assertStringContainsString('previewInternalId', \implode('; ', $error->issues));
+        }
+
+        $this->assertSame(Fixture::MAIN, $this->reload($this->seven)->getAttribute('database'), 'A project whose copy did not verify is not flipped');
+        $this->assertSame(Fixture::MAIN, $this->seven->getAttribute('database'));
+        $this->assertTrue($this->fixture->source($this->seven)->collectionExists(Database::METADATA), 'A project whose copy did not verify keeps its dedicated tables');
+        $this->assertTrue($this->fixture->source($this->seven, Fixture::VECTORS)->collectionExists(Database::METADATA), 'A project whose copy did not verify keeps its dedicated product tables');
+    }
+
+    public function testAPlatformPointerLeftUnrepointedKeepsTheDedicatedTables(): void
+    {
+        $platform = $this->fixture->platform();
+        $this->fixture->create($platform, 'schedules', [
+            '$id' => 'unclassified',
+            'projectId' => $this->seven->getId(),
+            'resourceType' => 'unclassified',
+            'resourceId' => 'fn',
+            'resourceInternalId' => self::STALE,
+        ]);
+
+        try {
+            $this->relocation->move($this->seven);
+            $this->fail('A platform pointer the repoint cannot resolve must stop the drop');
+        } catch (Unverified $error) {
+            $this->assertStringContainsString("'unclassified'", \implode('; ', $error->issues));
+        }
+
+        $this->assertSame(Factory::projectDsn(Fixture::MAIN), $this->reload($this->seven)->getAttribute('database'), 'The verified copy is flipped before the drop is attempted');
+        $this->assertTrue($this->fixture->source($this->seven)->collectionExists(Database::METADATA), 'The dedicated tables stay as the marker of an unfinished drop');
+        $this->assertTrue($this->fixture->source($this->seven, Fixture::VECTORS)->collectionExists(Database::METADATA), 'The dedicated product tables stay until the pointers are repointed');
+
+        $platform->getAuthorization()->skip(static fn (): bool => $platform->deleteDocument('schedules', 'unclassified'));
+
+        $this->relocation->move($this->reload($this->seven));
+
+        $this->assertRelocated($this->seven, self::SEVEN);
+    }
+
+    public function testALiveSharedNamespaceNamedLikeALegacyOneIsNeverDropped(): void
+    {
+        \putenv('_APP_DATABASE_SHARED_NAMESPACE=' . self::LIVE);
+
+        $users = Fixture::collections()['users'];
+        $live = $this->fixture->handles->setup(Fixture::MAIN, self::LIVE);
+        $live->create();
+        $live->createCollection(Collection::create(id: 'users', attributes: $users['attributes'], indexes: $users['indexes']));
+
+        $nine = $this->fixture->project('9', Factory::projectDsn(Fixture::MAIN));
+        $four = $this->fixture->project('4', Factory::projectDsn(Fixture::MAIN));
+        $mine = $this->fixture->handles->destination($nine, Fixture::MAIN, self::LIVE);
+        $theirs = $this->fixture->handles->destination($four, Fixture::MAIN, self::LIVE);
+
+        $this->fixture->create($mine, 'users', ['$id' => 'nine', 'name' => 'Nine']);
+        $this->fixture->create($theirs, 'users', ['$id' => 'four', 'name' => 'Four']);
+        $theirs->createCollection(Collection::create(id: 'database_1', attributes: [Attribute::string('name', 64)]));
+        $this->fixture->create($theirs, 'database_1', ['$id' => 'table', 'name' => 'Four']);
+
+        $this->relocation->move($nine);
+
+        $this->assertTrue($live->collectionExists(Database::METADATA), 'The shared namespace keeps its _metadata');
+        $this->assertTrue($live->collectionExists('users'), 'The shared namespace keeps its global tables');
+        $this->assertSame('Nine', $this->fixture->read($mine, 'users', 'nine')->getAttribute('name'));
+        $this->assertSame('Four', $this->fixture->read($theirs, 'users', 'four')->getAttribute('name'), 'Another tenant keeps its rows');
+        $this->assertSame('Four', $this->fixture->read($theirs, 'database_1', 'table')->getAttribute('name'), 'Another tenant keeps its tables');
+        $this->assertSame(Factory::projectDsn(Fixture::MAIN), $this->reload($nine)->getAttribute('database'));
+    }
+
+    public function testADedicatedProjectWhoseNamespaceIsTheSharedOneIsNotRelocated(): void
+    {
+        \putenv('_APP_DATABASE_SHARED_NAMESPACE=' . self::LIVE);
+
+        $nine = $this->fixture->project('9');
+        $legacy = $this->fixture->legacy($nine);
+        $this->fixture->create($legacy, 'users', ['$id' => 'nine', 'name' => 'Nine']);
+
+        try {
+            $this->relocation->move($nine);
+            $this->fail('A project cannot be copied into the namespace it is read from');
+        } catch (\RuntimeException $error) {
+            $this->assertNotInstanceOf(Unverified::class, $error);
+            $this->assertStringContainsString(self::LIVE, $error->getMessage());
+        }
+
+        $this->assertSame(Fixture::MAIN, $this->reload($nine)->getAttribute('database'));
+        $this->assertTrue($legacy->collectionExists(Database::METADATA));
+        $this->assertSame('Nine', $this->fixture->read($legacy, 'users', 'nine')->getAttribute('name'));
+    }
+
+    public function testAProductDatabaseOnDedicatedTablesOfASharedProjectIsRelocated(): void
+    {
+        $project = $this->fixture->project('5', Factory::projectDsn(Fixture::MAIN));
+        $destination = $this->fixture->destination($project);
+
+        $vectors = $this->fixture->create($destination, 'databases', ['$id' => 'vectors', 'name' => 'Vectors', 'type' => DATABASE_TYPE_VECTORSDB, 'database' => Fixture::VECTORS]);
+        $embeddings = $this->table($destination, $vectors, $this->definitions($destination, $vectors), 'embeddings', create: false);
+
+        $product = $this->fixture->legacy($project, Fixture::VECTORS, system: false);
+        $product->createCollection(Collection::create(id: $embeddings['table'], attributes: [Attribute::string('label', 64)]));
+        $this->fixture->create($product, $embeddings['table'], ['$id' => 'vector', 'label' => 'Five']);
+
+        $this->fixture->shared(Fixture::VECTORS, system: false);
+        $products = $this->fixture->destination($project, Fixture::VECTORS);
+        $current = $this->fixture->create($destination, 'databases', ['$id' => 'current', 'name' => 'Current', 'type' => DATABASE_TYPE_VECTORSDB, 'database' => Factory::projectDsn(Fixture::VECTORS)]);
+        $kept = $this->table($destination, $current, $this->definitions($destination, $current), 'kept', create: false);
+        $products->createCollection(Collection::create(id: $kept['table'], attributes: [Attribute::string('label', 64)]));
+        $this->fixture->create($products, $kept['table'], ['$id' => 'kept', 'label' => 'Current']);
+
+        $this->relocation->move($project);
+
+        $dsn = Factory::projectDsn(Fixture::VECTORS);
+        $this->assertSame($dsn, $this->fixture->read($destination, 'databases', 'vectors')->getAttribute('database'), 'The product database points at the shared tables');
+        $this->assertSame('Five', $this->fixture->read($products, $embeddings['table'], 'vector')->getAttribute('label'), 'The product table keeps its name and rows');
+        $this->assertSame('5', (string) $this->collection($products, $embeddings['table'])?->getTenant());
+        $this->assertFalse($this->fixture->source($project, Fixture::VECTORS)->collectionExists(Database::METADATA), 'The dedicated product tables are dropped');
+        $this->assertSame('Current', $this->fixture->read($products, $kept['table'], 'kept')->getAttribute('label'), 'A product database already on the shared tables is left alone');
+        $this->assertSame($dsn, $this->fixture->read($destination, 'databases', 'current')->getAttribute('database'));
+        $this->assertSame(Factory::projectDsn(Fixture::MAIN), $this->reload($project)->getAttribute('database'));
+
+        $before = [
+            $this->fixture->read($destination, 'databases', 'vectors')->getUpdatedAt(),
+            (string) $this->fixture->read($products, $embeddings['table'], 'vector')->getSequence(),
+            $this->fixture->read($products, $embeddings['table'], 'vector')->getUpdatedAt(),
+        ];
+
+        $this->relocation()->move($this->reload($project));
+
+        $this->assertSame($before, [
+            $this->fixture->read($destination, 'databases', 'vectors')->getUpdatedAt(),
+            (string) $this->fixture->read($products, $embeddings['table'], 'vector')->getSequence(),
+            $this->fixture->read($products, $embeddings['table'], 'vector')->getUpdatedAt(),
+        ], 'A repeated run changes nothing');
+    }
+
     private function relocation(): Relocation
     {
         return new Relocation(
@@ -234,12 +374,6 @@ final class RelocationTest extends TestCase
         $this->fixture->create($destination, 'transactions', ['$id' => 'txn', 'operations' => 0, 'expiresAt' => self::EXPIRES]);
     }
 
-    /**
-     * A dedicated project as the main and vectorsdb hosts hold it: a user and session, a
-     * function a platform schedule names, a database with two tables related many to many
-     * and a staged transaction, a bucket with a file and its token, an audit entry, and a
-     * vectorsdb database whose table lives on the product host.
-     */
     private function seed(Document $project, string $name): void
     {
         $source = $this->fixture->legacy($project);
@@ -342,8 +476,6 @@ final class RelocationTest extends TestCase
     }
 
     /**
-     * A table's row in its database's definitions and, with $create, the table itself.
-     *
      * @param list<Attribute> $attributes
      * @param list<string> $permissions
      * @return array{table: string, sequence: string}
@@ -371,9 +503,6 @@ final class RelocationTest extends TestCase
         return '_' . $this->collection($database, $parent)?->getSequence() . '_' . $this->collection($database, $child)?->getSequence();
     }
 
-    /**
-     * Point the project's platform schedule at $sequence, or read where it points.
-     */
     private function schedule(Document $project, ?string $sequence = null): string
     {
         $platform = $this->fixture->platform();
@@ -466,9 +595,6 @@ final class RelocationTest extends TestCase
     }
 
     /**
-     * Each relocated project's DSN and last update, and its destination rows by uid with
-     * their sequence and last update.
-     *
      * @return array<string, mixed>
      */
     private function snapshot(): array

@@ -11,11 +11,6 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
-/**
- * Once a project lives on the shared tables, its legacy `_{sequence}` namespace goes: every
- * table its `_metadata` lists, then `_metadata` last, so a drop cut short resumes from
- * the list. Another project's namespace on the same host stays.
- */
 final class DropTest extends TestCase
 {
     private const string COLLECTION = 'database_1_collection_1';
@@ -88,6 +83,45 @@ final class DropTest extends TestCase
 
         $this->assertTrue($shared->collectionExists(Database::METADATA));
         $this->assertTrue($shared->collectionExists('users'));
+    }
+
+    public function testDropRefusesALegacyHandleOverANamespaceWithTenantedTables(): void
+    {
+        $shared = $this->fixture->shared();
+        $this->fixture->destination($this->seven)->createCollection(Collection::create(
+            id: self::COLLECTION,
+            attributes: [Attribute::string(key: 'title', size: 64)],
+        ));
+
+        $this->assertTrue($this->refused($this->legacy()), 'A namespace whose _metadata rows carry a tenant is a shared one');
+
+        $this->assertTrue($shared->collectionExists(Database::METADATA));
+        $this->assertTrue($shared->collectionExists(self::COLLECTION));
+        $this->assertTrue($shared->collectionExists('users'));
+    }
+
+    public function testDropRefusesALegacyHandleOverANamespaceWithTenantedRows(): void
+    {
+        $shared = $this->fixture->shared();
+        $destination = $this->fixture->destination($this->seven);
+        $this->fixture->create($destination, 'users', ['$id' => 'john', 'name' => 'John']);
+
+        $this->assertTrue($this->refused($this->legacy()), 'A namespace whose global tables hold tenant rows is a shared one');
+
+        $this->assertTrue($shared->collectionExists(Database::METADATA));
+        $this->assertSame('John', $this->fixture->read($destination, 'users', 'john')->getAttribute('name'));
+    }
+
+    /**
+     * The handle a move opens on a project's legacy namespace, for a project whose
+     * `_{sequence}` is the shared namespace.
+     */
+    private function legacy(): Database
+    {
+        return $this->fixture->handles->source(
+            new Document(['$id' => 'shared', '$sequence' => \substr(Fixture::NAMESPACE, 1)]),
+            Fixture::MAIN,
+        );
     }
 
     private function refused(Database $handle): bool
