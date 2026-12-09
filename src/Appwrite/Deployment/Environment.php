@@ -62,12 +62,6 @@ final class Environment
             return;
         }
 
-        if (!\is_array($environment)) {
-            self::store($dbForProject, $deployment, []);
-
-            return;
-        }
-
         $executor->deleteRuntime($projectId, $deployment->getId());
         self::store($dbForProject, $deployment, []);
 

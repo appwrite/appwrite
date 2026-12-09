@@ -21,7 +21,7 @@ final class EnvironmentTest extends TestCase
 
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
-    /** @var list<string|array<string, string>> */
+    /** @var list<mixed> */
     private array $calls = [];
 
     public function testEnvironmentOverridesVariables(): void
@@ -192,14 +192,30 @@ final class EnvironmentTest extends TestCase
     }
 
     #[DataProvider('unreadable')]
-    public function testClearDropsAnUnreadableEnvironmentSoTheLiveDeploymentRuns(mixed $environment): void
+    public function testClearDropsTheRuntimeAroundAnUnreadableEnvironment(mixed $environment): void
     {
         $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
 
         Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([[]], $this->calls, 'No runtime can hold an environment that was never readable, so only the value is cleared');
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls, 'A runtime started while the environment was still readable must not keep the preview credentials');
         $this->assertSame([], Environment::read($deployment));
+    }
+
+    #[DataProvider('unreadable')]
+    public function testAFailedSecondDeleteRestoresAnUnreadableEnvironmentForARetry(mixed $environment): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
+        $database = $this->database($deployment);
+
+        $this->assertFailure(fn () => Environment::clear($database, $this->executor([2]), 'project1', $deployment));
+        $this->assertSame([self::DELETE, [], self::DELETE, $environment], $this->calls);
+        $this->assertSame($environment, $deployment->getAttribute('environment'), 'A retry must still see the unreadable value, or it skips dropping the runtime');
+
+        $this->calls = [];
+        Environment::clear($database, $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
     }
 
     /**
