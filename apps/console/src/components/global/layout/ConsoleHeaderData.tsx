@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { Models } from '@appwrite.io/console'
 import { FULL_ACCESS, type ConsoleAccess } from '@/lib/console-roles'
 import { isSSORequiredError } from '@/lib/sso-required'
 import {
@@ -13,7 +12,7 @@ import { consoleTeamQueryOptions } from '@/lib/react-query/hooks/teams'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 
 export interface ConsoleHeaderDataSnapshot {
-  project: Models.Project | undefined
+  project: ReturnType<typeof useProject>['project'] | undefined
   orgId: string | undefined
   backToOrganizationOrgId: string | undefined
   backOrganizationRefused: boolean
@@ -24,7 +23,7 @@ export interface ConsoleHeaderDataSnapshot {
 }
 
 export const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
-  project: undefined,
+  project: null,
   orgId: undefined,
   backToOrganizationOrgId: undefined,
   backOrganizationRefused: false,
@@ -89,7 +88,7 @@ export function ConsoleHeaderData({
 
   useEffect(() => {
     onSnapshot({
-      project: project ?? undefined,
+      project,
       orgId,
       backToOrganizationOrgId,
       backOrganizationRefused,
