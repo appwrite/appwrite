@@ -46,10 +46,10 @@ final readonly class Drop
             $source->purgeCachedCollection($table);
         }
 
+        $source->purgeCachedCollection(Database::METADATA);
         if (self::table($source, Database::METADATA)) {
             $dropped++;
         }
-        $source->purgeCachedCollection(Database::METADATA);
 
         return $dropped;
     }
