@@ -9,6 +9,8 @@ const SECONDS_PER_HOUR = 3_600
 
 export const DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS = 5_000
 
+export const DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS = 30_000
+
 export const DATABASE_BRANCH_PENDING_TIMEOUT_MS = 10 * 60 * 1_000
 
 export const DatabaseBranchExpiry = {
@@ -65,8 +67,6 @@ export const DATABASE_BRANCH_STATUS_LABELS: Record<
   running: 'Running',
   sleeping: 'Sleeping',
 }
-
-export type DatabaseBranchEngine = 'postgresql' | 'mysql'
 
 export type DatabaseBranchPricing = {
   storageOverageRate: number
@@ -145,7 +145,7 @@ export function formatDatabaseBranchHourlyPrice(amountUsd: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 3,
   }).format(Math.max(0, amountUsd))
-  return `${price}/hour`
+  return price
 }
 
 export function formatDatabaseBranchMonthlyPrice(amountUsd: number): string {
@@ -155,7 +155,7 @@ export function formatDatabaseBranchMonthlyPrice(amountUsd: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Math.max(0, amountUsd))
-  return `${price}/mo`
+  return price
 }
 
 export type PendingDatabaseBranch = {
@@ -174,4 +174,32 @@ export function unlistedDatabaseBranches(
       !listed.has(branch.name) &&
       now - branch.createdAt < DATABASE_BRANCH_PENDING_TIMEOUT_MS,
   )
+}
+
+export function databaseBranchesRefetchInterval(pending: boolean): number {
+  return pending
+    ? DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS
+    : DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS
+}
+
+export const DatabaseBranchesView = {
+  List: 'list',
+  Empty: 'empty',
+  Error: 'error',
+} as const
+
+export type DatabaseBranchesView =
+  (typeof DatabaseBranchesView)[keyof typeof DatabaseBranchesView]
+
+export function databaseBranchesView({
+  isLoading,
+  isError,
+  rows,
+}: {
+  isLoading: boolean
+  isError: boolean
+  rows: number
+}): DatabaseBranchesView {
+  if (rows > 0 || isLoading) return DatabaseBranchesView.List
+  return isError ? DatabaseBranchesView.Error : DatabaseBranchesView.Empty
 }

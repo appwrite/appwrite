@@ -1,12 +1,13 @@
 import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
+import type { NativeDedicatedEngine } from '../src/lib/databases/native-dedicated-engine'
 import { expect, test } from './fixtures'
 
 /**
  * The branches tab of dedicated PostgreSQL and MySQL databases: what each
  * branch shows (status, expiry, estimated cost), creating a branch with or
- * without an expiry, waiting for a new branch to be listed, and deleting one
- * only after a confirmation.
+ * without an expiry, waiting for a new branch to be listed, deleting one
+ * only after a confirmation, and a list that fails to load.
  *
  * The API is mocked at the network layer so the real pages run, and the
  * assertions are made on what the page shows and the requests it sends.
@@ -100,8 +101,6 @@ const SPECIFICATION = {
   enabled: true,
 }
 
-type Engine = 'postgresql' | 'mysql'
-
 type MockBranch = {
   branchId: string
   branchName: string
@@ -112,7 +111,11 @@ type MockBranch = {
 const ORDERS = 'ordersprod00000000000001'
 const LEGACY = 'legacyshop0000000000001'
 
-function dedicatedDatabase($id: string, name: string, engine: Engine) {
+function dedicatedDatabase(
+  $id: string,
+  name: string,
+  engine: NativeDedicatedEngine,
+) {
   return {
     $id,
     $createdAt: NOW,
@@ -142,7 +145,7 @@ function dedicatedDatabase($id: string, name: string, engine: Engine) {
   } satisfies Partial<Models.DedicatedDatabase>
 }
 
-function branchModel(branch: MockBranch, engine: Engine) {
+function branchModel(branch: MockBranch, engine: NativeDedicatedEngine) {
   return {
     ...branch,
     namespace: `branch-${branch.branchId}`,
@@ -158,12 +161,16 @@ function branchModel(branch: MockBranch, engine: Engine) {
 }
 
 type MockState = {
-  databases: Record<Engine, ReturnType<typeof dedicatedDatabase>[]>
+  databases: Record<
+    NativeDedicatedEngine,
+    ReturnType<typeof dedicatedDatabase>[]
+  >
   branches: Record<string, MockBranch[]>
   /** Branches created but hidden from the list for this many more list calls. */
   hiddenFor: Record<string, number>
   created: { databaseId: string; body: Record<string, unknown> }[]
   deleted: { databaseId: string; branchId: string }[]
+  listFails: boolean
 }
 
 function createState(): MockState {
@@ -192,6 +199,7 @@ function createState(): MockState {
     hiddenFor: {},
     created: [],
     deleted: [],
+    listFails: false,
   }
 }
 
@@ -308,6 +316,11 @@ async function mockAppwriteApi(page: Page, state: MockState) {
           state.hiddenFor[name] = 2
           return json(202, database)
         }
+        if (state.listFails)
+          return json(500, {
+            message: 'Branches are temporarily unavailable',
+            code: 500,
+          })
         const visible = branches.filter((branch) => {
           const hidden = state.hiddenFor[branch.branchName] ?? 0
           if (hidden <= 0) return true
@@ -375,7 +388,11 @@ test.describe('dedicated database branches (mocked API)', () => {
     await expect(sleeping).toContainText('Never')
     await expect(sleeping).toContainText('No compute while sleeping')
 
-    await expect(page.getByText('Included hours per month: 750')).toBeVisible()
+    await expect(
+      page.getByText(
+        'Branch compute is $0.01 per hour, with 750 hours included per month.',
+      ),
+    ).toBeVisible()
     await expect(
       page
         .locator('#database-admin-nav')
@@ -470,5 +487,33 @@ test.describe('dedicated database branches (mocked API)', () => {
       .toEqual([{ databaseId: ORDERS, branchId: 'e5f6a7b8' }])
     await expect(dialog).toBeHidden()
     await expect(row).toHaveCount(0)
+  })
+
+  test('shows an error with a retry instead of an empty list when loading fails', async ({
+    page,
+  }) => {
+    const state = createState()
+    state.listFails = true
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByText('Could not load branches')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      page.getByText('Branches are temporarily unavailable'),
+    ).toBeVisible()
+    await expect(page.getByText('No branches yet')).toHaveCount(0)
+
+    state.listFails = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+
+    await expect(
+      page.getByRole('row').filter({ hasText: 'feature-checkout' }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Could not load branches')).toHaveCount(0)
   })
 })

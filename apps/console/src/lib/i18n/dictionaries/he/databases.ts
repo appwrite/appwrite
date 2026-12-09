@@ -2394,12 +2394,20 @@ export const heDatabasesDictionary: Record<string, string> = {
     'עדיין אין Branches',
   'Create a branch to test schema changes or run experiments on a full copy of this database.':
     'צרו Branch כדי לבדוק שינויי סכמה או להריץ ניסויים על עותק מלא של מסד הנתונים.',
-  'Branch compute':
-    'מחשוב Branch',
-  'Included hours per month':
-    'שעות כלולות בחודש',
-  'Storage is billed per GB-month at the overage rate.':
-    'האחסון מחויב לפי GB לחודש בתעריף החריגה.',
   'Delete branch':
     'מחיקת Branch',
+  'Storage {price}/mo':
+    'אחסון {price} לחודש',
+  'Compute {price}/hour':
+    'מחשוב {price} לשעה',
+  'Branch compute is {price} per hour, with {included} hours included per month. Storage is billed per GB-month at the overage rate.':
+    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות בחודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Could not load branches':
+    'לא ניתן לטעון את ה-Branches',
+  'Could not refresh branches':
+    'לא ניתן לרענן את ה-Branches',
+  'Branches could not be loaded.':
+    'לא ניתן היה לטעון את ה-Branches.',
+  'Delete "{name}"? This action cannot be undone.':
+    'למחוק את "{name}"? לא ניתן לבטל פעולה זו.',
 }

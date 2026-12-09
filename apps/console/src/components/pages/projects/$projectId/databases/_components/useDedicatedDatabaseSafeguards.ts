@@ -6,6 +6,7 @@ import {
   type DedicatedDatabaseSafeguard,
 } from '@/lib/databases/dedicated-database-safeguards'
 import { isDedicatedDatabaseReady } from '@/lib/databases/dedicated-database-status'
+import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 import {
   useMysqlBackupPolicies,
   useOrganizationPlan,
@@ -23,7 +24,7 @@ type UseDedicatedDatabaseSafeguardsInput = {
   projectId: string
   databaseId: string
   database: SafeguardedDatabase | null | undefined
-  engine: 'postgresql' | 'mysql'
+  engine: NativeDedicatedEngine
 }
 
 /**

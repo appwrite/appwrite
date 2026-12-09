@@ -42,7 +42,7 @@ export const Route = createFileRoute(
         databaseBranchesQueryOptions(projectId, databaseId, ENGINE),
       )
       .catch(() => {
-        /* The branches list renders its own error state */
+        /* optional prefetch */
       })
 
     return shellData

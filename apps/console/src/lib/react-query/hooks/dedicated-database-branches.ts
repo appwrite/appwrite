@@ -9,10 +9,10 @@ import { sdk } from '@/lib/appwrite/sdk'
 import { dedicatedEngineService } from '@/lib/databases/dedicated-engine'
 import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-write-lock'
 import {
-  DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS,
-  type DatabaseBranchEngine,
+  DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
+  databaseBranchesRefetchInterval,
 } from '@/lib/databases/database-branches'
-import { DEFAULT_STALE_TIME } from './constants'
+import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 
 export type CreateDatabaseBranchInput = {
   name: string
@@ -22,7 +22,7 @@ export type CreateDatabaseBranchInput = {
 export function databaseBranchesQueryKey(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
 ) {
   return [
     'dedicated-database-branches',
@@ -36,7 +36,7 @@ export function databaseBranchesQueryKey(
 export async function fetchDatabaseBranches(
   projectId: string,
   databaseId: string,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
 ): Promise<Models.DedicatedDatabaseBranchList> {
   return dedicatedEngineService(sdk.forProject(projectId), engine).listBranches(
     { databaseId },
@@ -46,19 +46,19 @@ export async function fetchDatabaseBranches(
 export function databaseBranchesQueryOptions(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
   polling: boolean = false,
 ) {
   return queryOptions({
     queryKey: databaseBranchesQueryKey(projectId, databaseId, engine),
     queryFn: () => fetchDatabaseBranches(projectId!, databaseId!, engine),
     enabled: !!projectId && !!databaseId,
-    staleTime: DEFAULT_STALE_TIME,
+    staleTime: DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
     retry: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    refetchInterval: polling ? DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS : false,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchInterval: databaseBranchesRefetchInterval(polling),
     refetchIntervalInBackground: false,
     gcTime: projectId && databaseId ? 5 * 60 * 1_000 : 0,
     meta: {
@@ -70,7 +70,7 @@ export function databaseBranchesQueryOptions(
 export function useDatabaseBranches(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
   polling: boolean = false,
 ) {
   const query = useQuery(
@@ -85,7 +85,7 @@ export function useDatabaseBranches(
 export function useCreateDatabaseBranch(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
 ) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -110,7 +110,7 @@ export function useCreateDatabaseBranch(
 export function useDeleteDatabaseBranch(
   projectId: string | null | undefined,
   databaseId: string | null | undefined,
-  engine: DatabaseBranchEngine,
+  engine: NativeDedicatedEngine,
 ) {
   const queryClient = useQueryClient()
   return useMutation({

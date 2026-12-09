@@ -2,14 +2,19 @@ import { describe, expect, test } from 'bun:test'
 import type { Models } from '@appwrite.io/console'
 import {
   DATABASE_BRANCH_EXPIRY_OPTIONS,
+  DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS,
   DATABASE_BRANCH_PENDING_TIMEOUT_MS,
+  DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
   DEFAULT_DATABASE_BRANCH_EXPIRY,
   DatabaseBranchExpiry,
   DatabaseBranchStatus,
+  DatabaseBranchesView,
   databaseBranchExpiresAt,
   databaseBranchExpiryTtl,
   databaseBranchPricing,
   databaseBranchStatus,
+  databaseBranchesRefetchInterval,
+  databaseBranchesView,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
@@ -17,6 +22,7 @@ import {
   unlistedDatabaseBranches,
 } from '@/lib/databases/database-branches'
 import { isDedicatedDatabaseProvisioningRestrictedPath } from '@/lib/databases/dedicated-database-provisioning-access'
+import { databaseBranchesQueryOptions } from '@/lib/react-query/hooks/dedicated-database-branches'
 import {
   isMysqlDatabaseTabSegment,
   mysqlDatabaseTabLink,
@@ -142,11 +148,11 @@ describe('database branch cost', () => {
     })
   })
 
-  test('formats hourly and monthly prices', () => {
-    expect(formatDatabaseBranchHourlyPrice(0.01)).toBe('$0.01/hour')
-    expect(formatDatabaseBranchHourlyPrice(0.005)).toBe('$0.005/hour')
-    expect(formatDatabaseBranchMonthlyPrice(5)).toBe('$5.00/mo')
-    expect(formatDatabaseBranchMonthlyPrice(1.125)).toBe('$1.13/mo')
+  test('formats hourly and monthly prices without a unit suffix', () => {
+    expect(formatDatabaseBranchHourlyPrice(0.01)).toBe('$0.01')
+    expect(formatDatabaseBranchHourlyPrice(0.005)).toBe('$0.005')
+    expect(formatDatabaseBranchMonthlyPrice(5)).toBe('$5.00')
+    expect(formatDatabaseBranchMonthlyPrice(1.125)).toBe('$1.13')
   })
 })
 
@@ -168,6 +174,60 @@ describe('pending database branches', () => {
       { name: 'stuck', createdAt: now - DATABASE_BRANCH_PENDING_TIMEOUT_MS },
     ]
     expect(unlistedDatabaseBranches(pending, [], now)).toEqual([])
+  })
+})
+
+describe('database branches view', () => {
+  test('shows the table while loading or when there are rows', () => {
+    expect(
+      databaseBranchesView({ isLoading: true, isError: false, rows: 0 }),
+    ).toBe(DatabaseBranchesView.List)
+    expect(
+      databaseBranchesView({ isLoading: false, isError: false, rows: 2 }),
+    ).toBe(DatabaseBranchesView.List)
+  })
+
+  test('keeps listed branches visible when a refresh fails', () => {
+    expect(
+      databaseBranchesView({ isLoading: false, isError: true, rows: 1 }),
+    ).toBe(DatabaseBranchesView.List)
+  })
+
+  test('shows an error, not the empty state, when the list fails to load', () => {
+    expect(
+      databaseBranchesView({ isLoading: false, isError: true, rows: 0 }),
+    ).toBe(DatabaseBranchesView.Error)
+  })
+
+  test('shows the empty state only for a loaded empty list', () => {
+    expect(
+      databaseBranchesView({ isLoading: false, isError: false, rows: 0 }),
+    ).toBe(DatabaseBranchesView.Empty)
+  })
+})
+
+describe('database branches refresh', () => {
+  test('polls fast while a branch is being created', () => {
+    expect(databaseBranchesRefetchInterval(true)).toBe(
+      DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS,
+    )
+  })
+
+  test('keeps running and sleeping status current otherwise', () => {
+    expect(databaseBranchesRefetchInterval(false)).toBe(
+      DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
+    )
+  })
+
+  test('refetches a stale list on mount and on focus', () => {
+    const options = databaseBranchesQueryOptions('p1', 'd1', 'postgresql')
+
+    expect(options.refetchOnMount).toBe(true)
+    expect(options.refetchOnWindowFocus).toBe(true)
+    expect(options.staleTime).toBe(DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS)
+    expect(options.refetchInterval).toBe(
+      DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
+    )
   })
 })
 

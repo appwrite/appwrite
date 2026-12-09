@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
-import { GitBranch, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, GitBranch, Plus, Trash2 } from 'lucide-react'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,17 +33,19 @@ import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import {
   DATABASE_BRANCH_STATUS_LABELS,
   DatabaseBranchStatus,
+  DatabaseBranchesView,
   databaseBranchExpiresAt,
   databaseBranchPricing,
   databaseBranchStatus,
+  databaseBranchesView,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
   unlistedDatabaseBranches,
-  type DatabaseBranchEngine,
   type DatabaseBranchPricing,
   type PendingDatabaseBranch,
 } from '@/lib/databases/database-branches'
+import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 import {
   MYSQL_DATABASE_SPECS_SOURCE,
   POSTGRES_DATABASE_SPECS_SOURCE,
@@ -62,7 +65,7 @@ import { useDatabaseAdminOperationsAccess } from './DatabaseOperationsLockContex
 type DatabaseBranchesProps = {
   projectId: string
   databaseId: string
-  engine: DatabaseBranchEngine
+  engine: NativeDedicatedEngine
   database: Models.DedicatedDatabase | null | undefined
   createOpen: boolean
   onCreateOpenChange: (open: boolean) => void
@@ -138,12 +141,17 @@ function BranchCost({
   return (
     <div className="flex min-w-0 flex-col text-[13px] text-muted-foreground">
       <span>
-        {t('Storage')}{' '}
-        {formatDatabaseBranchMonthlyPrice(cost.storageMonthlyUsd)}
+        {t('Storage {price}/mo').replace(
+          '{price}',
+          formatDatabaseBranchMonthlyPrice(cost.storageMonthlyUsd),
+        )}
       </span>
       <span>
         {cost.accruesCompute
-          ? `${t('Compute')} ${formatDatabaseBranchHourlyPrice(cost.computeHourlyUsd)}`
+          ? t('Compute {price}/hour').replace(
+              '{price}',
+              formatDatabaseBranchHourlyPrice(cost.computeHourlyUsd),
+            )
           : t('No compute while sleeping')}
       </span>
     </div>
@@ -171,12 +179,16 @@ export function DatabaseBranches({
   )
 
   const [pending, setPending] = useState<PendingDatabaseBranch[]>([])
-  const { branches, data, dataUpdatedAt, isLoading } = useDatabaseBranches(
-    projectId,
-    databaseId,
-    engine,
-    pending.length > 0,
-  )
+  const {
+    branches,
+    data,
+    dataUpdatedAt,
+    error,
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useDatabaseBranches(projectId, databaseId, engine, pending.length > 0)
   const createBranch = useCreateDatabaseBranch(projectId, databaseId, engine)
   const deleteBranch = useDeleteDatabaseBranch(projectId, databaseId, engine)
   const [branchToDelete, setBranchToDelete] =
@@ -195,10 +207,29 @@ export function DatabaseBranches({
     })
   }, [data, dataUpdatedAt])
 
-  const creating = useMemo(() => {
-    const listed = new Set(branches.map((branch) => branch.branchName))
-    return pending.filter((branch) => !listed.has(branch.name))
-  }, [branches, pending])
+  const creating = useMemo(
+    () => unlistedDatabaseBranches(pending, branches, dataUpdatedAt),
+    [branches, dataUpdatedAt, pending],
+  )
+  const view = databaseBranchesView({
+    isLoading,
+    isError,
+    rows: branches.length + creating.length,
+  })
+  const errorMessage = isError
+    ? getErrorMessage(error, t('Branches could not be loaded.'))
+    : null
+  const retryButton = (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => void refetch()}
+      disabled={isFetching}
+    >
+      {t('Try again')}
+    </Button>
+  )
 
   const showCost = features.billing
   const pricing = useMemo(
@@ -248,7 +279,28 @@ export function DatabaseBranches({
     />
   )
 
-  if (!isLoading && branches.length === 0 && creating.length === 0) {
+  if (view === DatabaseBranchesView.Error) {
+    return (
+      <>
+        <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
+          <div className="w-full max-w-sm">
+            <EmptyState
+              variant="centered"
+              icon={AlertCircle}
+              iconSize="md"
+              title={t('Could not load branches')}
+              description={errorMessage ?? undefined}
+              className="w-full"
+              action={retryButton}
+            />
+          </div>
+        </div>
+        {createDialog}
+      </>
+    )
+  }
+
+  if (view === DatabaseBranchesView.Empty) {
     return (
       <>
         <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
@@ -282,6 +334,18 @@ export function DatabaseBranches({
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {errorMessage ? (
+          <div className="shrink-0 px-4 pt-4 sm:px-6">
+            <Alert variant="destructive">
+              <AlertCircle className="h-4 w-4" />
+              <AlertTitle>{t('Could not refresh branches')}</AlertTitle>
+              <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[13px]">{errorMessage}</p>
+                {retryButton}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
         <div
           className="relative min-h-0 min-w-0 flex-1 overflow-auto"
           aria-busy={isLoading}
@@ -398,10 +462,17 @@ export function DatabaseBranches({
         {showCost ? (
           <div className="shrink-0 border-t border-border bg-background px-4 py-3 sm:px-6">
             <p className="text-[13px] text-muted-foreground">
-              {t('Branch compute')}{' '}
-              {formatDatabaseBranchHourlyPrice(pricing.hourlyPrice)}.{' '}
-              {t('Included hours per month')}: {pricing.includedHours}.{' '}
-              {t('Storage is billed per GB-month at the overage rate.')}
+              {t(
+                'Branch compute is {price} per hour, with {included} hours included per month. Storage is billed per GB-month at the overage rate.',
+              )
+                .replace(
+                  '{price}',
+                  formatDatabaseBranchHourlyPrice(pricing.hourlyPrice),
+                )
+                .replace(
+                  '{included}',
+                  pricing.includedHours.toLocaleString('en-US'),
+                )}
             </p>
           </div>
         ) : null}
@@ -413,7 +484,9 @@ export function DatabaseBranches({
           if (!open) setBranchToDelete(null)
         }}
         title="Delete branch"
-        description={`${t('Delete')} "${branchToDelete?.branchName ?? ''}"? ${t('This action cannot be undone.')}`}
+        description={t(
+          'Delete "{name}"? This action cannot be undone.',
+        ).replace('{name}', branchToDelete?.branchName ?? '')}
         confirmLabel="Delete"
         confirmVariant="destructive"
         onConfirm={() => void handleDelete()}
