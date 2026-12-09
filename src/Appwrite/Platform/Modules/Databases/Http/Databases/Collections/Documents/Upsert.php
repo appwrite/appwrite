@@ -274,7 +274,10 @@ class Upsert extends Action
             ]);
             $response
                 ->setStatusCode(SwooleResponse::STATUS_CODE_CREATED)
-                ->dynamic($mockDocument, $this->getResponseModel());
+                ->dynamic(
+                    $this->canRead($authorization, $collection, $mockDocument, $isAPIKey || $isPrivilegedUser) ? $mockDocument : $this->withoutContent($mockDocument),
+                    $this->getResponseModel(),
+                );
             return;
         }
 
