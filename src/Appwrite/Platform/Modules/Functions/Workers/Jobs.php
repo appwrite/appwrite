@@ -75,8 +75,11 @@ class Jobs extends Action
 {
     private const DEDUPE_TTL = 3600;
 
-    /** How long a deployment's secret values are reused for log redaction, so a rotated one is picked up. */
-    private const SECRETS_TTL = 30;
+    /** How often a deployment's secret values are reread for log redaction, so a new one is picked up. */
+    private const SECRETS_REFRESH = 30;
+
+    /** How long secret values are kept for a deployment that stopped logging. */
+    private const SECRETS_TTL = 3600;
     private const LOCK_TTL = 30;
     private const LOCK_TIMEOUT = 10.0;
 
@@ -120,7 +123,7 @@ class Jobs extends Action
     /**
      * Secret values to mask in each deployment's build logs, keyed by deployment lock.
      *
-     * @var array<string, array{expires: float, values: list<string>}>
+     * @var array<string, array{refreshed: float, used: float, values: list<string>}>
      */
     private array $secrets = [];
 
@@ -428,8 +431,10 @@ class Jobs extends Action
 
     /**
      * The secret variable values of the deployment's function or site. A build
-     * streams many log batches, so they are read once per SECRETS_TTL rather than
-     * per batch, and reread after it so a rotated value is masked too.
+     * streams many log batches, so they are read once per SECRETS_REFRESH rather
+     * than per batch. A reread adds to the values already seen and never drops
+     * one: the build keeps the values it started with, so one rotated or deleted
+     * mid-build must stay masked.
      *
      * @return list<string>
      */
@@ -437,20 +442,23 @@ class Jobs extends Action
     {
         $now = \microtime(true);
         foreach ($this->secrets as $cached => $entry) {
-            if ($entry['expires'] <= $now) {
+            if ($entry['used'] + self::SECRETS_TTL <= $now) {
                 unset($this->secrets[$cached]);
             }
         }
 
-        if (!isset($this->secrets[$key])) {
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'used' => $now, 'values' => []];
+        if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
             $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', ''));
-            $this->secrets[$key] = [
-                'expires' => $now + self::SECRETS_TTL,
-                'values' => $resource->isEmpty() ? [] : Redaction::secrets($resource),
-            ];
+            if (!$resource->isEmpty()) {
+                $entry['values'] = \array_values(\array_unique([...$entry['values'], ...Redaction::secrets($resource)]));
+            }
+            $entry['refreshed'] = $now;
         }
+        $entry['used'] = $now;
+        $this->secrets[$key] = $entry;
 
-        return $this->secrets[$key]['values'];
+        return $entry['values'];
     }
 
     /**

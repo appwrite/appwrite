@@ -60,6 +60,20 @@ final class RedactionTest extends TestCase
         );
     }
 
+    public function testRedactsEveryBuildKeyAndKeepsTrailingText(): void
+    {
+        $key = API_KEY_EPHEMERAL . '_aaa.bbb.ccc';
+
+        $this->assertSame('first *** second ***. done', Redaction::redact("first {$key} second {$key}. done", []));
+    }
+
+    public function testLeavesKeyLookalikesIntact(): void
+    {
+        $logs = API_KEY_EPHEMERAL . '_storage ' . API_KEY_EPHEMERAL . '_a.b ' . API_KEY_EPHEMERAL . '_a..c';
+
+        $this->assertSame($logs, Redaction::redact($logs, []));
+    }
+
     public function testLeavesLogsWithoutSecretsIntact(): void
     {
         $logs = "\033[32mBuild succeeded\033[0m\nephemeral storage: 1GB\n";

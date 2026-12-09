@@ -16,11 +16,8 @@ final class Redaction
 {
     public const string MASK = '***';
 
-    /**
-     * The build key Deployments mints: `ephemeral_` followed by a JWT. It is new
-     * for every deployment, so it is matched by shape rather than by value.
-     */
-    private const string EPHEMERAL_KEY = '/' . API_KEY_EPHEMERAL . '_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/';
+    /** The characters of a JWT: base64url segments joined by dots. */
+    private const string JWT_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.';
 
     /**
      * The values of a function's or site's secret variables, its own and the
@@ -59,6 +56,29 @@ final class Redaction
             $logs = \str_replace($secrets, self::MASK, $logs);
         }
 
-        return \preg_replace(self::EPHEMERAL_KEY, self::MASK, $logs) ?? $logs;
+        return self::redactBuildKeys($logs);
+    }
+
+    /**
+     * Mask the build key Deployments mints, `ephemeral_` followed by a JWT. It is
+     * new for every deployment, so it is matched by shape rather than by value.
+     */
+    private static function redactBuildKeys(string $logs): string
+    {
+        $prefix = API_KEY_EPHEMERAL . '_';
+        $offset = 0;
+        while (($start = \strpos($logs, $prefix, $offset)) !== false) {
+            $token = \substr($logs, $start + \strlen($prefix), \strspn($logs, self::JWT_CHARACTERS, $start + \strlen($prefix)));
+            $segments = \explode('.', \rtrim($token, '.'));
+            if (\count($segments) !== 3 || \in_array('', $segments, true)) {
+                $offset = $start + \strlen($prefix);
+                continue;
+            }
+            $length = \strlen($prefix) + \strlen(\rtrim($token, '.'));
+            $logs = \substr_replace($logs, self::MASK, $start, $length);
+            $offset = $start + \strlen(self::MASK);
+        }
+
+        return $logs;
     }
 }
