@@ -59,7 +59,7 @@ class Create extends Action
                 description: <<<EOT
                 Create a new function code deployment. Use this endpoint to upload a new version of your code function. To execute your newly uploaded code, you'll need to update the function's deployment to use your new deployment UID.
 
-                This endpoint accepts a tar.gz file compressed with your code. Make sure to include any dependencies your code has within the compressed file. You can learn more about code packaging in the [Appwrite Cloud Functions tutorial](https://appwrite.io/docs/functions).
+                This endpoint accepts a tar or tar.gz file containing your code. Make sure to include any dependencies your code has within the archive. You can learn more about code packaging in the [Appwrite Cloud Functions tutorial](https://appwrite.io/docs/functions).
 
                 Use the "command" param to set the entrypoint used to execute your code.
                 EOT,
@@ -77,7 +77,7 @@ class Create extends Action
             ->param('functionId', '', fn (Database $dbForProject) => new Nullable(new UID($dbForProject->getMaxUidLength())), 'Function ID.', false, ['dbForProject'])
             ->param('entrypoint', null, new Nullable(new Text(1028)), 'Entrypoint File.', true)
             ->param('commands', null, new Nullable(new Text(8192, 0)), 'Build Commands.', true)
-            ->param('code', [], new File(), 'Gzip file with your code package. When used with the Appwrite CLI, pass the path to your code directory, and the CLI will automatically package your code. Use a path that is within the current directory.', skipValidation: true)
+            ->param('code', [], new File(), 'Tar or gzip-compressed tar file with your code package. When used with the Appwrite CLI, pass the path to your code directory, and the CLI will automatically package your code. Use a path that is within the current directory.', skipValidation: true)
             ->param('activate', false, new Boolean(true), 'Automatically activate the deployment when it is finished building.')
             ->inject('request')
             ->inject('response')
@@ -150,7 +150,7 @@ class Create extends Action
             $functionSizeLimit = $plan['deploymentSize'] * 1000 * 1000;
         }
 
-        $fileExt = new FileExt([FileExt::TYPE_GZIP]);
+        $fileExt = new FileExt([FileExt::TYPE_GZIP, FileExt::TYPE_TAR]);
         $fileSizeValidator = new FileSize($functionSizeLimit);
         $upload = new Upload();
 

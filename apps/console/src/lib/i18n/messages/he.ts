@@ -94,6 +94,7 @@ export const heCatalog: EnCatalog = {
         wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'התחזות',
+        hideHolidayDecorations: 'הסתרת קישוטי החג',
       },
       search: {
         ...enCatalog.app.header.search,
@@ -251,6 +252,7 @@ export const heCatalog: EnCatalog = {
         functions: 'פונקציות',
         messaging: 'הודעות',
         videos: 'סרטונים',
+        sandboxes: 'Sandboxes',
         reviews: 'סקירת קוד',
         sites: 'אתרים',
         distribution: 'הפצה',

@@ -74,7 +74,7 @@ $avatar = (new Canvas(new Blank(256, 256, '#4f4f4f')))
 
 ## System requirements
 
-PHP 8.2 or later and the `utopia` extension. The tests also need GD, which they use to build and inspect images.
+PHP 8.5 or later and the `utopia` extension. The tests also need GD, which they use to build and inspect images.
 
 ## Testing
 

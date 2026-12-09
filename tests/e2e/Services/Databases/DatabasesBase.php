@@ -3358,6 +3358,59 @@ trait DatabasesBase
         $this->assertEquals('plain', $response['body']['default']);
     }
 
+    public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+        $authorsId = $authors['body']['$id'];
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+        $this->assertSame($booksId, $author['body']['twoWayKey']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
+        $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
+        $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
+    }
+
     /**
      * onDelete is optional when updating a relationship, and leaving it out keeps
      * the action the relationship already has, on both of its sides.

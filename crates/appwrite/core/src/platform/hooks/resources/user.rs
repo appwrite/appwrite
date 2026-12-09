@@ -106,7 +106,7 @@ async fn load(context: &mut Context) -> Result<()> {
 
     if !store.0.is_empty()
         && let Some(user) = documents::load_user(&users_db, &store.0).await?
-        && let Some(session) = auth::session_verify(&user.sessions, &store.1, invalidated_at).cloned()
+        && let Some(session) = auth::session_verify(&user.sessions, &store.1, invalidated_at)
     {
         context.session = Some(session);
         context.user = Some(user);
@@ -134,7 +134,7 @@ async fn load(context: &mut Context) -> Result<()> {
             if !session_id.is_empty() && !auth::session_active(&user, &session_id, invalidated_at) {
                 // Session gone: authenticate nobody.
             } else {
-                context.session = user.sessions.iter().find(|s| s.id == session_id).cloned();
+                context.session = user.sessions.matching(|s| s.id() == session_id).next();
                 context.user = Some(user);
             }
         }

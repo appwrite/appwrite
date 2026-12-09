@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useLocation } from '@tanstack/react-router'
+import { Link, useLocation } from '@tanstack/react-router'
 import { groupMethodsByResource } from '@/lib/api-explorer/parse-spec'
 import { ReferenceColumnsResizableLayout } from '@/components/global/api-explorer/ApiExplorerResizableLayout'
 import {
@@ -10,12 +10,15 @@ import {
 } from '@/lib/resizable-layout'
 import { getDocsSlugFromPath } from '@/lib/docs/docs-slug'
 import { getDocsSectionNav } from '@/lib/docs/navigation'
-import type {
-  ReferencePlatform,
-  ReferenceVersion,
+import {
+  getDefaultReferencePlatform,
+  getSpecMode,
+  type ReferencePlatform,
+  type ReferenceVersion,
 } from '@/lib/docs/references/constants'
 import type { ApiReferenceServiceData } from '@/lib/docs/references/types'
 import { ApiReferenceUiPrefsGate } from '@/lib/docs/references/ApiReferenceUiPrefsProvider'
+import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { ApiReferenceMethodsPanel } from './ApiReferenceMethodsPanel'
 import { ApiReferenceMethodsMobileNav } from './ApiReferenceMethodsMobileNav'
@@ -72,6 +75,7 @@ export function ApiReferenceExplorer({
   version,
   platform,
 }: ApiReferenceExplorerProps) {
+  const t = useT()
   const pathname = useLocation().pathname
   const sectionParent = useMemo(() => {
     return getDocsSectionNav(getDocsSlugFromPath(pathname)).parent
@@ -128,6 +132,33 @@ export function ApiReferenceExplorer({
       setSelectedMethodId(fallback)
     }
   }, [data.methods, selectedMethodId])
+
+  if (data.methods.length === 0 && getSpecMode(platform) === 'client') {
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center gap-1 px-6 text-center text-[13px] text-muted-foreground">
+        <p>
+          {t('The {service} API is not available in client SDKs.').replace(
+            '{service}',
+            data.label,
+          )}
+        </p>
+        <p>
+          {t('Use a server SDK instead.')}{' '}
+          <Link
+            to="/docs/references/$version/$platform/$service"
+            params={{
+              version,
+              platform: getDefaultReferencePlatform('server'),
+              service: data.id,
+            }}
+            className="text-foreground underline underline-offset-2"
+          >
+            {t('View server reference')}
+          </Link>
+        </p>
+      </div>
+    )
+  }
 
   if (data.methods.length === 0) {
     return (

@@ -7,11 +7,11 @@ use std::sync::Arc;
 use serde_json::Value as Json;
 use utopia_database::Query;
 use utopia_http::Response;
-use utopia_validators::object::{ArrayList, Nullable, Text};
+use utopia_validators::object::{ArrayList, Nullable, Text, Validator};
 
-use appwrite_core::Result;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::unported::refuse;
+use appwrite_core::{Error, Result};
 use utopia_database::database::Hook;
 
 use crate::api::{self, METRIC_READS};
@@ -41,13 +41,19 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
 /// `queries`: `ArrayList(Text(APP_LIMIT_ARRAY_ELEMENT_SIZE), APP_LIMIT_ARRAY_PARAMS_SIZE)`,
 /// `[]` when not given.
+///
+/// The validator takes any PHP array, so a list arrives as a JSON array and an array with other
+/// keys (`queries[1]=…&queries[0]=…`) as a JSON object, whose values are read in their order as
+/// PHP's `foreach` reads them.
 pub(crate) fn queries(context: &Context) -> Result<Vec<String>> {
     let validator = ArrayList::new(Text::new(QUERY_LENGTH), QUERY_COUNT);
     let value = context.optional("queries", Json::Array(Vec::new()), &validator)?;
-    let Json::Array(items) = value else {
-        return Ok(Vec::new());
+    let items: Vec<&Json> = match &value {
+        Json::Array(items) => items.iter().collect(),
+        Json::Object(items) => items.values().collect(),
+        _ => return Err(Error::invalid_param("queries", &validator.description())),
     };
-    Ok(items.iter().map(|item| php_std::value::to_string(item).unwrap_or_default()).collect())
+    Ok(items.into_iter().map(|item| php_std::value::to_string(item).unwrap_or_default()).collect())
 }
 
 /// `Documents\Get::action()`: the document `documentId` (`rowId`) of the collection, with

@@ -85,6 +85,7 @@ export const enCatalog = {
         wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'Impersonate',
+        hideHolidayDecorations: 'Hide holiday decorations',
       },
       search: {
         compactPlaceholder: 'Search...',
@@ -234,6 +235,7 @@ export const enCatalog = {
         functions: 'Functions',
         messaging: 'Messaging',
         videos: 'Videos',
+        sandboxes: 'Sandboxes',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',
