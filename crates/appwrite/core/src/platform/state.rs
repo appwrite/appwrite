@@ -324,14 +324,13 @@ struct RedisConnections {
 
 impl RedisConnections {
     /// Connects to each server with TCP_NODELAY, as phpredis does. The
-    /// cache's server, and a server that holds the locks or abuse limits and
-    /// also pub/sub or the queues, gets `count` multiplexed connections;
-    /// any other server gets one. The cache spreads its commands over them,
-    /// so one slow connection slows only its share; the locks and abuse
-    /// limits use the first, and pub/sub and the queues the last, which the
-    /// cache leaves to them when there are two or more (one server,
-    /// `_APP_REDIS_*`, holds them all unless Cloud's connection variables
-    /// split them).
+    /// cache's server gets `count` multiplexed connections and the cache
+    /// spreads its commands over them ([`utopia_cache::RoundRobin`]), so a
+    /// slow one slows only its share; the locks and abuse limits use the
+    /// first. Pub/sub and the queues get a connection of their own, also on
+    /// a server they share with the cache, locks or abuse limits (one
+    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
+    /// variables split them). Any other server gets one connection.
     ///
     /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
     /// no connection is opened for them.
@@ -360,10 +359,11 @@ impl RedisConnections {
             if opened.contains_key(url) {
                 continue;
             }
-            let many = cache.as_ref() == Some(url) || (first.contains(url) && last.contains(url));
+            let ours = if cache.as_ref() == Some(url) { count.max(1) } else { 1 };
+            let theirs = usize::from(first.contains(url) && last.contains(url));
             let client = redis_client(url)?;
             let mut connections = Vec::new();
-            for _ in 0..if many { count.max(1) } else { 1 } {
+            for _ in 0..ours + theirs {
                 connections.push(ConnectionManager::new(client.clone()).await?);
             }
             opened.insert(url.clone(), connections);
@@ -374,12 +374,8 @@ impl RedisConnections {
         };
         let cache = cache.map(|url| {
             let connections = &opened[&url];
-            let spread = if last.contains(&url) && connections.len() > 1 {
-                &connections[..connections.len() - 1]
-            } else {
-                &connections[..]
-            };
-            utopia_cache::RoundRobin::new(spread.to_vec())
+            let theirs = usize::from(last.contains(&url));
+            utopia_cache::RoundRobin::new(connections[..connections.len() - theirs].to_vec())
         });
         Ok(Self {
             cache,
@@ -799,8 +795,8 @@ mod tests {
         assert!(opened.len() <= 1, "the locks open one connection: {opened:?}");
     }
 
-    /// On a server shared with pub/sub, the cache leaves pub/sub the last
-    /// connection: a `PUBLISH` never waits behind a cache command.
+    /// On a server shared with pub/sub, pub/sub gets a connection besides
+    /// the cache's `count`: a `PUBLISH` never waits behind a cache command.
     #[utopia_async::test]
     async fn the_cache_leaves_pubsub_its_own_connection() {
         let received = Received::default();
@@ -822,13 +818,15 @@ mod tests {
         let publisher = senders(&received, "PUBLISH");
         assert_eq!(publisher.len(), 1);
         let cache: HashSet<usize> = senders(&received, "HGET").into_iter().collect();
-        assert_eq!(cache.len(), 2, "two of the three connections: {cache:?}");
+        assert_eq!(cache.len(), 3, "the cache's three connections: {cache:?}");
         assert!(!cache.contains(&publisher[0]), "the cache stays off pub/sub's connection");
     }
 
-    /// With a count of one, everything shares the one connection, as before.
+    /// With the default of one cache connection, the cache, locks and abuse
+    /// limits share it and pub/sub still has its own, as when the count
+    /// defaulted to the CPUs (of which only the first and last were used).
     #[utopia_async::test]
-    async fn one_connection_is_shared_by_all() {
+    async fn one_cache_connection_still_leaves_pubsub_its_own() {
         let received = Received::default();
         let port = tagging_redis(received.clone());
         let servers = RedisServers {
@@ -843,7 +841,13 @@ mod tests {
         assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();
-        assert_eq!(senders(&received, "HGET"), senders(&received, "PUBLISH"));
+        let mut locks = redis.locks;
+        utopia_cache::redis::cmd("SET").arg("lock").arg("1").query_async::<()>(&mut locks).await.unwrap();
+        let cache = senders(&received, "HGET");
+        assert_eq!(senders(&received, "SET"), cache, "the locks share the cache's connection");
+        assert_ne!(senders(&received, "PUBLISH"), cache, "pub/sub has its own");
+        let opened: HashSet<usize> = received.lock().unwrap().iter().map(|(n, _)| *n).collect();
+        assert_eq!(opened.len(), 2);
     }
 
     /// A pool of `size` connections that counts how many it opens and fails
