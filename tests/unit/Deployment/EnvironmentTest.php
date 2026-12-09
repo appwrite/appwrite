@@ -12,12 +12,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception as DatabaseException;
 
 final class EnvironmentTest extends TestCase
 {
     private const string DELETE = 'deleteRuntime';
 
     private const string FAILURE = 'executor unavailable';
+
+    private const string RESTORE_FAILURE = 'database unavailable';
 
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
@@ -121,6 +124,25 @@ final class EnvironmentTest extends TestCase
         Environment::clear($database, $this->executor(), 'project1', $deployment);
 
         $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+    }
+
+    public function testAFailedRestoreAfterAFailedSecondDeleteReportsTheEnvironmentRemoved(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+        $database = $this->database($deployment, restorable: false);
+
+        try {
+            Environment::clear($database, $this->executor([2]), 'project1', $deployment);
+            $this->fail('A restore that fails must not pass for the executor failure a retry recovers from');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, $error->getType());
+            $this->assertSame(500, $error->getCode());
+            $this->assertInstanceOf(DatabaseException::class, $error->getPrevious());
+            $this->assertSame(self::RESTORE_FAILURE, $error->getPrevious()->getMessage());
+        }
+
+        $this->assertSame([self::DELETE, [], self::DELETE, self::PREVIEW], $this->calls);
+        $this->assertSame([], $deployment->getAttribute('environment'), 'The document must match what was stored: the environment is gone');
     }
 
     public function testInvalidNamesAreDropped(): void
@@ -283,12 +305,16 @@ final class EnvironmentTest extends TestCase
         return $executor;
     }
 
-    private function database(Document $deployment): Database
+    private function database(Document $deployment, bool $restorable = true): Database
     {
         $database = $this->createStub(Database::class);
-        $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment): Document {
+        $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment, $restorable): Document {
             $this->assertSame(['deployments', 'deployment1', ['environment']], [$collection, $id, \array_keys($update->getArrayCopy())], 'Only the environment may be written');
             $this->calls[] = $update->getAttribute('environment');
+
+            if (! $restorable && $update->getAttribute('environment') !== []) {
+                throw new DatabaseException(self::RESTORE_FAILURE);
+            }
 
             return new Document([...$deployment->getArrayCopy(), ...$update->getArrayCopy()]);
         });

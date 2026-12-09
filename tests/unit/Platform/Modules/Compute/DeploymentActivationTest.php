@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Modules\Compute;
 
 use Appwrite\Event\Event;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Functions\Http\Functions\Deployment\Update as FunctionDeploymentUpdate;
 use Appwrite\Platform\Modules\Sites\Http\Sites\Deployment\Update as SiteDeploymentUpdate;
 use Appwrite\Utopia\Response;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Validator\Authorization;
 
 final class DeploymentActivationTest extends TestCase
@@ -24,6 +26,8 @@ final class DeploymentActivationTest extends TestCase
 
     /** @var list<array{string, string, array<string, mixed>}> */
     private array $updates = [];
+
+    private bool $restorable = true;
 
     public function testActivatingASiteDeploymentClearsItsEnvironmentAndDropsTheWarmRuntime(): void
     {
@@ -98,6 +102,25 @@ final class DeploymentActivationTest extends TestCase
         $this->assertSame(['environment' => ['DATABASE_URL' => 'postgres://preview']], $this->updates[1][2], 'A retry must still see the environment, or it skips dropping the runtime');
     }
 
+    public function testAFailedRestoreAfterAFailedRuntimeDeletionRefusesActivationWithAnExplicitError(): void
+    {
+        $this->restorable = false;
+        $dbForProject = $this->project('sites', 'site1', ['DATABASE_URL' => 'postgres://preview']);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnOnConsecutiveCalls(true, $this->throwException(new ExecutorException(self::UNAVAILABLE, 503)));
+
+        try {
+            (new SiteDeploymentUpdate())->action('site1', 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor);
+            $this->fail('Activation must fail when the environment was removed and could not be restored');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, $error->getType());
+            $this->assertSame(500, $error->getCode());
+            $this->assertStringContainsString('Redeploy from its git branch', $error->getMessage());
+        }
+
+        $this->assertSame(['deployments', 'deployments'], \array_column($this->updates, 0), 'The site must not go live while a runtime may still hold the preview credentials');
+    }
+
     private function assertExecutorFailure(callable $activate): void
     {
         try {
@@ -143,6 +166,10 @@ final class DeploymentActivationTest extends TestCase
         });
         $dbForProject->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update): Document {
             $this->updates[] = [$collection, $id, $update->getArrayCopy()];
+
+            if (! $this->restorable && $collection === 'deployments' && $update->getAttribute('environment') !== []) {
+                throw new DatabaseException('database unavailable');
+            }
 
             if ($collection !== 'deployments') {
                 throw new \RuntimeException(self::ACTIVATED);

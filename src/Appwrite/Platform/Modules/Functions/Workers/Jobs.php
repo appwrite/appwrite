@@ -17,6 +17,7 @@ use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
@@ -82,6 +83,8 @@ class Jobs extends Action
     private const string INTERNAL_ERROR_MESSAGE = 'Internal server error. Please try again.';
 
     private const string ACTIVATION_SKIPPED_MESSAGE = 'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.';
+
+    private const string ENVIRONMENT_REMOVED_MESSAGE = 'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Redeploy from the git branch to restore its preview variables.';
 
     private const array USER_ARTIFACT_ERRORS = [
         ErrorCode::ArchiveEmpty->value => 'The source archive is empty.',
@@ -318,11 +321,7 @@ class Jobs extends Action
             }
         };
 
-        $name = Deployments::lock($project->getSequence(), $deploymentId);
-
-        try {
-            $locks($name, self::LOCK_TTL, fn (?Distributed $lease = null) => $this->hold($name, $lease, $apply), self::LOCK_TIMEOUT);
-        } catch (Contention) {
+        if (! $this->guard($locks, Deployments::lock($project->getSequence(), $deploymentId), $apply)) {
             $this->requeue($publisherForJobs, $event);
             return;
         }
@@ -434,24 +433,58 @@ class Jobs extends Action
     }
 
     /**
-     * Run a callback under the deployment lock with its lease reachable from
-     * finalize(), which renews it around the executor calls of activation.
+     * Whether the callback ran under the deployment lock. False when it must be
+     * requeued because the lock could not be taken or its lease could not be
+     * kept, so no outcome was committed. The lock's Redis client throws rather
+     * than reporting contention, and a release that fails afterwards (masking
+     * the contention, or after the outcome committed) leaves a lease that
+     * lapses on its own.
      */
-    private function hold(string $name, ?Distributed $lease, callable $apply): void
+    private function guard(callable $locks, string $name, callable $apply): bool
     {
-        if ($lease === null) {
-            $apply();
+        $held = false;
+        $applied = null;
 
-            return;
+        try {
+            $locks($name, self::LOCK_TTL, function (?Distributed $lease = null) use ($name, $apply, &$held, &$applied): void {
+                $held = true;
+                $applied = $this->hold($name, $lease, $apply);
+            }, self::LOCK_TIMEOUT);
+        } catch (\Throwable $error) {
+            if ($held && $applied === null) {
+                throw $error;
+            }
+
+            Span::add('lock.failure', $error->getMessage());
         }
 
-        $this->leases[$name] = $lease;
+        return $held && $applied === true;
+    }
+
+    /**
+     * Run a callback under the deployment lock with its lease reachable from
+     * finalize(), which renews it around the executor calls of activation.
+     * Returns false when the lease could not be kept, so nothing committed.
+     */
+    private function hold(string $name, ?Distributed $lease, callable $apply): bool
+    {
+        if ($lease !== null) {
+            $this->leases[$name] = $lease;
+        }
 
         try {
             $apply();
+        } catch (Contention $error) {
+            Span::add('lock.contended', $error->getMessage());
+
+            return false;
         } finally {
-            $this->forget($name, $lease);
+            if ($lease !== null) {
+                $this->forget($name, $lease);
+            }
         }
+
+        return true;
     }
 
     /**
@@ -993,8 +1026,8 @@ class Jobs extends Action
         $collection = $deployment->getAttribute('resourceType', 'functions');
         $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId'));
         $activate = $success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty();
-        $skipped = $activate && ! $this->clear($dbForProject, $project, $deployment);
-        $activate = $activate && ! $skipped;
+        $skipped = $activate ? $this->clear($dbForProject, $project, $deployment) : null;
+        $activate = $activate && $skipped === null;
 
         $applied = 0;
         $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, $activate, $skipped, &$applied): Document {
@@ -1016,8 +1049,8 @@ class Jobs extends Action
             $trailer = $success
                 ? "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[32m Deployment finished. \033[0m\n"
                 : "\n" . ($message !== '' ? $message : 'Build failed.') . "\n";
-            if ($success && $skipped) {
-                $trailer .= "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[33m " . self::ACTIVATION_SKIPPED_MESSAGE . " \033[0m\n";
+            if ($success && $skipped !== null) {
+                $trailer .= "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[33m " . $skipped . " \033[0m\n";
             }
             $update = [
                 'status' => $success ? 'ready' : 'failed',
@@ -1137,34 +1170,63 @@ class Jobs extends Action
      * calls get a full TTL, and again after so neither activation nor the
      * outcome commits under a lapsed one.
      *
-     * Returns false when the environment could not be cleared. The build
-     * still finalizes without going live: a rejected callback is never
-     * redelivered on the Redis broker, so throwing would lose its outcome.
+     * Returns why activation is skipped, or null once the environment is
+     * cleared. The build still finalizes without going live: a rejected
+     * callback is never redelivered on the Redis broker, so throwing would
+     * lose its outcome. When the environment stays removed it is not retried:
+     * a deployment without one goes live on the next activation without
+     * stopping its runtime, so only a redeploy is safe to suggest.
      */
-    private function clear(Database $dbForProject, Document $project, Document $deployment): bool
+    private function clear(Database $dbForProject, Document $project, Document $deployment): ?string
     {
         $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
 
         $this->renew($lease);
 
-        $cleared = true;
+        $skipped = null;
 
         try {
             Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
         } catch (\Throwable $error) {
-            $cleared = false;
-            Span::add('deployment.id', $deployment->getId());
-            Span::add('activation.skipped', $error->getMessage());
+            $skipped = $error instanceof Exception && $error->getType() === Exception::DEPLOYMENT_ENVIRONMENT_REMOVED
+                ? self::ENVIRONMENT_REMOVED_MESSAGE
+                : self::ACTIVATION_SKIPPED_MESSAGE;
+            $this->skip($deployment, $error);
         }
 
         $this->renew($lease);
 
-        return $cleared;
+        return $skipped;
     }
 
+    private function skip(Document $deployment, \Throwable $error): void
+    {
+        Span::add('deployment.id', $deployment->getId());
+        Span::add('activation.skipped', $error->getMessage());
+
+        if ($error->getPrevious() !== null) {
+            Span::add('activation.skipped.cause', $error->getPrevious()->getMessage());
+        }
+    }
+
+    /**
+     * Any failure to renew is contention: the lease may have lapsed, so
+     * nothing may commit under it, and the requeued callback repeats a clear
+     * that is idempotent.
+     */
     private function renew(?Distributed $lease): void
     {
-        if ($lease !== null && ! $lease->refresh()) {
+        if ($lease === null) {
+            return;
+        }
+
+        try {
+            $renewed = $lease->refresh();
+        } catch (\Throwable $error) {
+            throw new Contention('Deployment lease could not be renewed while clearing its environment: ' . $lease->token(), previous: $error);
+        }
+
+        if (! $renewed) {
             throw new Contention('Deployment lease lost while clearing its environment: ' . $lease->token());
         }
     }

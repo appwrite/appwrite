@@ -829,6 +829,11 @@ return [
         'description' => 'The deployment\'s environment could not be read, so it was not started on the project\'s variables in its place. Please try again later.',
         'code' => 500,
     ],
+    Exception::DEPLOYMENT_ENVIRONMENT_REMOVED => [
+        'name' => Exception::DEPLOYMENT_ENVIRONMENT_REMOVED,
+        'description' => 'The deployment\'s preview environment was removed, but its runtime could not be stopped and the environment could not be restored, so the deployment was not activated. Redeploy from its git branch to restore its preview variables.',
+        'code' => 500,
+    ],
 
     /** Executions */
     Exception::EXECUTION_NOT_FOUND => [

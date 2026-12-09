@@ -30,6 +30,7 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
 use Utopia\Queue\Message;
@@ -62,6 +63,10 @@ final class JobsTest extends TestCase
 
     private const int RUNTIME_DELETION_TIMEOUT = 30;
 
+    private const string REDIS_FAILURE = 'Connection lost';
+
+    private const string RESTORE_FAILURE = 'database unavailable';
+
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
     private Span $span;
@@ -75,6 +80,8 @@ final class JobsTest extends TestCase
     private bool $transaction = false;
 
     private int $ttl = 0;
+
+    private bool $restorable = true;
 
     protected function setUp(): void
     {
@@ -315,6 +322,94 @@ final class JobsTest extends TestCase
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
+    public function testAutoActivationWhosePreviewEnvironmentWasRemovedFinalizesWithoutGoingLive(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $this->restorable = false;
+        $deletions = 0;
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnCallback(function () use (&$deletions): bool {
+            if (++$deletions === 2) {
+                throw new ExecutorTimeout('Executor request timed out after 30 seconds');
+            }
+            $this->steps[] = self::RUNTIME_DELETED;
+
+            return true;
+        });
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->never())->method('enqueue');
+
+        $this->finish($dbForProject, $executor, publisherForJobs: $publisherForJobs);
+
+        $deployment = $this->documents['deployments'][self::DEPLOYMENT];
+        $this->assertSame(
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED],
+            $this->steps,
+            'A runtime that may still hold the preview credentials must never go live',
+        );
+        $this->assertSame('ready', $deployment['status'], 'The build outcome must be recorded, not left building');
+        $this->assertSame([], $deployment['environment']);
+        $this->assertStringContainsString(
+            'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Redeploy from the git branch to restore its preview variables.',
+            (string) $deployment['buildLogs'],
+        );
+        $this->assertStringNotContainsString('Activate this deployment manually', (string) $deployment['buildLogs'], 'Without an environment, a manual activation would not stop the runtime');
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+        $this->assertSame(self::RESTORE_FAILURE, $this->span->get('activation.skipped.cause'));
+    }
+
+    /**
+     * @return \Iterator<string, array{list<bool|\Throwable>, bool, list<string>, array<string, string>}>
+     */
+    public static function leaseFailures(): \Iterator
+    {
+        yield 'renewal before the clear' => [[new \RedisException(self::REDIS_FAILURE)], true, [self::LEASE_RENEWED], self::PREVIEW];
+        yield 'renewal after the clear' => [[true, new \RedisException(self::REDIS_FAILURE)], true, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::LEASE_RENEWED], []];
+        yield 'renewal after the clear, with the release failing too' => [[true, new \RedisException(self::REDIS_FAILURE)], false, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::LEASE_RENEWED], []];
+    }
+
+    /**
+     * @param list<bool|\Throwable> $renewals
+     * @param list<string> $expected
+     * @param array<string, string> $environment
+     */
+    #[DataProvider('leaseFailures')]
+    public function testAutoActivationWhoseLeaseCouldNotBeRenewedIsRequeuedWithoutGoingLive(array $renewals, bool $releasable, array $expected, array $environment): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnCallback(function (): bool {
+            $this->steps[] = self::RUNTIME_DELETED;
+
+            return true;
+        });
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
+
+        $this->finish($dbForProject, $executor, renewals: $renewals, publisherForJobs: $publisherForJobs, releasable: $releasable);
+
+        $this->assertSame($expected, $this->steps, 'Nothing may commit under a lease that could not be renewed');
+        $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The requeued callback finalizes the build itself');
+        $this->assertSame($environment, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback repeats the clear, which is idempotent');
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testCallbackWhoseLockCouldNotBeAcquiredIsRequeuedUntouched(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->never())->method('deleteRuntime');
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
+
+        $this->finish($dbForProject, $executor, publisherForJobs: $publisherForJobs, acquisition: new \RedisException(self::REDIS_FAILURE));
+
+        $this->assertSame([], $this->steps);
+        $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status']);
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
     /**
      * A function deployment that asked to be activated, built and only waiting
      * for its exit callback to go live.
@@ -383,6 +478,9 @@ final class JobsTest extends TestCase
             if ($collection === 'deployments' && \array_key_exists('environment', $changes) && $changes['environment'] === []) {
                 $this->steps[] = self::ENVIRONMENT_CLEARED;
             }
+            if (! $this->restorable && $collection === 'deployments' && ($changes['environment'] ?? []) !== []) {
+                throw new DatabaseException(self::RESTORE_FAILURE);
+            }
             if ($collection === 'functions' && \array_key_exists('deploymentId', $changes)) {
                 $this->steps[] = self::POINTER_SWITCHED;
             }
@@ -395,9 +493,9 @@ final class JobsTest extends TestCase
     }
 
     /**
-     * @param list<bool> $renewals Whether each lease renewal finds the lease still held
+     * @param list<bool|\Throwable> $renewals Whether each lease renewal finds the lease still held, or what it throws
      */
-    private function finish(Database $dbForProject, Executor $executor, array $renewals = [true, true], ?JobsPublisher $publisherForJobs = null): void
+    private function finish(Database $dbForProject, Executor $executor, array $renewals = [true, true], ?JobsPublisher $publisherForJobs = null, bool $releasable = true, ?\Throwable $acquisition = null): void
     {
         $deviceForBuilds = $this->createStub(Device::class);
         $deviceForBuilds->method('getType')->willReturn(DeviceType::S3);
@@ -411,7 +509,7 @@ final class JobsTest extends TestCase
             dbForProject: $dbForProject,
             dbForPlatform: $this->createStub(Database::class),
             deviceForBuilds: $deviceForBuilds,
-            locks: $this->leased($renewals),
+            locks: $this->leased($renewals, $releasable, $acquisition),
             realtime: $this->createStub(Realtime::class),
             executor: $executor,
             publisherForJobs: $publisherForJobs,
@@ -422,20 +520,33 @@ final class JobsTest extends TestCase
      * A distributed lock over Redis that hands its lease to the callback, as
      * the worker's locks resource does.
      *
-     * @param list<bool> $renewals
+     * @param list<bool|\Throwable> $renewals
      */
-    private function leased(array $renewals): callable
+    private function leased(array $renewals, bool $releasable = true, ?\Throwable $acquisition = null): callable
     {
         $redis = $this->createStub(\Redis::class);
-        $redis->method('set')->willReturn(true);
-        $redis->method('eval')->willReturnCallback(function (string $script) use (&$renewals): int {
+        if ($acquisition === null) {
+            $redis->method('set')->willReturn(true);
+        } else {
+            $redis->method('set')->willThrowException($acquisition);
+        }
+        $redis->method('eval')->willReturnCallback(function (string $script) use (&$renewals, $releasable): int {
             if (!\str_contains($script, 'expire')) {
+                if (! $releasable) {
+                    throw new \RedisException(self::REDIS_FAILURE);
+                }
+
                 return 1;
             }
 
             $this->steps[] = self::LEASE_RENEWED;
+            $renewal = \array_shift($renewals);
 
-            return \array_shift($renewals) === false ? 0 : 1;
+            if ($renewal instanceof \Throwable) {
+                throw $renewal;
+            }
+
+            return $renewal === false ? 0 : 1;
         });
 
         return function (string $key, int $ttl, callable $apply) use ($redis): mixed {

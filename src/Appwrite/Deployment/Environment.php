@@ -54,6 +54,9 @@ final class Environment
         return $variables;
     }
 
+    /**
+     * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
+     */
     public static function clear(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
         $environment = $deployment->getAttribute(self::ATTRIBUTE);
@@ -68,7 +71,7 @@ final class Environment
         try {
             $executor->deleteRuntime($projectId, $deployment->getId());
         } catch (\Throwable $error) {
-            self::store($dbForProject, $deployment, $environment);
+            self::restore($dbForProject, $deployment, $environment);
 
             throw $error;
         }
@@ -77,6 +80,15 @@ final class Environment
     private static function isAbsent(mixed $environment): bool
     {
         return $environment === null || $environment === '';
+    }
+
+    private static function restore(Database $dbForProject, Document $deployment, mixed $environment): void
+    {
+        try {
+            self::store($dbForProject, $deployment, $environment);
+        } catch (\Throwable $error) {
+            throw new Exception(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, previous: $error);
+        }
     }
 
     private static function store(Database $dbForProject, Document $deployment, mixed $environment): void
