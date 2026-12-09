@@ -47,7 +47,7 @@ final class CollectionsTest extends TestCase
 
         $this->clean($this->deleted);
 
-        $this->assertNotNull($this->collection($this->kept, 'audit'), 'The audit collection every project shares must keep its definition');
+        $this->assertInstanceOf(Collection::class, $this->collection($this->kept, 'audit'), 'The audit collection every project shares must keep its definition');
         $this->assertCount(1, $this->fixture->find($this->kept, 'audit'), 'The other project must keep its audit rows');
         $this->assertSame([], $this->fixture->find($this->deleted, 'audit'), 'The deleted project must lose its audit rows');
     }
@@ -59,7 +59,7 @@ final class CollectionsTest extends TestCase
             id: self::OWNED,
             attributes: [Attribute::string(key: 'title', size: 64)],
         )));
-        $this->assertNotNull($this->collection($this->deleted, self::OWNED));
+        $this->assertInstanceOf(Collection::class, $this->collection($this->deleted, self::OWNED));
 
         $this->clean($this->deleted);
 

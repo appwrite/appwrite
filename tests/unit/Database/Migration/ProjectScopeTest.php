@@ -270,7 +270,7 @@ final class ProjectScopeTest extends TestCase
             . '_' . $this->destinationCollection($this->seven, $scope->translate(self::TAGS))?->getSequence();
 
         $this->assertSame([['source' => $junction, 'destination' => $expected]], $scope->pairs([CollectionKind::Junction]));
-        $this->assertNotNull($this->destinationCollection($this->seven, $expected), 'The name is the junction the destination relationship created');
+        $this->assertInstanceOf(Collection::class, $this->destinationCollection($this->seven, $expected), 'The name is the junction the destination relationship created');
         $this->assertNull($this->destinationCollection($this->eight, $expected), 'The junction belongs to its tenant alone');
         $this->assertSame([], $scope->discrepancies(), 'A junction named once its sides exist is no longer reported');
         $this->assertSame('7', (string) $destination->getAuthorization()->skip(static fn (): ?Collection => $destination->findCollection($expected))?->getTenant());

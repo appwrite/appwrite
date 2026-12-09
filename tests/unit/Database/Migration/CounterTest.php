@@ -47,7 +47,7 @@ final class CounterTest extends TestCase
         Counter::advance($this->postgres(), 'database_12345678901_collection_12345678901_attachments');
 
         $this->assertCount(1, $this->statements);
-        $this->assertStringContainsString('FROM "appwrite"."0ed06c6d71f960a6520b8ac230b7de3c_attachments")', $this->statements[0]);
+        $this->assertStringContainsString('FROM "appwrite"."0ed06c6d71f960a6520b8ac230b7de3c_attachments")', (string) $this->statements[0]);
     }
 
     public function testAPooledPostgresHandleAdvancesThroughAPooledConnection(): void
@@ -62,7 +62,7 @@ final class CounterTest extends TestCase
         Counter::advance($database, 'users');
 
         $this->assertCount(1, $this->statements);
-        $this->assertStringContainsString('FROM "appwrite"."_projects_users")', $this->statements[0]);
+        $this->assertStringContainsString('FROM "appwrite"."_projects_users")', (string) $this->statements[0]);
     }
 
     public function testNoStatementIsIssuedOnAnEngineThatMovesItsOwnCounter(): void

@@ -35,8 +35,6 @@ final class SweepTest extends TestCase
 
     private Fixture $fixture;
 
-    private Document $seven;
-
     private Document $eight;
 
     private Verbatim $destination;
@@ -51,10 +49,10 @@ final class SweepTest extends TestCase
         $this->fixture = new Fixture();
         $this->fixture->shared();
 
-        $this->seven = $this->fixture->project('7');
+        $seven = $this->fixture->project('7');
         $this->eight = $this->fixture->project('8');
 
-        $this->destination = $this->fixture->destination($this->seven);
+        $this->destination = $this->fixture->destination($seven);
     }
 
     protected function tearDown(): void
