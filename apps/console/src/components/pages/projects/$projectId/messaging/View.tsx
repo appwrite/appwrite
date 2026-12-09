@@ -303,12 +303,11 @@ export function View() {
   const retentionHours = getUsageLogRetentionHoursFromPlan(plan)
   const pushMessages = useMemo(() => {
     if (activeTab !== 'messages') return []
-    const now = Date.now()
     const floor = hasFiniteUsageLogRetention(plan)
-      ? getUsageLogRetentionFloor(retentionHours, now)
+      ? getUsageLogRetentionFloor(retentionHours)
       : null
     return (messages ?? []).filter((message) =>
-      hasPushDeliveries(message, floor, now),
+      hasPushDeliveries(message, floor),
     )
   }, [activeTab, messages, plan, retentionHours])
   const pushDeliveries = useProjectMessagingPushProviderTotals(

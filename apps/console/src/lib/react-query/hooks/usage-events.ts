@@ -4386,7 +4386,7 @@ export function useProjectMessagingPushProviderTotals(
   projectId: string | null | undefined,
   messages: readonly Pick<
     Models.Message,
-    '$id' | '$createdAt' | 'deliveredAt'
+    '$id' | '$createdAt' | 'scheduledAt' | 'deliveredAt'
   >[],
   logRetentionHours: number,
   { enabled = true }: { enabled?: boolean } = {},

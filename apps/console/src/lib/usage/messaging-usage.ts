@@ -15,7 +15,11 @@ import {
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
 import { fetchProjectUsageGaugesChartOverview } from '@/lib/usage/usage-gauges-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retention'
+import {
+  DEFAULT_USAGE_LOG_RETENTION_HOURS,
+  getUsageLogRetentionFloor,
+} from '@/lib/usage/usage-log-retention'
+import { hasFiniteLogRetentionHours } from '@/lib/date-range-retention'
 import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
 
 /**
@@ -567,25 +571,44 @@ const PUSH_PROVIDER_SERVICES = MESSAGING_PROVIDER_SERVICES.filter(
 
 /**
  * Whether a message's push deliveries can be looked up: a push the worker has
- * sent (not a draft, scheduled or still sending) whose send is inside the
- * plan's usage retention. Pass a null floor when retention is unlimited.
+ * sent (not a draft, scheduled or still sending) that finished inside the
+ * plan's usage retention. A push scheduled long before it ran still counts.
+ * Pass a null floor when retention is unlimited.
  */
 export function hasPushDeliveries(
-  message: Pick<
-    Models.Message,
-    'providerType' | 'status' | '$createdAt' | 'deliveredAt'
-  >,
+  message: Pick<Models.Message, 'providerType' | 'status' | 'deliveredAt'>,
   retentionFloor: Date | null,
-  now: number,
 ): boolean {
   if (message.providerType !== 'push') return false
   if (message.status !== 'sent' && message.status !== 'failed') return false
   if (!message.deliveredAt) return false
   return (
     !retentionFloor ||
-    getMessageDeliveryTotalsRange(message, now).from.getTime() >=
-      retentionFloor.getTime()
+    Date.parse(message.deliveredAt) >= retentionFloor.getTime()
   )
+}
+
+type PushDeliveriesMessage = Pick<
+  Models.Message,
+  '$id' | '$createdAt' | 'scheduledAt' | 'deliveredAt'
+>
+
+/**
+ * Where a page's push deliveries start: a minute before the earliest send,
+ * which begins at `scheduledAt` for a scheduled message and at `$createdAt`
+ * otherwise, and never before the retention floor.
+ */
+export function getPushDeliveriesStart(
+  messages: readonly PushDeliveriesMessage[],
+  retentionFloor: Date | null,
+): Date {
+  const earliest = Math.min(
+    ...messages.map(
+      (message) =>
+        Date.parse(message.scheduledAt || message.$createdAt) - 60_000,
+    ),
+  )
+  return new Date(Math.max(earliest, retentionFloor?.getTime() ?? earliest))
 }
 
 /**
@@ -614,18 +637,16 @@ export function getPushProviderRows(
  */
 export async function fetchProjectMessagingPushProviderTotals(
   projectId: string,
-  messages: readonly Pick<
-    Models.Message,
-    '$id' | '$createdAt' | 'deliveredAt'
-  >[],
+  messages: readonly PushDeliveriesMessage[],
   logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
 ): Promise<Map<string, MessagingDeliveryRow[]>> {
   if (messages.length === 0) return new Map()
   const now = Date.now()
-  const from = Math.min(
-    ...messages.map((message) =>
-      getMessageDeliveryTotalsRange(message, now).from.getTime(),
-    ),
+  const from = getPushDeliveriesStart(
+    messages,
+    hasFiniteLogRetentionHours(logRetentionHours)
+      ? getUsageLogRetentionFloor(logRetentionHours, now)
+      : null,
   )
   const messageIds = messages.map((message) => message.$id)
   const totals = await fetchProjectUsageMetricTotalsByResource(
@@ -636,7 +657,7 @@ export async function fetchProjectMessagingPushProviderTotals(
     ]),
     MESSAGING_MESSAGE_RESOURCE_TYPE,
     messageIds,
-    { from: new Date(from), to: new Date(now) },
+    { from, to: new Date(now) },
     logRetentionHours,
   )
   return getPushProviderRows(totals, messageIds)
