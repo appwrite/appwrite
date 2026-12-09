@@ -82,10 +82,11 @@ The Storage and Bandwidth columns are the monthly allowances included with each 
 
 | Add-on                     | Price                          |
 |----------------------------|---------------------------------|
-| Storage overage            | $0.125 per GB per month        |
+| Storage overage            | $0.25 per GB per month         |
 | Bandwidth overage          | $0.08 per GB per month         |
 | High availability replica  | 100% of the tier price, per replica |
 | Point-in-time recovery     | 20% of the tier price          |
+| [Branch](/docs/products/databases/postgresql/branches#billing) compute | $0.01 per running hour, with 750 hours included on Pro and 2,250 on Scale |
 
 You can [resize between tiers](/docs/products/databases/postgresql/scaling) at any time with zero downtime.
 

@@ -1976,9 +1976,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/databases/mysql/branches",
     "title": "Branches",
-    "description": "Spin up an ephemeral, isolated copy of your MySQL database in seconds from a storage snapshot. Use branches for previews, migrations, and testing.",
+    "description": "Spin up an isolated copy of your MySQL database in seconds from a storage snapshot. Use branches for previews, migrations, and testing.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/databases/mysql/concepts/access-control",
@@ -2237,7 +2237,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Managed PostgreSQL",
     "description": "Host a managed PostgreSQL database on Appwrite. Connect with psql, Prisma, or Drizzle, install pgvector, and get backups, replicas, pooling, and PITR.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/databases/postgresql/backups",
@@ -2249,9 +2249,9 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/databases/postgresql/branches",
     "title": "Branches",
-    "description": "Create a short-lived, isolated copy of your PostgreSQL database from a storage snapshot. Use branches for previews, migrations, and testing.",
+    "description": "Create an isolated copy of your PostgreSQL database from a storage snapshot. Use branches for previews, migrations, and testing.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/postgresql/concepts/access-control",

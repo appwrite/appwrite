@@ -1,10 +1,10 @@
 ---
 layout: article
 title: Branches
-description: Create a short-lived, isolated copy of your PostgreSQL database from a storage snapshot. Use branches for previews, migrations, and testing.
+description: Create an isolated copy of your PostgreSQL database from a storage snapshot. Use branches for previews, migrations, and testing.
 ---
 
-A branch is a short-lived, isolated copy of your database. It has its own endpoint and reuses the parent's credentials, because it is a snapshot copy of the parent's storage volume taken at a point in time. Branches are not replicas: once created, they diverge from the parent and never sync back.
+A branch is an isolated copy of your database. It has its own endpoint and reuses the parent's credentials, because it is a snapshot copy of the parent's storage volume taken at a point in time. Branches are not replicas: once created, they diverge from the parent and never sync back.
 
 {% info title="Branches do not merge back" %}
 There is no branch merge operation. Use a branch to validate a migration, data repair, or application change, then intentionally cut application traffic over to the validated database or copy the data you want back with engine-native tools. Appwrite does not reconcile two diverged database histories for you.
@@ -13,6 +13,7 @@ There is no branch merge operation. Use a branch to validate a migration, data r
 Use cases:
 
 - **Preview environments**: one branch per pull request, destroyed when the PR closes
+- **Development copies**: a persistent branch of production data for local and staging environments
 - **Test migrations**: apply a destructive `ALTER` against the branch first, observe the behavior, then run it against the source
 - **Reproduce a bug**: branch the database, attach a debugger, throw the branch away when done
 - **Heavy analytical queries**: `EXPLAIN ANALYZE` experiments against a branch cannot slow down the primary
@@ -239,9 +240,9 @@ Both fields are optional:
 | Field      | Default            | Purpose                                                              |
 |------------|--------------------|-----------------------------------------------------------------------|
 | `branchId` | auto-generated     | Custom ID (`a-z`, `A-Z`, `0-9`, `.`, `-`, `_`, max 36 chars)          |
-| `ttl`      | `86400` (24 hours) | Lifetime in seconds before the branch expires (min 300, max 604800)   |
+| `ttl`      | none               | Lifetime in seconds before the branch expires (min 300, max 604800). Leave it out to keep the branch until you delete it |
 
-The call is asynchronous and returns immediately while the branch provisions in the background. Every branch has a TTL. Leaving `ttl` out gives you 24 hours, and the longest branch you can create is 7 days, so a branch is never a permanent resource.
+The call is asynchronous and returns immediately while the branch provisions in the background. `ttl` is optional. Leave it out and the branch is persistent: it stays until you delete it. Set it, from 300 seconds up to 7 days, and the branch and its storage are removed automatically when it elapses. The list response returns `expiresAt` as `null` for a persistent branch.
 
 The value you send as `branchId` is stored as the branch name. The list response returns a separate generated `branchId`, so look up a branch by its `name` rather than by the value you passed.
 
@@ -635,19 +636,36 @@ curl -X DELETE \
 ```
 {% /multicode %}
 
+# Sleep and wake {% #sleep %}
+
+A branch that has had no connections for about 15 minutes goes to sleep. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
+
+You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically. That first connection waits while the branch starts, which can take up to about 2 minutes, then proceeds as normal. Set your client's connect timeout above 2 minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
+
+The `status` field in the list response shows whether a branch is `running` or `sleeping`.
+
 # Billing {% #billing %}
 
-A branch is billed for the parent's full provisioned storage from the moment it is created, pro-rated for how long the branch exists. Divergence is not measured, so a branch you never write to costs the same as one you rewrite completely. Short-lived branches are therefore much cheaper than long-lived ones. There is no separate branch line item, branches roll into your regular database storage totals.
+A branch is billed for its storage and for the hours it runs:
+
+| Item            | Price                                                         |
+|-----------------|---------------------------------------------------------------|
+| Branch storage  | The [storage overage rate](/docs/products/databases/postgresql#specifications), $0.25 per GB per month |
+| Branch compute  | $0.01 per running hour                                        |
+
+Compute hours are counted across all branches in your organization. Each billing period includes 750 branch hours on the Pro plan and 2,250 on the Scale plan, and only hours beyond that allowance are charged. A sleeping branch accrues no compute hours, so a branch that is only used during working hours costs a fraction of one that runs around the clock.
+
+Branch storage is the parent's full provisioned storage, pro-rated for how long the branch exists. Divergence is not measured, so a branch you never write to costs the same as one you rewrite completely. Branch storage and compute appear on your invoice alongside your other database usage.
 
 # Use case: a development copy of production {% #dev-prod %}
 
 Branches also separate daily development from production without maintaining seed scripts. Create a branch from the production database and point local and staging environments at the branch's hostname. Developers query production-shaped data, and every write stays on the branch, so production is never at risk from a bad migration or a careless `DELETE`.
 
-Because a branch expires after 7 days at most, treat this as a recurring refresh rather than a standing environment. Delete the branch and create a new one with the same name on a schedule that suits your team. Each new branch starts from the parent's current state, which also keeps the development data from drifting far from production.
+Leave out `ttl` so the branch persists until you delete it. It sleeps when nobody is connected, so it only accrues compute hours while your team uses it. Branch data diverges from the parent from the moment of branching. To refresh, delete the branch and create a new one with the same name; the new branch starts from the parent's current state.
 
 # Use case: per-PR preview database {% #ci-example %}
 
-A CI pipeline that branches on every pull request and tears down on close:
+If you deploy with Appwrite Sites or Functions, [preview branches](#preview) do this for you. For other hosting, a CI pipeline can branch on every pull request and tear down on close:
 
 ```yaml
 name: preview-database
@@ -683,3 +701,28 @@ jobs:
 ```
 
 Branch creation does not deduplicate by name. Calling it twice with the same `branchId` provisions a second branch, so reopening a pull request leaves you with two. Delete the existing branch before recreating it, or list branches first and skip creation when one already matches.
+
+# Preview branches for Sites and Functions {% #preview %}
+
+Sites and Functions deployed from Git can get their own database branch for every preview deployment, with no CI pipeline to maintain. Preview branches are off by default. To turn them on, open the Git settings of a Site or Function and choose a PostgreSQL database as its preview database.
+
+Once a preview database is set:
+
+- Every Git branch other than the production branch gets one database branch, created on the first push and named after the Git branch with a `pr-` prefix. Sites and Functions that name the same database share that branch.
+- Preview deployments receive the branch's connection details in their environment variables. These override variables with the same name that you set yourself. Production deployments keep using the parent database.
+- Each push refreshes the branch's lifetime to 7 days. The branch is deleted when its pull request closes, or after 7 days without a push.
+- The branch sleeps and wakes like any other branch, and is billed like any other branch.
+
+| Variable                       | Value                                           |
+|--------------------------------|-------------------------------------------------|
+| `DATABASE_URL`                 | The branch's connection string                  |
+| `APPWRITE_DATABASE_URL`        | The branch's connection string                  |
+| `APPWRITE_DATABASE_HOST`       | The branch's hostname                           |
+| `APPWRITE_DATABASE_PORT`       | `5432`                                          |
+| `APPWRITE_DATABASE_NAME`       | The database name                               |
+| `APPWRITE_DATABASE_USERNAME`   | The username, shared with the parent            |
+| `APPWRITE_DATABASE_PASSWORD`   | The password, shared with the parent            |
+| `APPWRITE_DATABASE_BRANCH_ID`  | The branch ID                                   |
+| `APPWRITE_DATABASE_BRANCH_NAME`| The branch name                                 |
+
+If the branch cannot be prepared, for example because the database is not ready, the deployment still goes ahead without the database variables.
