@@ -3637,6 +3637,49 @@ final class FunctionsCustomServerTest extends Scope
         $this->assertEquals(204, $user['headers']['status-code']);
     }
 
+    public function testEventTriggerIsScopedToProject(): void
+    {
+        $headers = ['content-type' => 'application/json', 'x-appwrite-project' => $this->getProject()['$id'], ...$this->getHeaders()];
+        $other = $this->getProject(fresh: true);
+        $otherHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $other['$id'],
+            'x-appwrite-key' => $other['apiKey'],
+        ];
+        $userId = Id::unique();
+        $subscription = [
+            'functionId' => Id::unique(),
+            'name' => 'Subscriber',
+            'runtime' => 'node-22',
+            'events' => ['users.' . $userId . '.create'],
+        ];
+        $otherFunction = $this->client->call(Client::METHOD_POST, '/functions', $otherHeaders, $subscription);
+        $this->assertSame(201, $otherFunction['headers']['status-code']);
+
+        // If the lookup includes the other tenant, its subscriber ID resolves to this unsubscribed function.
+        $unsubscribed = $this->setupFunction([...$subscription, 'events' => []]);
+        $subscribed = $this->setupFunction([...$subscription, 'functionId' => Id::unique()]);
+
+        try {
+            $user = $this->client->call(Client::METHOD_POST, '/users', $headers, ['userId' => $userId]);
+            $this->assertSame(201, $user['headers']['status-code']);
+            $this->assertEventually(function () use ($subscribed) {
+                $executions = $this->listExecutions($subscribed);
+                $this->assertSame(['event'], \array_column($executions['body']['executions'], 'trigger'));
+            });
+
+            $this->assertSame([], $this->listExecutions($unsubscribed)['body']['executions']);
+            $otherExecutions = $this->client->call(Client::METHOD_GET, '/functions/' . $unsubscribed . '/executions', $otherHeaders);
+            $this->assertSame(200, $otherExecutions['headers']['status-code']);
+            $this->assertSame([], $otherExecutions['body']['executions']);
+        } finally {
+            $this->cleanupFunction($subscribed);
+            $this->cleanupFunction($unsubscribed);
+            $this->client->call(Client::METHOD_DELETE, '/functions/' . $unsubscribed, $otherHeaders);
+            $this->client->call(Client::METHOD_DELETE, '/users/' . $userId, $headers);
+        }
+    }
+
     public function testEventTriggerPreservesEmptyPreferences(): void
     {
         $userId = ID::unique();
