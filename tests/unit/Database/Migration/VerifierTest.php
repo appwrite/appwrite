@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Database\Migration;
 
-use Appwrite\Database\Migration\Scope;
-use Appwrite\Database\Migration\Vanished;
 use Appwrite\Database\Migration\Verbatim;
 use Appwrite\Database\Migration\Verifier;
 use PHPUnit\Framework\TestCase;
@@ -211,6 +209,54 @@ final class VerifierTest extends TestCase
         ], $this->verify());
     }
 
+    public function testDetectsTwoSourceRowsTranslatingToOneDestinationRow(): void
+    {
+        $this->fixture->create($this->source, 'sessions', ['$id' => 'twin', 'userId' => 'john', 'userInternalId' => $this->fixture->read($this->source, 'users', 'john')->getSequence()]);
+        $this->renamed['twin'] = 'session';
+
+        $this->assertSame(['sessions: 1 source row(s) translate to a destination uid another source row already takes (twin)'], $this->verify());
+    }
+
+    public function testASkippedRowSharingADestinationUidIsNotACollision(): void
+    {
+        $this->fixture->create($this->source, 'sessions', ['$id' => 'twin', 'userId' => 'john', 'userInternalId' => $this->fixture->read($this->source, 'users', 'john')->getSequence()]);
+        $this->renamed['twin'] = 'session';
+
+        $this->assertSame([], $this->verify(skipped: ['sessions' => ['twin']]));
+    }
+
+    public function testACleanMoveSpanningSeveralPagesVerifies(): void
+    {
+        foreach (['second', 'third', 'fourth'] as $documentId) {
+            $this->session($this->source, $documentId);
+            $this->session($this->destination, $documentId);
+        }
+
+        $this->assertSame([], $this->verify(page: 2));
+    }
+
+    public function testRowsAndReferencesPastTheFirstPageAreChecked(): void
+    {
+        foreach (['second', 'third'] as $documentId) {
+            $this->session($this->source, $documentId);
+            $this->session($this->destination, $documentId);
+        }
+        $this->session($this->source, 'fourth');
+        $this->update('sessions', 'third', ['userInternalId' => '123456']);
+
+        $this->assertSame([
+            'sessions: 1 source row(s) missing from the destination (fourth)',
+            'sessions.userInternalId: 1 row(s) point at the wrong users row',
+        ], $this->verify(page: 2));
+    }
+
+    public function testAPageMustHoldARow(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new Verifier(Fixture::system(), 0);
+    }
+
     public function testDetectsAMissingDestinationCollection(): void
     {
         $this->collections['sessions'] = 'database_999';
@@ -222,9 +268,9 @@ final class VerifierTest extends TestCase
      * @param array<string, list<string>> $skipped source collection => uids the move left behind
      * @return list<string>
      */
-    private function verify(bool $references = true, array $skipped = []): array
+    private function verify(bool $references = true, array $skipped = [], int $page = 1000): array
     {
-        $scope = $this->scope();
+        $scope = new FakeScope($this->collections, $this->renamed, $this->vanished);
         foreach ($skipped as $collection => $documentIds) {
             foreach ($documentIds as $documentId) {
                 $scope->skipped($collection, $documentId, 'left behind by the test');
@@ -236,68 +282,7 @@ final class VerifierTest extends TestCase
             $pairs[] = ['source' => (string) $source, 'destination' => $destination];
         }
 
-        return (new Verifier(Fixture::system()))->verify($this->source, $this->destination, $pairs, $scope, $references);
-    }
-
-    private function scope(): Scope
-    {
-        return new class ($this->collections, $this->renamed, $this->vanished) implements Scope {
-            /**
-             * @var array<string, list<string>>
-             */
-            private array $skips = [];
-
-            /**
-             * @param array<string, string> $collections
-             * @param array<string, string> $renamed
-             * @param list<string> $vanished
-             */
-            public function __construct(
-                private readonly array $collections,
-                private readonly array $renamed,
-                private readonly array $vanished,
-            ) {
-            }
-
-            public function translate(string $collection): string
-            {
-                return $this->collections[$collection] ?? throw new Vanished("{$collection} is not carried");
-            }
-
-            public function translateId(string $collection, string $documentId): string
-            {
-                if (\in_array($documentId, $this->vanished, true)) {
-                    throw new Vanished("{$collection}/{$documentId} no longer resolves");
-                }
-
-                return $this->renamed[$documentId] ?? $documentId;
-            }
-
-            public function translateDocument(string $collection, Document $document): Document
-            {
-                return $document;
-            }
-
-            public function preservesSequence(string $collection): bool
-            {
-                return false;
-            }
-
-            public function skipped(string $collection, string $documentId, string $reason): void
-            {
-                $this->skips[$collection][] = $documentId;
-            }
-
-            public function skips(): array
-            {
-                return $this->skips;
-            }
-
-            public function discrepancies(): array
-            {
-                return [];
-            }
-        };
+        return (new Verifier(Fixture::system(), $page))->verify($this->source, $this->destination, $pairs, $scope, $references);
     }
 
     /**
@@ -317,6 +302,11 @@ final class VerifierTest extends TestCase
     private function update(string $collection, string $documentId, array $attributes): void
     {
         $this->destination->getAuthorization()->skip(fn (): Document => $this->destination->updateDocument($collection, $documentId, new Document($attributes)));
+    }
+
+    private function session(Database $database, string $documentId): void
+    {
+        $this->fixture->create($database, 'sessions', ['$id' => $documentId, 'userId' => 'john', 'userInternalId' => $this->fixture->read($database, 'users', 'john')->getSequence()]);
     }
 
     private function delete(string $collection, string $documentId): void

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Copy;
-use Appwrite\Database\Migration\Scope;
-use Appwrite\Database\Migration\Vanished;
 use Appwrite\Database\Migration\Verbatim;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
@@ -22,6 +20,10 @@ final class CopyTest extends TestCase
     private const string ORDERS = 'orders';
 
     private const string SECRETS = 'secrets';
+
+    private const string PRIVATE = 'private';
+
+    private const string OWNER = 'owner';
 
     private const string DEFAULT = 'typed';
 
@@ -51,10 +53,54 @@ final class CopyTest extends TestCase
         [$source, $destination] = $this->orders();
         $this->rows($source, ['a', 'b', 'c', 'd', 'e']);
 
-        $written = (new Copy(page: 2))->run($source, $destination, self::ORDERS, $this->scope());
+        $written = (new Copy(page: 2))->run($source, $destination, self::ORDERS, new FakeScope());
 
         $this->assertSame(5, $written);
         $this->assertSame(['a', 'b', 'c', 'd', 'e'], $this->ids($destination, self::ORDERS));
+    }
+
+    public function testACollectionOfExactlyTwoPagesIsCopiedWhole(): void
+    {
+        [$source, $destination] = $this->orders();
+        $this->rows($source, ['a', 'b', 'c', 'd']);
+
+        $copy = new Copy(page: 2);
+
+        $this->assertSame(4, $copy->run($source, $destination, self::ORDERS, new FakeScope()));
+        $this->assertSame(['a', 'b', 'c', 'd'], $this->ids($destination, self::ORDERS));
+        $this->assertSame(0, $copy->run($source, $destination, self::ORDERS, new FakeScope()), 'A second run over a full last page finds everything copied');
+    }
+
+    public function testDocumentPermissionsSurviveTheCopyAndStillScopeReads(): void
+    {
+        [$source, $destination] = $this->pair();
+
+        foreach ([$source, $destination] as $database) {
+            $database->createCollection(Collection::create(
+                id: self::PRIVATE,
+                attributes: [Attribute::string('item', 64)],
+                permissions: [Permission::create(Role::any())],
+                documentSecurity: true,
+            ));
+        }
+
+        $permissions = [Permission::read(Role::user(self::OWNER)), Permission::update(Role::user(self::OWNER))];
+        $this->fixture->create($source, self::PRIVATE, ['$id' => 'mine', '$permissions' => $permissions, 'item' => 'mine']);
+
+        $this->assertSame(1, (new Copy())->run($source, $destination, self::PRIVATE, new FakeScope()));
+
+        $this->assertSame($permissions, $this->fixture->read($destination, self::PRIVATE, 'mine')->getPermissions());
+
+        $authorization = $destination->getAuthorization();
+        $this->assertTrue($authorization->getStatus(), 'Reads below must be checked against the roles they run with');
+
+        $read = static fn (): array => \array_map(
+            static fn (Document $row): string => $row->getId(),
+            $destination->find(self::PRIVATE),
+        );
+
+        $this->assertSame(['mine'], $authorization->withRoles([Role::user(self::OWNER)->toString()], $read), 'The owner must still read the copied row');
+        $this->assertSame([], $authorization->withRoles([Role::any()->toString()], $read), 'Any other role must not read the copied row');
     }
 
     public function testARunOverAPartlyCopiedCollectionFinishesItWithoutOverwritingWhatIsThere(): void
@@ -64,8 +110,8 @@ final class CopyTest extends TestCase
         $this->fixture->create($destination, self::ORDERS, ['$id' => 'b', 'item' => 'already copied']);
 
         $copy = new Copy(page: 2);
-        $this->assertSame(2, $copy->run($source, $destination, self::ORDERS, $this->scope()));
-        $this->assertSame(0, $copy->run($source, $destination, self::ORDERS, $this->scope()), 'A second run finds everything copied');
+        $this->assertSame(2, $copy->run($source, $destination, self::ORDERS, new FakeScope()));
+        $this->assertSame(0, $copy->run($source, $destination, self::ORDERS, new FakeScope()), 'A second run finds everything copied');
 
         $ids = $this->ids($destination, self::ORDERS);
         \sort($ids);
@@ -79,7 +125,7 @@ final class CopyTest extends TestCase
         [$source, $destination] = $this->orders();
         $this->fixture->create($source, self::ORDERS, ['$id' => 'a', '$sequence' => '41', 'item' => 'a']);
 
-        (new Copy())->run($source, $destination, self::ORDERS, $this->scope());
+        (new Copy())->run($source, $destination, self::ORDERS, new FakeScope());
 
         $this->assertNotSame('41', (string) $this->fixture->read($destination, self::ORDERS, 'a')->getSequence());
     }
@@ -90,7 +136,7 @@ final class CopyTest extends TestCase
         $this->fixture->create($source, self::ORDERS, ['$id' => 'a', '$sequence' => '41', 'item' => 'a']);
         $this->fixture->create($source, self::ORDERS, ['$id' => 'b', '$sequence' => '42', 'item' => 'b']);
 
-        (new Copy())->run($source, $destination, self::ORDERS, $this->scope(preserve: true));
+        (new Copy())->run($source, $destination, self::ORDERS, new FakeScope(preserve: true));
 
         $this->assertSame('41', (string) $this->fixture->read($destination, self::ORDERS, 'a')->getSequence());
         $this->assertSame('42', (string) $this->fixture->read($destination, self::ORDERS, 'b')->getSequence());
@@ -103,13 +149,14 @@ final class CopyTest extends TestCase
     {
         [$source, $destination] = $this->orders();
         $this->rows($source, ['a', 'orphan', 'c']);
-        $scope = $this->scope(vanished: ['orphan']);
+        $scope = new FakeScope(vanished: ['orphan']);
 
         $written = (new Copy())->run($source, $destination, self::ORDERS, $scope);
 
         $this->assertSame(2, $written);
         $this->assertSame(['a', 'c'], $this->ids($destination, self::ORDERS));
         $this->assertSame([self::ORDERS => ['orphan']], $scope->skips());
+        $this->assertSame([self::ORDERS => ['orphan' => self::ORDERS . '/orphan lost its parent']], $scope->reasons());
     }
 
     public function testTheScopeNamesTheDestinationCollectionAndIds(): void
@@ -122,7 +169,7 @@ final class CopyTest extends TestCase
         ));
         $this->rows($source, ['a', 'b']);
 
-        (new Copy())->run($source, $destination, self::ORDERS, $this->scope(collections: [self::ORDERS => 'renamed'], ids: ['a' => 'translated']));
+        (new Copy())->run($source, $destination, self::ORDERS, new FakeScope(collections: [self::ORDERS => 'renamed'], ids: ['a' => 'translated']));
 
         $this->assertSame(['translated', 'b'], $this->ids($destination, 'renamed'));
         $this->assertSame([], $this->ids($destination, self::ORDERS));
@@ -133,7 +180,7 @@ final class CopyTest extends TestCase
         [$source, $destination] = $this->orders();
         $this->rows($source, ['a']);
 
-        $written = (new Copy())->run($source, $destination, self::ORDERS, $this->scope(collections: [self::ORDERS => null]));
+        $written = (new Copy())->run($source, $destination, self::ORDERS, new FakeScope(collections: [self::ORDERS => null]));
 
         $this->assertSame(0, $written);
         $this->assertSame([], $this->ids($destination, self::ORDERS));
@@ -151,7 +198,7 @@ final class CopyTest extends TestCase
         $this->rows($source, ['new']);
         $this->assertNull($this->fixture->read($source, self::ORDERS, 'old')->getAttribute('note'), 'The fixture must hold a row that predates its defaulted column');
 
-        (new Copy())->run($source, $destination, self::ORDERS, $this->scope());
+        (new Copy())->run($source, $destination, self::ORDERS, new FakeScope());
 
         $this->assertNull($this->fixture->read($destination, self::ORDERS, 'old')->getAttribute('note'), 'A row the source holds as null must not gain the default on the copy');
         $this->assertSame(self::DEFAULT, $this->fixture->read($destination, self::ORDERS, 'new')->getAttribute('note'));
@@ -171,7 +218,7 @@ final class CopyTest extends TestCase
 
         $this->fixture->create($source, self::SECRETS, ['$id' => 'secret', 'value' => 'plain']);
 
-        (new Copy())->run($source, $destination, self::SECRETS, $this->scope());
+        (new Copy())->run($source, $destination, self::SECRETS, new FakeScope());
 
         $this->assertSame('plain', $this->fixture->read($destination, self::SECRETS, 'secret')->getAttribute('value'));
 
@@ -205,8 +252,8 @@ final class CopyTest extends TestCase
         ]);
 
         $copy = new Copy();
-        $this->assertSame(1, $copy->run($source, $destination, 'devices', $this->scope()));
-        $this->assertSame(1, $copy->run($source, $destination, 'sessions', $this->scope()));
+        $this->assertSame(1, $copy->run($source, $destination, 'devices', new FakeScope()));
+        $this->assertSame(1, $copy->run($source, $destination, 'sessions', new FakeScope()));
 
         $copied = $this->fixture->read($destination, 'devices', 'device');
         $this->assertSame('device-secret', $copied->getAttribute('secret'), 'The encrypted secret must decrypt on the destination as it did on the source');
@@ -324,76 +371,5 @@ final class CopyTest extends TestCase
             static fn (Document $row): string => $row->getId(),
             $this->fixture->find($database, $collection, [Query::orderAsc('$sequence')]),
         );
-    }
-
-    /**
-     * @param list<string> $vanished uids whose parent the scope reports gone
-     * @param array<string, ?string> $collections source collection => destination name, null when its parent is gone
-     * @param array<string, string> $ids source uid => destination uid
-     */
-    private function scope(bool $preserve = false, array $vanished = [], array $collections = [], array $ids = []): Scope
-    {
-        return new class ($preserve, $vanished, $collections, $ids) implements Scope {
-            /**
-             * @var array<string, list<string>>
-             */
-            private array $skips = [];
-
-            /**
-             * @param list<string> $vanished
-             * @param array<string, ?string> $collections
-             * @param array<string, string> $ids
-             */
-            public function __construct(
-                private readonly bool $preserve,
-                private readonly array $vanished,
-                private readonly array $collections,
-                private readonly array $ids,
-            ) {
-            }
-
-            public function translate(string $collection): string
-            {
-                if (!\array_key_exists($collection, $this->collections)) {
-                    return $collection;
-                }
-
-                return $this->collections[$collection] ?? throw new Vanished("{$collection} lost its parent");
-            }
-
-            public function translateId(string $collection, string $documentId): string
-            {
-                return $this->ids[$documentId] ?? $documentId;
-            }
-
-            public function translateDocument(string $collection, Document $document): Document
-            {
-                if (\in_array($document->getId(), $this->vanished, true)) {
-                    throw new Vanished("{$collection}/{$document->getId()} lost its parent");
-                }
-
-                return $document;
-            }
-
-            public function preservesSequence(string $collection): bool
-            {
-                return $this->preserve;
-            }
-
-            public function skipped(string $collection, string $documentId, string $reason): void
-            {
-                $this->skips[$collection][] = $documentId;
-            }
-
-            public function skips(): array
-            {
-                return $this->skips;
-            }
-
-            public function discrepancies(): array
-            {
-                return [];
-            }
-        };
     }
 }
