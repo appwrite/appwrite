@@ -95,15 +95,32 @@ function formatPrice(
   }).format(amount)
 }
 
+export function databaseBranchHoursAllowanceScope(
+  plan: Models.BillingPlan | null | undefined,
+): BillingUsageScope {
+  return plan?.usagePerProject === true
+    ? BillingUsageScope.Project
+    : BillingUsageScope.Organization
+}
+
+function allowanceTemplate(allowanceScope: BillingUsageScope): string {
+  return allowanceScope === BillingUsageScope.Project
+    ? translate(
+        'Hours database branches ran this billing period. Your plan includes {included} hours per project, then {price} per hour.',
+      )
+    : translate(
+        'Hours database branches ran this billing period. Your plan includes {included} hours across the organization, then {price} per hour.',
+      )
+}
+
 export function describeDatabaseBranchHours(
   billing: DatabaseBranchHoursBilling,
+  allowanceScope: BillingUsageScope,
 ): string {
   const price = formatPrice(billing.hourlyPrice, billing.currency, 4)
   const allowance =
     billing.included > 0
-      ? translate(
-          'Hours database branches ran this billing period. Your plan includes {included} hours, then {price} per hour.',
-        )
+      ? allowanceTemplate(allowanceScope)
           .replace('{included}', formatDatabaseBranchHours(billing.included))
           .replace('{price}', price)
       : translate(
@@ -123,7 +140,8 @@ export function databaseBranchHoursAllowanceApplies(
   scope: BillingUsageScope,
 ): boolean {
   return (
-    scope === BillingUsageScope.Organization || plan?.usagePerProject === true
+    scope === BillingUsageScope.Organization ||
+    databaseBranchHoursAllowanceScope(plan) === BillingUsageScope.Project
   )
 }
 
@@ -148,6 +166,7 @@ export function getDatabaseBranchHoursUsage(
     usageLabel,
     usageDescription: describeDatabaseBranchHours(
       getDatabaseBranchHoursBilling(hours, plan),
+      databaseBranchHoursAllowanceScope(plan),
     ),
   }
 }

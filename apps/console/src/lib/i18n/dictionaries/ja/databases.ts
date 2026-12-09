@@ -2336,8 +2336,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'ストレージ {price}/月',
   'Compute {price}/hour':
     'コンピュート {price}/時間',
-  'Branch compute is {price} per hour, with {included} hours included per month. Storage is billed per GB-month at the overage rate.':
-    'ブランチのコンピュートは1時間あたり{price}で、毎月{included}時間が含まれます。ストレージは超過料金で GB/月 単位で課金されます。',
+  'Branch compute is {price} per hour, with {included} hours included per project each month. Storage is billed per GB-month at the overage rate.':
+    'ブランチのコンピュートは1時間あたり{price}で、プロジェクトごとに毎月{included}時間が含まれます。ストレージは超過料金で GB/月 単位で課金されます。',
+  'Branch compute is {price} per hour, with {included} hours included across the organization each month. Storage is billed per GB-month at the overage rate.':
+    'ブランチのコンピュートは1時間あたり{price}で、組織全体で毎月{included}時間が含まれます。ストレージは超過料金で GB/月 単位で課金されます。',
   'Could not load branches':
     'ブランチを読み込めませんでした',
   'Could not refresh branches':
@@ -2346,4 +2348,10 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'ブランチを読み込めませんでした。',
   'Delete "{name}"? This action cannot be undone.':
     '「{name}」を削除しますか？この操作は元に戻せません。',
+  'Creating':
+    '作成中',
+  'Not connectable yet':
+    'まだ接続できません',
+  'Not connectable until the branch is created':
+    'ブランチの作成が完了するまで接続できません',
 }

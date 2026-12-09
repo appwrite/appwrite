@@ -11,6 +11,7 @@ import { requireOperationalDatabase } from '@/lib/databases/dedicated-database-w
 import {
   DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
   databaseBranchesRefetchInterval,
+  hasCreatingDatabaseBranches,
 } from '@/lib/databases/database-branches'
 import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 
@@ -58,7 +59,11 @@ export function databaseBranchesQueryOptions(
     refetchOnMount: true,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
-    refetchInterval: databaseBranchesRefetchInterval(polling),
+    refetchInterval: (query) =>
+      databaseBranchesRefetchInterval(
+        polling ||
+          hasCreatingDatabaseBranches(query.state.data?.branches ?? []),
+      ),
     refetchIntervalInBackground: false,
     gcTime: projectId && databaseId ? 5 * 60 * 1_000 : 0,
     meta: {

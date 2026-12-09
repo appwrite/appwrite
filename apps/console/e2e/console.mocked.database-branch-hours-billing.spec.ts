@@ -5,10 +5,11 @@ import { appwriteApiPath } from './helpers/appwrite-url'
 import { CONSOLE_SESSION_COOKIE_NAME } from '../src/lib/console-session-cookie'
 
 /**
- * Database branch hours on the billing page. The plan allowance is pooled
- * across the organization, so only the organization row compares usage with
- * it; each project row shows that project's hours alone. A plan billed per
- * project compares every project with the allowance.
+ * Database branch hours on the billing page. On an organization-level plan
+ * the allowance is shared across the organization, so only the organization
+ * row compares usage with it; each project row shows that project's hours
+ * alone. A plan that bills usage per project (Pro, Scale) includes the
+ * allowance per project and compares every project with it.
  */
 
 const orgId = 'branch-hours'
@@ -170,7 +171,7 @@ function branchHoursRow(scope: Locator) {
   return scope.getByText('Database branch hours', { exact: true }).locator('..')
 }
 
-test('compares only the organization total with a pooled allowance', async ({
+test('compares only the organization total with an allowance shared across the organization', async ({
   page,
 }) => {
   const summary = await mockBilling(page, false)
@@ -181,7 +182,7 @@ test('compares only the organization total with a pooled allowance', async ({
   await expect(organizationRow).toContainText('900 / 750')
   await organizationRow.getByText('900 / 750').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 750 hours, then $0.01 per hour. 150 hours beyond the allowance, estimated at $1.50.',
+    'Your plan includes 750 hours across the organization, then $0.01 per hour. 150 hours beyond the allowance, estimated at $1.50.',
   )
 
   const checkout = await openProject(summary, 'Checkout')
@@ -208,7 +209,10 @@ test('compares each project with a per-project allowance', async ({ page }) => {
   await expect(checkoutRow).toContainText('600 / 750')
   await checkoutRow.getByText('600 / 750').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 750 hours, then $0.01 per hour.',
+    'Your plan includes 750 hours per project, then $0.01 per hour.',
+  )
+  await expect(page.getByRole('tooltip')).not.toContainText(
+    'across the organization',
   )
   await expect(page.getByRole('tooltip')).not.toContainText(
     'beyond the allowance',

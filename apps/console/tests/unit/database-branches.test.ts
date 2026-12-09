@@ -15,12 +15,16 @@ import {
   databaseBranchStatus,
   databaseBranchesRefetchInterval,
   databaseBranchesView,
+  describeDatabaseBranchPricing,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
+  hasCreatingDatabaseBranches,
+  isDatabaseBranchConnectable,
   isValidDatabaseBranchName,
   unlistedDatabaseBranches,
 } from '@/lib/databases/database-branches'
+import { BillingUsageScope } from '@/lib/billing/database-branch-hours'
 import { isDedicatedDatabaseProvisioningRestrictedPath } from '@/lib/databases/dedicated-database-provisioning-access'
 import { databaseBranchesQueryOptions } from '@/lib/react-query/hooks/dedicated-database-branches'
 import {
@@ -41,7 +45,12 @@ const PRICING = {
   storageOverageRate: 0.25,
   hourlyPrice: 0.01,
   includedHours: 750,
+  allowanceScope: BillingUsageScope.Organization,
 }
+
+type BranchesRefetchInterval = (query: {
+  state: { data?: { branches: { status: string }[] } }
+}) => number
 
 describe('database branch expiry', () => {
   test('offers 1 hour, 24 hours, 7 days and never', () => {
@@ -97,9 +106,36 @@ describe('database branch names', () => {
 })
 
 describe('database branch status', () => {
-  test('reads sleeping and running', () => {
+  test('reads creating, sleeping and running', () => {
+    expect(databaseBranchStatus('creating')).toBe(DatabaseBranchStatus.Creating)
     expect(databaseBranchStatus('sleeping')).toBe(DatabaseBranchStatus.Sleeping)
     expect(databaseBranchStatus('running')).toBe(DatabaseBranchStatus.Running)
+  })
+
+  test('a creating branch is not connectable yet', () => {
+    expect(isDatabaseBranchConnectable(DatabaseBranchStatus.Creating)).toBe(
+      false,
+    )
+    expect(isDatabaseBranchConnectable(DatabaseBranchStatus.Running)).toBe(true)
+    expect(isDatabaseBranchConnectable(DatabaseBranchStatus.Sleeping)).toBe(
+      true,
+    )
+  })
+
+  test('finds branches the API still reports as creating', () => {
+    expect(
+      hasCreatingDatabaseBranches([
+        { status: 'running' },
+        { status: 'creating' },
+      ]),
+    ).toBe(true)
+    expect(
+      hasCreatingDatabaseBranches([
+        { status: 'running' },
+        { status: 'sleeping' },
+      ]),
+    ).toBe(false)
+    expect(hasCreatingDatabaseBranches([])).toBe(false)
   })
 
   test('treats a branch without a status as running', () => {
@@ -119,6 +155,16 @@ describe('database branch cost', () => {
     })
   })
 
+  test('accrues no compute while creating', () => {
+    expect(
+      estimateDatabaseBranchCost(DatabaseBranchStatus.Creating, 20, PRICING),
+    ).toEqual({
+      storageMonthlyUsd: 5,
+      computeHourlyUsd: 0,
+      accruesCompute: false,
+    })
+  })
+
   test('accrues no compute while sleeping', () => {
     expect(
       estimateDatabaseBranchCost(DatabaseBranchStatus.Sleeping, 20, PRICING),
@@ -127,6 +173,36 @@ describe('database branch cost', () => {
       computeHourlyUsd: 0,
       accruesCompute: false,
     })
+  })
+
+  test('reads a per-project allowance from a plan that bills usage per project', () => {
+    const plan = {
+      databaseBranchHours: 750,
+      usagePerProject: true,
+      usage: { databaseBranchHours: { price: 0.01 } },
+    } as unknown as Models.BillingPlan
+    expect(databaseBranchPricing(plan, undefined).allowanceScope).toBe(
+      BillingUsageScope.Project,
+    )
+  })
+
+  test('describes an allowance included per project', () => {
+    expect(
+      describeDatabaseBranchPricing({
+        ...PRICING,
+        allowanceScope: BillingUsageScope.Project,
+      }),
+    ).toBe(
+      'Branch compute is $0.01 per hour, with 750 hours included per project each month. Storage is billed per GB-month at the overage rate.',
+    )
+  })
+
+  test('describes an allowance shared across the organization', () => {
+    expect(
+      describeDatabaseBranchPricing({ ...PRICING, includedHours: 2250 }),
+    ).toBe(
+      'Branch compute is $0.01 per hour, with 2,250 hours included across the organization each month. Storage is billed per GB-month at the overage rate.',
+    )
   })
 
   test('reads the rates from the plan and the specification', () => {
@@ -145,6 +221,7 @@ describe('database branch cost', () => {
       storageOverageRate: 0,
       hourlyPrice: 0,
       includedHours: 0,
+      allowanceScope: BillingUsageScope.Organization,
     })
   })
 
@@ -225,8 +302,41 @@ describe('database branches refresh', () => {
     expect(options.refetchOnMount).toBe(true)
     expect(options.refetchOnWindowFocus).toBe(true)
     expect(options.staleTime).toBe(DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS)
-    expect(options.refetchInterval).toBe(
-      DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS,
+    const refetchInterval =
+      options.refetchInterval as unknown as BranchesRefetchInterval
+    expect(
+      refetchInterval({
+        state: { data: { branches: [{ status: 'running' }] } },
+      }),
+    ).toBe(DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS)
+  })
+
+  test('polls fast while a listed branch is still creating', () => {
+    const refetchInterval = databaseBranchesQueryOptions(
+      'p1',
+      'd1',
+      'postgresql',
+    ).refetchInterval as unknown as BranchesRefetchInterval
+
+    expect(
+      refetchInterval({
+        state: {
+          data: { branches: [{ status: 'running' }, { status: 'creating' }] },
+        },
+      }),
+    ).toBe(DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS)
+  })
+
+  test('polls fast while a created branch is not listed yet', () => {
+    const refetchInterval = databaseBranchesQueryOptions(
+      'p1',
+      'd1',
+      'postgresql',
+      true,
+    ).refetchInterval as unknown as BranchesRefetchInterval
+
+    expect(refetchInterval({ state: {} })).toBe(
+      DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS,
     )
   })
 })

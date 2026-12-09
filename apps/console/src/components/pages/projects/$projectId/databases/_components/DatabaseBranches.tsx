@@ -38,9 +38,11 @@ import {
   databaseBranchPricing,
   databaseBranchStatus,
   databaseBranchesView,
+  describeDatabaseBranchPricing,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
+  isDatabaseBranchConnectable,
   unlistedDatabaseBranches,
   type DatabaseBranchPricing,
   type PendingDatabaseBranch,
@@ -115,16 +117,48 @@ function BranchesColumns({ showCost }: { showCost: boolean }) {
   )
 }
 
+const STATUS_BADGE_VARIANTS = {
+  [DatabaseBranchStatus.Creating]: 'warning',
+  [DatabaseBranchStatus.Running]: 'success',
+  [DatabaseBranchStatus.Sleeping]: 'info',
+} as const satisfies Record<DatabaseBranchStatus, string>
+
 function BranchStatusBadge({ status }: { status: DatabaseBranchStatus }) {
   const t = useT()
   return (
     <Badge
-      variant={status === DatabaseBranchStatus.Running ? 'success' : 'info'}
+      variant={STATUS_BADGE_VARIANTS[status]}
       className="text-[10px]"
+      title={
+        isDatabaseBranchConnectable(status)
+          ? undefined
+          : t('Not connectable until the branch is created')
+      }
     >
       {t(DATABASE_BRANCH_STATUS_LABELS[status])}
     </Badge>
   )
+}
+
+function BranchComputeCost({
+  status,
+  hourlyUsd,
+}: {
+  status: DatabaseBranchStatus
+  hourlyUsd: number
+}) {
+  const t = useT()
+  switch (status) {
+    case DatabaseBranchStatus.Creating:
+      return t('Not connectable yet')
+    case DatabaseBranchStatus.Sleeping:
+      return t('No compute while sleeping')
+    default:
+      return t('Compute {price}/hour').replace(
+        '{price}',
+        formatDatabaseBranchHourlyPrice(hourlyUsd),
+      )
+  }
 }
 
 function BranchCost({
@@ -147,12 +181,7 @@ function BranchCost({
         )}
       </span>
       <span>
-        {cost.accruesCompute
-          ? t('Compute {price}/hour').replace(
-              '{price}',
-              formatDatabaseBranchHourlyPrice(cost.computeHourlyUsd),
-            )
-          : t('No compute while sleeping')}
+        <BranchComputeCost status={status} hourlyUsd={cost.computeHourlyUsd} />
       </span>
     </div>
   )
@@ -446,9 +475,9 @@ export function DatabaseBranches({
                       </span>
                     </TableCell>
                     <TableCell className={CELL_CLASS}>
-                      <Badge variant="warning" className="text-[10px]">
-                        {t('Creating')}
-                      </Badge>
+                      <BranchStatusBadge
+                        status={DatabaseBranchStatus.Creating}
+                      />
                     </TableCell>
                     <TableCell className={CELL_CLASS} />
                     {showCost ? <TableCell className={CELL_CLASS} /> : null}
@@ -462,17 +491,7 @@ export function DatabaseBranches({
         {showCost ? (
           <div className="shrink-0 border-t border-border bg-background px-4 py-3 sm:px-6">
             <p className="text-[13px] text-muted-foreground">
-              {t(
-                'Branch compute is {price} per hour, with {included} hours included per month. Storage is billed per GB-month at the overage rate.',
-              )
-                .replace(
-                  '{price}',
-                  formatDatabaseBranchHourlyPrice(pricing.hourlyPrice),
-                )
-                .replace(
-                  '{included}',
-                  pricing.includedHours.toLocaleString('en-US'),
-                )}
+              {describeDatabaseBranchPricing(pricing, t)}
             </p>
           </div>
         ) : null}

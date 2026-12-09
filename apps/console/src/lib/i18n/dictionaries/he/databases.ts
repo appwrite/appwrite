@@ -2400,8 +2400,10 @@ export const heDatabasesDictionary: Record<string, string> = {
     'אחסון {price} לחודש',
   'Compute {price}/hour':
     'מחשוב {price} לשעה',
-  'Branch compute is {price} per hour, with {included} hours included per month. Storage is billed per GB-month at the overage rate.':
-    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות בחודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Branch compute is {price} per hour, with {included} hours included per project each month. Storage is billed per GB-month at the overage rate.':
+    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות לכל פרויקט בכל חודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Branch compute is {price} per hour, with {included} hours included across the organization each month. Storage is billed per GB-month at the overage rate.':
+    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות לכל הארגון בכל חודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
   'Could not load branches':
     'לא ניתן לטעון את ה-Branches',
   'Could not refresh branches':
@@ -2410,4 +2412,10 @@ export const heDatabasesDictionary: Record<string, string> = {
     'לא ניתן היה לטעון את ה-Branches.',
   'Delete "{name}"? This action cannot be undone.':
     'למחוק את "{name}"? לא ניתן לבטל פעולה זו.',
+  'Creating':
+    'בתהליך יצירה',
+  'Not connectable yet':
+    'עדיין לא ניתן להתחבר',
+  'Not connectable until the branch is created':
+    'לא ניתן להתחבר עד שיצירת ה-Branch תסתיים',
 }

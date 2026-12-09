@@ -1,5 +1,10 @@
 import type { Models } from '@appwrite.io/console'
-import { getDatabaseBranchHoursPlan } from '@/lib/billing/database-branch-hours'
+import {
+  BillingUsageScope,
+  databaseBranchHoursAllowanceScope,
+  getDatabaseBranchHoursPlan,
+} from '@/lib/billing/database-branch-hours'
+import { translate, type Translator } from '@/lib/i18n/translate'
 
 export const DATABASE_BRANCH_NAME_MAX_LENGTH = 36
 
@@ -53,6 +58,7 @@ export const DEFAULT_DATABASE_BRANCH_EXPIRY: DatabaseBranchExpiry =
   DatabaseBranchExpiry.Never
 
 export const DatabaseBranchStatus = {
+  Creating: 'creating',
   Running: 'running',
   Sleeping: 'sleeping',
 } as const
@@ -64,6 +70,7 @@ export const DATABASE_BRANCH_STATUS_LABELS: Record<
   DatabaseBranchStatus,
   string
 > = {
+  creating: 'Creating',
   running: 'Running',
   sleeping: 'Sleeping',
 }
@@ -72,6 +79,7 @@ export type DatabaseBranchPricing = {
   storageOverageRate: number
   hourlyPrice: number
   includedHours: number
+  allowanceScope: BillingUsageScope
 }
 
 export type DatabaseBranchCost = {
@@ -99,9 +107,29 @@ export function isValidDatabaseBranchName(name: string): boolean {
 export function databaseBranchStatus(
   status: string | null | undefined,
 ): DatabaseBranchStatus {
-  return status === DatabaseBranchStatus.Sleeping
-    ? DatabaseBranchStatus.Sleeping
-    : DatabaseBranchStatus.Running
+  switch (status) {
+    case DatabaseBranchStatus.Creating:
+      return DatabaseBranchStatus.Creating
+    case DatabaseBranchStatus.Sleeping:
+      return DatabaseBranchStatus.Sleeping
+    default:
+      return DatabaseBranchStatus.Running
+  }
+}
+
+export function isDatabaseBranchConnectable(
+  status: DatabaseBranchStatus,
+): boolean {
+  return status !== DatabaseBranchStatus.Creating
+}
+
+export function hasCreatingDatabaseBranches(
+  branches: readonly Pick<Models.DedicatedDatabaseBranch, 'status'>[],
+): boolean {
+  return branches.some(
+    (branch) =>
+      databaseBranchStatus(branch.status) === DatabaseBranchStatus.Creating,
+  )
 }
 
 export function databaseBranchExpiresAt(
@@ -122,7 +150,25 @@ export function databaseBranchPricing(
     storageOverageRate: specification?.storageOverageRate ?? 0,
     hourlyPrice,
     includedHours: included,
+    allowanceScope: databaseBranchHoursAllowanceScope(plan),
   }
+}
+
+export function describeDatabaseBranchPricing(
+  pricing: DatabaseBranchPricing,
+  t: Translator = translate,
+): string {
+  const description =
+    pricing.allowanceScope === BillingUsageScope.Project
+      ? t(
+          'Branch compute is {price} per hour, with {included} hours included per project each month. Storage is billed per GB-month at the overage rate.',
+        )
+      : t(
+          'Branch compute is {price} per hour, with {included} hours included across the organization each month. Storage is billed per GB-month at the overage rate.',
+        )
+  return description
+    .replace('{price}', formatDatabaseBranchHourlyPrice(pricing.hourlyPrice))
+    .replace('{included}', pricing.includedHours.toLocaleString('en-US'))
 }
 
 export function estimateDatabaseBranchCost(

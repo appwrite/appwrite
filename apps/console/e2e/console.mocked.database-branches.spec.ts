@@ -5,8 +5,10 @@ import { expect, test } from './fixtures'
 
 /**
  * The branches tab of dedicated PostgreSQL and MySQL databases: what each
- * branch shows (status, expiry, estimated cost), creating a branch with or
- * without an expiry, waiting for a new branch to be listed, deleting one
+ * branch shows (status, expiry, estimated cost), the hour allowance per
+ * project or across the organization, creating a branch with or without an
+ * expiry, waiting for a new branch to be listed and to finish creating,
+ * deleting one
  * only after a confirmation, and a list that fails to load.
  *
  * The API is mocked at the network layer so the real pages run, and the
@@ -69,6 +71,13 @@ const PLAN = {
   },
 }
 
+function plan(usagePerProject: boolean) {
+  return {
+    ...PLAN,
+    usagePerProject,
+  }
+}
+
 const SERVICES = ['account', 'databases', 'tablesdb', 'project', 'storage']
 
 const PROJECT = {
@@ -104,7 +113,7 @@ const SPECIFICATION = {
 type MockBranch = {
   branchId: string
   branchName: string
-  status: 'running' | 'sleeping'
+  status: 'creating' | 'running' | 'sleeping'
   expiresAt: number | null
 }
 
@@ -168,6 +177,9 @@ type MockState = {
   branches: Record<string, MockBranch[]>
   /** Branches created but hidden from the list for this many more list calls. */
   hiddenFor: Record<string, number>
+  /** Branches listed as creating for this many more list calls, then running. */
+  creatingFor: Record<string, number>
+  usagePerProject: boolean
   created: { databaseId: string; body: Record<string, unknown> }[]
   deleted: { databaseId: string; branchId: string }[]
   listFails: boolean
@@ -197,6 +209,8 @@ function createState(): MockState {
       [LEGACY]: [],
     },
     hiddenFor: {},
+    creatingFor: {},
+    usagePerProject: true,
     created: [],
     deleted: [],
     listFails: false,
@@ -260,9 +274,12 @@ async function mockAppwriteApi(page: Page, state: MockState) {
     )
       return json(200, ORGANIZATION)
     if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
-      return json(200, PLAN)
+      return json(200, plan(state.usagePerProject))
     if (apiPath === '/console/plans')
-      return json(200, { total: 1, plans: { [PLAN.$id]: PLAN } })
+      return json(200, {
+        total: 1,
+        plans: { [PLAN.$id]: plan(state.usagePerProject) },
+      })
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
     if (apiPath === '/projects' || apiPath === '/organization/projects')
@@ -308,12 +325,13 @@ async function mockAppwriteApi(page: Page, state: MockState) {
           branches.push({
             branchId: `${name.length}`.padStart(8, '0'),
             branchName: name,
-            status: 'running',
+            status: 'creating',
             expiresAt:
               ttl === null ? null : Math.floor(Date.now() / 1_000) + ttl,
           })
           state.branches[databaseId] = branches
           state.hiddenFor[name] = 2
+          state.creatingFor[name] = 2
           return json(202, database)
         }
         if (state.listFails)
@@ -327,6 +345,12 @@ async function mockAppwriteApi(page: Page, state: MockState) {
           state.hiddenFor[branch.branchName] = hidden - 1
           return false
         })
+        for (const branch of visible) {
+          if (branch.status !== 'creating') continue
+          const creating = state.creatingFor[branch.branchName] ?? 0
+          if (creating > 0) state.creatingFor[branch.branchName] = creating - 1
+          else branch.status = 'running'
+        }
         return json(200, {
           total: visible.length,
           branches: visible.map((branch) => branchModel(branch, engine)),
@@ -390,7 +414,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Branch compute is $0.01 per hour, with 750 hours included per month.',
+        'Branch compute is $0.01 per hour, with 750 hours included per project each month.',
       ),
     ).toBeVisible()
     await expect(
@@ -398,6 +422,49 @@ test.describe('dedicated database branches (mocked API)', () => {
         .locator('#database-admin-nav')
         .getByRole('link', { name: 'Branches' }),
     ).toBeVisible()
+  })
+
+  test('shares the hour allowance across the organization on an organization-level plan', async ({
+    page,
+  }) => {
+    const state = createState()
+    state.usagePerProject = false
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(
+      page.getByText(
+        'Branch compute is $0.01 per hour, with 750 hours included across the organization each month.',
+      ),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('included per project')).toHaveCount(0)
+  })
+
+  test('keeps polling a listed branch until it finishes creating', async ({
+    page,
+  }) => {
+    const state = createState()
+    state.branches[ORDERS].push({
+      branchId: 'c9d0e1f2',
+      branchName: 'preview-42',
+      status: 'creating',
+      expiresAt: null,
+    })
+    state.creatingFor['preview-42'] = 2
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const row = page.getByRole('row').filter({ hasText: 'preview-42' })
+    await expect(row).toContainText('Creating', { timeout: 30_000 })
+    await expect(row).toContainText('Not connectable yet')
+    await expect(row).toContainText('Running', { timeout: 30_000 })
+    await expect(row).toContainText('Compute $0.01/hour')
   })
 
   test('creates a branch that never expires and waits for it to be listed', async ({
@@ -431,6 +498,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     const row = page.getByRole('row').filter({ hasText: 'feature-search' })
     await expect(row).toContainText('Creating')
+    await expect(row).toContainText('Not connectable yet', { timeout: 30_000 })
     await expect(row).toContainText('Running', { timeout: 30_000 })
     await expect(row).toContainText('Never')
   })
