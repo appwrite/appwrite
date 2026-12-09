@@ -49,7 +49,7 @@ final class DeploymentDuplicateTest extends TestCase
             $this->assertSame(self::QUEUED, $error->getMessage());
         }
 
-        $this->assertNotNull($this->duplicate);
+        $this->assertInstanceOf(Document::class, $this->duplicate);
         $this->assertNotSame('deployment1', $this->duplicate->getId());
         $this->assertSame([], $this->duplicate->getAttribute('environment'), 'A redeploy activates, so it must not carry the preview branch\'s credentials');
     }
@@ -75,7 +75,7 @@ final class DeploymentDuplicateTest extends TestCase
             $this->assertSame(self::QUEUED, $error->getMessage());
         }
 
-        $this->assertNotNull($this->duplicate);
+        $this->assertInstanceOf(Document::class, $this->duplicate);
         $this->assertSame([], $this->duplicate->getAttribute('environment'));
     }
 
