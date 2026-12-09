@@ -939,7 +939,16 @@ pub async fn stack(test: &str) -> Stack {
 
 /// [`stack`] over `cache`.
 pub async fn stack_with_cache(test: &str, cache: Arc<dyn DynAdapter>) -> Stack {
-    let pools = pools(test).await;
+    stack_over(pools(test).await, cache).await
+}
+
+/// [`stack`] over pools of `size` connections each.
+#[allow(dead_code)]
+pub async fn stack_of(test: &str, size: usize) -> Stack {
+    stack_over(pools_of(test, size).await, Arc::new(Memory::new())).await
+}
+
+async fn stack_over(pools: HashMap<String, Connections>, cache: Arc<dyn DynAdapter>) -> Stack {
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
