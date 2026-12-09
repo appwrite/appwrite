@@ -213,6 +213,28 @@ trait Deployment
                     }
                 }
 
+                // A pull-request delivery from such a provider is held to the same rule: it
+                // comments on the pull request it names and, for an external one, reports a check
+                // on the commit it names, both with this installation's credential. They are only
+                // trusted once the provider reports that pull request in this repository with that
+                // commit at the head of that branch, so a forged delivery can neither pick another
+                // pull request nor mark an arbitrary commit as waiting for authorization.
+                if (!empty($providerPullRequestId) && !$deliveredCommit->isInstallationScoped()) {
+                    try {
+                        $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
+                    } catch (\Throwable $e) {
+                        Console::warning("Failed to read pull request '{$providerPullRequestId}' of '{$owner}/{$repositoryName}': " . $e->getMessage());
+                        $trusted = false;
+                    }
+
+                    if (!$trusted) {
+                        Span::add("{$logBase}.build.skipped.reason", 'commit is not the pull request head');
+                        Span::add("{$logBase}.build.skipped", 'true');
+                        Console::warning("Skipping repository '{$repositoryId}': commit '{$providerCommitHash}' on branch '{$providerBranch}' is not the head of pull request '{$providerPullRequestId}'");
+                        continue;
+                    }
+                }
+
                 $isAuthorized = !$external;
 
                 if (!$isAuthorized && !empty($providerPullRequestId)) {

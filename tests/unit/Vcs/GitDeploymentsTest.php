@@ -85,6 +85,62 @@ final class GitDeploymentsTest extends TestCase
         }
     }
 
+    public function testAnExternalPullRequestAtItsHeadIsCommentedOnAndAwaitsAuthorization(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123']);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([5], $comments, 'The pull request must be commented on');
+        $this->assertSame([['head123', 'action_required']], $checks, 'The head must wait for the contributor to be authorized');
+    }
+
+    public function testAPullRequestDeliveryNamingACommitThatIsNotItsHeadIsRefused(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'main456', ['ref' => 'feature', 'sha' => 'head123']);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([], $comments, 'A forged delivery must not comment on the pull request');
+        $this->assertSame([], $checks, 'A forged delivery must not mark a commit as waiting for authorization');
+    }
+
+    public function testAPullRequestDeliveryNamingAnotherBranchIsRefused(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('main', 'head123', ['ref' => 'feature', 'sha' => 'head123']);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([], $comments);
+        $this->assertSame([], $checks);
+    }
+
+    public function testADeliveryNamingAPullRequestTheProviderDoesNotHaveIsRefused(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', null);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([], $comments);
+        $this->assertSame([], $checks);
+    }
+
     /**
      * A pull request, or trail, opens on a branch whose push already built:
      * the comment pass deploys nothing, so its comment must show that
@@ -128,6 +184,7 @@ final class GitDeploymentsTest extends TestCase
         $comment = '';
         $git = $this->createStub(Git::class);
         $git->method('getName')->willReturn('entire');
+        $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_INSTALLATION]);
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('supportsCommentImages')->willReturn(false);
@@ -223,6 +280,7 @@ final class GitDeploymentsTest extends TestCase
         $comment = '';
         $git = $this->createStub(Git::class);
         $git->method('getName')->willReturn('entire');
+        $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_INSTALLATION]);
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('supportsCommentImages')->willReturn(false);
@@ -365,6 +423,96 @@ final class GitDeploymentsTest extends TestCase
             platform: $platform,
             deploymentsFactory: $deploymentsFactory,
         );
+    }
+
+    /**
+     * An external pull request #5 delivered by a provider that authenticates every delivery with
+     * the one instance-wide secret, naming $providerBranch and $providerCommitHash. $head is the
+     * pull request's head as the provider reports it, null when the provider has no such pull
+     * request. Returns the pull requests commented on and the checks written, as [sha, state].
+     *
+     * @param array{ref: string, sha: string}|null $head
+     * @return array{0: list<int>, 1: list<array{0: string, 1: string}>}
+     */
+    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head): array
+    {
+        $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'database' => 'db_main', 'region' => 'default']);
+        $function = new Document([
+            '$id' => 'function',
+            '$sequence' => '10',
+            '$collection' => 'functions',
+            'name' => 'Starter',
+            'repositoryId' => 'repository',
+            'providerBranch' => 'main',
+        ]);
+        $repository = new Document([
+            '$id' => 'repository',
+            '$sequence' => '20',
+            'projectId' => 'project',
+            'resourceId' => 'function',
+            'resourceType' => 'function',
+            'providerRepositoryId' => '42',
+            'installationId' => 'installation',
+            'installationInternalId' => '30',
+        ]);
+
+        $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('getDocument')->willReturn($function);
+        $dbForProject->method('findOne')->willReturn(new Document());
+
+        $dbForPlatform = $this->createStub(Database::class);
+        $dbForPlatform->method('getDocument')->willReturn($project);
+        $dbForPlatform->method('findOne')->willReturn(new Document());
+        $dbForPlatform->method('createDocument')->willReturnCallback(static fn (string $collection, Document $document): Document => $document);
+
+        $comments = [];
+        $checks = [];
+        $git = $this->createStub(Git::class);
+        $git->method('getName')->willReturn('gitea');
+        $git->method('getOwnerName')->willReturn('owner');
+        $git->method('getRepositoryName')->willReturn('repository');
+        $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
+        $git->method('getPullRequest')->willReturnCallback(static function (string $owner, string $repository, int $number) use ($head): array {
+            if ($head === null || $owner !== 'owner' || $repository !== 'repository' || $number !== 5) {
+                throw new \Exception('Failed to get pull request: HTTP 404', 404);
+            }
+
+            return ['number' => $number, 'head' => $head];
+        });
+        $git->method('createComment')->willReturnCallback(static function (string $owner, string $repository, int $number) use (&$comments): string {
+            $comments[] = $number;
+            return '99';
+        });
+        $git->method('updateCheck')->willReturnCallback(static function (string $owner, string $repository, string $sha, string $state) use (&$checks): void {
+            $checks[] = [$sha, $state];
+        });
+
+        (new GitDeployments())->push(
+            vcs: $git,
+            providerInstallationId: '7',
+            repositories: [$repository],
+            providerBranch: $providerBranch,
+            providerBranchUrl: '',
+            providerRepositoryName: 'repository',
+            providerRepositoryUrl: '',
+            providerRepositoryOwner: 'owner',
+            providerCommitHash: $providerCommitHash,
+            providerCommitAuthor: '',
+            providerCommitAuthorUrl: '',
+            providerCommitMessage: 'Add a pricing page',
+            providerCommitUrl: '',
+            providerPullRequestId: '5',
+            providerAffectedFiles: [],
+            external: true,
+            dbForPlatform: $dbForPlatform,
+            authorization: new Authorization(),
+            bus: $this->createStub(Bus::class),
+            getProjectDB: static fn () => $dbForProject,
+            platform: ['apiHostname' => 'localhost', 'consoleUrl' => 'https://console.localhost', 'consoleHostname' => 'console.localhost'],
+            deploymentsFactory: static fn () => throw new \LogicException('A pull request delivery must not deploy'),
+        );
+
+        return [$comments, $checks];
     }
 
     private function assertRefusedPush(): void

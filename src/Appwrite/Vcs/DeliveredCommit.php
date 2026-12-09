@@ -22,6 +22,9 @@ class DeliveredCommit
     /** @var array<string, string|null> Branch heads already looked up, by owner/repository/branch */
     private array $heads = [];
 
+    /** @var array<string, array{ref: string, sha: string}> Pull request heads already looked up, by owner/repository#number */
+    private array $pullRequestHeads = [];
+
     public function __construct(
         private readonly Git $vcs,
     ) {
@@ -46,10 +49,20 @@ class DeliveredCommit
         }
 
         if ($pullRequestId !== '') {
-            $pullRequest = $this->vcs->getPullRequest($owner, $repositoryName, (int) $pullRequestId);
-            $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
+            if (!\ctype_digit($pullRequestId)) {
+                return false;
+            }
 
-            return ($head['sha'] ?? '') === $commitHash && ($head['ref'] ?? '') === $branch;
+            $key = "{$owner}/{$repositoryName}#{$pullRequestId}";
+            if (!\array_key_exists($key, $this->pullRequestHeads)) {
+                $pullRequest = $this->vcs->getPullRequest($owner, $repositoryName, (int) $pullRequestId);
+                $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
+                $this->pullRequestHeads[$key] = ['ref' => \strval($head['ref'] ?? ''), 'sha' => \strval($head['sha'] ?? '')];
+            }
+
+            $head = $this->pullRequestHeads[$key];
+
+            return $head['sha'] === $commitHash && $head['ref'] === $branch;
         }
 
         $key = "{$owner}/{$repositoryName}/{$branch}";
