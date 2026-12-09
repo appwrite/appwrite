@@ -1967,4 +1967,11 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Confirming payment...': '支払いを確認中...',
   'Activating {plan}...': '{plan} を有効化中...',
   'Finishing up...': '最終処理中...',
+  'Upgrade complete': 'アップグレード完了',
+  'Organization created': '組織を作成しました',
+  '{organization} is on {plan}': '{organization} は {plan} プランになりました',
+  'Billed to {card}. Invoices are in billing.': '{card} に請求されます。請求書は「請求」で確認できます。',
+  'Invoices are in billing.': '請求書は「請求」で確認できます。',
+  'Now included': 'プランに含まれるもの',
+  'Go to organization': '組織へ移動',
 }

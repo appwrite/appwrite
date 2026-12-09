@@ -6,12 +6,14 @@ import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
 import { WizardLayout } from '@/components/global/shared/WizardLayout'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { ChangePlanWizardFullscreen } from '@/components/pages/organizations/$orgId/billing/ChangePlanWizardFullscreen'
 import type { PaymentMethodFormHandle } from '@/components/pages/organizations/$orgId/billing/PaymentMethodForm'
-import { formatCurrency } from '@/components/pages/organizations/$orgId/billing/utils'
+import {
+  formatCurrency,
+  formatPaymentCardBrand,
+} from '@/components/pages/organizations/$orgId/billing/utils'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import {
   useUpgradePageAnalytics,
@@ -61,6 +63,7 @@ import { useT } from '@/lib/i18n/translate'
 import { PlanCards, type PlanCardOption } from './PlanCards'
 import { OrderSummary, getCheckoutTotals } from './OrderSummary'
 import { PaymentDetails, type PaymentSource } from './PaymentDetails'
+import { Completion, type UpgradeCompletion } from './Completion'
 
 type PlanRecord = {
   $id?: string
@@ -185,7 +188,7 @@ function Checkout({
   selfService,
   catalog,
   selectablePlans,
-  checkoutPlanId,
+  checkoutPlanId: requestedPlanId,
 }: {
   organization: Models.Organization | undefined
   currentPlanId: string | null
@@ -208,6 +211,17 @@ function Checkout({
   const updatePlan = useUpdateOrganizationPlan()
   const createOrganization = useCreateOrganization()
   const validateOrganization = useValidateOrganization()
+
+  const [phase, setPhase] = useState<Phase | null>(null)
+  const submitting = phase !== null
+  const [completion, setCompletion] = useState<UpgradeCompletion | null>(null)
+
+  // Held from submit to the completion screen: the plan change refetches the
+  // organization, its new plan reads as current, and the page would fall back
+  // to the plan cards until the completion screen replaced it.
+  const checkoutPlanIdRef = useRef(requestedPlanId)
+  if (!submitting && !completion) checkoutPlanIdRef.current = requestedPlanId
+  const checkoutPlanId = checkoutPlanIdRef.current
 
   const hasFreeOrgs = organizations.some(
     (org) => usesFreeOrganizationSlot(org) && org.$id !== orgId,
@@ -267,9 +281,6 @@ function Checkout({
   }
 
   // ---------- payment ----------
-
-  const [phase, setPhase] = useState<Phase | null>(null)
-  const submitting = phase !== null
 
   const { paymentMethods, isLoading: paymentMethodsLoading } =
     usePaymentMethods()
@@ -537,9 +548,8 @@ function Checkout({
         seed,
         checkoutPlanId,
       )
-      if (isPaidPlan) measureOpenAiAdsSubscriptionCreated(targetOrgId)
-
-      if (isCreateMode) {
+      if (!isPaidPlan) {
+        // A free organization: nothing to confirm, so open it.
         await prefetchOrganizationOverviewData(queryClient, targetOrgId)
         toast.success(t('Organization created successfully'))
         await navigate({
@@ -549,12 +559,24 @@ function Checkout({
         })
         return
       }
-      toast.success(t('Plan updated successfully'))
-      await navigate({
-        to: '/organizations/$orgId/settings/billing',
-        params: { orgId: targetOrgId },
-        replace: true,
+
+      measureOpenAiAdsSubscriptionCreated(targetOrgId)
+      void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
+        () => undefined,
+      )
+      setCompletion({
+        organizationId: targetOrgId,
+        organizationName: isCreateMode
+          ? organizationName.trim()
+          : (organization?.name ?? ''),
+        planName: selectedPlan?.name ?? '',
+        features: selectedPlan?.card?.features.slice(0, 5) ?? [],
+        card: method
+          ? `${formatPaymentCardBrand(method.brand)} •••• ${method.last4}`
+          : undefined,
+        created: isCreateMode,
       })
+      setPhase(null)
     } catch (error) {
       if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       toast.error(
@@ -594,6 +616,8 @@ function Checkout({
         planId: catalog[currentPlanId]?.$id,
       })
     : undefined
+
+  if (completion) return <Completion completion={completion} />
 
   if (!checkoutPlanId || !selectedPlan) {
     return (
@@ -725,7 +749,8 @@ function Checkout({
             <div className="p-6 sm:p-8">{summary}</div>
             <div className="flex flex-col gap-6 border-t border-border bg-card p-6 sm:p-8 lg:border-s lg:border-t-0">
               {paymentMethodsLoading ? (
-                <PaymentSkeleton />
+                // Loaded with the page; until then, the column's own height.
+                <div className="min-h-[276px]" aria-busy />
               ) : (
                 <PaymentDetails
                   savedMethods={savedMethods}
@@ -787,17 +812,7 @@ function ManagedPlanNotice({ orgId }: { orgId?: string }) {
   )
 }
 
-function PaymentSkeleton() {
-  return (
-    <div className="space-y-5">
-      <Skeleton className="h-5 w-32" />
-      <Skeleton className="h-9 w-full" />
-      <Skeleton className="h-14 w-full" />
-      <Skeleton className="h-14 w-full" />
-    </div>
-  )
-}
-
+/** The page's frame while plans load: the header alone, no placeholders. */
 function LoadingLayout({ isCreateMode }: { isCreateMode: boolean }) {
   const t = useT()
   return (
@@ -808,23 +823,7 @@ function LoadingLayout({ isCreateMode }: { isCreateMode: boolean }) {
       skipInitialFieldFocus
       maxWidth="max-w-[1320px]"
     >
-      <div className="py-6 sm:py-8">
-        <div className="grid overflow-hidden rounded-xl border border-border lg:grid-cols-4 lg:divide-x lg:divide-border">
-          {[0, 1, 2, 3].map((column) => (
-            <div key={column} className="space-y-5 p-6">
-              <Skeleton className="h-5 w-20" />
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-9 w-28" />
-              <Skeleton className="h-9 w-full" />
-              <div className="space-y-3 pt-4">
-                {[0, 1, 2, 3, 4, 5].map((row) => (
-                  <Skeleton key={row} className="h-4 w-full" />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {null}
     </WizardLayout>
   )
 }
