@@ -408,17 +408,16 @@ We use the [Utopia Framework](https://github.com/utopia-php/framework) contribut
 
 ## System Requirements
 
-Utopia Video requires PHP 8.2 or later, `ffmpeg` with `ffprobe` on the `PATH`, and
+Utopia Video requires PHP 8.5 or later, `ffmpeg` with `ffprobe` on the `PATH`, and
 [`utopia-php/console`](https://github.com/utopia-php/console) for status lines. The unit suite runs
 without either binary.
 
 ## Tests
 
-To run all unit tests, use the following Docker command:
+The unit tier needs neither binary and runs from the root of appwrite/appwrite:
 
 ```bash
-docker compose up -d
-docker compose exec tests vendor/bin/phpunit --testsuite unit
+bin/monorepo test video --tier=unit
 ```
 
 Every test prints one line saying what it checks and whether it passed:
@@ -434,12 +433,12 @@ That is PHPUnit's testdox output, turned on in `phpunit.xml` so it applies to ev
 needing a flag. Test method names are written to read as sentences; where a name cannot, a
 `@testdox` annotation gives the wording instead.
 
-The end-to-end suite drives a real encoder, and the image builds FFmpeg from source (pinned with the
-`FFMPEG_VERSION` build arg) so it is reproducible. It also builds `ext-swoole` (pinned with
-`SWOOLE_VERSION`), which is what lets the coroutine test above run for real rather than skip:
+The end-to-end suite drives a real encoder, so it needs `ffmpeg` and `ffprobe` on the `PATH`
+(8.1 is the line it is written against; the worker image builds it from source), and `ext-swoole`
+for the coroutine test:
 
 ```bash
-docker compose exec tests vendor/bin/phpunit --testsuite e2e
+bin/monorepo test video --tier=e2e
 ```
 
 ### Samples
@@ -482,10 +481,8 @@ the sources that have something to say — and asserts the codec is read from th
 extension.
 [MediaTest](tests/E2E/MediaTest.php) covers the same awkward properties as focused cases.
 
-Locally, `composer test` runs both, `composer check` runs PHPStan and `composer lint` checks
-formatting (`composer format` fixes it). Tests that need an encoder skip themselves when one is not
-installed, as does the coroutine test without `ext-swoole` — so run the suite in the image if you
-want the whole thing, since that is where both are guaranteed to be present.
+`bin/monorepo check video` runs Pint, PHPStan and Rector. Tests that need an encoder skip themselves
+when one is not installed, as does the coroutine test without `ext-swoole`.
 
 ## Copyright and license
 

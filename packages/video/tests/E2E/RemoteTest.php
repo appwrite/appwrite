@@ -11,6 +11,7 @@ use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Format\X264;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Packager;
+use Utopia\Video\Process;
 use Utopia\Video\Representation;
 use Utopia\Video\Tile;
 
@@ -181,6 +182,12 @@ final class RemoteTest extends Base
      */
     public function testAUrlIsReadInRequestsOfTheGivenSize(): void
     {
+        // request_size arrived in ffmpeg 7.1; older builds reject the option
+        // outright, so there is nothing to check on them.
+        if (! \str_contains(Process::read(['ffmpeg', '-hide_banner', '-h', 'protocol=http']), 'request_size')) {
+            $this->markTestSkipped('this ffmpeg has no request_size option (7.1 or later)');
+        }
+
         $options = ['request_size' => 65536, 'multiple_requests' => 1];
         $encoder = new Encoder(new FFmpeg(options: $options), new FFprobe(options: $options));
 

@@ -551,6 +551,15 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      # video's e2e tier drives a real encoder. Ubuntu's ffmpeg is the 6.1 line, older than
+      # the 8.1 the worker image builds; the one test that needs a newer option skips on it.
+      - name: Install ffmpeg
+        if: env.PACKAGE == 'video'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+
       - name: Download the utopia extension
         if: matrix.extension
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
