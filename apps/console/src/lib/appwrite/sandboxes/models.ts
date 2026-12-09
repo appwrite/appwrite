@@ -95,3 +95,15 @@ export type SandboxOutput = {
   running: boolean
   exitCode: number | null
 }
+
+export type SandboxPort = {
+  /** Port a process in the sandbox listens on. */
+  port: number
+  /** Public preview URL that reaches the port. Empty where previews are not configured. */
+  url: string
+}
+
+export type SandboxPortList = {
+  total: number
+  ports: SandboxPort[]
+}

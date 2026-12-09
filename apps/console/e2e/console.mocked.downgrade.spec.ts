@@ -446,9 +446,9 @@ async function openDowngradeWizard(page: Page, state: MockState) {
   await mockAppwriteApi(page, state)
   await page.goto(`/upgrade?orgId=${ORG_ID}`, { waitUntil: 'domcontentloaded' })
 
+  // The plan cards hand a downgrade to the plan change wizard.
   await page
-    .getByRole('radio')
-    .filter({ hasText: FREE_PLAN.name })
+    .getByRole('button', { name: `Downgrade to ${FREE_PLAN.name}` })
     .click({ timeout: 30_000 })
   await expect(selectionCard(page, 'Projects')).toBeVisible({ timeout: 30_000 })
 }

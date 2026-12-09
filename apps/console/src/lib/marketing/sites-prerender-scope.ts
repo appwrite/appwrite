@@ -1,17 +1,26 @@
 /**
- * Build-time prerender scope for Appwrite Sites (FOR_SITES=true).
+ * Build-time prerender scope for `FOR_SITES=true` builds.
  *
- * Default `core` keeps peak RSS under ~4GB by skipping hundreds of blog post and
- * changelog entry pages (they are still served via SSR at runtime). Threads are
- * always SSR-only (~14k detail pages would bloat the artifact). Set
- * SITES_PRERENDER_SCOPE=full on larger build workers to emit static HTML for every
- * other marketing URL.
+ * - `none`: skip marketing/blog/changelog/docs prerendering (only `/init` is
+ *   emitted). Used for self-hosted images that never serve marketing routes.
+ * - `core` (default): keeps peak RSS under ~4GB on smaller workers by emitting
+ *   core marketing, blog index/categories/authors, and integration pages while
+ *   leaving blog posts, changelog entries, and docs on SSR.
+ * - `full`: also emits static HTML for every public blog post, changelog entry,
+ *   and Markdoc docs page (used in staging and Cloud production Docker builds).
+ *   Threads (~14k detail pages) and API reference matrices stay SSR-only.
  */
-export type SitesPrerenderScope = 'core' | 'full'
+export type SitesPrerenderScope = 'none' | 'core' | 'full'
 
 export function getSitesPrerenderScope(): SitesPrerenderScope {
   const raw = process.env.SITES_PRERENDER_SCOPE?.trim().toLowerCase()
-  return raw === 'full' ? 'full' : 'core'
+  if (raw === 'none') return 'none'
+  if (raw === 'full') return 'full'
+  return 'core'
+}
+
+export function sitesPrerenderIncludesMarketing(): boolean {
+  return getSitesPrerenderScope() !== 'none'
 }
 
 export function sitesPrerenderIncludesBlogPosts(): boolean {
@@ -19,6 +28,10 @@ export function sitesPrerenderIncludesBlogPosts(): boolean {
 }
 
 export function sitesPrerenderIncludesChangelogEntries(): boolean {
+  return getSitesPrerenderScope() === 'full'
+}
+
+export function sitesPrerenderIncludesDocs(): boolean {
   return getSitesPrerenderScope() === 'full'
 }
 

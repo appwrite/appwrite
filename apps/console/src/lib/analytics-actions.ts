@@ -271,6 +271,8 @@ export const ANALYTICS_ACTIONS = {
   'upgrade-enterprise-learn-more': 'Upgrade Enterprise Learn More Clicked',
   'upgrade-view-pricing': 'Upgrade View Pricing Clicked',
   'upgrade-cancel': 'Upgrade Cancel Clicked',
+  'upgrade-done-organization': 'Upgrade Done Organization Clicked',
+  'upgrade-done-billing': 'Upgrade Done Billing Clicked',
   'upgrade-submit': 'Upgrade Submit Clicked',
   'upgrade-create-org': 'Upgrade Create Org Clicked',
   'upgrade-add-payment': 'Upgrade Add Payment Clicked',

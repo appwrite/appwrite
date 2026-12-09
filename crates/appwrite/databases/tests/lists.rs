@@ -751,3 +751,31 @@ async fn queries_keyed_as_a_map_shape_the_list() {
     assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
     remove_databases("mapped");
 }
+
+/// An older response format runs `queries` through its request filters first (`V17` before
+/// 1.5.0, `V20` before 1.8.0): a map keeps every query there too, in its order.
+#[utopia_async::test]
+async fn older_formats_keep_queries_keyed_as_a_map() {
+    let stack = stack("mapformat").await;
+    let key = key(&["documents.read"]);
+    let target =
+        format!("{BOOKS}?queries[1]={}&queries[x]={}", urlencode(r#"equal("title", ["Emma"])"#), urlencode("limit(1)"));
+    for format in ["1.4.0", "1.3.0", "0.15.0"] {
+        let answer = stack.get(&target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", format)]).await;
+        assert_eq!(answer.status, 200, "{format}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{format}");
+        assert_eq!(answer.body["total"], 1, "{format}");
+    }
+    let equal = urlencode(&Query::equal("title", ["Emma"]).to_json().unwrap());
+    let target = format!("{BOOKS}?queries[3]={equal}");
+    for format in ["1.5.0", "1.7.0"] {
+        let answer = stack.get(&target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", format)]).await;
+        assert_eq!(answer.status, 200, "{format}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{format}");
+    }
+    let answer = stack
+        .get(&format!("{BOOKS}?queries=limit(1)"), &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.4.0")])
+        .await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("mapformat");
+}
