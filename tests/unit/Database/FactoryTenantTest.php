@@ -12,6 +12,7 @@ use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Feature\Schemaless;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
@@ -22,6 +23,21 @@ require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Consta
 
 final class FactoryTenantTest extends TestCase
 {
+    private const string VARIABLE = '_APP_DATABASE_SHARED_NAMESPACE';
+
+    private string|false $namespace = false;
+
+    protected function setUp(): void
+    {
+        $this->namespace = \getenv(self::VARIABLE);
+        \putenv(self::VARIABLE);
+    }
+
+    protected function tearDown(): void
+    {
+        \putenv($this->namespace === false ? self::VARIABLE : self::VARIABLE . '=' . $this->namespace);
+    }
+
     public static function databaseTypes(): \Iterator
     {
         yield 'legacy' => [LEGACY];
@@ -73,6 +89,106 @@ final class FactoryTenantTest extends TestCase
         $this->assertSame($schemaless, $connection->isSchemaless());
     }
 
+    public function testAProjectDatabaseSharesTablesUnderTheProjectSequence(): void
+    {
+        $this->assertShared($this->factory(new ConnectedMemory())->project($this->project()));
+    }
+
+    #[DataProvider('databaseTypes')]
+    public function testATenantDatabaseSharesTablesUnderTheProjectSequence(string $type): void
+    {
+        $this->assertShared($this->factory(new ConnectedMemory())->tenant($this->databaseDocument($type), $this->project()));
+    }
+
+    public function testTheNamespaceComesFromTheProjectDsn(): void
+    {
+        $factory = $this->factory(new ConnectedMemory());
+        $project = $this->project('mysql://database_db_main?namespace=custom');
+
+        $this->assertSame('custom', $factory->project($project)->getNamespace());
+        $this->assertSame('custom', $factory->tenant($this->databaseDocument(TABLESDB), $project)->getNamespace());
+    }
+
+    public function testATenantDatabaseTakesTheNamespaceOfItsOwnDsn(): void
+    {
+        $database = $this->factory(new ConnectedMemory())->tenant(
+            $this->databaseDocument(DOCUMENTSDB, 'mongodb://database_db_main?namespace=documents'),
+            $this->project(),
+        );
+
+        $this->assertSame('documents', $database->getNamespace());
+    }
+
+    public static function bareHostDsns(): \Iterator
+    {
+        yield 'host' => ['database_db_main'];
+        yield 'scheme and host' => ['mysql://database_db_main'];
+    }
+
+    #[DataProvider('bareHostDsns')]
+    public function testABareHostDsnResolvesToTheEmptyNamespace(string $dsn): void
+    {
+        $factory = $this->factory(new ConnectedMemory());
+        $project = $this->project($dsn);
+
+        $this->assertSame('', $factory->project($project)->getNamespace());
+        $this->assertSame('', $factory->tenant($this->databaseDocument(TABLESDB), $project)->getNamespace());
+    }
+
+    public function testATenantDatabaseNeverBorrowsTheNamespaceOfTheProjectDsn(): void
+    {
+        $database = $this->factory(new ConnectedMemory())->tenant(
+            $this->databaseDocument(TABLESDB, 'mysql://database_db_main'),
+            $this->project(),
+        );
+
+        $this->assertSame('', $database->getNamespace());
+    }
+
+    public function testTheProjectNamespaceDefaultsToProjects(): void
+    {
+        $this->assertSame('_projects', Factory::PROJECT_NAMESPACE);
+        $this->assertSame(Factory::PROJECT_NAMESPACE, Factory::projectNamespace());
+    }
+
+    public function testTheProjectNamespaceIsReadFromTheEnvironment(): void
+    {
+        \putenv(self::VARIABLE . '=custom');
+
+        $this->assertSame('custom', Factory::projectNamespace());
+        $this->assertSame('custom', $this->factory(new ConnectedMemory())->setup('database_db_main')->getNamespace());
+    }
+
+    public function testTheProjectDsnNamesTheSchemeDatabaseAndNamespace(): void
+    {
+        $this->assertSame(
+            'appwrite://database_db_main?database=appwrite&namespace=_projects',
+            Factory::projectDsn('database_db_main'),
+        );
+    }
+
+    public function testSetupSharesTablesWithoutATenantInTheProjectNamespace(): void
+    {
+        $database = $this->factory(new ConnectedMemory())->setup('database_db_main');
+
+        $this->assertTrue($database->hasSharedTables());
+        $this->assertNull($database->getTenant());
+        $this->assertSame(Factory::PROJECT_NAMESPACE, $database->getNamespace());
+    }
+
+    public function testTheProjectGlobalCollectionsIncludeTheAuditCollection(): void
+    {
+        $this->assertContains('audit', Factory::projectGlobalCollections());
+    }
+
+    private function assertShared(Database $database): void
+    {
+        $this->assertTrue($database->hasSharedTables());
+        $this->assertSame(7, $database->getTenant());
+        $this->assertSame(Factory::PROJECT_NAMESPACE, $database->getNamespace());
+        $this->assertSame(Factory::projectGlobalCollections(), $database->getGlobalCollections());
+    }
+
     private function factory(Adapter $connection): Factory
     {
         $pools = new Group();
@@ -81,17 +197,17 @@ final class FactoryTenantTest extends TestCase
         return new Factory($pools, new Cache(new MemoryCache()), new Authorization());
     }
 
-    private function databaseDocument(string $type): Document
+    private function databaseDocument(string $type, string $dsn = ''): Document
     {
-        return new Document(['$id' => 'database1', '$sequence' => '1', 'type' => $type]);
+        return new Document(['$id' => 'database1', '$sequence' => '1', 'type' => $type, 'database' => $dsn]);
     }
 
-    private function project(): Document
+    private function project(string $dsn = 'mysql://database_db_main?namespace=' . Factory::PROJECT_NAMESPACE): Document
     {
         return new Document([
             '$id' => 'project-1',
             '$sequence' => '7',
-            'database' => 'mysql://database_db_main',
+            'database' => $dsn,
         ]);
     }
 }
