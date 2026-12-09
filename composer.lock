@@ -4643,12 +4643,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/video.git",
-                "reference": "aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6"
+                "reference": "88346457fb1bacc71a4f399c9a4f3a15dd72a631"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/video/zipball/aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6",
-                "reference": "aa5f863d8a61b5c6709daa6c8c0035dd6f417ad6",
+                "url": "https://api.github.com/repos/utopia-php/video/zipball/88346457fb1bacc71a4f399c9a4f3a15dd72a631",
+                "reference": "88346457fb1bacc71a4f399c9a4f3a15dd72a631",
                 "shasum": ""
             },
             "require": {
@@ -4701,7 +4701,8 @@
                 "issues": "https://github.com/utopia-php/video/issues",
                 "source": "https://github.com/utopia-php/video/tree/feat/drm"
             },
-            "time": "2026-12-08T12:17:59+00:00"
+            "time": "2026-12-09T16:18:34+00:00",
+            "published-time": "2026-12-09T16:18:43+00:00"
         },
         {
             "name": "web-auth/cose-lib",
@@ -7901,5 +7902,5 @@
     "platform-dev": {
         "ext-fileinfo": "*"
     },
-    "plugin-api-version": "2.2.0"
+    "plugin-api-version": "2.11.0"
 }

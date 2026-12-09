@@ -45,6 +45,9 @@ final class ProtectionCustomServerTest extends Scope
     /** Microsoft's published test key seed. */
     private const PLAYREADY_SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
 
+    /** The secret the FairPlay key server mock checks signatures with. */
+    private const FAIRPLAY_SECRET = 'e2e-fairplay-key-server-shared-secret';
+
     /**
      * @return array<string, string>
      */
@@ -95,6 +98,16 @@ final class ProtectionCustomServerTest extends Scope
     {
         return $this->connect('playready', [
             'endpoint' => self::SELF . '/playready/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})',
+        ]);
+    }
+
+    private function connectFairPlay(): string
+    {
+        return $this->connect('fairplay', [
+            'certificate' => \base64_encode('fairplay certificate'),
+            'endpoint' => self::SELF . '/fairplay/licenses',
+            'secret' => self::FAIRPLAY_SECRET,
+            'duration' => 3600,
         ]);
     }
 
@@ -215,6 +228,24 @@ final class ProtectionCustomServerTest extends Scope
         }
 
         $this->fail('The manifest has no video');
+    }
+
+    /**
+     * The IV a cbcs init segment decrypts every sample with: the constant IV of
+     * its `tenc` box, as 32 hex characters. FairPlay delivers it with the key.
+     */
+    private function constantIv(string $init): string
+    {
+        $tenc = \strpos($init, 'tenc');
+        $this->assertNotFalse($tenc, 'The init segment has no tenc box');
+
+        // After the box type: version and flags (4 bytes), reserved (1), pattern
+        // (1), protected (1), per-sample IV size (1), key ID (16), then the
+        // constant IV's size and the IV.
+        $box = \substr($init, $tenc + 4);
+        $this->assertSame(0, \ord($box[7]), 'cbcs uses one constant IV, not one per sample');
+
+        return \str_pad(\bin2hex(\substr($box, 25, \ord($box[24]))), 32, '0');
     }
 
     private function download(string $url): string
@@ -451,28 +482,49 @@ final class ProtectionCustomServerTest extends Scope
         $this->assertSame('video_license_not_valid', $wrongKey['body']['type']);
     }
 
-    public function testFairPlayServesItsCertificateButNoLicenceYet(): void
+    /**
+     * Apple runs no licence service, so the account holder's key server builds
+     * the licence. It is handed the device's request, the video's key and the
+     * IV the media was packaged with, signed with the secret it shares.
+     */
+    public function testFairPlayLicensesTheKeyThroughTheAccountsKeyServer(): void
     {
         $this->clearProviders();
         $this->connect('clearkey');
-        $this->connect('fairplay', [
-            'certificate' => \base64_encode('fairplay certificate'),
-            'privateKey' => "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n",
-            'secret' => 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
-        ]);
+        $fairplay = $this->connectFairPlay();
 
         $videoId = $this->protectedVideo();
         $this->readyRendition($videoId, 'cmaf');
 
+        $mpd = $this->mpd($videoId, 'cmaf');
+        $kid = $this->kid($mpd);
+        $key = $this->clearKey($videoId, 'cmaf', $kid);
+        [$init] = $this->firstSegments($mpd);
+
+        // An Apple device fetches the certificate first, and encrypts its request to it.
         $certificate = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay/certificate', $this->headers(), decode: false);
         $this->assertSame(200, $certificate['headers']['status-code']);
         $this->assertSame('fairplay certificate', $certificate['body']);
 
         $licence = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay', \array_merge($this->headers(), [
             'content-type' => 'application/octet-stream',
-        ]), 'spc');
-        $this->assertSame(409, $licence['headers']['status-code']);
-        $this->assertSame('video_protection_unavailable', $licence['body']['type']);
+        ]), "spc\x01request", decode: false);
+        $this->assertSame(200, $licence['headers']['status-code'], (string) $licence['body']);
+        $this->assertSame('application/octet-stream', $licence['headers']['content-type']);
+        $this->assertSame('no-store', $licence['headers']['cache-control']);
+        $this->assertSame('fairplay ' . $kid . ' ' . $key . ' ' . $this->constantIv($init) . ' ' . \bin2hex("spc\x01request") . ' 3600', $licence['body']);
+
+        // A key server that does not know the secret refuses, and so does Appwrite.
+        $other = $this->client->call(Client::METHOD_PATCH, '/project/videos/providers/fairplay/' . $fairplay, $this->headers(), [
+            'secret' => \str_repeat('x', 32),
+        ]);
+        $this->assertSame(200, $other['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/outputs/cmaf/licenses/fairplay', \array_merge($this->headers(), [
+            'content-type' => 'application/octet-stream',
+        ]), "spc\x01request");
+        $this->assertSame(424, $refused['headers']['status-code']);
+        $this->assertSame('video_license_failed', $refused['body']['type']);
 
         // FairPlay plays cbcs only, so it never licenses the DASH output.
         $dash = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/dash/licenses/fairplay/certificate', $this->headers());

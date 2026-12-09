@@ -21,6 +21,7 @@ use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\Get as Ge
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\NoEmail\Get as GetOAuth2UserNoEmail;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\General\OAuth2\User\Unverified\Get as GetOAuth2UserUnverified;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Locale\Get as GetLocale;
+use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Videos\FairPlay\Licenses\Create as CreateMockFairPlayLicense;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Videos\PlayReady\Licenses\Create as CreateMockPlayReadyLicense;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Tests\Videos\Widevine\Licenses\Create as CreateMockWidevineLicense;
 use Appwrite\Platform\Modules\Mock\Http\Shutdown;
@@ -53,6 +54,7 @@ class Http extends Service
         $this->addAction('getGitHubCallback', GetGitHubCallback::class);
         $this->addAction('createMockWidevineLicense', CreateMockWidevineLicense::class);
         $this->addAction('createMockPlayReadyLicense', CreateMockPlayReadyLicense::class);
+        $this->addAction('createMockFairPlayLicense', CreateMockFairPlayLicense::class);
         $this->addAction('shutdown', Shutdown::class);
     }
 }

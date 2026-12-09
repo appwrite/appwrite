@@ -28,6 +28,8 @@ final class ProviderTest extends TestCase
     /** Microsoft's published test key seed. */
     private const SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
 
+    private const KEY_SERVER_SECRET = 'a-secret-shared-with-the-key-server';
+
     private string $mode = Http::MODE_TYPE_PRODUCTION;
 
     protected function setUp(): void
@@ -68,9 +70,8 @@ final class ProviderTest extends TestCase
     {
         return $this->provider(Provider::FAIRPLAY, [
             'certificate' => \base64_encode('certificate'),
-            'privateKey' => "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n",
-            'secret' => \str_repeat('ab', 16),
-        ]);
+            'secret' => self::KEY_SERVER_SECRET,
+        ], ['endpoint' => 'https://ksm.example.test/fairplay']);
     }
 
     public function testOffersEveryRealSystemEverywhere(): void
@@ -117,7 +118,7 @@ final class ProviderTest extends TestCase
     {
         $this->assertSame(['secret', 'iv', 'signer'], $this->provider(Provider::WIDEVINE)->missing());
         $this->assertSame(['endpoint'], $this->provider(Provider::PLAYREADY, ['seed' => self::SEED])->missing());
-        $this->assertSame(['certificate', 'privateKey', 'secret'], $this->provider(Provider::FAIRPLAY)->missing());
+        $this->assertSame(['certificate', 'secret', 'endpoint'], $this->provider(Provider::FAIRPLAY)->missing());
         $this->assertSame([], $this->provider(Provider::CLEARKEY)->missing());
         $this->assertSame([], $this->widevine()->missing());
     }
@@ -191,6 +192,24 @@ final class ProviderTest extends TestCase
         );
 
         $this->assertSame('https://playready.example.test/?kid=9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e', $transport->sent[0]['url']);
+    }
+
+    /**
+     * The address is a setting and the secret a credential: each has to reach
+     * the library from its own part of the row.
+     */
+    public function testAsksTheFairPlayKeyServerItIsGiven(): void
+    {
+        $transport = new Transport('ckc');
+
+        $this->fairplay()->adapter($transport)->license(
+            Protection::FAIRPLAY,
+            'spc',
+            new Protection(Protection::CBCS, new Key('9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e', '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', \str_repeat('0', 32))),
+        );
+
+        $this->assertSame('https://ksm.example.test/fairplay', $transport->sent[0]['url']);
+        $this->assertSame(\hash_hmac('sha256', $transport->sent[0]['body'], self::KEY_SERVER_SECRET), $transport->sent[0]['headers'][FairPlay::SIGNATURE]);
     }
 
     public function testRefusesCredentialsTheLibraryCannotUse(): void

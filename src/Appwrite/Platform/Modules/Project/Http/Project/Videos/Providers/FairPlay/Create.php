@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\FairPlay;
 
 use Appwrite\Event\Event;
+use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -45,7 +46,9 @@ class Create extends Base
                 group: 'providers',
                 name: 'createFairPlayVideoProvider',
                 description: <<<EOT
-                Connect the FairPlay Streaming credentials Apple issued your account, so protected videos play in Safari and on Apple devices. Apple devices fetch the application certificate from Appwrite. The private key and the application secret key are stored encrypted and never returned.
+                Connect your FairPlay key server (KSM), so protected videos play in Safari and on Apple devices. Apple runs no licence service: you run the key server with the credentials Apple issued your account, and those never reach Appwrite. Apple devices fetch the application certificate from Appwrite.
+
+                Once a viewer may read the video, Appwrite posts JSON to the endpoint: `spc`, the device's request as base64; `keyId`, `key` and `iv`, as hex; and `duration`, in seconds, 0 for no limit. The `X-Signature` header carries the hex HMAC-SHA256 of the body, keyed with the secret. The key server answers 200 with the licence (CKC) as it is.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -57,9 +60,9 @@ class Create extends Base
             ))
             ->param('providerId', '', new CustomId(), 'Video provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
             ->param('name', '', new Text(128), 'Video provider name. Max length: 128 chars.')
-            ->param('certificate', '', new Text(8192), 'FairPlay Streaming application certificate, as base64 of its DER encoding.')
-            ->param('privateKey', '', new Text(8192), 'Private key of the application certificate, PEM. Stored encrypted and never returned.')
-            ->param('secret', '', new Text(32, 32), 'Application secret key (ASK), 32 hex characters. Stored encrypted and never returned.')
+            ->param('certificate', '', new Text(8192), 'FairPlay Streaming application certificate, as base64 of its DER encoding. Apple devices fetch it from Appwrite.')
+            ->param('endpoint', '', new Text(2048), 'URL of your FairPlay key server. Appwrite posts each licence request to it.')
+            ->param('secret', '', new Text(256, 32), 'Secret shared with your key server, at least 32 characters. Appwrite signs every request to the key server with it. Stored encrypted and never returned.')
             ->param('duration', 0, new Range(0, 31536000), 'Seconds a licence stays usable on a device. 0 leaves it unlimited.', true)
             ->param('enabled', true, new Boolean(), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
@@ -67,6 +70,7 @@ class Create extends Base
             ->inject('project')
             ->inject('authorization')
             ->inject('queueForEvents')
+            ->inject('publicURL')
             ->inject('clientForVideos')
             ->callback($this->action(...));
     }
@@ -75,7 +79,7 @@ class Create extends Base
         string $providerId,
         string $name,
         string $certificate,
-        string $privateKey,
+        string $endpoint,
         string $secret,
         int $duration,
         bool $enabled,
@@ -84,15 +88,18 @@ class Create extends Base
         Document $project,
         Authorization $authorization,
         Event $queueForEvents,
+        PublicURL $publicURL,
         Client $clientForVideos
     ): void {
+        $this->assertEndpoint($endpoint, $publicURL);
+
         $this->create(
             Provider::FAIRPLAY,
             $providerId,
             $name,
             $enabled,
-            ['certificate' => $certificate, 'privateKey' => $privateKey, 'secret' => $secret],
-            ['duration' => $duration],
+            ['certificate' => $certificate, 'secret' => $secret],
+            ['endpoint' => $endpoint, 'duration' => $duration],
             $response,
             $dbForProject,
             $project,

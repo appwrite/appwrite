@@ -18,9 +18,10 @@ use Utopia\Video\Transport;
  * One of a project's video DRM providers: a row of `videosDrmProviders`.
  *
  * The row keeps its secrets apart from its settings. `credentials`, encrypted
- * at rest, holds what is never read back: signing keys, seeds, private keys.
- * `options` holds what is safe to show: the Widevine signer, the PlayReady
- * endpoint, a licence duration.
+ * at rest, holds what is never read back: signing keys, seeds, shared secrets,
+ * and the FairPlay certificate, which devices fetch from a route of their own.
+ * `options` holds what is safe to show: the Widevine signer, a licence or key
+ * server's endpoint, a licence duration.
  */
 final readonly class Provider
 {
@@ -44,7 +45,7 @@ final readonly class Provider
     public const array NEEDS = [
         self::WIDEVINE => ['credentials' => ['secret', 'iv'], 'options' => ['signer']],
         self::PLAYREADY => ['credentials' => [], 'options' => ['endpoint']],
-        self::FAIRPLAY => ['credentials' => ['certificate', 'privateKey', 'secret'], 'options' => []],
+        self::FAIRPLAY => ['credentials' => ['certificate', 'secret'], 'options' => ['endpoint']],
         self::CLEARKEY => ['credentials' => [], 'options' => []],
     ];
 
@@ -198,7 +199,7 @@ final readonly class Provider
             ),
             self::FAIRPLAY => new FairPlay(
                 (string) \base64_decode((string) ($credentials['certificate'] ?? ''), true),
-                (string) ($credentials['privateKey'] ?? ''),
+                (string) ($options['endpoint'] ?? ''),
                 (string) ($credentials['secret'] ?? ''),
             ),
             self::CLEARKEY => new ClearKey(),

@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\FairPlay;
 
 use Appwrite\Event\Event;
+use Appwrite\Network\Validator\PublicURL;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
@@ -46,7 +47,7 @@ class Update extends Base
                 group: 'providers',
                 name: 'updateFairPlayVideoProvider',
                 description: <<<EOT
-                Update a FairPlay video provider. Leave out what should stay as it is.
+                Update a FairPlay video provider. Leave out what should stay as it is. A new endpoint needs the certificate and the secret again, because they belong to the key server they were given for.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -59,8 +60,8 @@ class Update extends Base
             ->param('providerId', '', new UID(), 'Video provider unique ID.')
             ->param('name', null, new Nullable(new Text(128)), 'Video provider name. Max length: 128 chars.', true)
             ->param('certificate', null, new Nullable(new Text(8192, 0)), 'FairPlay Streaming application certificate, as base64 of its DER encoding. Pass an empty string to clear it.', true)
-            ->param('privateKey', null, new Nullable(new Text(8192, 0)), 'Private key of the application certificate, PEM. Pass an empty string to clear it. Stored encrypted and never returned.', true)
-            ->param('secret', null, new Nullable(new Text(32, 0)), 'Application secret key (ASK), 32 hex characters. Pass an empty string to clear it. Stored encrypted and never returned.', true)
+            ->param('endpoint', null, new Nullable(new Text(2048, 0)), 'URL of your FairPlay key server. Pass an empty string to clear it.', true)
+            ->param('secret', null, new Nullable(new Text(256, 0)), 'Secret shared with your key server, at least 32 characters. Pass an empty string to clear it. Stored encrypted and never returned.', true)
             ->param('duration', null, new Nullable(new Range(0, 31536000)), 'Seconds a licence stays usable on a device. 0 leaves it unlimited.', true)
             ->param('enabled', null, new Nullable(new Boolean()), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
@@ -68,6 +69,7 @@ class Update extends Base
             ->inject('project')
             ->inject('authorization')
             ->inject('queueForEvents')
+            ->inject('publicURL')
             ->inject('clientForVideos')
             ->callback($this->action(...));
     }
@@ -76,7 +78,7 @@ class Update extends Base
         string $providerId,
         ?string $name,
         ?string $certificate,
-        ?string $privateKey,
+        ?string $endpoint,
         ?string $secret,
         ?int $duration,
         ?bool $enabled,
@@ -85,15 +87,20 @@ class Update extends Base
         Document $project,
         Authorization $authorization,
         Event $queueForEvents,
+        PublicURL $publicURL,
         Client $clientForVideos
     ): void {
+        if ($endpoint !== null && $endpoint !== '') {
+            $this->assertEndpoint($endpoint, $publicURL);
+        }
+
         $this->update(
             Provider::FAIRPLAY,
             $providerId,
             $name,
             $enabled,
-            ['certificate' => $certificate, 'privateKey' => $privateKey, 'secret' => $secret],
-            ['duration' => $duration],
+            ['certificate' => $certificate, 'secret' => $secret],
+            ['endpoint' => $endpoint, 'duration' => $duration],
             $response,
             $dbForProject,
             $project,

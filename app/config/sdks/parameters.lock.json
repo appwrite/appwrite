@@ -3242,7 +3242,7 @@
             "providerId",
             "name",
             "certificate",
-            "privateKey",
+            "endpoint",
             "secret",
             "duration",
             "enabled"
@@ -3445,7 +3445,7 @@
             "providerId",
             "name",
             "certificate",
-            "privateKey",
+            "endpoint",
             "secret",
             "duration",
             "enabled"
@@ -7869,7 +7869,7 @@
             "providerId",
             "name",
             "certificate",
-            "privateKey",
+            "endpoint",
             "secret",
             "duration",
             "enabled"
@@ -8065,7 +8065,7 @@
             "providerId",
             "name",
             "certificate",
-            "privateKey",
+            "endpoint",
             "secret",
             "duration",
             "enabled"

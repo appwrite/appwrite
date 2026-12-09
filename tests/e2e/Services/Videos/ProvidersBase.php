@@ -24,9 +24,10 @@ trait ProvidersBase
     /** Microsoft's published test key seed. */
     private const PLAYREADY_SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
 
-    private const FAIRPLAY_KEY = "-----BEGIN PRIVATE KEY-----\nMIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA\n-----END PRIVATE KEY-----\n";
+    /** A key server's address: never called by these tests, only validated. */
+    private const FAIRPLAY_ENDPOINT = 'https://example.com/fairplay';
 
-    private const FAIRPLAY_SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    private const FAIRPLAY_SECRET = 'a-secret-shared-with-the-fairplay-key-server';
 
     /**
      * @return array<string, string>
@@ -58,7 +59,7 @@ trait ProvidersBase
         $defaults = match ($type) {
             'widevine' => ['signer' => 'widevine_test', 'secret' => self::WIDEVINE_SECRET, 'iv' => self::WIDEVINE_IV, 'endpoint' => 'https://license.uat.widevine.com'],
             'playready' => ['endpoint' => 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:base64},ckt:{type})'],
-            'fairplay' => ['certificate' => \base64_encode('certificate'), 'privateKey' => self::FAIRPLAY_KEY, 'secret' => self::FAIRPLAY_SECRET],
+            'fairplay' => ['certificate' => \base64_encode('certificate'), 'endpoint' => self::FAIRPLAY_ENDPOINT, 'secret' => self::FAIRPLAY_SECRET],
             default => [],
         };
 
@@ -77,7 +78,7 @@ trait ProvidersBase
     {
         $body = (string) \json_encode($response['body']);
 
-        foreach ([self::WIDEVINE_SECRET, self::WIDEVINE_IV, self::PLAYREADY_SEED, self::FAIRPLAY_SECRET, 'PRIVATE KEY'] as $secret) {
+        foreach ([self::WIDEVINE_SECRET, self::WIDEVINE_IV, self::PLAYREADY_SEED, self::FAIRPLAY_SECRET] as $secret) {
             $this->assertStringNotContainsString($secret, $body);
         }
 
@@ -127,12 +128,55 @@ trait ProvidersBase
     {
         $this->clearProviders();
 
-        $created = $this->createProvider('fairplay');
+        $created = $this->createProvider('fairplay', ['duration' => 86400]);
 
         $this->assertSame(201, $created['headers']['status-code']);
         $this->assertSame('fairplay', $created['body']['provider']);
-        $this->assertEquals(new \stdClass(), (object) $created['body']['options']);
+        $this->assertSame(['endpoint' => self::FAIRPLAY_ENDPOINT, 'duration' => 86400], $created['body']['options']);
         $this->assertNoSecrets($created);
+
+        // The key server and Apple's credentials are the account holder's:
+        // Appwrite takes the address and a secret to sign with, nothing else.
+        $short = $this->createProvider('fairplay', ['secret' => 'short']);
+        $this->assertSame(400, $short['headers']['status-code']);
+
+        $noServer = $this->createProvider('fairplay', ['endpoint' => '']);
+        $this->assertSame(400, $noServer['headers']['status-code']);
+    }
+
+    /**
+     * The certificate and the secret belong to the key server they were given
+     * for, so pointing the provider at another one needs both again.
+     */
+    public function testMovingTheFairPlayKeyServerNeedsItsCredentialsAgain(): void
+    {
+        $this->clearProviders();
+        $id = $this->createProvider('fairplay')['body']['$id'];
+        $path = '/project/videos/providers/fairplay/' . $id;
+
+        $moved = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), [
+            'endpoint' => 'https://example.org/fairplay',
+            'secret' => self::FAIRPLAY_SECRET,
+        ]);
+        $this->assertSame(400, $moved['headers']['status-code']);
+        $this->assertStringContainsString('"certificate" is required when changing the endpoint', $moved['body']['message']);
+
+        $given = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), [
+            'endpoint' => 'https://example.org/fairplay',
+            'certificate' => \base64_encode('certificate'),
+            'secret' => self::FAIRPLAY_SECRET,
+        ]);
+        $this->assertSame(200, $given['headers']['status-code']);
+        $this->assertSame('https://example.org/fairplay', $given['body']['options']['endpoint']);
+        $this->assertNoSecrets($given);
+
+        // Left out, the secret is kept; cleared, the provider cannot stay enabled.
+        $renamed = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), ['name' => 'Key server']);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+
+        $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), ['secret' => '']);
+        $this->assertSame(400, $cleared['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $cleared['body']['type']);
     }
 
     /**
@@ -260,8 +304,9 @@ trait ProvidersBase
         $shortSeed = $this->createProvider('playready', ['seed' => \base64_encode('short')]);
         $this->assertSame(400, $shortSeed['headers']['status-code']);
 
-        $notPem = $this->createProvider('fairplay', ['privateKey' => 'secret']);
-        $this->assertSame(400, $notPem['headers']['status-code']);
+        $notBase64 = $this->createProvider('fairplay', ['certificate' => '***']);
+        $this->assertSame(400, $notBase64['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $notBase64['body']['type']);
 
         $unknownPlaceholder = $this->createProvider('playready', ['endpoint' => 'https://test.playready.microsoft.com/?k={secret}']);
         $this->assertSame(400, $unknownPlaceholder['headers']['status-code']);
@@ -281,6 +326,9 @@ trait ProvidersBase
 
         $widevine = $this->createProvider('widevine', ['endpoint' => 'http://10.0.0.1']);
         $this->assertSame(400, $widevine['headers']['status-code']);
+
+        $fairplay = $this->createProvider('fairplay', ['endpoint' => 'https://192.168.1.10/ksm']);
+        $this->assertSame(400, $fairplay['headers']['status-code']);
     }
 
     public function testListProviders(): void
