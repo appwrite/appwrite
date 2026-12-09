@@ -245,24 +245,55 @@ fn batch_create_and_create_prepared_capture_sequences_without_mutating_caller_do
 }
 
 #[test]
-fn ignoring_duplicates_gives_nothing() {
+fn ignoring_duplicates_captures_only_inserted_documents() {
     block_on(async {
         let db = memory().await;
         seed(&db, &["a"]).await;
         let recorder = PreimageRecorder::new();
         db.add_hook(Hook::preimages(recorder.clone())).unwrap();
 
-        db.ignore_duplicates(db.create_documents(
-            COLLECTION,
-            vec![
-                doc([("$id", value::string("a")), ("title", value::string("dup")), ("views", Value::Int(1))]),
-                doc([("$id", value::string("b")), ("title", value::string("new")), ("views", Value::Int(2))]),
-            ],
-            10,
-            None,
-        ))
-        .await
-        .unwrap();
+        let count = db
+            .ignore_duplicates(db.create_documents(
+                COLLECTION,
+                vec![
+                    doc([("$id", value::string("a")), ("title", value::string("dup")), ("views", Value::Int(1))]),
+                    doc([("$id", value::string("b")), ("title", value::string("new")), ("views", Value::Int(2))]),
+                ],
+                10,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let stored_a = db.get_document(COLLECTION, "a", Vec::new(), false).await.unwrap();
+        let stored_b = db.get_document(COLLECTION, "b", Vec::new(), false).await.unwrap();
+        assert_eq!(stored_a.get("title").map(value::to_text).as_deref(), Some("a"));
+        assert_eq!(stored_b.get("title").map(value::to_text).as_deref(), Some("new"));
+
+        let captured = recorder.captured();
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0].collection, COLLECTION);
+        assert_eq!(captured[0].id, "b");
+        assert!(!captured[0].existed());
+        assert!(captured[0].before.is_none());
+        assert_eq!(captured[0].sequence.as_ref(), stored_b.sequence());
+
+        // A batch containing only duplicates captures no preimages.
+        recorder.clear();
+        let dup_count = db
+            .ignore_duplicates(db.create_documents(
+                COLLECTION,
+                vec![
+                    doc([("$id", value::string("a")), ("title", value::string("dup1")), ("views", Value::Int(1))]),
+                    doc([("$id", value::string("b")), ("title", value::string("dup2")), ("views", Value::Int(2))]),
+                ],
+                10,
+                None,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(dup_count, 0);
         assert!(recorder.captured().is_empty());
     });
 }

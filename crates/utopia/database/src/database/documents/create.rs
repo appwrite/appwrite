@@ -249,7 +249,7 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
-                    if self.has_preimage_hooks() && !self.is_ignoring_duplicates() {
+                    if self.has_preimage_hooks() {
                         let copies = batch.clone();
                         for created in self.inner.adapter.get_sequences(collection, copies).await? {
                             self.with_document_tenant(&created, async {
@@ -365,8 +365,8 @@ impl Database {
                 self.block_mutation(Event::DocumentCreate, created).await?;
             }
 
-            // A hook in the write's transaction gets one even when the parents' has not begun.
-            if self.joins(Event::DocumentCreate).is_empty() {
+            // A hook in the write's transaction (or a pre-images hook) gets one even when the parents' has not begun.
+            if self.joins(Event::DocumentCreate).is_empty() && !self.has_preimage_hooks() {
                 self.write_created(&documents).await
             } else {
                 self.with_transaction(|| self.write_created(&documents)).await
