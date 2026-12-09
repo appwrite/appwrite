@@ -2445,6 +2445,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-auth"
+version = "0.1.1"
+dependencies = [
+ "aes",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "md-5 0.10.6",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror",
+ "utopia-php-std",
+ "zeroize",
+]
+
+[[package]]
 name = "utopia-cache"
 version = "0.1.0"
 dependencies = [
@@ -2523,11 +2539,26 @@ dependencies = [
 name = "utopia-database"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
  "foldhash",
+ "futures-util",
  "getrandom 0.3.4",
  "hex",
  "lru 0.19.2",
+ "md-5 0.10.6",
+ "mysql_async",
+ "serde_json",
+ "time",
+ "tokio-postgres",
+ "tracing",
+ "utopia-async",
+ "utopia-cache",
  "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-validators",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -2575,6 +2606,15 @@ dependencies = [
  "utopia-async",
  "utopia-php-std",
  "utopia-telemetry",
+]
+
+[[package]]
+name = "utopia-query"
+version = "0.1.1"
+dependencies = [
+ "md-5 0.10.6",
+ "thiserror",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -2907,11 +2947,8 @@ version = "0.1.0"
 dependencies = [
  "appwrite-worker",
  "async-trait",
- "base64 0.22.1",
  "bytes",
- "hex",
  "hmac 0.12.1",
- "mysql_async",
  "opentelemetry",
  "redis",
  "serde",
@@ -2920,13 +2957,14 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
- "tokio-postgres",
+ "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-config",
  "utopia-database",
  "utopia-dsn",
  "utopia-php-std",
+ "utopia-pools",
  "utopia-queue",
  "utopia-span",
  "utopia-storage",

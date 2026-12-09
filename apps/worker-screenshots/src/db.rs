@@ -1,25 +1,28 @@
-//! Platform and project SQL queries + Utopia Database cache invalidation for `worker-screenshots`.
-//!
-//! Supports both MySQL/MariaDB (`mysql_async`, Appwrite Cloud & MySQL CE installs) and PostgreSQL
-//! (`tokio-postgres`, default CE installs), as well as shared tables (`_tenant`) and sharded
-//! project databases (`_APP_CONNECTIONS_DB_PROJECT` + `_APP_DATABASE_MIGRATION_MAPPING`).
+//! Platform and project database access backed by `utopia-database` (`Database`,
+//! `hook::Permissions`, `hook::Tenancy`, pooled MySQL/MariaDB/PostgreSQL adapters via
+//! `utopia-pools`, and `utopia-cache` document + query invalidation).
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
-use mysql_async::prelude::*;
-use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
-use serde_json::{Map, Value, json};
-use time::OffsetDateTime;
-use tokio::sync::Mutex;
-use tokio_postgres::{Client as PgClient, NoTls, Row as PgRow};
+use php_std::json::Flags as JsonFlags;
+use serde_json::{Map, Value};
 use utopia_cache::Cache;
-use utopia_database::datetime;
+use utopia_database::adapter::pool::{Pool as DbPool, Pooled};
+use utopia_database::adapter::sql::driver::Config as DriverConfig;
+use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::database::Hook;
+use utopia_database::hook::{Permissions, Tenancy};
+use utopia_database::value::{Array as DbArray, ArrayKey, Str as DbStr, Value as DbValue, to_text};
+use utopia_database::{Adapter, Authorization, Database, Document, Query};
 use utopia_dsn::Dsn;
+use utopia_pools::{Channel, Pool as ResourcePool};
 
 use crate::config::{Config, dsn_schema};
+
+/// Project collections touched by `worker-screenshots` (global collections on shared-table pools).
+const SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS: &[&str] = &["sites", "deployments"];
 
 /// Project context carried in the `v1-screenshots` queue message (`Appwrite\Event\Message\ProjectContext`).
 #[derive(Debug, Clone, Default)]
@@ -60,7 +63,8 @@ impl ProjectContext {
     }
 }
 
-/// Fresh project row from `{platform_ns}_projects` for `Access::permissions` and Cloud Zero lookup.
+/// Fresh project row from the platform `projects` collection for `Access::permissions`,
+/// Realtime role hydration, and Cloud Zero lookup.
 #[derive(Debug, Clone, Default)]
 pub struct FreshProject {
     pub team_id: String,
@@ -79,9 +83,14 @@ impl FreshProject {
         }
         self.read_permission_strings.clone()
     }
+
+    /// Role names extracted from `read("...")` permissions (matching `Document::getPermissionsByType(PermissionType::Read)`).
+    pub fn read_roles(&self) -> Vec<String> {
+        self.read_permission_strings.iter().filter_map(|p| strip_read_permission(p)).collect()
+    }
 }
 
-/// Deployment proxy rule from `{platform_ns}_rules`.
+/// Deployment proxy rule from the platform `rules` collection.
 #[derive(Debug, Clone)]
 pub struct RuleRow {
     pub domain: String,
@@ -89,7 +98,7 @@ pub struct RuleRow {
     pub deployment_id: String,
 }
 
-/// Bucket metadata from `{platform_ns}_buckets`.
+/// Bucket metadata from the platform `buckets` collection.
 #[derive(Debug, Clone)]
 pub struct BucketRow {
     pub id: String,
@@ -113,7 +122,7 @@ pub struct DeploymentRow {
     pub payload: Map<String, Value>,
 }
 
-/// File document inserted into `{platform_ns}_bucket_{bucket_sequence}` on the platform DB.
+/// File document inserted into `bucket_{bucket_sequence}` on the platform database.
 #[derive(Debug, Clone)]
 pub struct NewFileRow {
     pub id: String,
@@ -175,54 +184,100 @@ pub trait ScreenshotStore: Send + Sync {
     ) -> Result<bool, String>;
 }
 
-enum SqlBackend {
-    Mysql(MysqlPool),
-    Postgres { cfg: Box<tokio_postgres::Config>, client: Arc<Mutex<Option<PgClient>>> },
-}
-
-struct ShardEntry {
-    backend: Arc<SqlBackend>,
+#[derive(Clone)]
+struct ShardPool {
+    pool: ResourcePool<Pooled, Channel<Pooled>>,
     schema: String,
 }
 
-/// Production SQL + Utopia cache store backing `worker-screenshots`.
+impl ShardPool {
+    async fn connect(name: &str, raw_dsn: &str, default_schema: &str, size: usize) -> Result<Self, String> {
+        let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
+        let engine = match dsn.scheme() {
+            "mariadb" => Engine::MariaDb,
+            "mysql" => Engine::MySql,
+            "postgresql" | "postgres" | "pgsql" => Engine::Postgres,
+            scheme => return Err(format!("unsupported database scheme '{scheme}'")),
+        };
+        let schema = dsn_schema(raw_dsn, default_schema);
+        let mut cfg = match engine {
+            Engine::MariaDb | Engine::MySql => DriverConfig::mysql(dsn.host(), dsn.port().unwrap_or(3306)),
+            _ => DriverConfig::postgres(dsn.host(), dsn.port().unwrap_or(5432)),
+        };
+        if let Some(user) = dsn.user() {
+            cfg = cfg.user(String::from_utf8_lossy(user).as_ref());
+        }
+        if let Some(pass) = dsn.password() {
+            cfg = cfg.password(String::from_utf8_lossy(pass).as_ref());
+        }
+        cfg = cfg.database(&schema);
+
+        let schema_clone = schema.clone();
+        let pool = ResourcePool::new(
+            Channel::new(),
+            name,
+            size.max(1),
+            move || {
+                let (cfg, db_name) = (cfg.clone(), schema_clone.clone());
+                async move {
+                    let adapter = Sql::connect(engine, cfg).await?;
+                    adapter.set_database(&db_name);
+                    Ok::<_, utopia_database::Error>(Pooled::new(adapter))
+                }
+            },
+            10.0,
+        )
+        .map_err(|e| format!("database pool init ({name}): {e}"))?;
+
+        DbPool::new(pool.clone()).warm().await.map_err(|e| format!("database warm ({name}): {e}"))?;
+        Ok(Self { pool, schema })
+    }
+
+    fn adapter(&self, hostname: Option<&str>) -> Arc<dyn Adapter> {
+        let adapter = DbPool::new(self.pool.clone());
+        if let Some(h) = hostname {
+            adapter.set_hostname(h);
+        }
+        Arc::new(adapter)
+    }
+}
+
+/// Platform and project database store backed by `utopia-database`.
 pub struct Databases {
-    platform: SqlBackend,
+    platform: ShardPool,
     platform_ns: String,
-    platform_schema: String,
-    shards: HashMap<String, ShardEntry>,
+    shards: HashMap<String, ShardPool>,
     shared_tables: Vec<String>,
     migration_mapping: HashMap<String, String>,
-    cache: Option<Arc<Cache>>,
+    cache: Arc<Cache>,
     is_cloud: bool,
 }
 
 impl Databases {
-    pub async fn connect(config: &Config, cache: Option<Arc<Cache>>) -> Result<Self, String> {
+    pub async fn connect(config: &Config, cache: Arc<Cache>) -> Result<Self, String> {
         let default_schema = config.default_schema();
-        let console_dsn = config.platform_db_dsn();
-        let platform_schema = dsn_schema(&console_dsn, &default_schema);
-        let platform = SqlBackend::connect(&console_dsn).await?;
+        let pool_size = usize::try_from(config.concurrency).unwrap_or(1).max(2) * 2;
 
-        let mut by_dsn: HashMap<String, Arc<SqlBackend>> = HashMap::new();
-        let mut shards: HashMap<String, ShardEntry> = HashMap::new();
+        let console_dsn = config.platform_db_dsn();
+        let platform = ShardPool::connect("console", &console_dsn, &default_schema, pool_size).await?;
+
+        let mut by_dsn: HashMap<String, ShardPool> = HashMap::new();
+        let mut shards: HashMap<String, ShardPool> = HashMap::new();
         for entry in config.project_db_dsns() {
-            let backend = match by_dsn.get(&entry.dsn) {
+            let shard = match by_dsn.get(&entry.dsn) {
                 Some(existing) => existing.clone(),
                 None => {
-                    let connected = Arc::new(SqlBackend::connect(&entry.dsn).await?);
+                    let connected = ShardPool::connect(&entry.name, &entry.dsn, &default_schema, pool_size).await?;
                     by_dsn.insert(entry.dsn.clone(), connected.clone());
                     connected
                 }
             };
-            let schema = dsn_schema(&entry.dsn, &default_schema);
-            shards.insert(entry.name, ShardEntry { backend, schema });
+            shards.insert(entry.name, shard);
         }
 
         Ok(Self {
             platform,
             platform_ns: config.platform_namespace(),
-            platform_schema,
             shards,
             shared_tables: config.shared_tables(),
             migration_mapping: config.migration_mapping(),
@@ -231,17 +286,25 @@ impl Databases {
         })
     }
 
-    fn platform_table(&self, collection: &str) -> String {
-        format!("{}_{}", self.platform_ns, collection)
+    fn platform_db(&self) -> Result<Database, String> {
+        // CE names each adapter after its pool (`console`); Cloud leaves the DSN host for cache keys.
+        let hostname = (!self.is_cloud).then_some("console");
+        build_database(
+            self.platform.adapter(hostname),
+            self.cache.clone(),
+            &self.platform.schema,
+            &self.platform_ns,
+            None,
+        )
     }
 
-    fn resolve_project_shard(&self, project: &ProjectContext) -> Result<ProjectTarget<'_>, String> {
+    fn project_db(&self, project: &ProjectContext) -> Result<Database, String> {
         let (pool_name, namespace, shared) =
             resolve_shard_target(&project.database, &project.sequence, &self.shared_tables, &self.migration_mapping)?;
-        let (resolved_name, entry) = match self.shards.get(&pool_name) {
-            Some(e) => (pool_name, e),
+        let (resolved_name, shard) = match self.shards.get(&pool_name) {
+            Some(s) => (pool_name, s),
             None => match self.shards.get("database_db_main") {
-                Some(e) => ("database_db_main".to_owned(), e),
+                Some(s) => ("database_db_main".to_owned(), s),
                 None => return Err(format!("unknown project database pool '{pool_name}'")),
             },
         };
@@ -255,54 +318,34 @@ impl Databases {
         } else {
             None
         };
-        Ok(ProjectTarget {
-            pool_name: resolved_name,
-            backend: entry.backend.as_ref(),
-            schema: &entry.schema,
-            namespace,
-            tenant,
-        })
-    }
-
-    async fn purge_platform_cache(&self, collection: &str, document_id: &str) {
-        purge_utopia_cache(
-            self.cache.as_deref(),
-            "console",
-            &self.platform_schema,
-            &self.platform_ns,
-            None,
-            collection,
-            document_id,
-        )
-        .await;
-    }
-
-    async fn purge_project_cache(&self, target: &ProjectTarget<'_>, collection: &str, document_id: &str) {
-        purge_utopia_cache(
-            self.cache.as_deref(),
-            &target.pool_name,
-            target.schema,
-            &target.namespace,
-            target.tenant,
-            collection,
-            document_id,
-        )
-        .await;
+        let hostname = (!self.is_cloud).then_some(resolved_name.as_str());
+        build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace, tenant)
     }
 }
 
-struct ProjectTarget<'a> {
-    pool_name: String,
-    backend: &'a SqlBackend,
-    schema: &'a str,
-    namespace: String,
+fn build_database(
+    adapter: Arc<dyn Adapter>,
+    cache: Arc<Cache>,
+    schema: &str,
+    namespace: &str,
     tenant: Option<i64>,
-}
+) -> Result<Database, String> {
+    let db = Database::new(adapter, cache);
+    db.set_authorization(Arc::new(Authorization::new(false)));
+    db.set_database(schema);
+    db.set_drop_unknown_attributes(true);
+    db.set_namespace(namespace);
+    db.add_hook(Hook::write(Arc::new(Permissions::new()))).map_err(|e| format!("add permissions hook: {e}"))?;
 
-impl ProjectTarget<'_> {
-    fn table(&self, collection: &str) -> String {
-        format!("{}_{}", self.namespace, collection)
+    if let Some(tenant_id) = tenant {
+        let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
+        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(DbValue::Int(tenant_id));
+        db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
+    } else {
+        db.set_shared_tables(false).set_tenant(DbValue::Null);
     }
+
+    Ok(db)
 }
 
 #[async_trait]
@@ -312,59 +355,13 @@ impl ScreenshotStore for Databases {
         project: &ProjectContext,
         deployment_id: &str,
     ) -> Result<Option<DeploymentRow>, String> {
-        if deployment_id.is_empty() {
-            return Ok(None);
-        }
-        let target = self.resolve_project_shard(project)?;
-        select_deployment(&target, deployment_id).await
+        let db = self.project_db(project)?;
+        get_deployment_on(&db, deployment_id).await
     }
 
     async fn get_site(&self, project: &ProjectContext, site_id: &str) -> Result<Option<SiteRow>, String> {
-        if site_id.is_empty() {
-            return Ok(None);
-        }
-        let target = self.resolve_project_shard(project)?;
-        let table = target.table("sites");
-        match target.backend {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                let row: Option<MysqlRow> = if let Some(tenant) = target.tenant {
-                    conn.exec_first(
-                        format!("SELECT `_uid`, `framework` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                        (site_id, tenant),
-                    )
-                    .await
-                } else {
-                    conn.exec_first(
-                        format!("SELECT `_uid`, `framework` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
-                        (site_id,),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("select site: {e}"))?;
-                Ok(row.map(|r| SiteRow { id: mysql_str(&r, 0), framework: mysql_str(&r, 1) }))
-            }
-            SqlBackend::Postgres { .. } => {
-                let row = if let Some(tenant) = target.tenant {
-                    target
-                        .backend
-                        .pg_query_opt(
-                            &format!(r#"SELECT "_uid"::text, COALESCE("framework", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                            &[&site_id, &tenant],
-                        )
-                        .await?
-                } else {
-                    target
-                        .backend
-                        .pg_query_opt(
-                            &format!(r#"SELECT "_uid"::text, COALESCE("framework", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
-                            &[&site_id],
-                        )
-                        .await?
-                };
-                Ok(row.map(|r| SiteRow { id: r.get(0), framework: r.get(1) }))
-            }
-        }
+        let db = self.project_db(project)?;
+        get_site_on(&db, site_id).await
     }
 
     async fn find_deployment_rule(
@@ -372,165 +369,18 @@ impl ScreenshotStore for Databases {
         project_sequence: &str,
         deployment_sequence: &str,
     ) -> Result<Option<RuleRow>, String> {
-        let table = self.platform_table("rules");
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let sql = format!(
-                    "SELECT `domain`, `trigger`, `deploymentId` FROM `{table}` \
-                     WHERE `projectInternalId` = ? AND `type` = 'deployment' AND `deploymentInternalId` = ? AND `owner` = 'Appwrite' \
-                     ORDER BY `_id` ASC LIMIT 1"
-                );
-                let row: Option<MysqlRow> = conn
-                    .exec_first(sql, (project_sequence, deployment_sequence))
-                    .await
-                    .map_err(|e| format!("select rule: {e}"))?;
-                Ok(row.map(|r| RuleRow {
-                    domain: mysql_str(&r, 0),
-                    trigger: mysql_str(&r, 1),
-                    deployment_id: mysql_str(&r, 2),
-                }))
-            }
-            SqlBackend::Postgres { .. } => {
-                let sql = format!(
-                    r#"SELECT COALESCE("domain", ''), COALESCE("trigger", ''), COALESCE("deploymentId", '')
-                       FROM "{table}"
-                       WHERE "projectInternalId" = $1 AND "type" = 'deployment' AND "deploymentInternalId" = $2 AND "owner" = 'Appwrite'
-                       ORDER BY "_id" ASC LIMIT 1"#
-                );
-                let row = self.platform.pg_query_opt(&sql, &[&project_sequence, &deployment_sequence]).await?;
-                Ok(row.map(|r| RuleRow { domain: r.get(0), trigger: r.get(1), deployment_id: r.get(2) }))
-            }
-        }
+        let db = self.platform_db()?;
+        find_deployment_rule_on(&db, project_sequence, deployment_sequence).await
     }
 
     async fn get_bucket(&self, bucket_id: &str) -> Result<Option<BucketRow>, String> {
-        let table = self.platform_table("buckets");
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let row: Option<MysqlRow> = conn
-                    .exec_first(format!("SELECT `_uid`, `_id` FROM `{table}` WHERE `_uid` = ? LIMIT 1"), (bucket_id,))
-                    .await
-                    .map_err(|e| format!("select bucket: {e}"))?;
-                Ok(row.map(|r| BucketRow { id: mysql_str(&r, 0), sequence: mysql_str(&r, 1) }))
-            }
-            SqlBackend::Postgres { .. } => {
-                let row = self
-                    .platform
-                    .pg_query_opt(
-                        &format!(r#"SELECT "_uid"::text, "_id"::text FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
-                        &[&bucket_id],
-                    )
-                    .await?;
-                Ok(row.map(|r| BucketRow { id: r.get(0), sequence: r.get(1) }))
-            }
-        }
+        let db = self.platform_db()?;
+        get_bucket_on(&db, bucket_id).await
     }
 
     async fn get_project_fresh(&self, project_id: &str) -> Result<Option<FreshProject>, String> {
-        if project_id.is_empty() {
-            return Ok(None);
-        }
-        let table = self.platform_table("projects");
-        let perms_table = self.platform_table("projects_perms");
-
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let row: Option<MysqlRow> = conn
-                    .exec_first(
-                        format!(
-                            "SELECT `teamId`, `teamInternalId`, `_permissions` FROM `{table}` WHERE `_uid` = ? LIMIT 1"
-                        ),
-                        (project_id,),
-                    )
-                    .await
-                    .map_err(|e| format!("select project: {e}"))?;
-                let Some(row) = row else { return Ok(None) };
-
-                let team_id = mysql_str(&row, 0);
-                let team_internal_id = mysql_str(&row, 1);
-                let mut read_permission_strings = parse_read_permission_strings(&mysql_str(&row, 2));
-
-                if read_permission_strings.is_empty() {
-                    let perms_sql =
-                        format!("SELECT `_permission` FROM `{perms_table}` WHERE `_document` = ? AND `_type` = 'read'");
-                    if let Ok(roles) = conn.exec::<String, _, _>(perms_sql, (project_id,)).await {
-                        read_permission_strings = roles.into_iter().map(|r| format!(r#"read("{r}")"#)).collect();
-                    }
-                }
-
-                let labels = if self.is_cloud {
-                    match conn
-                        .exec_first::<MysqlRow, _, _>(
-                            format!("SELECT `labels` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
-                            (project_id,),
-                        )
-                        .await
-                    {
-                        Ok(Some(lrow)) => parse_string_list(&mysql_str(&lrow, 0)),
-                        _ => Vec::new(),
-                    }
-                } else {
-                    Vec::new()
-                };
-
-                Ok(Some(FreshProject { team_id, team_internal_id, read_permission_strings, labels }))
-            }
-            SqlBackend::Postgres { .. } => {
-                let row = self
-                    .platform
-                    .pg_query_opt(
-                        &format!(
-                            r#"SELECT COALESCE("teamId", ''), COALESCE("teamInternalId", ''), COALESCE("_permissions"::text, '')
-                               FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
-                        ),
-                        &[&project_id],
-                    )
-                    .await?;
-                let Some(row) = row else { return Ok(None) };
-
-                let team_id: String = row.get(0);
-                let team_internal_id: String = row.get(1);
-                let mut read_permission_strings = parse_read_permission_strings(&row.get::<_, String>(2));
-
-                if read_permission_strings.is_empty()
-                    && let Ok(rows) = self
-                        .platform
-                        .pg_query(
-                            &format!(
-                                r#"SELECT "_permission" FROM "{perms_table}" WHERE "_document" = $1 AND "_type" = 'read'"#
-                            ),
-                            &[&project_id],
-                        )
-                        .await
-                {
-                    read_permission_strings =
-                        rows.into_iter().map(|r| format!(r#"read("{}")"#, r.get::<_, String>(0))).collect();
-                }
-
-                let labels = if self.is_cloud {
-                    match self
-                        .platform
-                        .pg_query_opt(
-                            &format!(
-                                r#"SELECT COALESCE("labels"::text, '[]') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#
-                            ),
-                            &[&project_id],
-                        )
-                        .await
-                    {
-                        Ok(Some(lrow)) => parse_string_list(&lrow.get::<_, String>(0)),
-                        _ => Vec::new(),
-                    }
-                } else {
-                    Vec::new()
-                };
-
-                Ok(Some(FreshProject { team_id, team_internal_id, read_permission_strings, labels }))
-            }
-        }
+        let db = self.platform_db()?;
+        get_project_fresh_on(&db, project_id).await
     }
 
     async fn find_zero_transfer_secret(
@@ -538,68 +388,8 @@ impl ScreenshotStore for Databases {
         project_sequence: &str,
         team_internal_id: &str,
     ) -> Result<Option<String>, String> {
-        if project_sequence.is_empty() || team_internal_id.is_empty() {
-            return Ok(None);
-        }
-        let teams_table = self.platform_table("teams");
-        let transfers_table = self.platform_table("transfers");
-
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let team_row: Option<MysqlRow> = conn
-                    .exec_first(
-                        format!("SELECT `_id` FROM `{teams_table}` WHERE `_id` = ? AND `billingPlan` = 'zero' LIMIT 1"),
-                        (team_internal_id,),
-                    )
-                    .await
-                    .map_err(|e| format!("select zero team: {e}"))?;
-                if team_row.is_none() {
-                    return Ok(None);
-                }
-                let transfer_row: Option<MysqlRow> = conn
-                    .exec_first(
-                        format!(
-                            "SELECT `secret` FROM `{transfers_table}` \
-                             WHERE `resourceType` = 'projects' AND `resourceInternalId` = ? \
-                               AND `senderType` = 'teams' AND `senderInternalId` = ? LIMIT 1"
-                        ),
-                        (project_sequence, team_internal_id),
-                    )
-                    .await
-                    .map_err(|e| format!("select zero transfer: {e}"))?;
-                Ok(transfer_row.map(|r| mysql_str(&r, 0)).filter(|s| !s.is_empty()))
-            }
-            SqlBackend::Postgres { .. } => {
-                let Ok(team_id_i64) = team_internal_id.parse::<i64>() else {
-                    return Ok(None);
-                };
-                let team_row = self
-                    .platform
-                    .pg_query_opt(
-                        &format!(
-                            r#"SELECT "_id" FROM "{teams_table}" WHERE "_id" = $1 AND "billingPlan" = 'zero' LIMIT 1"#
-                        ),
-                        &[&team_id_i64],
-                    )
-                    .await?;
-                if team_row.is_none() {
-                    return Ok(None);
-                }
-                let transfer_row = self
-                    .platform
-                    .pg_query_opt(
-                        &format!(
-                            r#"SELECT COALESCE("secret", '') FROM "{transfers_table}"
-                               WHERE "resourceType" = 'projects' AND "resourceInternalId" = $1
-                                 AND "senderType" = 'teams' AND "senderInternalId" = $2 LIMIT 1"#
-                        ),
-                        &[&project_sequence, &team_internal_id],
-                    )
-                    .await?;
-                Ok(transfer_row.map(|r| r.get::<_, String>(0)).filter(|s| !s.is_empty()))
-            }
-        }
+        let db = self.platform_db()?;
+        find_zero_transfer_secret_on(&db, project_sequence, team_internal_id).await
     }
 
     async fn append_deployment_logs(
@@ -608,213 +398,18 @@ impl ScreenshotStore for Databases {
         deployment_id: &str,
         log_line: &str,
     ) -> Result<Option<DeploymentRow>, String> {
-        let target = self.resolve_project_shard(project)?;
-        let Some(mut deployment) = select_deployment(&target, deployment_id).await? else {
-            return Ok(None);
-        };
-        let mut new_logs = deployment.build_logs.clone();
-        new_logs.push_str(log_line);
-        let now_sql = format_sql_now();
-        let now_iso = datetime::format_tz(Some(&now_sql)).unwrap_or_else(|| now_sql.clone());
-        let table = target.table("deployments");
-
-        let affected = match target.backend {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                if let Some(tenant) = target.tenant {
-                    conn.exec_drop(
-                        format!(
-                            "UPDATE `{table}` SET `buildLogs` = ?, `_updatedAt` = ? WHERE `_uid` = ? AND `_tenant` = ?"
-                        ),
-                        (&new_logs, &now_sql, deployment_id, tenant),
-                    )
-                    .await
-                } else {
-                    conn.exec_drop(
-                        format!("UPDATE `{table}` SET `buildLogs` = ?, `_updatedAt` = ? WHERE `_uid` = ?"),
-                        (&new_logs, &now_sql, deployment_id),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("update deployment logs: {e}"))?;
-                conn.affected_rows()
-            }
-            SqlBackend::Postgres { .. } => {
-                if let Some(tenant) = target.tenant {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "buildLogs" = $1, "_updatedAt" = $2::text::timestamp WHERE "_uid" = $3 AND "_tenant" = $4"#
-                            ),
-                            &[&new_logs, &now_sql, &deployment_id, &tenant],
-                        )
-                        .await?
-                } else {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "buildLogs" = $1, "_updatedAt" = $2::text::timestamp WHERE "_uid" = $3"#
-                            ),
-                            &[&new_logs, &now_sql, &deployment_id],
-                        )
-                        .await?
-                }
-            }
-        };
-
-        self.purge_project_cache(&target, "deployments", deployment_id).await;
-
-        if affected == 0 {
-            return Ok(None);
-        }
-
-        deployment.build_logs = new_logs.clone();
-        deployment.payload.insert("buildLogs".to_owned(), Value::String(new_logs));
-        deployment.payload.insert("$updatedAt".to_owned(), Value::String(now_iso));
-        Ok(Some(deployment))
+        let db = self.project_db(project)?;
+        append_deployment_logs_on(&db, deployment_id, log_line).await
     }
 
     async fn create_file_document(&self, bucket_sequence: &str, file: &NewFileRow) -> Result<(), String> {
-        let collection = format!("bucket_{bucket_sequence}");
-        let table = self.platform_table(&collection);
-        let perms_table = self.platform_table(&format!("{collection}_perms"));
-        let now_sql = format_sql_now();
-        let perms_json = serde_json::to_string(&file.permissions).unwrap_or_else(|_| "[]".to_owned());
-        let metadata_json = serde_json::to_string(&json!({"content_type": file.mime_type}))
-            .unwrap_or_else(|_| r#"{"content_type":"image/png"}"#.to_owned());
-        let read_roles: Vec<String> = file.permissions.iter().filter_map(|p| strip_read_permission(p)).collect();
-
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                let mut tx = conn
-                    .start_transaction(mysql_async::TxOpts::default())
-                    .await
-                    .map_err(|e| format!("start file tx: {e}"))?;
-                let sql = format!(
-                    "INSERT INTO `{table}` (\
-                        `_uid`, `_createdAt`, `_updatedAt`, `_permissions`, \
-                        `bucketId`, `bucketInternalId`, `name`, `path`, `signature`, `mimeType`, `metadata`, \
-                        `sizeOriginal`, `sizeActual`, `algorithm`, `comment`, \
-                        `openSSLVersion`, `openSSLCipher`, `openSSLTag`, `openSSLIV`, \
-                        `chunksTotal`, `chunksUploaded`, `search`\
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'none', '', NULL, NULL, NULL, NULL, 1, 1, ?)"
-                );
-                let params = mysql_async::Params::Positional(vec![
-                    MysqlValue::from(&file.id),
-                    MysqlValue::from(&now_sql),
-                    MysqlValue::from(&now_sql),
-                    MysqlValue::from(&perms_json),
-                    MysqlValue::from(&file.bucket_id),
-                    MysqlValue::from(&file.bucket_internal_id),
-                    MysqlValue::from(&file.name),
-                    MysqlValue::from(&file.path),
-                    MysqlValue::from(&file.signature),
-                    MysqlValue::from(&file.mime_type),
-                    MysqlValue::from(&metadata_json),
-                    MysqlValue::from(file.size_original),
-                    MysqlValue::from(file.size_actual),
-                    MysqlValue::from(&file.search),
-                ]);
-                tx.exec_drop(sql, params).await.map_err(|e| format!("insert screenshot file: {e}"))?;
-
-                for role in &read_roles {
-                    tx.exec_drop(
-                        format!(
-                            "INSERT IGNORE INTO `{perms_table}` (`_document`, `_type`, `_permission`) VALUES (?, 'read', ?)"
-                        ),
-                        (&file.id, role),
-                    )
-                    .await
-                    .map_err(|e| format!("insert screenshot file perm: {e}"))?;
-                }
-                tx.commit().await.map_err(|e| format!("commit file tx: {e}"))?;
-            }
-            SqlBackend::Postgres { .. } => {
-                let mut guard = self.platform.pg_lock().await?;
-                let client = guard.as_mut().expect("connected pg client");
-                let tx = client.transaction().await.map_err(|e| format!("start file tx: {}", pg_err(&e)))?;
-                let sql = format!(
-                    r#"INSERT INTO "{table}" (
-                        "_uid", "_createdAt", "_updatedAt", "_permissions",
-                        "bucketId", "bucketInternalId", "name", "path", "signature", "mimeType", "metadata",
-                        "sizeOriginal", "sizeActual", "algorithm", "comment",
-                        "openSSLVersion", "openSSLCipher", "openSSLTag", "openSSLIV",
-                        "chunksTotal", "chunksUploaded", "search"
-                    ) VALUES (
-                        $1, $2::text::timestamp, $2::text::timestamp, $3::text::jsonb,
-                        $4, $5, $6, $7, $8, $9, $10,
-                        $11, $12, 'none', '', NULL, NULL, NULL, NULL, 1, 1, $13
-                    )"#
-                );
-                tx.execute(
-                    &sql,
-                    &[
-                        &file.id,
-                        &now_sql,
-                        &perms_json,
-                        &file.bucket_id,
-                        &file.bucket_internal_id,
-                        &file.name,
-                        &file.path,
-                        &file.signature,
-                        &file.mime_type,
-                        &metadata_json,
-                        &file.size_original,
-                        &file.size_actual,
-                        &file.search,
-                    ],
-                )
-                .await
-                .map_err(|e| format!("insert screenshot file: {}", pg_err(&e)))?;
-
-                for role in &read_roles {
-                    tx.execute(
-                        &format!(
-                            r#"INSERT INTO "{perms_table}" ("_document", "_type", "_permission") VALUES ($1, 'read', $2) ON CONFLICT DO NOTHING"#
-                        ),
-                        &[&file.id, role],
-                    )
-                    .await
-                    .map_err(|e| format!("insert screenshot file perm: {}", pg_err(&e)))?;
-                }
-                tx.commit().await.map_err(|e| format!("commit file tx: {}", pg_err(&e)))?;
-            }
-        }
-
-        self.purge_platform_cache(&collection, &file.id).await;
-        Ok(())
+        let db = self.platform_db()?;
+        create_file_document_on(&db, bucket_sequence, file).await
     }
 
     async fn delete_file_document(&self, bucket_sequence: &str, file_id: &str) -> Result<(), String> {
-        if bucket_sequence.is_empty() || file_id.is_empty() {
-            return Ok(());
-        }
-        let collection = format!("bucket_{bucket_sequence}");
-        let table = self.platform_table(&collection);
-        let perms_table = self.platform_table(&format!("{collection}_perms"));
-
-        match &self.platform {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
-                conn.exec_drop(format!("DELETE FROM `{table}` WHERE `_uid` = ?"), (file_id,))
-                    .await
-                    .map_err(|e| format!("delete screenshot file: {e}"))?;
-                let _ = conn.exec_drop(format!("DELETE FROM `{perms_table}` WHERE `_document` = ?"), (file_id,)).await;
-            }
-            SqlBackend::Postgres { .. } => {
-                self.platform.pg_execute(&format!(r#"DELETE FROM "{table}" WHERE "_uid" = $1"#), &[&file_id]).await?;
-                let _ = self
-                    .platform
-                    .pg_execute(&format!(r#"DELETE FROM "{perms_table}" WHERE "_document" = $1"#), &[&file_id])
-                    .await;
-            }
-        }
-
-        self.purge_platform_cache(&collection, file_id).await;
-        Ok(())
+        let db = self.platform_db()?;
+        delete_file_document_on(&db, bucket_sequence, file_id).await
     }
 
     async fn update_deployment_screenshots(
@@ -824,68 +419,8 @@ impl ScreenshotStore for Databases {
         screenshot_light: &str,
         screenshot_dark: &str,
     ) -> Result<Option<DeploymentRow>, String> {
-        let target = self.resolve_project_shard(project)?;
-        let table = target.table("deployments");
-        let now_sql = format_sql_now();
-
-        let affected = match target.backend {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                if let Some(tenant) = target.tenant {
-                    conn.exec_drop(
-                        format!(
-                            "UPDATE `{table}` SET `screenshotLight` = ?, `screenshotDark` = ?, `_updatedAt` = ? \
-                             WHERE `_uid` = ? AND `_tenant` = ?"
-                        ),
-                        (screenshot_light, screenshot_dark, &now_sql, deployment_id, tenant),
-                    )
-                    .await
-                } else {
-                    conn.exec_drop(
-                        format!(
-                            "UPDATE `{table}` SET `screenshotLight` = ?, `screenshotDark` = ?, `_updatedAt` = ? \
-                             WHERE `_uid` = ?"
-                        ),
-                        (screenshot_light, screenshot_dark, &now_sql, deployment_id),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("update deployment screenshots: {e}"))?;
-                conn.affected_rows()
-            }
-            SqlBackend::Postgres { .. } => {
-                if let Some(tenant) = target.tenant {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "screenshotLight" = $1, "screenshotDark" = $2, "_updatedAt" = $3::text::timestamp
-                                   WHERE "_uid" = $4 AND "_tenant" = $5"#
-                            ),
-                            &[&screenshot_light, &screenshot_dark, &now_sql, &deployment_id, &tenant],
-                        )
-                        .await?
-                } else {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "screenshotLight" = $1, "screenshotDark" = $2, "_updatedAt" = $3::text::timestamp
-                                   WHERE "_uid" = $4"#
-                            ),
-                            &[&screenshot_light, &screenshot_dark, &now_sql, &deployment_id],
-                        )
-                        .await?
-                }
-            }
-        };
-
-        self.purge_project_cache(&target, "deployments", deployment_id).await;
-
-        if affected == 0 {
-            return Ok(None);
-        }
-        select_deployment(&target, deployment_id).await
+        let db = self.project_db(project)?;
+        update_deployment_screenshots_on(&db, deployment_id, screenshot_light, screenshot_dark).await
     }
 
     async fn update_site_screenshots(
@@ -895,243 +430,269 @@ impl ScreenshotStore for Databases {
         screenshot_light: &str,
         screenshot_dark: &str,
     ) -> Result<bool, String> {
-        let target = self.resolve_project_shard(project)?;
-        let table = target.table("sites");
-        let now_sql = format_sql_now();
-
-        let affected = match target.backend {
-            SqlBackend::Mysql(pool) => {
-                let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                if let Some(tenant) = target.tenant {
-                    conn.exec_drop(
-                        format!(
-                            "UPDATE `{table}` SET `deploymentScreenshotDark` = ?, `deploymentScreenshotLight` = ?, `_updatedAt` = ? \
-                             WHERE `_uid` = ? AND `_tenant` = ?"
-                        ),
-                        (screenshot_dark, screenshot_light, &now_sql, site_id, tenant),
-                    )
-                    .await
-                } else {
-                    conn.exec_drop(
-                        format!(
-                            "UPDATE `{table}` SET `deploymentScreenshotDark` = ?, `deploymentScreenshotLight` = ?, `_updatedAt` = ? \
-                             WHERE `_uid` = ?"
-                        ),
-                        (screenshot_dark, screenshot_light, &now_sql, site_id),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("update site screenshots: {e}"))?;
-                conn.affected_rows()
-            }
-            SqlBackend::Postgres { .. } => {
-                if let Some(tenant) = target.tenant {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "deploymentScreenshotDark" = $1, "deploymentScreenshotLight" = $2, "_updatedAt" = $3::text::timestamp
-                                   WHERE "_uid" = $4 AND "_tenant" = $5"#
-                            ),
-                            &[&screenshot_dark, &screenshot_light, &now_sql, &site_id, &tenant],
-                        )
-                        .await?
-                } else {
-                    target
-                        .backend
-                        .pg_execute(
-                            &format!(
-                                r#"UPDATE "{table}" SET "deploymentScreenshotDark" = $1, "deploymentScreenshotLight" = $2, "_updatedAt" = $3::text::timestamp
-                                   WHERE "_uid" = $4"#
-                            ),
-                            &[&screenshot_dark, &screenshot_light, &now_sql, &site_id],
-                        )
-                        .await?
-                }
-            }
-        };
-
-        self.purge_project_cache(&target, "sites", site_id).await;
-        Ok(affected > 0)
+        let db = self.project_db(project)?;
+        update_site_screenshots_on(&db, site_id, screenshot_light, screenshot_dark).await
     }
 }
 
-async fn select_deployment(target: &ProjectTarget<'_>, deployment_id: &str) -> Result<Option<DeploymentRow>, String> {
-    let table = target.table("deployments");
-    match target.backend {
-        SqlBackend::Mysql(pool) => {
-            let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-            let cols = "`_uid`, `_id`, `_createdAt`, `_updatedAt`, `_permissions`, \
-                `type`, `resourceId`, `resourceType`, `entrypoint`, `sourceSize`, `buildSize`, `totalSize`, \
-                `activate`, `screenshotLight`, `screenshotDark`, `status`, `buildLogs`, `buildDuration`, \
-                `providerRepositoryName`, `providerRepositoryOwner`, `providerRepositoryUrl`, \
-                `providerCommitHash`, `providerCommitAuthorUrl`, `providerCommitAuthor`, `providerCommitMessage`, \
-                `providerCommitUrl`, `providerBranch`, `providerBranchUrl`";
-            let row: Option<MysqlRow> = if let Some(tenant) = target.tenant {
-                conn.exec_first(
-                    format!("SELECT {cols} FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                    (deployment_id, tenant),
-                )
-                .await
-            } else {
-                conn.exec_first(format!("SELECT {cols} FROM `{table}` WHERE `_uid` = ? LIMIT 1"), (deployment_id,))
-                    .await
-            }
-            .map_err(|e| format!("select deployment: {e}"))?;
-            Ok(row.map(deployment_from_mysql))
-        }
-        SqlBackend::Postgres { .. } => {
-            let cols = r#""_uid"::text, "_id"::text, COALESCE("_createdAt"::text, ''), COALESCE("_updatedAt"::text, ''), COALESCE("_permissions"::text, '[]'),
-                COALESCE("type", ''), COALESCE("resourceId", ''), COALESCE("resourceType", ''), COALESCE("entrypoint", ''),
-                COALESCE("sourceSize", 0), COALESCE("buildSize", 0), COALESCE("totalSize", 0),
-                COALESCE("activate", FALSE), COALESCE("screenshotLight", ''), COALESCE("screenshotDark", ''),
-                COALESCE("status", ''), COALESCE("buildLogs", ''), COALESCE("buildDuration", 0),
-                COALESCE("providerRepositoryName", ''), COALESCE("providerRepositoryOwner", ''), COALESCE("providerRepositoryUrl", ''),
-                COALESCE("providerCommitHash", ''), COALESCE("providerCommitAuthorUrl", ''), COALESCE("providerCommitAuthor", ''),
-                COALESCE("providerCommitMessage", ''), COALESCE("providerCommitUrl", ''), COALESCE("providerBranch", ''), COALESCE("providerBranchUrl", '')"#;
-            let row = if let Some(tenant) = target.tenant {
-                target
-                    .backend
-                    .pg_query_opt(
-                        &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                        &[&deployment_id, &tenant],
-                    )
-                    .await?
-            } else {
-                target
-                    .backend
-                    .pg_query_opt(
-                        &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
-                        &[&deployment_id],
-                    )
-                    .await?
-            };
-            Ok(row.map(deployment_from_pg))
-        }
+async fn get_deployment_on(db: &Database, deployment_id: &str) -> Result<Option<DeploymentRow>, String> {
+    if deployment_id.is_empty() {
+        return Ok(None);
     }
+    let doc = db
+        .get_document("deployments", deployment_id, Vec::new(), false)
+        .await
+        .map_err(|e| format!("get deployment: {e}"))?;
+    if doc.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&doc))) }
 }
 
-fn deployment_from_mysql(row: MysqlRow) -> DeploymentRow {
-    let id = mysql_str(&row, 0);
-    let sequence = mysql_str(&row, 1);
-    let created_at = mysql_datetime_iso(&row, 2);
-    let updated_at = mysql_datetime_iso(&row, 3);
-    let permissions = parse_string_list(&mysql_str(&row, 4));
-    let resource_id = mysql_str(&row, 6);
-    let build_logs = mysql_str(&row, 16);
-
-    let mut payload = Map::new();
-    payload.insert("$id".to_owned(), Value::String(id.clone()));
-    payload.insert("$sequence".to_owned(), Value::String(sequence.clone()));
-    payload.insert("$collection".to_owned(), Value::String("deployments".to_owned()));
-    payload.insert("$createdAt".to_owned(), Value::String(created_at));
-    payload.insert("$updatedAt".to_owned(), Value::String(updated_at));
-    payload.insert("$permissions".to_owned(), Value::Array(permissions.into_iter().map(Value::String).collect()));
-    payload.insert("type".to_owned(), Value::String(mysql_str(&row, 5)));
-    payload.insert("resourceId".to_owned(), Value::String(resource_id.clone()));
-    payload.insert("resourceType".to_owned(), Value::String(mysql_str(&row, 7)));
-    payload.insert("entrypoint".to_owned(), Value::String(mysql_str(&row, 8)));
-    payload.insert("sourceSize".to_owned(), json!(mysql_i64(&row, 9)));
-    payload.insert("buildSize".to_owned(), json!(mysql_i64(&row, 10)));
-    payload.insert("totalSize".to_owned(), json!(mysql_i64(&row, 11)));
-    payload.insert("activate".to_owned(), Value::Bool(mysql_bool(&row, 12)));
-    payload.insert("screenshotLight".to_owned(), Value::String(mysql_str(&row, 13)));
-    payload.insert("screenshotDark".to_owned(), Value::String(mysql_str(&row, 14)));
-    payload.insert("status".to_owned(), Value::String(mysql_str(&row, 15)));
-    payload.insert("buildLogs".to_owned(), Value::String(build_logs.clone()));
-    payload.insert("buildDuration".to_owned(), json!(mysql_i64(&row, 17)));
-    payload.insert("providerRepositoryName".to_owned(), Value::String(mysql_str(&row, 18)));
-    payload.insert("providerRepositoryOwner".to_owned(), Value::String(mysql_str(&row, 19)));
-    payload.insert("providerRepositoryUrl".to_owned(), Value::String(mysql_str(&row, 20)));
-    payload.insert("providerCommitHash".to_owned(), Value::String(mysql_str(&row, 21)));
-    payload.insert("providerCommitAuthorUrl".to_owned(), Value::String(mysql_str(&row, 22)));
-    payload.insert("providerCommitAuthor".to_owned(), Value::String(mysql_str(&row, 23)));
-    payload.insert("providerCommitMessage".to_owned(), Value::String(mysql_str(&row, 24)));
-    payload.insert("providerCommitUrl".to_owned(), Value::String(mysql_str(&row, 25)));
-    payload.insert("providerBranch".to_owned(), Value::String(mysql_str(&row, 26)));
-    payload.insert("providerBranchUrl".to_owned(), Value::String(mysql_str(&row, 27)));
-
-    DeploymentRow { id, sequence, resource_id, build_logs, payload }
+async fn get_site_on(db: &Database, site_id: &str) -> Result<Option<SiteRow>, String> {
+    if site_id.is_empty() {
+        return Ok(None);
+    }
+    let doc = db
+        .skip_filters(None::<&[&str]>, db.get_document("sites", site_id, Vec::new(), false))
+        .await
+        .map_err(|e| format!("get site: {e}"))?;
+    if doc.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(SiteRow { id: doc.id().to_owned(), framework: doc_str(&doc, "framework") }))
 }
 
-fn deployment_from_pg(row: PgRow) -> DeploymentRow {
-    let id: String = row.get(0);
-    let sequence: String = row.get(1);
-    let created_raw: String = row.get(2);
-    let updated_raw: String = row.get(3);
-    let created_at = datetime::format_tz(Some(&created_raw)).unwrap_or(created_raw);
-    let updated_at = datetime::format_tz(Some(&updated_raw)).unwrap_or(updated_raw);
-    let permissions = parse_string_list(&row.get::<_, String>(4));
-    let resource_id: String = row.get(6);
-    let build_logs: String = row.get(16);
-
-    let mut payload = Map::new();
-    payload.insert("$id".to_owned(), Value::String(id.clone()));
-    payload.insert("$sequence".to_owned(), Value::String(sequence.clone()));
-    payload.insert("$collection".to_owned(), Value::String("deployments".to_owned()));
-    payload.insert("$createdAt".to_owned(), Value::String(created_at));
-    payload.insert("$updatedAt".to_owned(), Value::String(updated_at));
-    payload.insert("$permissions".to_owned(), Value::Array(permissions.into_iter().map(Value::String).collect()));
-    payload.insert("type".to_owned(), Value::String(row.get(5)));
-    payload.insert("resourceId".to_owned(), Value::String(resource_id.clone()));
-    payload.insert("resourceType".to_owned(), Value::String(row.get(7)));
-    payload.insert("entrypoint".to_owned(), Value::String(row.get(8)));
-    payload.insert("sourceSize".to_owned(), json!(pg_i64(&row, 9)));
-    payload.insert("buildSize".to_owned(), json!(pg_i64(&row, 10)));
-    payload.insert("totalSize".to_owned(), json!(pg_i64(&row, 11)));
-    payload.insert("activate".to_owned(), Value::Bool(row.get(12)));
-    payload.insert("screenshotLight".to_owned(), Value::String(row.get(13)));
-    payload.insert("screenshotDark".to_owned(), Value::String(row.get(14)));
-    payload.insert("status".to_owned(), Value::String(row.get(15)));
-    payload.insert("buildLogs".to_owned(), Value::String(build_logs.clone()));
-    payload.insert("buildDuration".to_owned(), json!(pg_i64(&row, 17)));
-    payload.insert("providerRepositoryName".to_owned(), Value::String(row.get(18)));
-    payload.insert("providerRepositoryOwner".to_owned(), Value::String(row.get(19)));
-    payload.insert("providerRepositoryUrl".to_owned(), Value::String(row.get(20)));
-    payload.insert("providerCommitHash".to_owned(), Value::String(row.get(21)));
-    payload.insert("providerCommitAuthorUrl".to_owned(), Value::String(row.get(22)));
-    payload.insert("providerCommitAuthor".to_owned(), Value::String(row.get(23)));
-    payload.insert("providerCommitMessage".to_owned(), Value::String(row.get(24)));
-    payload.insert("providerCommitUrl".to_owned(), Value::String(row.get(25)));
-    payload.insert("providerBranch".to_owned(), Value::String(row.get(26)));
-    payload.insert("providerBranchUrl".to_owned(), Value::String(row.get(27)));
-
-    DeploymentRow { id, sequence, resource_id, build_logs, payload }
+async fn find_deployment_rule_on(
+    db: &Database,
+    project_sequence: &str,
+    deployment_sequence: &str,
+) -> Result<Option<RuleRow>, String> {
+    let queries = vec![
+        Query::equal("projectInternalId", [project_sequence]),
+        Query::equal("type", ["deployment"]),
+        Query::equal("deploymentInternalId", [deployment_sequence]),
+        Query::equal("owner", ["Appwrite"]),
+        Query::order_asc("$sequence", None),
+    ];
+    let doc =
+        db.skip_filters(None::<&[&str]>, db.find_one("rules", queries)).await.map_err(|e| format!("find rule: {e}"))?;
+    if doc.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(RuleRow {
+        domain: doc_str(&doc, "domain"),
+        trigger: doc_str(&doc, "trigger"),
+        deployment_id: doc_str(&doc, "deploymentId"),
+    }))
 }
 
-/// Purges both the document cache entry and the collection query-cache epoch key using Utopia
-/// Database's exact key format:
-/// `default-cache-{hostname}:{schema}:{namespace}:{tenant}:collection:{collection}:{id}`
-/// and `...:collection:{collection}:query`.
-async fn purge_utopia_cache(
-    cache: Option<&Cache>,
-    hostname: &str,
-    schema: &str,
-    namespace: &str,
-    tenant: Option<i64>,
-    collection: &str,
-    document_id: &str,
-) {
-    let Some(cache) = cache else {
-        return;
+async fn get_bucket_on(db: &Database, bucket_id: &str) -> Result<Option<BucketRow>, String> {
+    let doc = db
+        .skip_filters(None::<&[&str]>, db.get_document("buckets", bucket_id, Vec::new(), false))
+        .await
+        .map_err(|e| format!("get bucket: {e}"))?;
+    if doc.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(BucketRow { id: doc.id().to_owned(), sequence: doc.sequence().map(to_text).unwrap_or_default() }))
+}
+
+async fn get_project_fresh_on(db: &Database, project_id: &str) -> Result<Option<FreshProject>, String> {
+    if project_id.is_empty() {
+        return Ok(None);
+    }
+    // `for_update: true` reads past the document cache from the primary, matching Access::project().
+    let doc = db
+        .skip_filters(None::<&[&str]>, db.get_document("projects", project_id, Vec::new(), true))
+        .await
+        .map_err(|e| format!("get project: {e}"))?;
+    if doc.is_empty() {
+        return Ok(None);
+    }
+    let read_permission_strings: Vec<String> =
+        doc.permissions().unwrap_or_default().into_iter().filter(|p| p.starts_with("read(")).collect();
+    let labels = doc.array("labels").iter().map(|(_, v)| to_text(v)).filter(|s| !s.is_empty()).collect();
+    Ok(Some(FreshProject {
+        team_id: doc_str(&doc, "teamId"),
+        team_internal_id: doc_str(&doc, "teamInternalId"),
+        read_permission_strings,
+        labels,
+    }))
+}
+
+async fn find_zero_transfer_secret_on(
+    db: &Database,
+    project_sequence: &str,
+    team_internal_id: &str,
+) -> Result<Option<String>, String> {
+    if project_sequence.is_empty() || team_internal_id.is_empty() {
+        return Ok(None);
+    }
+    let team_seq = match team_internal_id.parse::<i64>() {
+        Ok(id) => id,
+        Err(_) => return Ok(None),
     };
-    if document_id.is_empty() {
-        return;
+    let team = db
+        .skip_filters(
+            None::<&[&str]>,
+            db.find_one("teams", vec![Query::equal("$sequence", [team_seq]), Query::equal("billingPlan", ["zero"])]),
+        )
+        .await
+        .map_err(|e| format!("find zero team: {e}"))?;
+    if team.is_empty() {
+        return Ok(None);
     }
-    let tenant_seg = tenant.map_or_else(String::new, |t| t.to_string());
-    let collection_key = format!("default-cache-{hostname}:{schema}:{namespace}:{tenant_seg}:collection:{collection}");
-    let doc_key = format!("{collection_key}:{document_id}");
-    let query_key = format!("{collection_key}:query");
+    let transfer = db
+        .skip_filters(
+            None::<&[&str]>,
+            db.find_one(
+                "transfers",
+                vec![
+                    Query::equal("resourceType", ["projects"]),
+                    Query::equal("resourceInternalId", [project_sequence]),
+                    Query::equal("senderType", ["teams"]),
+                    Query::equal("senderInternalId", [team_internal_id]),
+                ],
+            ),
+        )
+        .await
+        .map_err(|e| format!("find zero transfer: {e}"))?;
+    if transfer.is_empty() {
+        return Ok(None);
+    }
+    let secret = doc_str(&transfer, "secret");
+    Ok((!secret.is_empty()).then_some(secret))
+}
 
-    for key in [doc_key, query_key] {
-        for attempt in 0..3 {
-            if cache.purge(&key, "").await.is_ok() {
-                break;
-            }
-            if attempt < 2 {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
+async fn append_deployment_logs_on(
+    db: &Database,
+    deployment_id: &str,
+    log_line: &str,
+) -> Result<Option<DeploymentRow>, String> {
+    let existing = db
+        .get_document("deployments", deployment_id, Vec::new(), false)
+        .await
+        .map_err(|e| format!("get deployment for logs: {e}"))?;
+    if existing.is_empty() {
+        return Ok(None);
+    }
+    let mut build_logs = doc_str(&existing, "buildLogs");
+    build_logs.push_str(log_line);
+
+    let patch = Document::from_pairs([("buildLogs", DbValue::Str(DbStr::from(build_logs)))])
+        .map_err(|e| format!("build deployment log patch: {e}"))?;
+    let updated = db
+        .update_document("deployments", deployment_id, patch)
+        .await
+        .map_err(|e| format!("update deployment logs: {e}"))?;
+    if updated.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&updated))) }
+}
+
+async fn create_file_document_on(db: &Database, bucket_sequence: &str, file: &NewFileRow) -> Result<(), String> {
+    let collection = format!("bucket_{bucket_sequence}");
+    let perms = DbValue::Array(
+        file.permissions
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (ArrayKey::Int(i as i64), DbValue::Str(DbStr::from(p.as_str()))))
+            .collect(),
+    );
+    let mut metadata = DbArray::new();
+    metadata.set(ArrayKey::from("content_type"), DbValue::Str(DbStr::from(file.mime_type.as_str())));
+
+    let doc = Document::from_pairs([
+        ("$id", DbValue::Str(DbStr::from(file.id.as_str()))),
+        ("$permissions", perms),
+        ("bucketId", DbValue::Str(DbStr::from(file.bucket_id.as_str()))),
+        ("bucketInternalId", DbValue::Str(DbStr::from(file.bucket_internal_id.as_str()))),
+        ("name", DbValue::Str(DbStr::from(file.name.as_str()))),
+        ("path", DbValue::Str(DbStr::from(file.path.as_str()))),
+        ("signature", DbValue::Str(DbStr::from(file.signature.as_str()))),
+        ("mimeType", DbValue::Str(DbStr::from(file.mime_type.as_str()))),
+        ("sizeOriginal", DbValue::Int(file.size_original)),
+        ("sizeActual", DbValue::Int(file.size_actual)),
+        ("algorithm", DbValue::Str(DbStr::from("none"))),
+        ("comment", DbValue::Str(DbStr::from(""))),
+        ("chunksTotal", DbValue::Int(1)),
+        ("chunksUploaded", DbValue::Int(1)),
+        ("openSSLVersion", DbValue::Null),
+        ("openSSLCipher", DbValue::Null),
+        ("openSSLTag", DbValue::Null),
+        ("openSSLIV", DbValue::Null),
+        ("search", DbValue::Str(DbStr::from(file.search.as_str()))),
+        ("metadata", DbValue::Array(metadata)),
+    ])
+    .map_err(|e| format!("build screenshot file doc: {e}"))?;
+
+    db.create_document(&collection, doc).await.map_err(|e| format!("create screenshot file: {e}"))?;
+    Ok(())
+}
+
+async fn delete_file_document_on(db: &Database, bucket_sequence: &str, file_id: &str) -> Result<(), String> {
+    if bucket_sequence.is_empty() || file_id.is_empty() {
+        return Ok(());
+    }
+    let collection = format!("bucket_{bucket_sequence}");
+    db.delete_document(&collection, file_id).await.map_err(|e| format!("delete screenshot file: {e}"))?;
+    Ok(())
+}
+
+async fn update_deployment_screenshots_on(
+    db: &Database,
+    deployment_id: &str,
+    screenshot_light: &str,
+    screenshot_dark: &str,
+) -> Result<Option<DeploymentRow>, String> {
+    let patch = Document::from_pairs([
+        ("screenshotLight", DbValue::Str(DbStr::from(screenshot_light))),
+        ("screenshotDark", DbValue::Str(DbStr::from(screenshot_dark))),
+    ])
+    .map_err(|e| format!("build deployment screenshot patch: {e}"))?;
+    let updated = db
+        .update_document("deployments", deployment_id, patch)
+        .await
+        .map_err(|e| format!("update deployment screenshots: {e}"))?;
+    if updated.is_empty() { Ok(None) } else { Ok(Some(deployment_from_doc(&updated))) }
+}
+
+async fn update_site_screenshots_on(
+    db: &Database,
+    site_id: &str,
+    screenshot_light: &str,
+    screenshot_dark: &str,
+) -> Result<bool, String> {
+    let patch = Document::from_pairs([
+        ("deploymentScreenshotDark", DbValue::Str(DbStr::from(screenshot_dark))),
+        ("deploymentScreenshotLight", DbValue::Str(DbStr::from(screenshot_light))),
+    ])
+    .map_err(|e| format!("build site screenshot patch: {e}"))?;
+    let updated = db
+        .skip_filters(None::<&[&str]>, db.update_document("sites", site_id, patch))
+        .await
+        .map_err(|e| format!("update site screenshots: {e}"))?;
+    Ok(!updated.is_empty())
+}
+
+fn deployment_from_doc(doc: &Document) -> DeploymentRow {
+    let id = doc.id().to_owned();
+    let sequence = doc.sequence().map(to_text).unwrap_or_default();
+    let resource_id = doc_str(doc, "resourceId");
+    let build_logs = doc_str(doc, "buildLogs");
+    let payload = document_to_json_map(doc);
+    DeploymentRow { id, sequence, resource_id, build_logs, payload }
+}
+
+fn document_to_json_map(doc: &Document) -> Map<String, Value> {
+    let encoded =
+        php_std::json::encode(&php_std::Value::Array(doc.plain_copy()), JsonFlags::NONE, 512).unwrap_or_default();
+    match serde_json::from_str::<Value>(&encoded) {
+        Ok(Value::Object(map)) => map,
+        _ => Map::new(),
+    }
+}
+
+fn doc_str(doc: &Document, key: &str) -> String {
+    match doc.get(key) {
+        Some(DbValue::Null) | None => String::new(),
+        Some(v) => to_text(v),
     }
 }
 
@@ -1164,141 +725,9 @@ pub fn resolve_shard_target(
     Ok((pool_name, namespace, shared))
 }
 
-impl SqlBackend {
-    async fn connect(raw_dsn: &str) -> Result<Self, String> {
-        let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
-        match dsn.scheme() {
-            "mysql" | "mariadb" => {
-                let mut opts = MysqlOpts::default().ip_or_hostname(dsn.host()).tcp_port(dsn.port().unwrap_or(3306));
-                if let Some(user) = dsn.user() {
-                    opts = opts.user(Some(String::from_utf8_lossy(user).into_owned()));
-                }
-                if let Some(pass) = dsn.password() {
-                    opts = opts.pass(Some(String::from_utf8_lossy(pass).into_owned()));
-                }
-                let path = String::from_utf8_lossy(dsn.path()).into_owned();
-                let db = path.trim_start_matches('/');
-                if !db.is_empty() {
-                    opts = opts.db_name(Some(db.to_owned()));
-                }
-                Ok(Self::Mysql(MysqlPool::new(opts)))
-            }
-            "postgresql" | "postgres" | "pgsql" => {
-                let mut cfg = tokio_postgres::Config::new();
-                cfg.host(dsn.host()).port(dsn.port().unwrap_or(5432));
-                if let Some(user) = dsn.user() {
-                    cfg.user(String::from_utf8_lossy(user).as_ref());
-                }
-                if let Some(pass) = dsn.password() {
-                    cfg.password(pass);
-                }
-                let path = String::from_utf8_lossy(dsn.path()).into_owned();
-                let db = path.trim_start_matches('/');
-                if !db.is_empty() {
-                    cfg.dbname(db);
-                }
-                let client = connect_postgres(&cfg).await?;
-                Ok(Self::Postgres { cfg: Box::new(cfg), client: Arc::new(Mutex::new(Some(client))) })
-            }
-            scheme => Err(format!("unsupported database scheme '{scheme}'")),
-        }
-    }
-
-    async fn pg_lock(&self) -> Result<tokio::sync::MutexGuard<'_, Option<PgClient>>, String> {
-        let Self::Postgres { cfg, client } = self else {
-            return Err("expected postgres backend".to_owned());
-        };
-        let mut guard = client.lock().await;
-        if guard.as_ref().is_none_or(PgClient::is_closed) {
-            *guard = Some(connect_postgres(cfg).await?);
-        }
-        Ok(guard)
-    }
-
-    async fn pg_query(
-        &self,
-        sql: &str,
-        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    ) -> Result<Vec<PgRow>, String> {
-        let guard = self.pg_lock().await?;
-        let client = guard.as_ref().expect("connected pg client");
-        client.query(sql, params).await.map_err(|e| format!("pg query: {}", pg_err(&e)))
-    }
-
-    async fn pg_query_opt(
-        &self,
-        sql: &str,
-        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    ) -> Result<Option<PgRow>, String> {
-        let guard = self.pg_lock().await?;
-        let client = guard.as_ref().expect("connected pg client");
-        client.query_opt(sql, params).await.map_err(|e| format!("pg query_opt: {}", pg_err(&e)))
-    }
-
-    async fn pg_execute(
-        &self,
-        sql: &str,
-        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
-    ) -> Result<u64, String> {
-        let guard = self.pg_lock().await?;
-        let client = guard.as_ref().expect("connected pg client");
-        client.execute(sql, params).await.map_err(|e| format!("pg execute: {}", pg_err(&e)))
-    }
-}
-
-fn pg_err(err: &tokio_postgres::Error) -> String {
-    match err.as_db_error() {
-        Some(db) => format!("{err}: {} (SQLSTATE {})", db.message(), db.code().code()),
-        None => err.to_string(),
-    }
-}
-
-async fn connect_postgres(cfg: &tokio_postgres::Config) -> Result<PgClient, String> {
-    let (client, connection) = cfg.connect(NoTls).await.map_err(|e| format!("postgres connect: {}", pg_err(&e)))?;
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
-    if let Some(schema) = cfg.get_dbname().filter(|s| !s.is_empty()) {
-        let escaped = schema.replace('"', "\"\"");
-        client
-            .batch_execute(&format!(r#"SET search_path TO "{escaped}", public"#))
-            .await
-            .map_err(|e| format!("postgres set search_path: {}", pg_err(&e)))?;
-    }
-    Ok(client)
-}
-
-fn format_sql_now() -> String {
-    let now = OffsetDateTime::now_utc();
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-        now.year(),
-        u8::from(now.month()),
-        now.day(),
-        now.hour(),
-        now.minute(),
-        now.second(),
-        now.millisecond()
-    )
-}
-
 fn strip_read_permission(perm: &str) -> Option<String> {
     let inner = perm.strip_prefix("read(")?.strip_suffix(')')?;
     Some(inner.replace('"', ""))
-}
-
-fn parse_read_permission_strings(raw: &str) -> Vec<String> {
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
-    };
-    items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).filter(|s| s.starts_with("read(")).collect()
-}
-
-fn parse_string_list(raw: &str) -> Vec<String> {
-    match serde_json::from_str::<Value>(raw) {
-        Ok(Value::Array(items)) => items.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
-        _ => Vec::new(),
-    }
 }
 
 fn val_str(v: Option<&Value>) -> String {
@@ -1317,55 +746,13 @@ fn vec_of_strings(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn mysql_str(row: &MysqlRow, idx: usize) -> String {
-    match row.as_ref(idx) {
-        Some(MysqlValue::Bytes(b)) => String::from_utf8_lossy(b).into_owned(),
-        Some(MysqlValue::Int(i)) => i.to_string(),
-        Some(MysqlValue::UInt(u)) => u.to_string(),
-        Some(MysqlValue::Float(f)) => f.to_string(),
-        Some(MysqlValue::Double(d)) => d.to_string(),
-        Some(MysqlValue::Date(y, m, d, h, min, s, us)) => {
-            format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}.{:03}", us / 1000)
-        }
-        _ => String::new(),
-    }
-}
-
-fn mysql_datetime_iso(row: &MysqlRow, idx: usize) -> String {
-    let raw = mysql_str(row, idx);
-    if raw.is_empty() {
-        return raw;
-    }
-    datetime::format_tz(Some(&raw)).unwrap_or(raw)
-}
-
-fn mysql_i64(row: &MysqlRow, idx: usize) -> i64 {
-    match row.as_ref(idx) {
-        Some(MysqlValue::Int(i)) => *i,
-        Some(MysqlValue::UInt(u)) => i64::try_from(*u).unwrap_or(i64::MAX),
-        Some(MysqlValue::Bytes(b)) => String::from_utf8_lossy(b).parse::<i64>().unwrap_or(0),
-        _ => 0,
-    }
-}
-
-fn mysql_bool(row: &MysqlRow, idx: usize) -> bool {
-    match row.as_ref(idx) {
-        Some(MysqlValue::Int(i)) => *i != 0,
-        Some(MysqlValue::UInt(u)) => *u != 0,
-        Some(MysqlValue::Bytes(b)) => {
-            let s = String::from_utf8_lossy(b);
-            s == "1" || s.eq_ignore_ascii_case("true")
-        }
-        _ => false,
-    }
-}
-
-fn pg_i64(row: &PgRow, idx: usize) -> i64 {
-    row.try_get::<_, i64>(idx).or_else(|_| row.try_get::<_, i32>(idx).map(i64::from)).unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
+    use utopia_cache::Memory as MemoryCache;
+    use utopia_database::adapter::memory::Memory as MemoryAdapter;
+    use utopia_database::attribute::Attribute;
+    use utopia_database::collection::Collection;
+
     use super::*;
 
     #[test]
@@ -1403,6 +790,7 @@ mod tests {
             labels: vec!["zero".to_owned()],
         };
         assert_eq!(with_team.screenshot_permissions(), vec![r#"read("team:team1")"#]);
+        assert_eq!(with_team.read_roles(), vec!["team:team1"]);
 
         let without_team = FreshProject {
             team_id: String::new(),
@@ -1411,5 +799,152 @@ mod tests {
             labels: Vec::new(),
         };
         assert!(without_team.screenshot_permissions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn utopia_database_roundtrip_for_deployments_sites_rules_and_bucket_files() {
+        let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
+        let db = build_database(adapter, cache, "appwrite", "_console", None).unwrap();
+        db.create(None).await.unwrap();
+
+        let make_col = |id: &str, attrs: Vec<Attribute>| {
+            Collection::create(id, id, attrs, Vec::new(), None, true, DbArray::new()).unwrap()
+        };
+
+        // Create minimal collections mirroring Appwrite's schema.
+        db.create_collection(make_col(
+            "deployments",
+            vec![
+                Attribute::string("resourceId", 255),
+                Attribute::string("buildLogs", 1_000_000),
+                Attribute::string("screenshotLight", 32),
+                Attribute::string("screenshotDark", 32),
+            ],
+        ))
+        .await
+        .unwrap();
+        db.create_collection(make_col(
+            "sites",
+            vec![
+                Attribute::string("framework", 64),
+                Attribute::string("deploymentScreenshotLight", 32),
+                Attribute::string("deploymentScreenshotDark", 32),
+            ],
+        ))
+        .await
+        .unwrap();
+        db.create_collection(make_col(
+            "rules",
+            vec![
+                Attribute::string("projectInternalId", 64),
+                Attribute::string("type", 64),
+                Attribute::string("deploymentInternalId", 64),
+                Attribute::string("owner", 64),
+                Attribute::string("domain", 255),
+                Attribute::string("trigger", 64),
+                Attribute::string("deploymentId", 64),
+            ],
+        ))
+        .await
+        .unwrap();
+        db.create_collection(make_col(
+            "bucket_9",
+            vec![
+                Attribute::string("bucketId", 255),
+                Attribute::string("bucketInternalId", 255).required(true),
+                Attribute::string("name", 2048),
+                Attribute::string("path", 2048),
+                Attribute::string("signature", 2048),
+                Attribute::string("mimeType", 255),
+                Attribute::string("metadata", 75_000).filters(["json"]),
+                Attribute::integer("sizeOriginal"),
+                Attribute::integer("sizeActual"),
+                Attribute::string("algorithm", 64),
+                Attribute::string("comment", 2048),
+                Attribute::string("openSSLVersion", 64),
+                Attribute::string("openSSLCipher", 64),
+                Attribute::string("openSSLTag", 2048),
+                Attribute::string("openSSLIV", 2048),
+                Attribute::integer("chunksTotal"),
+                Attribute::integer("chunksUploaded"),
+                Attribute::string("search", 16_384),
+            ],
+        ))
+        .await
+        .unwrap();
+
+        let dep = db
+            .create_document(
+                "deployments",
+                Document::from_pairs([
+                    ("$id", DbValue::from("dep1")),
+                    ("resourceId", DbValue::from("site1")),
+                    ("buildLogs", DbValue::from("built\n")),
+                ])
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let dep_seq = dep.sequence().map(to_text).unwrap();
+
+        db.create_document(
+            "sites",
+            Document::from_pairs([("$id", DbValue::from("site1")), ("framework", DbValue::from("vue"))]).unwrap(),
+        )
+        .await
+        .unwrap();
+
+        db.create_document(
+            "rules",
+            Document::from_pairs([
+                ("$id", DbValue::from("r1")),
+                ("projectInternalId", DbValue::from("42")),
+                ("type", DbValue::from("deployment")),
+                ("deploymentInternalId", DbValue::from(dep_seq.as_str())),
+                ("owner", DbValue::from("Appwrite")),
+                ("domain", DbValue::from("dep1.appwrite.network")),
+                ("trigger", DbValue::from("deployment")),
+                ("deploymentId", DbValue::from("dep1")),
+            ])
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let rule = find_deployment_rule_on(&db, "42", &dep_seq).await.unwrap().unwrap();
+        assert_eq!(rule.domain, "dep1.appwrite.network");
+
+        let logged = append_deployment_logs_on(&db, "dep1", "captured\n").await.unwrap().unwrap();
+        assert_eq!(logged.build_logs, "built\ncaptured\n");
+        assert_eq!(logged.payload["buildLogs"], "built\ncaptured\n");
+
+        let file = NewFileRow {
+            id: "file1".to_owned(),
+            permissions: vec![r#"read("team:t1")"#.to_owned()],
+            bucket_id: "screenshots".to_owned(),
+            bucket_internal_id: "9".to_owned(),
+            name: "file1.png".to_owned(),
+            path: "/storage/uploads/app-p1/screenshots/file1.png".to_owned(),
+            signature: "abc".to_owned(),
+            mime_type: "image/png".to_owned(),
+            size_original: 12,
+            size_actual: 12,
+            search: "file1 file1.png".to_owned(),
+        };
+        create_file_document_on(&db, "9", &file).await.unwrap();
+        let stored_file = db.get_document("bucket_9", "file1", Vec::new(), false).await.unwrap();
+        assert_eq!(stored_file.id(), "file1");
+        assert_eq!(stored_file.permissions().unwrap(), vec![r#"read("team:t1")"#]);
+
+        let updated_dep = update_deployment_screenshots_on(&db, "dep1", "file1", "file2").await.unwrap().unwrap();
+        assert_eq!(updated_dep.payload["screenshotLight"], "file1");
+        assert_eq!(updated_dep.payload["screenshotDark"], "file2");
+
+        assert!(update_site_screenshots_on(&db, "site1", "file1", "file2").await.unwrap());
+        assert!(!update_site_screenshots_on(&db, "missing-site", "file1", "file2").await.unwrap());
+
+        delete_file_document_on(&db, "9", "file1").await.unwrap();
+        assert!(db.get_document("bucket_9", "file1", Vec::new(), false).await.unwrap().is_empty());
     }
 }

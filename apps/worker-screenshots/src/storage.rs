@@ -67,19 +67,7 @@ impl ScreenshotStorage for UtopiaScreenshotStorage {
         png: Vec<u8>,
     ) -> Result<StoredFile, String> {
         let device = self.device_for_project(project_id)?;
-        let file_name = format!("{file_id}.png");
-        let path = bucket_file_path(device.as_ref(), bucket_id, &file_name);
-        let size_original = png.len() as u64;
-
-        device
-            .write(&path, Body::from(Bytes::from(png)), "image/png")
-            .await
-            .map_err(|e| format!("Screenshot failed to save: {e}"))?;
-
-        let signature = device.file_hash(&path).await.map_err(|e| format!("Failed to read screenshot hash: {e}"))?;
-        let size_actual = device.file_size(&path).await.map_err(|e| format!("Failed to read screenshot size: {e}"))?;
-
-        Ok(StoredFile { path, signature, size_original, size_actual })
+        write_png_to_device(device.as_ref(), bucket_id, file_id, png).await
     }
 
     async fn delete_if_exists(&self, project_id: &str, path: &str) -> Result<bool, String> {
@@ -91,6 +79,41 @@ impl ScreenshotStorage for UtopiaScreenshotStorage {
         let still_exists = device.exists(path).await.map_err(|e| e.to_string())?;
         Ok(!still_exists)
     }
+}
+
+/// Writes `png` to `device` and reads its hash + actual size, deleting the uploaded object if a
+/// subsequent metadata call fails so retries never leave an unindexed orphan behind.
+async fn write_png_to_device(
+    device: &dyn Device,
+    bucket_id: &str,
+    file_id: &str,
+    png: Vec<u8>,
+) -> Result<StoredFile, String> {
+    let file_name = format!("{file_id}.png");
+    let path = bucket_file_path(device, bucket_id, &file_name);
+    let size_original = png.len() as u64;
+
+    device
+        .write(&path, Body::from(Bytes::from(png)), "image/png")
+        .await
+        .map_err(|e| format!("Screenshot failed to save: {e}"))?;
+
+    let signature = match device.file_hash(&path).await {
+        Ok(hash) => hash,
+        Err(e) => {
+            let _ = device.delete(&path, false).await;
+            return Err(format!("Failed to read screenshot hash: {e}"));
+        }
+    };
+    let size_actual = match device.file_size(&path).await {
+        Ok(size) => size,
+        Err(e) => {
+            let _ = device.delete(&path, false).await;
+            return Err(format!("Failed to read screenshot size: {e}"));
+        }
+    };
+
+    Ok(StoredFile { path, signature, size_original, size_actual })
 }
 
 /// `APP_STORAGE_UPLOADS . '/app-' . $projectId`.
@@ -345,5 +368,100 @@ mod tests {
 
         assert!(dev.delete(&path, false).await.unwrap());
         assert!(!dev.exists(&path).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn write_png_cleans_up_object_when_metadata_read_fails() {
+        use std::any::Any;
+        use time::OffsetDateTime;
+        use utopia_storage::{Error as StorageError, FileInfo, FileList, Metadata, Result as StorageResult};
+
+        struct FailHashDevice(Local);
+
+        #[async_trait]
+        impl Device for FailHashDevice {
+            fn kind(&self) -> DeviceType {
+                self.0.kind()
+            }
+            fn root(&self) -> &str {
+                self.0.root()
+            }
+            fn path(&self, filename: &str) -> String {
+                self.0.path(filename)
+            }
+            async fn prepare(&self, p: &str, ct: &str, c: i64, m: &mut Metadata) -> StorageResult<()> {
+                self.0.prepare(p, ct, c, m).await
+            }
+            async fn upload_chunk(&self, d: Body, p: &str, ch: i64, cs: i64, m: &mut Metadata) -> StorageResult<i64> {
+                self.0.upload_chunk(d, p, ch, cs, m).await
+            }
+            async fn finalize(&self, p: &str, cs: i64, m: &mut Metadata) -> StorageResult<bool> {
+                self.0.finalize(p, cs, m).await
+            }
+            async fn abort(&self, p: &str, u: &str) -> StorageResult<bool> {
+                self.0.abort(p, u).await
+            }
+            async fn read(
+                &self,
+                p: &str,
+                o: u64,
+                l: Option<u64>,
+                e: Option<&str>,
+                ms: Option<OffsetDateTime>,
+            ) -> StorageResult<Body> {
+                self.0.read(p, o, l, e, ms).await
+            }
+            async fn write(&self, p: &str, d: Body, ct: &str) -> StorageResult<String> {
+                self.0.write(p, d, ct).await
+            }
+            async fn create(&self, p: &str, d: Body, ct: &str) -> StorageResult<String> {
+                self.0.create(p, d, ct).await
+            }
+            async fn replace(&self, p: &str, d: Body, e: &str, ct: &str) -> StorageResult<String> {
+                self.0.replace(p, d, e, ct).await
+            }
+            async fn copy(&self, s: &str, t: &str, to: Option<&dyn Device>, cs: i64) -> StorageResult<bool> {
+                self.0.copy(s, t, to, cs).await
+            }
+            async fn move_file(&self, s: &str, t: &str) -> StorageResult<bool> {
+                self.0.move_file(s, t).await
+            }
+            async fn delete(&self, p: &str, r: bool) -> StorageResult<bool> {
+                self.0.delete(p, r).await
+            }
+            async fn delete_path(&self, p: &str) -> StorageResult<bool> {
+                self.0.delete_path(p).await
+            }
+            async fn exists(&self, p: &str) -> StorageResult<bool> {
+                self.0.exists(p).await
+            }
+            async fn list_files(&self, p: &str, m: i64, c: Option<&str>) -> StorageResult<FileList> {
+                self.0.list_files(p, m, c).await
+            }
+            async fn file_info(&self, p: &str) -> StorageResult<FileInfo> {
+                self.0.file_info(p).await
+            }
+            async fn file_size(&self, p: &str) -> StorageResult<u64> {
+                self.0.file_size(p).await
+            }
+            async fn file_mime_type(&self, p: &str) -> StorageResult<String> {
+                self.0.file_mime_type(p).await
+            }
+            async fn file_hash(&self, _p: &str) -> StorageResult<String> {
+                Err(StorageError::NotFound { message: "simulated hash failure".into(), code: 404 })
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let dev = FailHashDevice(Local::new(dir.path().to_str().unwrap()));
+        let expected_path = bucket_file_path(&dev, "screenshots", "orphan.png");
+
+        let err = write_png_to_device(&dev, "screenshots", "orphan", b"png-bytes".to_vec()).await.unwrap_err();
+        assert!(err.contains("Failed to read screenshot hash"), "err={err}");
+        // File written before file_hash failed must have been deleted so no orphan remains.
+        assert!(!dev.exists(&expected_path).await.unwrap());
     }
 }

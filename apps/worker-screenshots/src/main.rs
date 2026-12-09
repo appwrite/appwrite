@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
-use time::OffsetDateTime;
-use utopia_cache::{Cache, Igbinary, Redis as RedisCache};
+use utopia_cache::{Cache, Igbinary, None as NoCache, Redis as RedisCache};
+use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
 
@@ -153,10 +153,25 @@ impl ScreenshotRunner {
     /// Processes a single screenshot payload. Returns `Ok(())` on success or abandon, and
     /// `Err(reason)` when the broker should retry.
     pub async fn handle_payload(&self, payload: &Value, is_last_attempt: bool, span: &Span) -> Result<(), String> {
-        let msg = ScreenshotMessage::from_json(payload)?;
-        let project = &msg.project;
-        span.set("project.id", project.id.as_str());
+        let mut msg = ScreenshotMessage::from_json(payload)?;
+        span.set("project.id", msg.project.id.as_str());
         span.set("deployment.id", msg.deployment_id.as_str());
+
+        // Production `Appwrite\Event\Message\Screenshot` serializes only `$id`, `$sequence`, and
+        // `database`, so hydrate the project's current read roles and team from the platform DB
+        // (matching `app/init/worker/message.php`).
+        if msg.project.read_permissions.is_empty()
+            && let Some(fresh) = self.store.get_project_fresh(&msg.project.id).await?
+        {
+            msg.project.read_permissions = fresh.read_roles();
+            if msg.project.team_id.is_empty() {
+                msg.project.team_id = fresh.team_id;
+            }
+            if msg.project.team_internal_id.is_empty() {
+                msg.project.team_internal_id = fresh.team_internal_id;
+            }
+        }
+        let project = &msg.project;
 
         let Some(deployment) = self.store.get_deployment(project, &msg.deployment_id).await? else {
             self.abandon(project, &msg.deployment_id, "Deployment not found", span);
@@ -482,8 +497,9 @@ impl ScreenshotRunner {
 }
 
 fn utc_hms() -> String {
-    let now = OffsetDateTime::now_utc();
-    format!("{:02}:{:02}:{:02}", now.hour(), now.minute(), now.second())
+    let iso = Timestamp::now().format_tz();
+    // `YYYY-MM-DDTHH:MM:SS.mmm+00:00` -> `HH:MM:SS`
+    iso.get(11..19).unwrap_or("00:00:00").to_owned()
 }
 
 fn span(config: &Config, action: &str) -> Span {
@@ -577,9 +593,9 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
             } else {
                 raw.with_namespace(&config.redis.cache_namespace)
             };
-            Some(Arc::new(cache))
+            Arc::new(cache)
         }
-        None => None,
+        None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
 
     let store: Arc<dyn ScreenshotStore> = Arc::new(Databases::connect(&config, cache).await.map_err(start_err)?);
@@ -831,35 +847,38 @@ mod tests {
         }
     }
 
+    struct RealtimeEvent {
+        roles: Vec<String>,
+    }
+
     #[derive(Default)]
     struct FakeRealtime {
-        events: Mutex<Vec<(String, String, Value)>>,
+        events: Mutex<Vec<RealtimeEvent>>,
     }
 
     #[async_trait]
     impl RealtimePublisher for FakeRealtime {
         async fn publish_deployment_update(
             &self,
-            project_id: &str,
-            _roles: &[String],
-            site_id: &str,
-            deployment_id: &str,
-            payload: Value,
+            _project_id: &str,
+            roles: &[String],
+            _site_id: &str,
+            _deployment_id: &str,
+            _payload: Value,
         ) -> Result<(), String> {
-            self.events.lock().unwrap().push((project_id.to_owned(), format!("{site_id}:{deployment_id}"), payload));
+            self.events.lock().unwrap().push(RealtimeEvent { roles: roles.to_vec() });
             Ok(())
         }
     }
 
+    /// Mirrors production `Appwrite\Event\Message\Screenshot::toArray()`, which serializes only
+    /// `$id`, `$sequence`, and `database` (no `readPermissions` or `teamId`).
     fn make_payload(deployment_id: &str) -> Value {
         json!({
             "project": {
                 "$id": "proj1",
                 "$sequence": "42",
-                "teamId": "team1",
-                "teamInternalId": "7",
-                "database": "database_db_main",
-                "readPermissions": ["team:team1"]
+                "database": "database_db_main"
             },
             "deploymentId": deployment_id
         })
@@ -924,8 +943,13 @@ mod tests {
         assert!(!dep.payload["screenshotLight"].as_str().unwrap().is_empty());
         assert!(!dep.payload["screenshotDark"].as_str().unwrap().is_empty());
 
-        // 3 Realtime updates: started log, finished log, and screenshot IDs update.
-        assert_eq!(realtime.events.lock().unwrap().len(), 3);
+        // 3 Realtime updates: started log, finished log, and screenshot IDs update, each carrying
+        // the hydrated project read roles even though the queue message omits `readPermissions`.
+        let rt_events = realtime.events.lock().unwrap();
+        assert_eq!(rt_events.len(), 3);
+        for ev in rt_events.iter() {
+            assert_eq!(ev.roles, vec!["team:team1"]);
+        }
     }
 
     #[tokio::test]

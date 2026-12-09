@@ -1,16 +1,15 @@
 //! Browser screenshot HTTP client (`Appwrite\Screenshots\Client`), ephemeral HS256 JWT
-//! signing (`Screenshots::getHeaders`), Cloud Zero preview token signing (`Zero\Preview`),
+//! signing via `utopia-auth::jwt::Hs256`, Cloud Zero preview token signing (`Zero\Preview`),
 //! and framework-specific capture sleep timing (`app/config/frameworks.php`).
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
+use utopia_auth::jwt::Hs256;
 use utopia_client::{Client, Request};
 
 /// `Appwrite\Auth\Key::PURPOSE_CLAIM` and `Key::PURPOSE`.
@@ -187,7 +186,7 @@ pub fn build_capture_headers(
     Ok(headers)
 }
 
-/// Encodes `ephemeral_<HS256 JWT>` matching `Ahc\Jwt\JWT::encode` in `Screenshots::getHeaders`.
+/// Encodes `ephemeral_<HS256 JWT>` using `utopia_auth::jwt::Hs256`, matching `Screenshots::getHeaders`.
 pub fn build_ephemeral_key(
     signing_key: &str,
     project_id: &str,
@@ -196,10 +195,7 @@ pub fn build_ephemeral_key(
     deployment_id: &str,
     now_unix: i64,
 ) -> Result<String, String> {
-    if signing_key.is_empty() {
-        return Err("OpenSSL signing key is empty".to_owned());
-    }
-    let header_json = r#"{"typ":"JWT","alg":"HS256"}"#;
+    let signer = Hs256::new(signing_key.as_bytes()).map_err(|e| e.to_string())?;
     let claims = json!({
         KEY_PURPOSE_CLAIM: KEY_PURPOSE,
         "projectId": project_id,
@@ -214,25 +210,15 @@ pub fn build_ephemeral_key(
         "runtimeEphemeral": true,
         "exp": now_unix + EPHEMERAL_JWT_MAX_AGE_SECS,
     });
-    let claims_json = serde_json::to_string(&claims).map_err(|e| format!("encode JWT claims: {e}"))?;
-
-    let header_b64 = URL_SAFE_NO_PAD.encode(header_json.as_bytes());
-    let claims_b64 = URL_SAFE_NO_PAD.encode(claims_json.as_bytes());
-    let signing_input = format!("{header_b64}.{claims_b64}");
-
-    let mut mac =
-        Hmac::<Sha256>::new_from_slice(signing_key.as_bytes()).map_err(|e| format!("HMAC-SHA256 init failed: {e}"))?;
-    mac.update(signing_input.as_bytes());
-    let sig_b64 = URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
-
-    Ok(format!("{API_KEY_EPHEMERAL}_{signing_input}.{sig_b64}"))
+    let token = signer.sign(&claims).map_err(|e| format!("sign ephemeral JWT: {e}"))?;
+    Ok(format!("{API_KEY_EPHEMERAL}_{token}"))
 }
 
 /// `Appwrite\Cloud\Zero\Preview::token($secret)` = `hash_hmac('sha256', 'zero-access', $secret)`.
 pub fn zero_access_token(secret: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key size");
     mac.update(ZERO_TOKEN_PURPOSE.as_bytes());
-    hex::encode(mac.finalize().into_bytes())
+    php_std::encoding::bin2hex(&mac.finalize().into_bytes())
 }
 
 #[cfg(test)]
@@ -244,16 +230,12 @@ mod tests {
 
     #[test]
     fn encodes_valid_hs256_ephemeral_jwt_and_zero_token() {
-        let token =
-            build_ephemeral_key("secret-key", "proj1", "42", "site.appwrite.network", "dep1", 1_700_000_000).unwrap();
+        let now = 1_700_000_000i64;
+        let token = build_ephemeral_key("secret-key", "proj1", "42", "site.appwrite.network", "dep1", now).unwrap();
         let jwt = token.strip_prefix("ephemeral_").unwrap();
-        let parts: Vec<&str> = jwt.split('.').collect();
-        assert_eq!(parts.len(), 3);
 
-        let header: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).unwrap()).unwrap();
-        assert_eq!(header, json!({"typ": "JWT", "alg": "HS256"}));
-
-        let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).unwrap()).unwrap();
+        let verifier = Hs256::new(b"secret-key").unwrap();
+        let claims: Value = verifier.verify(jwt, now, 0).unwrap();
         assert_eq!(claims["purpose"], "key");
         assert_eq!(claims["projectId"], "proj1");
         assert_eq!(claims["projectSequence"], "42");
@@ -266,11 +248,6 @@ mod tests {
         assert_eq!(claims["runtimeEphemeral"], true);
         assert_eq!(claims["exp"], 1_700_000_900);
         assert_eq!(claims["disabledMetrics"].as_array().unwrap().len(), 9);
-
-        // Verify HMAC signature
-        let mut mac = Hmac::<Sha256>::new_from_slice(b"secret-key").unwrap();
-        mac.update(format!("{}.{}", parts[0], parts[1]).as_bytes());
-        assert_eq!(parts[2], URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()));
 
         // Verify Zero HMAC matches PHP `hash_hmac('sha256', 'zero-access', 'my-secret')`
         let zero = zero_access_token("my-secret");

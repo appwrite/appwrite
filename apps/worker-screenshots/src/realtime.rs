@@ -6,8 +6,7 @@
 use async_trait::async_trait;
 use redis::aio::ConnectionManager;
 use serde_json::{Value, json};
-use time::OffsetDateTime;
-use utopia_database::datetime;
+use utopia_database::datetime::Timestamp;
 
 /// Abstract publisher so `ScreenshotRunner` can verify Realtime events in unit tests.
 #[async_trait]
@@ -58,7 +57,7 @@ impl RealtimePublisher for RedisRealtimePublisher {
             site_id,
             deployment_id,
             deployment_payload,
-            &format_rfc3339_now(),
+            &Timestamp::now().format_tz(),
         ) else {
             return Ok(());
         };
@@ -113,21 +112,6 @@ pub fn build_deployment_realtime_message(
             "payload": deployment_payload,
         }
     }))
-}
-
-fn format_rfc3339_now() -> String {
-    let now = OffsetDateTime::now_utc();
-    let sql = format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
-        now.year(),
-        u8::from(now.month()),
-        now.day(),
-        now.hour(),
-        now.minute(),
-        now.second(),
-        now.millisecond()
-    );
-    datetime::format_tz(Some(&sql)).unwrap_or(sql)
 }
 
 #[cfg(test)]
