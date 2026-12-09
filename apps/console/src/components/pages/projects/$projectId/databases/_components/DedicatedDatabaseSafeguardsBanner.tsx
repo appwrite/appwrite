@@ -218,7 +218,10 @@ function SafeguardDialogs({
 
   const close = () => onDialogChange(null)
 
-  const updateHa = useUpdateDedicatedDatabaseHa(projectId, databaseId, source)
+  const updateHa = useUpdateDedicatedDatabaseHa(projectId, databaseId, {
+    type: 'engine',
+    engine,
+  })
   const updatePostgres = useUpdatePostgresDatabase(projectId, databaseId)
   const updateMysql = useUpdateMysqlDatabase(projectId, databaseId)
   const updateDatabase = engine === 'postgresql' ? updatePostgres : updateMysql
@@ -249,7 +252,7 @@ function SafeguardDialogs({
 
   const addReplicas = () =>
     updateHa.mutate(
-      { replicas: replicaCount, name: database.name },
+      { replicas: replicaCount },
       {
         onSuccess: () => {
           toast.success(t('High availability settings updated'))
