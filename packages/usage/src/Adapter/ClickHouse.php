@@ -540,10 +540,12 @@ class ClickHouse extends SQL
             $url .= '?' . http_build_query(['query_id' => $queryId]);
         }
 
-        // A read whose connection fails is sent once more on a new request: a
-        // pooled keep-alive connection the server closed while idle fails the
+        // A read whose connection was dropped is sent once more on a new request:
+        // a pooled keep-alive connection the server closed while idle fails the
         // first use with "Connection reset by peer", and a read changes nothing.
-        // Writes are sent once, because a failed INSERT or ALTER may have run.
+        // A timeout is not retried, so a heavy read does not double the load on a
+        // server that is already slow. Writes are sent once, because a failed
+        // INSERT or ALTER may have run.
         $attempts = self::isRead($sql) ? 2 : 1;
         for ($attempt = 1; ; $attempt++) {
             $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
@@ -552,7 +554,7 @@ class ClickHouse extends SQL
                 $response = $this->client->sendRequest($request);
                 break;
             } catch (Throwable $e) {
-                if ($attempt < $attempts) {
+                if ($attempt < $attempts && self::isDroppedConnection($e)) {
                     continue;
                 }
                 $errorMsg = $this->buildErrorMessage("ClickHouse query failed: {$e->getMessage()}", null, $sql);
@@ -569,6 +571,22 @@ class ClickHouse extends SQL
         }
 
         return $bodyStr;
+    }
+
+    private static function isDroppedConnection(Throwable $error): bool
+    {
+        $message = strtolower($error->getMessage());
+        if (str_contains($message, 'timed out') || str_contains($message, 'timeout')) {
+            return false;
+        }
+
+        foreach (['connection reset', 'broken pipe', 'empty reply', 'connection closed', 'connection refused'] as $fragment) {
+            if (str_contains($message, $fragment)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function isRead(string $sql): bool

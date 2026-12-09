@@ -45,6 +45,20 @@ class ClickHouseReadRetryTest extends TestCase
         $this->assertSame(2, \count($server->bodies), 'One retry, no more');
     }
 
+    public function testAReadThatTimesOutIsNotSentAgain(): void
+    {
+        $server = $this->server(1, 'Operation timed out after 30000 milliseconds with 0 bytes received');
+
+        try {
+            $this->adapter($server)->getInsertedAtBacklog(Usage::TYPE_EVENT);
+            $this->fail('A read that timed out was reported as answered');
+        } catch (\Exception $error) {
+            $this->assertStringContainsString('timed out', $error->getMessage());
+        }
+
+        $this->assertCount(1, $server->bodies, 'A read that timed out was sent again, doubling the load on a slow server');
+    }
+
     public function testAWriteWhoseConnectionWasResetIsNotSentAgain(): void
     {
         $server = $this->server(resets: 1);
@@ -71,9 +85,9 @@ class ClickHouseReadRetryTest extends TestCase
         return \str_replace((string) $boundary, '', $body);
     }
 
-    private function server(int $resets): ResettingServer
+    private function server(int $resets, string $message = 'Connection reset by peer'): ResettingServer
     {
-        return new ResettingServer($resets);
+        return new ResettingServer($resets, $message);
     }
 }
 
@@ -84,7 +98,7 @@ final class ResettingServer implements ClientInterface
     /** @var list<string> */
     public array $bodies = [];
 
-    public function __construct(private int $failures)
+    public function __construct(private int $failures, private string $message = 'Connection reset by peer')
     {
     }
 
@@ -95,7 +109,7 @@ final class ResettingServer implements ClientInterface
         if ($this->failures > 0) {
             $this->failures--;
             $this->resets++;
-            throw new RuntimeException('Connection reset by peer');
+            throw new RuntimeException($this->message);
         }
         $rows = \str_contains($body, 'FROM system.columns')
             ? [['name' => 'insertedAt', 'type' => "DateTime64(3, 'UTC')", 'codec' => 'CODEC(Delta(4), LZ4)']]
