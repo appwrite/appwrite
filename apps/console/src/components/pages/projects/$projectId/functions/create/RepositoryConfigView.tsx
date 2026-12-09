@@ -187,20 +187,22 @@ export function RepositoryConfigView({
       )
     : allRuntimes
 
+  // Detection fills these before any framework is picked; they are defaults too.
+  const detectedRef = useRef({ entrypoint: '', commands: '' })
   const chooseFramework = (key: string) => {
     setFramework(key)
     const chosen = frameworks.find((f) => f.key === key)
     setEntrypoint(
       nextFrameworkDefault(
         entrypoint,
-        selectedFramework?.entrypoint,
+        selectedFramework?.entrypoint ?? detectedRef.current.entrypoint,
         chosen?.entrypoint,
       ),
     )
     setCommands(
       nextFrameworkDefault(
         commands,
-        selectedFramework?.installCommand,
+        selectedFramework?.installCommand ?? detectedRef.current.commands,
         chosen?.installCommand,
       ),
     )
@@ -258,6 +260,10 @@ export function RepositoryConfigView({
         setRuntime(r.runtime)
       }
       if (chosen) return
+      detectedRef.current = {
+        entrypoint: r.entrypoint ?? '',
+        commands: r.commands ?? '',
+      }
       if (r.entrypoint != null) setEntrypoint(r.entrypoint)
       if (r.commands != null) setCommands(r.commands)
     },

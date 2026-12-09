@@ -206,6 +206,15 @@ async function mockAppwriteApi(
         organization: 'acme',
         providerInstallationId: '1',
       })
+    if (
+      apiPath === '/vcs/github/installations/inst0000000000000000001/detections'
+    )
+      return json(200, {
+        runtime: 'node-22',
+        entrypoint: 'index.js',
+        commands: 'npm install',
+        variables: [],
+      })
     if (apiPath === '/functions/specifications')
       return json(200, { total: 1, specifications: [SPECIFICATION] })
     if (apiPath === '/functions' && request.method() === 'POST') {
@@ -333,6 +342,14 @@ async function openManualCreate(page: Page) {
   await page.goto(`/projects/${PROJECT_ID}/functions/create/manual`, {
     waitUntil: 'domcontentloaded',
   })
+  await expect(page.locator('#function-name')).toBeVisible({ timeout: 30_000 })
+}
+
+async function openRepositoryCreate(page: Page) {
+  await page.goto(
+    `/projects/${PROJECT_ID}/functions/create/repository/acme%252Forders-api?installationId=inst0000000000000000001&providerRepositoryId=repo0000000000000000001`,
+    { waitUntil: 'domcontentloaded' },
+  )
   await expect(page.locator('#function-name')).toBeVisible({ timeout: 30_000 })
 }
 
@@ -494,6 +511,20 @@ test.describe('function framework picker (mocked API)', () => {
       'pip install -r requirements.txt',
     )
     await expect(runtimeSelect(page)).toContainText('Python')
+  })
+
+  test('replaces the detected defaults when a framework is picked in the Git flow', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await openRepositoryCreate(page)
+    await page.getByRole('button', { name: 'Build', exact: true }).click()
+    await expect(page.locator('#entrypoint')).toHaveValue('index.js')
+
+    await pickFramework(page, 'Express')
+
+    await expect(page.locator('#entrypoint')).toHaveValue('server.js')
+    await expect(page.locator('#commands')).toHaveValue('npm install')
   })
 
   test('clears the defaults when None is picked again', async ({ page }) => {
