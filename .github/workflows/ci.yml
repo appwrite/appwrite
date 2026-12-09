@@ -42,7 +42,6 @@ jobs:
       services: ${{ steps.changes.outputs.services }}
       groups: ${{ steps.changes.outputs.groups }}
       databases: ${{ steps.changes.outputs.databases }}
-      modes: ${{ steps.changes.outputs.modes }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1714,7 +1713,7 @@ jobs:
           docker compose logs --timestamps
 
   e2e_service:
-    name: Tests / E2E / ${{ matrix.database }} (${{ matrix.mode }}) / ${{ matrix.service.name }}
+    name: Tests / E2E / ${{ matrix.database }} / ${{ matrix.service.name }}
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1730,15 +1729,12 @@ jobs:
       fail-fast: false
       matrix:
         database: ${{ fromJSON(needs.changes.outputs.databases) }}
-        mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         service: ${{ fromJSON(needs.changes.outputs.services) }}
     env:
       # Permit the 100 MiB native read/overwrite regression in Storage.
       _APP_STORAGE_LIMIT: 134217728
       SERVICE: ${{ matrix.service.name }}
       DATABASE: ${{ matrix.database }}
-      MODE: ${{ matrix.mode }}
-      DOCUMENTSDB: ${{ matrix.service.documentsdb }}
       EMBEDDING: ${{ matrix.service.embedding }}
       FUNCTIONAL: ${{ matrix.service.functional }}
       PROCESSES: ${{ matrix.service.processes }}
@@ -1774,10 +1770,9 @@ jobs:
             echo "_APP_DB_PORT=5432" >> $GITHUB_ENV
           fi
 
-          # DocumentsDB is MongoDB-only, so Mongo runs alongside another primary just for
-          # the suites that use it, and in shared tables mode where boot connects every pool.
-          if [ "$DATABASE" != "MongoDB" ] \
-            && { [ "$DOCUMENTSDB" = "true" ] || [ "$MODE" = "shared" ]; }; then
+          # DocumentsDB is MongoDB-only and boot bootstraps every enabled pool, so Mongo
+          # runs alongside any other primary.
+          if [ "$DATABASE" != "MongoDB" ]; then
             COMPOSE_PROFILES="${COMPOSE_PROFILES},mongodb"
           fi
 
@@ -1818,9 +1813,6 @@ jobs:
         timeout-minutes: 5
         env:
           _APP_BROWSER_HOST: http://invalid-browser/v1
-          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
-          _APP_DATABASE_DOCUMENTSDB_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'documentsdb_db_main' || '' }}
-          _APP_DATABASE_VECTORSDB_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'vectorsdb_db_main' || '' }}
           _APP_DOCUMENTSDB: enabled
           _APP_VECTORSDB: enabled
           # Only the Projects suite waits for the scheduler to reach a project of each cohort; empty keeps the default.
@@ -1886,7 +1878,7 @@ jobs:
   # Lanes that need a special stack. Queue Retry retries a whole queue's failed jobs,
   # as an operator would, so it runs where no other test's jobs are in flight.
   e2e_grouped:
-    name: Tests / E2E / ${{ matrix.config.label }} (${{ matrix.mode }})
+    name: Tests / E2E / ${{ matrix.config.label }}
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1901,13 +1893,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ fromJSON(needs.changes.outputs.modes) }}
         config: ${{ fromJSON(needs.changes.outputs.groups) }}
     env:
       # The S3 lane exercises a 100 MiB native read while an overwrite commits.
       _APP_STORAGE_LIMIT: 134217728
-      # Shared tables mode connects every pool at boot, including the MongoDB-only DocumentsDB.
-      COMPOSE_PROFILES: ${{ matrix.mode == 'shared' && format('mongodb,{0}', matrix.config.compose_profiles) || matrix.config.compose_profiles }}
+      # Boot bootstraps every enabled pool, including the MongoDB-only DocumentsDB.
+      COMPOSE_PROFILES: ${{ matrix.config.compose_profiles && format('mongodb,{0}', matrix.config.compose_profiles) || 'mongodb' }}
       WAIT: ${{ matrix.config.wait }}
       TESTS: ${{ matrix.config.path }}
       GROUP: ${{ matrix.config.group }}
@@ -1943,9 +1934,6 @@ jobs:
           _APP_STORAGE_CACHE_PERCENT: ${{ matrix.config.storage_cache_percent || '100' }}
           # Few enough workers for the outage test to run each one out of device connections.
           _APP_WORKER_PER_CORE: ${{ matrix.config.worker_per_core || '6' }}
-          _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
-          _APP_DATABASE_DOCUMENTSDB_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'documentsdb_db_main' || '' }}
-          _APP_DATABASE_VECTORSDB_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'vectorsdb_db_main' || '' }}
           _APP_DOCUMENTSDB: enabled
           _APP_VECTORSDB: enabled
         run: |
