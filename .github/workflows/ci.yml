@@ -2068,15 +2068,6 @@ jobs:
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
           appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
-      - name: Upload the JUnit report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: junit-e2e-${{ matrix.config.label }}-${{ matrix.mode }}
-          path: tests/junit-grouped.xml
-          retention-days: 14
-          if-no-files-found: ignore
-
       - name: Run tests with the cache device down
         if: matrix.config.group == 'responseCache'
         timeout-minutes: 15
@@ -2088,15 +2079,25 @@ jobs:
           outage() {
             docker compose exec -T \
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-              appwrite test "$TESTS" --group=responseCacheOutage --fail-on-skipped
+              appwrite test "$TESTS" --group=responseCacheOutage --fail-on-skipped \
+              --log-junit "tests/junit-grouped-outage-$1.xml"
           }
 
           docker compose pause minio
-          outage
+          outage paused
           docker compose unpause minio
 
           docker compose stop minio
-          outage
+          outage stopped
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-e2e-${{ matrix.config.label }}-${{ matrix.mode }}
+          path: tests/junit-grouped*.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Check for native crashes
         if: ${{ !cancelled() }}
