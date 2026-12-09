@@ -2754,11 +2754,7 @@ class ClickHouse extends SQL
 
         $tableName = $this->getTableForType($type);
 
-        $statement = $this->newBuilder($type)
-            ->into($tableName)
-            ->insertFormat('JSONEachRow', $this->getInsertColumns($type))
-            ->insert();
-        $insertSql = $this->qualifyDdl($statement->query, $tableName);
+        $statements = [];
 
         foreach (\array_chunk($metrics, $batchSize) as $metricsBatch) {
             $rows = [];
@@ -2791,14 +2787,35 @@ class ClickHouse extends SQL
                     $row['tenant'] = $tenant;
                 }
 
-                $encoded = json_encode($row);
-                if ($encoded === false) {
-                    throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
-                }
-                $rows[] = $encoded;
+                $rows[] = $row;
             }
 
-            $this->insert($tableName, $insertSql, $rows);
+            $omitted = \array_filter(
+                $type === Usage::TYPE_GAUGE ? self::GAUGE_COLUMNS_OMITTED_WHEN_UNSET : [],
+                static fn (string $column): bool => \array_filter(\array_column($rows, $column), static fn (mixed $value): bool => $value !== null) === [],
+            );
+            $key = \implode(',', $omitted);
+            if (!isset($statements[$key])) {
+                $statement = $this->newBuilder($type)
+                    ->into($tableName)
+                    ->insertFormat('JSONEachRow', \array_values(\array_diff($this->getInsertColumns($type), $omitted)))
+                    ->insert();
+                $statements[$key] = $this->qualifyDdl($statement->query, $tableName);
+            }
+
+            $encoded = [];
+            foreach ($rows as $row) {
+                foreach ($omitted as $column) {
+                    unset($row[$column]);
+                }
+                $json = json_encode($row);
+                if ($json === false) {
+                    throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
+                }
+                $encoded[] = $json;
+            }
+
+            $this->insert($tableName, $statements[$key], $encoded);
         }
 
         return true;
@@ -3124,6 +3141,15 @@ class ClickHouse extends SQL
 
         return array_values(array_unique($discontinuities));
     }
+
+    /**
+     * Gauge columns left out of a batch's INSERT when no row in it sets them,
+     * so a table that does not have them yet still takes that batch. Each is
+     * Nullable without a DEFAULT, so leaving it out stores the same NULL.
+     * Kept to columns added after a release had shipped: every one adds an
+     * INSERT shape, and async inserts buffer per shape.
+     */
+    private const GAUGE_COLUMNS_OMITTED_WHEN_UNSET = ['parentInternalId'];
 
     /**
      * Columns declared in the INSERT envelope for the given type. Matches

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- Gauges carry `parentInternalId`: the parent project's internal id when the
+  tenant is an environment, NULL otherwise. It is a gauge-only dimension with
+  a bloom_filter skip index; events have no such column, since callers already
+  store an environment's events under its parent. `migrate()` adds the column
+  and index to an existing gauges table without rewriting a part, and
+  `inspect()` reports them missing until it has.
+- A gauge batch names `parentInternalId` only when one of its rows sets it, so
+  a gauges table that does not have the column yet keeps taking batches that
+  leave it unset.
+- The Database adapter's collection appends the gauge-only column and index
+  after `type`, so a collection created by an earlier release keeps its order.
+
 ### Fixed
 
 - `migrate()` no longer rebuilds a skip index over the whole table when it
