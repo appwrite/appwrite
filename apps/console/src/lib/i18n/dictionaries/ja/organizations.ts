@@ -1953,6 +1953,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'New card': '新しいカード',
   'Compare all features': 'すべての機能を比較',
   'Downgrade to {plan}': '{plan} にダウングレード',
+  'Back to plans': 'プラン一覧に戻る',
   'Continue with {plan}': '{plan} で続ける',
   'Create free organization': '無料の組織を作成',
   'No longer available.': '現在は利用できません。',
