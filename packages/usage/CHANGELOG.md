@@ -16,6 +16,10 @@
 - `inspect()` reports `column.missing` for a table without `insertedAt`, and
   `column.unmaterialized` with the partitions, parts and rows that do not
   store it yet.
+- `ClickHouse::getInsertedAtBacklog(string $type)` returns the same as a list
+  of `partition`, `parts` and `rows`, oldest first, for a caller that drives
+  the materialization partition by partition; `null` when the table lacks the
+  column. It reads the replica that answers.
 
 Do not change the default to `now64()` until `inspect()` reports no
 `column.unmaterialized` for the table: a part that does not store the column
