@@ -136,7 +136,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - \${_APP_DB_HOST:-postgresql}
       - appwrite-geo
       - appwrite-autogravity
-      - appwrite-exiftool
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
@@ -222,7 +221,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_LIMIT
       - _APP_STORAGE_PREVIEW_LIMIT
       - _APP_AUTOGRAVITY_HOST
-      - _APP_EXIFTOOL_HOST
       - _APP_STORAGE_ANTIVIRUS
       - _APP_STORAGE_ANTIVIRUS_HOST
       - _APP_STORAGE_ANTIVIRUS_PORT
@@ -2687,15 +2685,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite`,
   },
   {
-    name: 'appwrite-exiftool',
-    block: `  appwrite-exiftool:
-    container_name: appwrite-exiftool
-    image: ghcr.io/appwrite/exiftool:0.1.1
-    restart: unless-stopped
-    networks:
-      - appwrite`,
-  },
-  {
     name: 'clickhouse',
     block: `  clickhouse:
     image: clickhouse/clickhouse-server:26.4.3-alpine
@@ -3137,7 +3126,6 @@ _APP_STORAGE_DEVICE=Local
 _APP_STORAGE_LIMIT=30000000
 _APP_STORAGE_PREVIEW_LIMIT=20000000
 _APP_AUTOGRAVITY_HOST=http://appwrite-autogravity:8080
-_APP_EXIFTOOL_HOST=http://appwrite-exiftool:8080
 _APP_STORAGE_ANTIVIRUS=disabled
 _APP_STORAGE_ANTIVIRUS_HOST=clamav
 _APP_STORAGE_ANTIVIRUS_PORT=3310

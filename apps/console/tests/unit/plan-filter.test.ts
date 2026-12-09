@@ -5,7 +5,38 @@
  */
 
 import { describe, expect, test } from 'bun:test'
-import { isSelfServiceProPlan } from '@/lib/utils/plan-filter'
+import {
+  getPlanNameFromTier,
+  isSelfServiceProPlan,
+  resolveOrganizationPlanDisplayLabel,
+} from '@/lib/utils/plan-filter'
+
+/**
+ * The org badge reads the plan id; the billing card reads the plan name. Both
+ * must name the same plan.
+ */
+describe('getPlanNameFromTier', () => {
+  test.each([
+    ['tier-0', 'free'],
+    ['tier-1-1', 'start'],
+    ['tier-1', 'pro'],
+    ['tier-2', 'core'],
+    ['auto-1', 'education'],
+    ['official-tier-1', 'core'],
+    ['official-tier-2', 'core'],
+    ['enterprise', 'custom'],
+  ])('plan %s is %s', (planId, expected) => {
+    expect(getPlanNameFromTier(planId)).toBe(expected)
+  })
+})
+
+describe('resolveOrganizationPlanDisplayLabel', () => {
+  test('names an official org Core before its plan record loads', () => {
+    expect(
+      resolveOrganizationPlanDisplayLabel({ billingPlan: 'official-tier-1' }),
+    ).toBe('Core')
+  })
+})
 
 describe('isSelfServiceProPlan', () => {
   test.each([
