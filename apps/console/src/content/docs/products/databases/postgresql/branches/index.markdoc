@@ -638,11 +638,13 @@ curl -X DELETE \
 
 # Sleep and wake {% #sleep %}
 
-A branch is put to sleep only after it has been idle for the full idle window, about 15 minutes without connections. A branch that is still in use is never put to sleep. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
+A branch sleeps after about 15 minutes without traffic. Activity is recorded when traffic reaches the branch, so an open connection that sends nothing does not keep it awake. Idle pooled connections are closed when the branch sleeps, so let your pool reconnect. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
 
-You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically. That first connection waits while the branch starts, which can take up to about 2 minutes, then proceeds as normal. Set your client's connect timeout above 2 minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
+You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically. That connection may wait up to about two minutes while the branch starts, then proceeds as normal. Set your client's connect timeout above two minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
 
-The `status` field in the list response shows where a branch is in its lifecycle. A new branch reports `creating` until it can accept connections, then `running`. A branch that is asleep reports `sleeping`, and returns to `running` when the next connection wakes it.
+Branches of a paused database can still be deleted. Connecting to a branch wakes it unless its database is suspended; a suspended database's branches stay asleep until the suspension is lifted.
+
+The `status` field in the list response shows where a branch is in its lifecycle. A branch reports `creating` until it can accept connections, then `running`. A branch that is asleep reports `sleeping`, and returns to `running` when the next connection wakes it.
 
 # Billing {% #billing %}
 
@@ -661,7 +663,7 @@ Branch storage is the parent's full provisioned storage, pro-rated for how long 
 
 Branches also separate daily development from production without maintaining seed scripts. Create a branch from the production database and point local and staging environments at the branch's hostname. Developers query production-shaped data, and every write stays on the branch, so production is never at risk from a bad migration or a careless `DELETE`.
 
-Leave out `ttl` so the branch persists until you delete it. It sleeps when nobody is connected, so it only accrues compute hours while your team uses it. Branch data diverges from the parent from the moment of branching. To refresh, delete the branch and create a new one with the same name; the new branch starts from the parent's current state.
+Leave out `ttl` so the branch persists until you delete it. It sleeps when idle, so it only accrues compute hours while your team uses it. Branch data diverges from the parent from the moment of branching. To refresh, delete the branch and create a new one with the same name; the new branch starts from the parent's current state.
 
 # Use case: per-PR preview database {% #ci-example %}
 
@@ -709,8 +711,10 @@ Sites and Functions deployed from Git can get their own database branch for ever
 Once a preview database is set:
 
 - Every Git branch other than the production branch gets one database branch, created on the first push and named after the Git branch with a `pr-` prefix. Sites and Functions that name the same database share that branch.
-- Preview deployments receive the branch's connection details in their environment variables. These override variables with the same name that you set yourself. Production deployments keep using the parent database.
-- Each push refreshes the branch's lifetime to 7 days. The branch is deleted when its pull request closes, or after 7 days without a push.
+- Preview deployments receive the branch's connection details in their environment variables. These override variables with the same name that you set yourself. Production deployments get none of these variables.
+- The first deployment from a new Git branch may build before its database branch is ready. Connections during that window fail or wait, so make build-time migrations retry, or run them at start-up instead. Later pushes reuse the branch.
+- Pull requests from forks do not get a preview branch.
+- A preview branch lives for 7 days from the last push, and is deleted when its pull request closes.
 - The branch sleeps and wakes like any other branch, and is billed like any other branch.
 
 | Variable                       | Value                                           |
