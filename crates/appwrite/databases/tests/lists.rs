@@ -590,7 +590,6 @@ async fn an_edition_may_open_a_database_on_a_server_of_its_own() {
         cache,
         "_console",
         appwrite_core::database::filters::FILTERS_PHP,
-        Vec::new(),
         std::time::Duration::ZERO,
     );
     let own = databases
