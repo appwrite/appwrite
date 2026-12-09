@@ -124,7 +124,7 @@ export function isDatabaseBranchConnectable(
 }
 
 export function hasCreatingDatabaseBranches(
-  branches: readonly Pick<Models.DedicatedDatabaseBranch, 'status'>[],
+  branches: readonly { status?: string | null }[],
 ): boolean {
   return branches.some(
     (branch) =>
