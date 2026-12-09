@@ -398,7 +398,7 @@ where
             http.ended(&served);
             drop(active);
             let matched = matched.unwrap_or_default();
-            telemetry::log_if_slow(slow, &served, &matched.project, &matched.user, &pools);
+            telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             Ok(response)
         })
     }

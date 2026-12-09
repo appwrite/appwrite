@@ -34,6 +34,16 @@ pub enum Mode {
     Admin,
 }
 
+impl Mode {
+    /// The mode as `X-Appwrite-Mode` names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Default => "default",
+            Mode::Admin => "admin",
+        }
+    }
+}
+
 /// The session store a request carries (`Utopia\Auth\Store` as the `user`
 /// resource decodes it from the cookie, `X-Appwrite-Session` or
 /// `X-Fallback-Cookies`).
