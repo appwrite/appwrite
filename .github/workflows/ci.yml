@@ -1372,6 +1372,7 @@ jobs:
           }
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
             /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
+            /v1/storage/buckets/unknown/files/unknown/download /v1/storage/buckets/unknown/files/unknown/view \
             /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
@@ -1391,7 +1392,7 @@ jobs:
             exit 1
           fi
           for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
-            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view" \
+            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/preview" \
             "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
