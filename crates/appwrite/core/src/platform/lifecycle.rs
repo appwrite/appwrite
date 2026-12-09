@@ -243,7 +243,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // the platform database instead of two. The project's failure still comes first.
     let domain = hostnames::origin_domain(&context.request);
     let (supplied_project, rule) = futures_util::future::join(
-        resources::project::resolve(context, &platform_db, &header_project),
+        resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
     )
     .await;
@@ -297,7 +297,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
-    session_active::session_active(context)?;
+    session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
     auth_methods::auth_methods(context).await?;

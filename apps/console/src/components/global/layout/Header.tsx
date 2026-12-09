@@ -29,6 +29,7 @@ import {
   ArrowUpCircle,
   ArrowLeft,
   DatabaseZap,
+  PanelsTopLeft,
   ShieldAlert,
   TriangleAlert,
   Sparkles,
@@ -2195,6 +2196,13 @@ export function ConsoleHeader({
                       <DropdownMenuLabel className="px-2 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                         {headerCopy.accountMenu.admin}
                       </DropdownMenuLabel>
+
+                      <DropdownMenuItem asChild>
+                        <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
+                          <PanelsTopLeft className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.explorer}</span>
+                        </Link>
+                      </DropdownMenuItem>
 
                       <DropdownMenuItem asChild>
                         <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
