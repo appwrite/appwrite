@@ -96,17 +96,17 @@ Configure your Appwrite instance's basic settings.
 The wizard generates a secret key for your instance, which Appwrite uses to encrypt sensitive data. From 2.8.0, it also generates random passwords for the bundled database and ClickHouse, so no two installs share them.
 
 {% only_dark %}
-![Secure your app](/images/docs/advanced/self-hosting/installation/dark/wizard-secure.avif)
+![The Secure your app step with a generated secret key, database password and ClickHouse password](/images/docs/advanced/self-hosting/installation/dark/wizard-secure.avif)
 {% /only_dark %}
 {% only_light %}
-![Secure your app](/images/docs/advanced/self-hosting/installation/wizard-secure.avif)
+![The Secure your app step with a generated secret key, database password and ClickHouse password](/images/docs/advanced/self-hosting/installation/wizard-secure.avif)
 {% /only_light %}
 
-{% info title="Save your key" %}
-You won't be able to see this key again after proceeding. Copy it somewhere safe before continuing.
+{% info title="Save your secrets" %}
+You won't be able to see the key or the passwords again after this step. Copy them somewhere safe before continuing.
 {% /info %}
 
-Each field has a **Copy** button and a **Regenerate** button. You can also type your own passwords: 16 to 128 letters, digits, `-`, `_`, `.` or `~`, not starting with `-`. The password fields work with password managers, so yours can offer to save them.
+Each field has a **Copy** button and a **Regenerate** button, and the password fields have a button that shows the password. You can also type your own passwords: 16 to 128 letters, digits, `-`, `_`, `.` or `~`, not starting with `-`. The password fields work with password managers, so yours can offer to save them.
 
 The wizard writes the database password to `_APP_DB_PASS` and the ClickHouse password to `_APP_USAGE_PASS` in your `.env` file, and generates a random `_APP_DB_ROOT_PASS` as well. Upgrades keep the passwords you already have.
 
