@@ -13,7 +13,7 @@ faqs:
   - question: What did Appwrite release in November 2026?
     answer: Appwrite announced its move from PHP to Rust, introduced MCP1, and
       launched project environments and Appwrite Push. November also brought
-      streaming responses and monorepo support for Sites and Functions, an
+      streaming responses for Sites and Functions, monorepo support for Sites, an
       interactive terminal UI in the Appwrite CLI, account switching, LDAP and
       Vipps MobilePay login, encryption for files of every size, Bird email and
       SMS, project transfer links, and managed PostgreSQL 19.
@@ -46,7 +46,7 @@ November was packed with new releases and improvements across the Appwrite ecosy
 
 We announced our move from PHP to Rust, introduced MCP1, launched project environments, and expanded capabilities across Auth, Messaging, Storage, Sites, Functions, and the Appwrite CLI.
 
-We also ended the month by kicking off Appwrite Init 5.0, our biggest launch week yet, with new products, features, and live sessions with our community.
+We also ended the month by kicking off Appwrite Init 5.0, a week packed with new products, features, and live sessions with our community.
 
 Here's everything new in Appwrite this November.
 
@@ -114,7 +114,7 @@ Appwrite Push lets you send push notifications directly to your applications wit
 
 You can create an Appwrite Push provider in the Console without entering credentials and subscribe to notifications using the Web, Flutter, React Native, Android, or Apple SDK.
 
-Messages sent to a user reach the devices they're signed in on, and offline devices receive missed messages when they reconnect.
+Messages sent to a user reach the devices they're signed in on. With the default delivery guarantee, messages are retained for up to seven days, and offline devices receive up to five missed messages per topic when they reconnect.
 
 On iOS, Appwrite Push uses APNs to wake suspended applications, which requires an APNs provider and a Notification Service Extension.
 
