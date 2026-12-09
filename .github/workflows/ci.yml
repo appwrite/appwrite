@@ -645,7 +645,7 @@ jobs:
       # reads it. Line tables instead of full debug info keep the entries small.
       - name: Set up kache
         id: kache
-        uses: ./.github/actions/kache
+        uses: $/.github/actions/kache
         with:
           registry: ${{ env.GCRUNNER_REGISTRY }}
           repository: kache-extension
