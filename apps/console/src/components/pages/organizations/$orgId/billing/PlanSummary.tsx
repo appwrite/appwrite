@@ -58,6 +58,7 @@ import {
   useOrganizationPlan,
   organizationInvoiceQueryOptions,
   organizationProjectsQueryOptions,
+  organizationBillingAggregationQueryOptions,
   useOrganizationScopes,
   canSeeOrganizationBilling,
 } from '@/lib/react-query/hooks'
@@ -97,20 +98,49 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
     ...organizationInvoiceQueryOptions(orgId, organization?.billingInvoiceId),
     enabled: canReadInvoice && !!orgId && !!organization?.billingInvoiceId,
   })
+  // A plan that issues no invoice (Free) has no lines to read usage from, so
+  // its usage still comes from the aggregation until cloud serves an upcoming
+  // invoice.
+  const usageFromAggregation =
+    canReadInvoice &&
+    !!orgId &&
+    !organization?.billingInvoiceId &&
+    !!organization?.billingAggregationId
+  const {
+    data: aggregation,
+    error: usageError,
+    refetch: retryUsage,
+    isFetching: fetchingUsage,
+  } = useQuery({
+    ...organizationBillingAggregationQueryOptions(
+      orgId,
+      organization?.billingAggregationId,
+    ),
+    enabled: usageFromAggregation,
+  })
   const { data: organizationProjects } = useQuery({
     ...organizationProjectsQueryOptions(orgId),
-    enabled: canReadInvoice && !!orgId,
+    enabled: canReadInvoice && !!orgId && !usageFromAggregation,
   })
   const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])
   // Environments are billed under their parent project's lines.
   const projectNames = useMemo(
     () =>
       new Map(
-        (organizationProjects?.projects ?? [])
-          .filter((project) => !(project as { parentId?: string }).parentId)
-          .map((project) => [project.$id, project.name]),
+        usageFromAggregation
+          ? (aggregation?.breakdown ?? []).map((project) => [
+              project.$id,
+              project.name,
+            ])
+          : (organizationProjects?.projects ?? [])
+              .filter((project) => !(project as { parentId?: string }).parentId)
+              .map((project) => [project.$id, project.name]),
       ),
-    [organizationProjects?.projects],
+    [
+      usageFromAggregation,
+      aggregation?.breakdown,
+      organizationProjects?.projects,
+    ],
   )
   const { data: databaseSpecificationsData } = useQuery(
     databaseSpecificationsQueryOptions(
@@ -147,7 +177,11 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       .slice((displayedPage - 1) * pageLimit, displayedPage * pageLimit)
       .map(({ projectId, items, total }) => {
         const categories = usageCategories(
-          recordedUsage(items),
+          usageFromAggregation
+            ? aggregation?.breakdown.find(
+                (project) => project.$id === projectId,
+              )?.resources
+            : recordedUsage(items),
           items,
           plan,
           dedicatedDbBillingSpecLookup,
@@ -163,10 +197,15 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       })
     const organizationLines = lines.filter((item) => !item.projectId)
     const organizationUsageCategories =
-      plan?.usagePerProject || organizationLines.length === 0
+      plan?.usagePerProject ||
+      (usageFromAggregation
+        ? !aggregation && organizationLines.length === 0
+        : organizationLines.length === 0)
         ? []
         : usageCategories(
-            recordedUsage(organizationLines),
+            usageFromAggregation
+              ? aggregation?.resources
+              : recordedUsage(organizationLines),
             organizationLines,
             plan,
             dedicatedDbBillingSpecLookup,
@@ -187,7 +226,15 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
         (item) => item.amount < 0,
       ),
     }
-  }, [projectNames, lines, plan, dedicatedDbBillingSpecLookup, displayedPage])
+  }, [
+    usageFromAggregation,
+    aggregation,
+    projectNames,
+    lines,
+    plan,
+    dedicatedDbBillingSpecLookup,
+    displayedPage,
+  ])
   const toggleProject = (id: string) =>
     setExpandedProjects((previous) => {
       const next = new Set(previous)
@@ -342,6 +389,22 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
           )}
         >
           <div className="border-t border-border px-6 py-4 space-y-4">
+            {usageError && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-4 text-[12px] text-muted-foreground"
+              >
+                <span>{t('Usage unavailable')}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={fetchingUsage}
+                  onClick={() => void retryUsage()}
+                >
+                  {t('Try again')}
+                </Button>
+              </div>
+            )}
             {invoice?.items?.length ? (
               organizationItems.map((item, index) => (
                 <RecordedLine key={index} item={item} currency={currency} />

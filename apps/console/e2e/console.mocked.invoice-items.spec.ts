@@ -54,6 +54,7 @@ async function mockBilling(
   currentInvoice: unknown,
   historyInvoice?: object,
   projectList: object[] | null = projects,
+  freeUsage?: object,
 ) {
   await page.context().addCookies([
     {
@@ -76,12 +77,19 @@ async function mockBilling(
       return route.fulfill({ status: 204, headers })
     }
     const path = appwriteApiPath(request.url())
-    const organization = {
-      $id: orgId,
-      name: 'Recorded org',
-      billingPlan: 'tier-1',
-      billingInvoiceId: invoiceId,
-    }
+    const organization = freeUsage
+      ? {
+          $id: orgId,
+          name: 'Recorded org',
+          billingPlan: 'tier-0',
+          billingAggregationId: 'free-aggregation',
+        }
+      : {
+          $id: orgId,
+          name: 'Recorded org',
+          billingPlan: 'tier-1',
+          billingInvoiceId: invoiceId,
+        }
     const responses: Record<string, unknown> = {
       '/account': {
         $id: 'owner',
@@ -110,16 +118,29 @@ async function mockBilling(
       '/account/payment-methods': { total: 0, paymentMethods: [] },
       '/organizations': { total: 1, teams: [organization] },
       [`/organizations/${orgId}`]: organization,
-      [`/organizations/${orgId}/plan`]: {
-        $id: 'tier-1',
-        name: 'Pro',
-        price: 999,
-        selfService: true,
-        usagePerProject: true,
-        bandwidth: 1,
-        storage: 2,
-        users: 0, // A zero-cap resource remains visible; it is not an unset limit.
-      },
+      [`/organizations/${orgId}/plan`]: freeUsage
+        ? {
+            $id: 'tier-0',
+            name: 'Free',
+            price: 0,
+            selfService: true,
+            usagePerProject: false,
+            bandwidth: 5,
+            storage: 2,
+            users: 75000,
+          }
+        : {
+            $id: 'tier-1',
+            name: 'Pro',
+            price: 999,
+            selfService: true,
+            usagePerProject: true,
+            bandwidth: 1,
+            storage: 2,
+            users: 0, // A zero-cap resource remains visible; it is not an unset limit.
+          },
+      [`/organizations/${orgId}/aggregations/free-aggregation`]:
+        freeUsage ?? null,
       [`/organizations/${orgId}/invoices`]: {
         total: historyInvoice ? 1 : 0,
         invoices: historyInvoice ? [historyInvoice] : [],
@@ -372,5 +393,28 @@ test('lists every project with its name, charged ones first, across pages', asyn
     .click()
   await expect(
     summary.getByRole('button', { name: 'Project 10 $0.00', exact: true }),
+  ).toBeVisible()
+})
+
+test('a Free organization without an invoice keeps its usage from the aggregation', async ({
+  page,
+}) => {
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(page, null, undefined, projects, {
+    $id: 'free-aggregation',
+    amount: 0,
+    resources: [bandwidth],
+    breakdown: [
+      {
+        $id: 'project-a',
+        name: 'Production API',
+        amount: 0,
+        resources: [bandwidth],
+      },
+    ],
+  })
+  await expect(summary.getByText('1.5 GB / 5 GB').first()).toBeVisible()
+  await expect(
+    summary.getByRole('button', { name: /Production API/ }),
   ).toBeVisible()
 })
