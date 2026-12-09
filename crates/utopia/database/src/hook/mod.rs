@@ -39,6 +39,7 @@ use crate::collection::Collection;
 use crate::document::Document;
 use crate::error::Result;
 use crate::event::{Domain, Event};
+use crate::preimage::Preimage;
 use crate::query::Query;
 use crate::storage;
 use crate::value::{Array, ArrayKey, Str, Value};
@@ -356,4 +357,21 @@ pub trait Queries: Send + Sync {
 pub trait Attachable<D: ?Sized>: Send + Sync {
     /// Takes the database the hook is added to (`attach()`).
     fn attach(&self, database: &D) -> Result<()>;
+}
+
+/// Hook for the documents a transaction's writes started from.
+///
+/// `capture()` is given one [`Preimage`] per document a write locked: the row
+/// as it was stored, or for a create the fact that none was. It is called
+/// after the outermost transaction has committed, in the order the writes
+/// locked their rows, and never for a write that was rolled back, whether by
+/// the transaction, by one of its retried attempts or by a savepoint
+/// ([`Database::with_savepoint`](crate::Database::with_savepoint)) inside a
+/// transaction that went on to commit.
+///
+/// PHP: `Utopia\Database\Hook\Preimages`.
+#[async_trait]
+pub trait Preimages: Send + Sync {
+    /// Captures a pre-image (`capture()`).
+    async fn capture(&self, preimage: Preimage) -> Result<()>;
 }

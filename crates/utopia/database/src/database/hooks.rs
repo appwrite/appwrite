@@ -10,7 +10,7 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::event::{Domain, Event};
 use crate::hook::relationships::Relationships;
-use crate::hook::{Decorator, Lifecycle, Nested, Queries, Transform, Write};
+use crate::hook::{Decorator, Lifecycle, Nested, Preimages, Queries, Transform, Write};
 use crate::query::Query;
 
 /// A hook to register with [`Database::add_hook`], by the kind it is
@@ -37,6 +37,8 @@ pub enum Hook {
     Nested(Arc<dyn Nested>, &'static str),
     /// `Hook\Queries`: rewrites the queries of reads.
     Queries(Arc<dyn Queries>, &'static str),
+    /// `Hook\Preimages`: captures the rows a committed transaction's writes started from.
+    Preimages(Arc<dyn Preimages>, &'static str),
     /// `Hook\Write`: row-level write interception (permissions, tenant).
     Write(Arc<dyn Write>, &'static str),
     /// `Hook\Transform`: raw SQL transformation, registered under its type.
@@ -67,6 +69,11 @@ impl Hook {
         Hook::Queries(hook, std::any::type_name::<T>())
     }
 
+    /// A preimages hook.
+    pub fn preimages<T: Preimages + 'static>(hook: Arc<T>) -> Hook {
+        Hook::Preimages(hook, std::any::type_name::<T>())
+    }
+
     /// A write hook.
     pub fn write<T: Write + 'static>(hook: Arc<T>) -> Hook {
         Hook::Write(hook, std::any::type_name::<T>())
@@ -85,6 +92,7 @@ impl Hook {
             Hook::Relationships(h) => Arc::as_ptr(h) as *const (),
             Hook::Nested(h, _) => Arc::as_ptr(h) as *const (),
             Hook::Queries(h, _) => Arc::as_ptr(h) as *const (),
+            Hook::Preimages(h, _) => Arc::as_ptr(h) as *const (),
             Hook::Write(h, _) => Arc::as_ptr(h) as *const (),
             Hook::Transform(h, _) => Arc::as_ptr(h) as *const (),
             Hook::Invalidator(h) => Arc::as_ptr(h) as *const (),
@@ -115,7 +123,7 @@ impl Database {
                     self.add_own_hook(hook.clone())?;
                     parts.source.add_hook(hook.clone())?;
                 }
-                Hook::Lifecycle(..) => {
+                Hook::Lifecycle(..) | Hook::Preimages(..) => {
                     parts.source.add_hook(hook.clone())?;
                 }
                 Hook::Nested(nested, class) => {
@@ -162,6 +170,13 @@ impl Database {
             }
             Hook::Nested(hook, class) => self.settings().nested_hooks.push(Registered { hook, class }),
             Hook::Queries(hook, class) => self.settings().query_hooks.push(Registered { hook, class }),
+            Hook::Preimages(hook, class) => {
+                let mut settings = self.settings();
+                let target = address(&hook);
+                if !settings.preimage_hooks.iter().any(|r| address(&r.hook) == target) {
+                    settings.preimage_hooks.push(Registered { hook, class });
+                }
+            }
             Hook::Write(hook, _) => self.inner.adapter.add_write_hook(hook),
             Hook::Transform(hook, class) => self.inner.adapter.add_transform(class, hook),
             Hook::Invalidator(hook) => self.settings().invalidator = Some(hook),
@@ -179,6 +194,7 @@ impl Database {
             settings.decorators.retain(|r| address(&r.hook) != target);
             settings.nested_hooks.retain(|r| address(&r.hook) != target);
             settings.query_hooks.retain(|r| address(&r.hook) != target);
+            settings.preimage_hooks.retain(|r| address(&r.hook) != target);
             if settings.invalidator.as_ref().is_some_and(|i| address(i) == target) {
                 settings.invalidator = None;
             }
@@ -195,7 +211,7 @@ impl Database {
         // its source and destination.
         if let Some(parts) = self.inner.mirror.get() {
             match hook {
-                Hook::Lifecycle(..) | Hook::Nested(..) => {
+                Hook::Lifecycle(..) | Hook::Nested(..) | Hook::Preimages(..) => {
                     parts.source.remove_hook(hook);
                 }
                 Hook::Relationships(_) => {
@@ -226,6 +242,7 @@ impl Database {
         settings.decorators.retain(|r| r.class != class);
         settings.nested_hooks.retain(|r| r.class != class);
         settings.query_hooks.retain(|r| r.class != class);
+        settings.preimage_hooks.retain(|r| r.class != class);
         if class == std::any::type_name::<Invalidator>() {
             settings.invalidator = None;
         }
@@ -254,6 +271,16 @@ impl Database {
             }
         }
         self
+    }
+
+    /// Whether any [`Preimages`] hook is registered on this database.
+    pub(crate) fn has_preimage_hooks(&self) -> bool {
+        !self.settings().preimage_hooks.is_empty()
+    }
+
+    /// Snapshot of registered [`Preimages`] hooks, in registration order.
+    pub(crate) fn preimage_hooks(&self) -> Vec<Registered<dyn Preimages>> {
+        self.settings().preimage_hooks.clone()
     }
 
     /// The registered lifecycle hooks that handle `event` now (`listens()`):

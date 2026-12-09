@@ -9,12 +9,14 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::Database;
+use super::{Database, Registered};
 use crate::cache::Tokens;
 use crate::capability::Capability;
 use crate::document::Document;
 use crate::error::{Error, Kind, Mark, Result};
 use crate::event::{Domain, Event};
+use crate::hook::Preimages;
+use crate::preimage::Preimage;
 use crate::value::Value;
 
 /// The state of an open invalidation scope: what its writes blocked and
@@ -48,9 +50,9 @@ pub(crate) struct ContextState {
     /// The definition keys of the collections written, by collection key
     /// (`$documentCacheDefinitions`).
     pub(crate) document_cache_definitions: Vec<(String, String)>,
-    /// The document purge events to announce after commit
-    /// (`$documentPurgeEvents`).
-    pub(crate) document_purge_events: Vec<PurgeEvent>,
+    /// The document purge events and pre-images to dispatch after commit
+    /// (`$afterCommit`).
+    pub(crate) after_commit: Vec<AfterCommit>,
     /// The (lower-cased) document keys written in the transaction, when the
     /// scope started it (`$transactionWrites`).
     pub(crate) transaction_writes: Option<HashSet<String>>,
@@ -75,6 +77,33 @@ impl ContextState {
     pub(crate) fn get<'a>(map: &'a [(String, String)], key: &str) -> Option<&'a str> {
         map.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
+}
+
+/// An entry queued in an invalidation scope to run once the outermost
+/// transaction commits (`$afterCommit`).
+#[derive(Clone)]
+pub(crate) enum AfterCommit {
+    /// A document purge event.
+    Purge(PurgeEvent),
+    /// A pre-image capture.
+    Preimage(PreimageEntry),
+}
+
+/// A pre-image to hand to registered [`Preimages`] hooks after commit.
+#[derive(Clone)]
+pub(crate) struct PreimageEntry {
+    /// The hooks registered when the row was locked or created.
+    pub(crate) hooks: Vec<Registered<dyn Preimages>>,
+    /// The collection id.
+    pub(crate) collection: String,
+    /// The document id.
+    pub(crate) id: String,
+    /// The raw row before the write, or `None` for a create.
+    pub(crate) before: Option<Document>,
+    /// The tenant in force when captured.
+    pub(crate) tenant: Option<Value>,
+    /// The created document's sequence, or `None`.
+    pub(crate) sequence: Option<Value>,
 }
 
 /// A document purge to announce once the outermost transaction committed,
@@ -171,7 +200,7 @@ impl Database {
         GFut: Future<Output = Result<T>>,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
+        let queued = context.as_ref().map_or(0, |c| c.state().after_commit.len());
         let adapter = &self.inner.adapter;
         adapter.start_transaction().await?;
         match callback().await {
@@ -188,7 +217,7 @@ impl Database {
                     return Err(error);
                 }
                 if let Some(context) = &context {
-                    context.state().document_purge_events.truncate(queued);
+                    context.state().after_commit.truncate(queued);
                 }
                 fallback(error).await
             }
@@ -230,10 +259,10 @@ impl Database {
         T: Send,
     {
         let context = self.context();
-        let queued = context.as_ref().map_or(0, |c| c.state().document_purge_events.len());
+        let queued = context.as_ref().map_or(0, |c| c.state().after_commit.len());
         let discard = || {
             if let Some(c) = &context {
-                c.state().document_purge_events.truncate(queued);
+                c.state().after_commit.truncate(queued);
             }
         };
         let returned = std::sync::atomic::AtomicBool::new(false);
@@ -270,23 +299,49 @@ impl Database {
         }
     }
 
-    /// Fires every queued document purge event, even after one fails,
-    /// returning the first failure (`announceDocumentPurges()`).
-    async fn announce_document_purges(&self, events: Vec<PurgeEvent>) -> Option<Error> {
+    /// Fires every queued after-commit callback (document purge events and
+    /// pre-images), even after one fails, returning the first purge failure
+    /// (`runAfterCommit()`). Pre-image hook failures are logged and never fail
+    /// the write.
+    async fn run_after_commit(&self, entries: Vec<AfterCommit>, confirmed: bool) -> Option<Error> {
         let mut failure = None;
-        for event in events {
-            let announce = async {
-                let listeners = self.listens(Event::DocumentPurge);
-                let purged = Domain::DocumentPurged { collection: event.collection.clone(), id: event.id.clone() };
-                self.dispatch_propagating(&purged, &listeners).await
-            };
-            let result = if event.silenced.is_empty() {
-                self.with_tenant(event.tenant.clone(), announce).await
-            } else {
-                self.with_tenant(event.tenant.clone(), self.silent_hooks(&event.silenced, announce)).await
-            };
-            if let Err(e) = result {
-                failure.get_or_insert(e);
+        for entry in entries {
+            match entry {
+                AfterCommit::Purge(event) => {
+                    let announce = async {
+                        let listeners = self.listens(Event::DocumentPurge);
+                        let purged =
+                            Domain::DocumentPurged { collection: event.collection.clone(), id: event.id.clone() };
+                        self.dispatch_propagating(&purged, &listeners).await
+                    };
+                    let result = if event.silenced.is_empty() {
+                        self.with_tenant(event.tenant.clone(), announce).await
+                    } else {
+                        self.with_tenant(event.tenant.clone(), self.silent_hooks(&event.silenced, announce)).await
+                    };
+                    if let Err(e) = result {
+                        failure.get_or_insert(e);
+                    }
+                }
+                AfterCommit::Preimage(entry) => {
+                    for registered in &entry.hooks {
+                        let preimage = Preimage::new(
+                            entry.collection.clone(),
+                            entry.id.clone(),
+                            entry.before.clone(),
+                            entry.tenant.clone(),
+                            entry.sequence.clone(),
+                            confirmed,
+                        );
+                        if let Err(error) = registered.hook.capture(preimage).await {
+                            super::warning(format!(
+                                "Warning: Failed to give a pre-image to {}: {}",
+                                registered.class,
+                                error.message()
+                            ));
+                        }
+                    }
+                }
             }
         }
         failure
@@ -313,9 +368,9 @@ impl Database {
         let state = std::mem::take(&mut *context.state());
         match result {
             Err(mut error) => {
-                let events = if error.take_mark(Mark::UnconfirmedCommit) {
+                let entries = if error.take_mark(Mark::UnconfirmedCommit) {
                     // Answers once: a later transaction rethrowing it counts as rolled back.
-                    state.document_purge_events
+                    state.after_commit
                 } else {
                     Vec::new()
                 };
@@ -325,12 +380,14 @@ impl Database {
                     .activate_document_invalidation(&state.document_cache_mutations, &state.document_cache_definitions)
                     .await;
                 let _ = self.activate_invalidation(&state.query_cache_mutations).await;
-                let _ = self.announce_document_purges(events).await;
+                let _ = self.run_after_commit(entries, false).await;
                 Err(error)
             }
             Ok(value) => {
                 self.invalidate_committed(&state).await;
-                if let Some(mut failure) = self.announce_document_purges(state.document_purge_events).await {
+                // A transaction the caller opened on the adapter is still open: its commit is the caller's.
+                let confirmed = !self.inner.adapter.in_transaction();
+                if let Some(mut failure) = self.run_after_commit(state.after_commit, confirmed).await {
                     failure.mark(Mark::Committed);
                     return Err(failure);
                 }
