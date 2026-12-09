@@ -17,6 +17,14 @@ if ($path === '/echo') {
     return;
 }
 
+if (\preg_match('#/files/[^/]+/download$#', $path) === 1) {
+    // Storage serves a file with its own MIME type
+    \header('Content-Type: application/json');
+    echo '{"key":"value"}';
+
+    return;
+}
+
 if ($path === '/compressed') {
     // Decodes to one byte past Target::MAX_RESPONSE_SIZE
     \header('Content-Encoding: gzip');
