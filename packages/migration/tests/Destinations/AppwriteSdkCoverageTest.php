@@ -27,6 +27,9 @@ class AppwriteSdkCoverageTest extends TestCase
         'providerRootDirectory',
         'providerBranches',
         'providerPaths',
+        'providerComments',
+        'providerDeployments',
+        'providerStatuses',
     ];
 
     /**

@@ -506,7 +506,7 @@ export const heSitesDictionary: Record<string, string> = {
   Back: 'חזרה',
 
   // Create wizard: manual upload
-  'Only .tar.gz files are supported': 'נתמכים רק קובצי .tar.gz',
+  'Only .tar and .tar.gz files are supported': 'נתמכים רק קובצי .tar ו-.tar.gz',
   'Please fill in all required fields and upload a file':
     'מלאו את כל שדות החובה והעלו קובץ',
   'Please enter a valid domain': 'הזינו דומיין תקין',
@@ -515,10 +515,10 @@ export const heSitesDictionary: Record<string, string> = {
   'Import from Git': 'ייבוא מ-Git',
   'Browse templates': 'עיון בתבניות',
   'Upload file': 'העלאת קובץ',
-  'Upload a .tar.gz file containing your site source code':
-    'העלו קובץ .tar.gz המכיל את קוד המקור של האתר שלכם',
+  'Upload a .tar or .tar.gz file containing your site source code':
+    'העלו קובץ .tar או .tar.gz המכיל את קוד המקור של האתר שלכם',
   'Drop your file here or click to browse': 'גררו את הקובץ לכאן או לחצו לעיון',
-  'Only .tar.gz files up to': 'רק קובצי .tar.gz עד',
+  'Only .tar and .tar.gz files up to': 'רק קובצי .tar ו-.tar.gz עד',
   'File is too large. Maximum size:': 'הקובץ גדול מדי. הגודל המרבי:',
   'Site name': 'שם האתר',
   'Site ID': 'מזהה אתר',

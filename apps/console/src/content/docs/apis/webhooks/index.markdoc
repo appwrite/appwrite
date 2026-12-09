@@ -1483,82 +1483,81 @@ HTTP requests made to your webhook's configured URL endpoint will contain severa
 | Header | Description |
 |--------|-------------|
 | X-Appwrite-Webhook-Id | The ID of the Webhook who triggered the event. |
-| X-Appwrite-Webhook-Delivery-Id | The ID of this delivery. It stays the same when Appwrite retries the delivery, so you can use it to skip events you already processed. |
-| X-Appwrite-Webhook-Timestamp | The Unix time, in seconds, when Appwrite sent this request. |
 | X-Appwrite-Webhook-Events | Names of the events that triggered this delivery. |
 | X-Appwrite-Webhook-Name | Name of the webhook as specified in your app settings and [events list](/docs/apis/events). |
 | X-Appwrite-Webhook-User-Id | The user ID of the user who triggered the event. Returns an empty string if an API key triggered the event. Note that events like `account.create` or `account.sessions.create` are performed by guest users and will not return any user ID. If you still need the user ID for these events, you can find it in the event payload. |
 | X-Appwrite-Webhook-Project-Id | The ID of the project who owns the Webhook and API call. |
-| X-Appwrite-Webhook-Signature-SHA256 | The HMAC-SHA256 signature of the request. See [verification](#verification). |
-| X-Appwrite-Webhook-Signature-SHA384 | The HMAC-SHA384 signature of the request. |
-| X-Appwrite-Webhook-Signature-SHA512 | The HMAC-SHA512 signature of the request. |
-| X-Appwrite-Webhook-Signature-SHA3-512 | The HMAC-SHA3-512 signature of the request. |
-| X-Appwrite-Webhook-Signature | **Deprecated.** The HMAC-SHA1 signature of the webhook URL and payload. Use one of the signatures above instead. |
+| X-Appwrite-Webhook-Timestamp | Unix time in seconds when this delivery attempt was sent. It is part of the data signed in `X-Appwrite-Webhook-Signature-256`. |
+| X-Appwrite-Webhook-Delivery-Id | Identifies the event for this webhook. It stays the same on every retry of that delivery and is signed as part of `X-Appwrite-Webhook-Signature-256`, so you can use it as an idempotency key. |
+| X-Appwrite-Webhook-Signature-256 | `sha256=` followed by the hex HMAC-SHA256 of `deliveryId.timestamp.body`. Use this to verify authenticity and freshness. |
+| X-Appwrite-Webhook-Signature-384 | `sha384=` followed by the hex HMAC-SHA384 of the same data. |
+| X-Appwrite-Webhook-Signature-512 | `sha512=` followed by the hex HMAC-SHA512 of the same data. |
+| X-Appwrite-Webhook-Signature-SHA3-512 | `sha3-512=` followed by the hex HMAC-SHA3-512 of the same data. |
+| X-Appwrite-Webhook-Signature | Deprecated. The base64 HMAC-SHA1 of the webhook URL and body. Kept for backward compatibility and will be removed in a future release. |
 | User-Agent | Each request made by Appwrite will be 'Appwrite-Server'. |
 
 # Verification {% #verification %}
 
-You can verify that a webhook request genuinely came from your Appwrite instance using its signature headers. The signature key can be found in your webhook's properties in the Appwrite Console. If you set a custom key, use at least 32 random characters: short keys can be guessed.
+You can verify that a webhook request genuinely came from your Appwrite instance, and that it is recent, using the `X-Appwrite-Webhook-Delivery-Id`, `X-Appwrite-Webhook-Timestamp` and `X-Appwrite-Webhook-Signature-256` headers. The signature key can be found in your webhook's properties in the Appwrite Console. If you set a custom key, use at least 32 random characters: short keys can be guessed.
 
-Every request carries the same signature computed with four algorithms: HMAC-SHA256, HMAC-SHA384, HMAC-SHA512 and HMAC-SHA3-512. Verify at least one of them. HMAC-SHA256 is supported by every language and is a good default. To protect against a future weakness in one hash family, verify both `X-Appwrite-Webhook-Signature-SHA256` and `X-Appwrite-Webhook-Signature-SHA3-512`, and reject the request if either is missing or doesn't match.
+Every request carries the same signature computed with four algorithms: HMAC-SHA256, HMAC-SHA384, HMAC-SHA512 and HMAC-SHA3-512. Verify at least one of them. HMAC-SHA256 is supported by every language and is a good default. To protect against a future weakness in one hash family, verify both `X-Appwrite-Webhook-Signature-256` and `X-Appwrite-Webhook-Signature-SHA3-512`, and reject the request if either is missing or doesn't match.
 
 To verify the signature:
 
-1. Read the `X-Appwrite-Webhook-Delivery-Id` and `X-Appwrite-Webhook-Timestamp` headers.
-2. Reject the request if the timestamp is more than 5 minutes away from your server's current time. This stops a captured request from being replayed later.
-3. Join the **delivery ID**, the **timestamp**, the **webhook URL** and the raw **request body** with a `.` between each: `{deliveryId}.{timestamp}.{url}.{body}`.
-4. Generate an HMAC-SHA256 hash of the joined string using your webhook's **signature key**, and Base64 encode it.
-5. Compare the result to the `X-Appwrite-Webhook-Signature-SHA256` header value using a constant-time comparison. If they match, the request is authentic.
+1. Read the `X-Appwrite-Webhook-Timestamp` header. Reject the request if it is more than 5 minutes (300 seconds) away from your current time, to block stale deliveries.
+2. Concatenate the **delivery ID** (the `X-Appwrite-Webhook-Delivery-Id` header), a dot (`.`), the **timestamp**, a dot (`.`), and the **raw request body** (no spaces in between).
+3. Generate an HMAC-SHA256 hash of that string using your webhook's **signature key**, as a hex string.
+4. Prepend `sha256=` and compare the result to the `X-Appwrite-Webhook-Signature-256` header value using a constant-time comparison. If they match, the payload is authentic and fresh.
 
-For the other algorithms, use the matching hash function and header. To also stop replays within the 5-minute window, remember the delivery IDs you processed for 10 minutes and skip repeats.
+For the other algorithms, use the matching hash function, prefix (`sha384=`, `sha512=` or `sha3-512=`) and header.
+
+The delivery ID stays the same on every retry and on every redelivery of a delivery, and it is covered by the signature, so you can use it as an idempotency key. Each retry gets a fresh timestamp, so the 5 minute tolerance does not limit how late a repeated delivery can arrive. Keep the IDs you have already processed for as long as retries or redeliveries can still happen, not only for the tolerance window (for example, store the ID together with the processed event), and ignore a repeated one. Only record an ID after you have processed the delivery successfully, so a retry after a failure is still handled.
+
+The other `X-Appwrite-Webhook-*` headers (Id, Events, Name, User-Id and Project-Id) are not signed, so they can be changed without invalidating the signature. Treat them as informational only and do not use them for authorization or other security decisions.
+
+The deprecated `X-Appwrite-Webhook-Signature` header (base64 HMAC-SHA1 of the webhook URL and body) is still sent so existing integrations keep working. It covers neither the delivery ID nor the timestamp, so please migrate to `X-Appwrite-Webhook-Signature-256`.
 
 {% multicode %}
 ```server-nodejs
 import crypto from 'crypto';
 
 function verifyWebhook(req, signatureKey) {
-    const url = 'https://example.com/webhook'; // Your webhook URL
     const payload = req.body; // Raw request body as string
     const deliveryId = req.headers['x-appwrite-webhook-delivery-id'];
     const timestamp = req.headers['x-appwrite-webhook-timestamp'];
-    const signature = req.headers['x-appwrite-webhook-signature-sha256'];
+    const signature = req.headers['x-appwrite-webhook-signature-256'];
 
-    // Reject requests older or newer than 5 minutes
-    const age = Math.abs(Date.now() / 1000 - Number(timestamp));
-    if (!signature || !(age <= 300)) {
+    // Reject stale or replayed deliveries (5 minute tolerance)
+    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {
         return false;
     }
 
-    const generated = crypto
+    const generated = 'sha256=' + crypto
         .createHmac('sha256', signatureKey)
-        .update(`${deliveryId}.${timestamp}.${url}.${payload}`)
-        .digest('base64');
+        .update(`${deliveryId}.${timestamp}.${payload}`)
+        .digest('hex');
 
-    return generated.length === signature.length && crypto.timingSafeEqual(
-        Buffer.from(generated),
-        Buffer.from(signature)
-    );
+    const a = Buffer.from(generated);
+    const b = Buffer.from(signature);
+
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 ```
 ```server-python
 import hmac
 import hashlib
-import base64
 import time
 
-def verify_webhook(url, payload, signature_key, delivery_id, timestamp, signature):
-    # Reject requests older or newer than 5 minutes
-    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) > 300:
+def verify_webhook(payload, signature_key, delivery_id, timestamp, signature):
+    # Reject stale or replayed deliveries (5 minute tolerance)
+    if abs(time.time() - int(timestamp)) > 300:
         return False
 
-    message = f"{delivery_id}.{timestamp}.{url}.{payload}"
-    generated = base64.b64encode(
-        hmac.new(
-            signature_key.encode(),
-            message.encode(),
-            hashlib.sha256
-        ).digest()
-    ).decode()
+    generated = 'sha256=' + hmac.new(
+        signature_key.encode(),
+        f'{delivery_id}.{timestamp}.{payload}'.encode(),
+        hashlib.sha256
+    ).hexdigest()
 
     return hmac.compare_digest(generated, signature)
 ```
@@ -1566,20 +1565,21 @@ def verify_webhook(url, payload, signature_key, delivery_id, timestamp, signatur
 <?php
 
 function verifyWebhook(
-    string $url,
     string $payload,
     string $signatureKey,
     string $deliveryId,
     string $timestamp,
     string $signature
 ): bool {
-    // Reject requests older or newer than 5 minutes
-    if (!ctype_digit($timestamp) || abs(time() - (int) $timestamp) > 300) {
+    // Reject stale or replayed deliveries (5 minute tolerance)
+    if (abs(time() - (int) $timestamp) > 300) {
         return false;
     }
 
-    $generated = base64_encode(
-        hash_hmac('sha256', "{$deliveryId}.{$timestamp}.{$url}.{$payload}", $signatureKey, true)
+    $generated = 'sha256=' . hash_hmac(
+        'sha256',
+        $deliveryId . '.' . $timestamp . '.' . $payload,
+        $signatureKey
     );
 
     return hash_equals($generated, $signature);
@@ -1587,16 +1587,13 @@ function verifyWebhook(
 ```
 ```server-ruby
 require 'openssl'
-require 'base64'
 
-def verify_webhook(url, payload, signature_key, delivery_id, timestamp, signature)
-  # Reject requests older or newer than 5 minutes
-  return false unless timestamp.match?(/\A\d+\z/)
+def verify_webhook(payload, signature_key, delivery_id, timestamp, signature)
+  # Reject stale or replayed deliveries (5 minute tolerance)
   return false if (Time.now.to_i - timestamp.to_i).abs > 300
 
-  message = "#{delivery_id}.#{timestamp}.#{url}.#{payload}"
-  generated = Base64.strict_encode64(
-    OpenSSL::HMAC.digest('sha256', signature_key, message)
+  generated = 'sha256=' + OpenSSL::HMAC.hexdigest(
+    'sha256', signature_key, "#{delivery_id}.#{timestamp}.#{payload}"
   )
 
   OpenSSL.secure_compare(generated, signature)
@@ -1606,17 +1603,20 @@ end
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
-bool verifyWebhook(String url, String payload, String signatureKey,
-    String deliveryId, String timestamp, String signature) {
-  // Reject requests older or newer than 5 minutes
-  final sent = int.tryParse(timestamp);
+bool verifyWebhook(
+    String payload,
+    String signatureKey,
+    String deliveryId,
+    String timestamp,
+    String signature) {
+  // Reject stale or replayed deliveries (5 minute tolerance)
   final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  final sent = int.tryParse(timestamp);
   if (sent == null || (now - sent).abs() > 300) return false;
 
   final hmac = Hmac(sha256, utf8.encode(signatureKey));
-  final digest =
-      hmac.convert(utf8.encode('$deliveryId.$timestamp.$url.$payload'));
-  final generated = base64.encode(digest.bytes);
+  final digest = hmac.convert(utf8.encode('$deliveryId.$timestamp.$payload'));
+  final generated = 'sha256=$digest';
 
   if (generated.length != signature.length) return false;
   var result = 0;
@@ -1633,24 +1633,25 @@ import (
     "crypto/hmac"
     "crypto/sha256"
     "crypto/subtle"
-    "encoding/base64"
+    "encoding/hex"
     "strconv"
     "time"
 )
 
-func verifyWebhook(url, payload, signatureKey, deliveryID, timestamp, signature string) bool {
-    // Reject requests older or newer than 5 minutes
+func verifyWebhook(payload, signatureKey, deliveryID, timestamp, signature string) bool {
+    // Reject stale or replayed deliveries (5 minute tolerance)
     sent, err := strconv.ParseInt(timestamp, 10, 64)
     if err != nil {
         return false
     }
-    if age := time.Now().Unix() - sent; age > 300 || age < -300 {
+    age := time.Now().Unix() - sent
+    if age > 300 || age < -300 {
         return false
     }
 
     mac := hmac.New(sha256.New, []byte(signatureKey))
-    mac.Write([]byte(deliveryID + "." + timestamp + "." + url + "." + payload))
-    generated := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+    mac.Write([]byte(deliveryID + "." + timestamp + "." + payload))
+    generated := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 
     return subtle.ConstantTimeCompare([]byte(generated), []byte(signature)) == 1
 }
@@ -1659,25 +1660,22 @@ func verifyWebhook(url, payload, signatureKey, deliveryID, timestamp, signature 
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import java.security.MessageDigest
-import java.util.Base64
-import kotlin.math.abs
 
 fun verifyWebhook(
-    url: String,
     payload: String,
     signatureKey: String,
     deliveryId: String,
     timestamp: String,
     signature: String
 ): Boolean {
-    // Reject requests older or newer than 5 minutes
+    // Reject stale or replayed deliveries (5 minute tolerance)
     val sent = timestamp.toLongOrNull() ?: return false
-    if (abs(System.currentTimeMillis() / 1000 - sent) > 300) return false
+    if (Math.abs(System.currentTimeMillis() / 1000 - sent) > 300) return false
 
     val mac = Mac.getInstance("HmacSHA256")
     mac.init(SecretKeySpec(signatureKey.toByteArray(), "HmacSHA256"))
-    val generated = Base64.getEncoder()
-        .encodeToString(mac.doFinal("$deliveryId.$timestamp.$url.$payload".toByteArray()))
+    val generated = "sha256=" + mac.doFinal("$deliveryId.$timestamp.$payload".toByteArray())
+        .joinToString("") { "%02x".format(it) }
 
     return MessageDigest.isEqual(generated.toByteArray(), signature.toByteArray())
 }
@@ -1687,17 +1685,17 @@ import Foundation
 import Crypto
 
 func verifyWebhook(
-    url: String, payload: String, signatureKey: String,
-    deliveryId: String, timestamp: String, signature: String
+    payload: String, signatureKey: String, deliveryId: String,
+    timestamp: String, signature: String
 ) -> Bool {
-    // Reject requests older or newer than 5 minutes
-    guard let sent = Int(timestamp),
-          abs(Int(Date().timeIntervalSince1970) - sent) <= 300 else { return false }
+    // Reject stale or replayed deliveries (5 minute tolerance)
+    guard let sent = TimeInterval(timestamp),
+          abs(Date().timeIntervalSince1970 - sent) <= 300 else { return false }
 
     let key = SymmetricKey(data: Data(signatureKey.utf8))
-    let data = Data("\(deliveryId).\(timestamp).\(url).\(payload)".utf8)
+    let data = Data("\(deliveryId).\(timestamp).\(payload)".utf8)
     let mac = HMAC<SHA256>.authenticationCode(for: data, using: key)
-    let generated = Data(mac).base64EncodedString()
+    let generated = "sha256=" + mac.map { String(format: "%02x", $0) }.joined()
 
     guard generated.count == signature.count else { return false }
     var diff: UInt8 = 0
@@ -1712,10 +1710,10 @@ using System.Security.Cryptography;
 using System.Text;
 
 bool VerifyWebhook(
-    string url, string payload, string signatureKey,
-    string deliveryId, string timestamp, string signature)
+    string payload, string signatureKey, string deliveryId,
+    string timestamp, string signature)
 {
-    // Reject requests older or newer than 5 minutes
+    // Reject stale or replayed deliveries (5 minute tolerance)
     if (!long.TryParse(timestamp, out var sent)
         || Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sent) > 300)
     {
@@ -1723,9 +1721,8 @@ bool VerifyWebhook(
     }
 
     using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(signatureKey));
-    var hash = hmac.ComputeHash(
-        Encoding.UTF8.GetBytes($"{deliveryId}.{timestamp}.{url}.{payload}"));
-    var generated = Convert.ToBase64String(hash);
+    var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes($"{deliveryId}.{timestamp}.{payload}"));
+    var generated = "sha256=" + Convert.ToHexString(hash).ToLowerInvariant();
 
     return CryptographicOperations.FixedTimeEquals(
         Encoding.UTF8.GetBytes(generated),
@@ -1734,39 +1731,35 @@ bool VerifyWebhook(
 }
 ```
 ```server-rust
-use std::time::{SystemTime, UNIX_EPOCH};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use subtle::ConstantTimeEq;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn verify_webhook(
-    url: &str, payload: &str, signature_key: &str,
-    delivery_id: &str, timestamp: &str, signature: &str
+    payload: &str, signature_key: &str, delivery_id: &str,
+    timestamp: &str, signature: &str
 ) -> bool {
-    // Reject requests older or newer than 5 minutes
-    let Ok(sent) = timestamp.parse::<i64>() else { return false };
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)
-        .expect("clock before 1970").as_secs() as i64;
-    if now.abs_diff(sent) > 300 {
-        return false;
+    // Reject stale or replayed deliveries (5 minute tolerance)
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    match timestamp.parse::<i64>() {
+        Ok(sent) if now.abs_diff(sent) <= 300 => {}
+        _ => return false,
     }
 
     let mut mac = Hmac::<Sha256>::new_from_slice(
         signature_key.as_bytes()
     ).expect("HMAC key error");
-    mac.update(format!("{}.{}.{}.{}", delivery_id, timestamp, url, payload).as_bytes());
-    let generated = STANDARD.encode(mac.finalize().into_bytes());
+    mac.update(format!("{}.{}.{}", delivery_id, timestamp, payload).as_bytes());
+    let generated = format!("sha256={}", hex::encode(mac.finalize().into_bytes()));
 
     generated.as_bytes().ct_eq(signature.as_bytes()).into()
 }
 ```
 {% /multicode %}
-
-## Legacy signature {% #legacy-signature %}
-
-The `X-Appwrite-Webhook-Signature` header is an HMAC-SHA1 of the webhook URL followed by the request body, with no delivery ID or timestamp. It is still sent so existing integrations keep working, but it is deprecated and will be removed in a future release. Move your verification to one of the signatures above.
 
 
 # Events {% #events %}

@@ -214,6 +214,17 @@ final class RealtimeConsoleClientTest extends Scope
 
         $client->close();
 
+        // Realtime reads the same origin settings as the API, so the API domain is a console origin.
+        $client = $this->getWebsocket(['console'], [
+            'origin' => 'http://' . System::getEnv('_APP_DOMAIN'),
+            'cookie' => 'a_session_console=' . $session,
+        ], 'console');
+        $response = json_decode($client->receive(), true);
+
+        $this->assertSame('connected', $response['type']);
+
+        $client->close();
+
         /**
          * Test for FAILURE
          */

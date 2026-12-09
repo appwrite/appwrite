@@ -1,14 +1,15 @@
 //! Per-request context handed to actions.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use bytes::Bytes;
 use http::StatusCode;
+use php_std::json::Flags;
 use php_std::value as php;
 use serde::Serialize;
 use serde_json::Value;
 use utopia_database::{Authorization, Database, Query};
-use utopia_http::{Request, Response, coerce};
+use utopia_http::{Request, Response, TrustedHeaders, coerce};
 use utopia_validators::object::Validator;
 
 use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
@@ -17,10 +18,14 @@ use super::{Route, State};
 use crate::auth::{ApiKey, roles};
 use crate::database::Project;
 use crate::database::collections::Schema;
-use crate::database::documents::{Session, User};
+use crate::database::documents::{Device, Session, User};
+use crate::database::list_cache::ListCache;
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
+
+/// `Presences\State::COLLECTION_ID`.
+const PRESENCES: &str = "presenceLogs";
 
 /// `default` or `admin` (`X-Appwrite-Mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,12 +34,23 @@ pub enum Mode {
     Admin,
 }
 
+impl Mode {
+    /// The mode as `X-Appwrite-Mode` names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Default => "default",
+            Mode::Admin => "admin",
+        }
+    }
+}
+
 /// The session store a request carries (`Utopia\Auth\Store` as the `user`
 /// resource decodes it from the cookie, `X-Appwrite-Session` or
 /// `X-Fallback-Cookies`).
 #[derive(Debug, Clone, Default)]
 pub struct Store {
-    /// `a_session_<projectId>` (the console's in admin mode).
+    /// The session cookie's name ([`ProjectNames::session`](super::ProjectNames::session)): the
+    /// served project's, the console's in admin mode.
     pub key: String,
     pub id: String,
     pub secret: String,
@@ -61,6 +77,9 @@ pub struct EventState {
     /// published after the created users' events, as PHP's listeners send
     /// those before the action's own publishers.
     pub queued: Vec<(String, Value)>,
+    /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
+    /// route whose `audits.resource` label has none to render.
+    pub audit_resource: Option<String>,
 }
 
 /// Request context.
@@ -117,7 +136,7 @@ pub struct Context {
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
     /// The session store the request carries (`$store`): its key
-    /// (`a_session_<project>`) and the decoded `id` and `secret`.
+    /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
     /// The response an init hook already sent (PHP's `$response->send()`
     /// before the action, `isSent()` after): the action is skipped, and an
@@ -165,7 +184,8 @@ impl Context {
             &state.config.trusted_headers,
             &state.config.trusted_proxies,
         );
-        let hostname = request_hostname(&request, &state.config.trusted_proxies);
+        let request = trusting(request, &state.config.trusted_proxies);
+        let hostname = request.hostname();
         let locale = state.config.locale.clone();
         Self {
             path_params: path_params.into_iter().map(|(k, v)| (k, Value::String(v))).collect(),
@@ -231,6 +251,32 @@ impl Context {
         Ok(db)
     }
 
+    /// `getDatabasesDB($database)`: the database `database` (a `databases` document) keeps its
+    /// collections in, as the edition opens it ([`super::Hooks::databases_db`]) or else
+    /// server-ce ([`crate::database::Databases::tenant`]), with the development timeout header
+    /// applied. `None` for a database on another server that the edition does not open.
+    pub async fn databases_db(&mut self, database: &utopia_database::Document) -> Result<Option<Database>> {
+        let hooks = self.state.hooks.clone();
+        let db = match hooks.databases_db(self, database).await? {
+            Some(db) => db,
+            None => {
+                let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+                let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
+                    return Ok(None);
+                };
+                db
+            }
+        };
+        super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
+        Ok(Some(db))
+    }
+
+    /// The `authDevice` resource: the account switching device the request
+    /// carries, when it verifies.
+    pub async fn auth_device(&mut self) -> Result<Option<Device>> {
+        super::hooks::resources::auth_device::resolve(self).await
+    }
+
     /// The `geo` resource: where the request looks IPs up.
     pub fn geo(&self) -> &Geo {
         self.geo.as_deref().unwrap_or(&self.state.geo)
@@ -248,7 +294,7 @@ impl Context {
     /// Whether sensitive fields are visible (API keys and privileged users).
     pub fn render(&self) -> Render {
         Render {
-            sensitive: roles::is_key(&self.roles) || roles::is_privileged(&self.roles),
+            sensitive: self.is_key() || self.is_privileged(),
             hide_credentials: self.hide_credentials || self.target_user.is_some(),
             format: self.format,
         }
@@ -258,16 +304,15 @@ impl Context {
         roles::is_key(&self.roles)
     }
 
+    /// `User::isPrivileged`: CE's privileged roles and those the edition adds.
     pub fn is_privileged(&self) -> bool {
-        roles::is_privileged(&self.roles)
+        roles::is_privileged(&self.roles) || self.roles.iter().any(|role| self.state.hooks.privileged_role(role))
     }
 
     /// The user whose roles apply (impersonated target or the session user).
     pub fn roles_user(&self) -> Option<&User> {
         self.target_user.as_ref().or(self.user.as_ref())
     }
-
-    // ---- parameters -------------------------------------------------------
 
     /// Raw parameter: path params override request params.
     pub fn param(&self, key: &str) -> Option<&Value> {
@@ -316,6 +361,15 @@ impl Context {
     /// The `queries` parameter validated by `schema`'s `Queries` validator,
     /// then parsed (`Query::parseQueries`).
     pub fn queries(&self, schema: &Schema) -> Result<Vec<Query>> {
+        self.queries_validated(&schema.validator())
+    }
+
+    /// The `queries` parameter validated by `validator` (a `Queries` validator), then parsed
+    /// (`Query::parseQueries`).
+    pub fn queries_validated(
+        &self,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param("queries") else {
             return Ok(Vec::new());
         };
@@ -323,7 +377,6 @@ impl Context {
             return Ok(Vec::new());
         }
         let value = utopia_database::Value::from_json(value);
-        let validator = schema.validator();
         if !validator.is_valid(&value) {
             return Err(Error::invalid_param("queries", &validator.description()));
         }
@@ -344,8 +397,6 @@ impl Context {
         let v = self.optional(key, Value::Bool(default), &utopia_validators::object::Boolean::LOOSE)?;
         Ok(php::truthy(&v))
     }
-
-    // ---- events -----------------------------------------------------------
 
     /// `$queueForEvents->setParam($key, $value)`.
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
@@ -368,9 +419,6 @@ impl Context {
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
-        if self.state.refuse_in_shadow(crate::shadow::Blocked::Publish, "realtime") {
-            return;
-        }
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
@@ -409,7 +457,11 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(crate::json::to_string(&json)) else { continue };
+            let Ok(payload) = serde_json::value::RawValue::from_string(
+                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            ) else {
+                continue;
+            };
             let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
             if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
@@ -418,7 +470,8 @@ impl Context {
     }
 
     /// Deletes `user`'s presences (skipping authorization) and purges the
-    /// presences list cache, returning the deleted documents.
+    /// presences list cache (a new version, as `ListCache::purge()`),
+    /// returning the deleted documents.
     async fn delete_user_presences(
         &mut self,
         user: &crate::database::documents::User,
@@ -431,16 +484,21 @@ impl Context {
         };
         db.authorization()
             .skip(db.delete_documents(
-                "presences",
+                PRESENCES,
                 vec![utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])],
                 utopia_database::database::BATCH_SIZE,
                 Some(&mut collect),
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the collection's cache key.
-            let (key, _, _) = db.cache_keys("presences", None, &[]).await?;
-            db.cache().purge(&key, "").await.map_err(|e| crate::Error::internal(e.to_string()))?;
+            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
+            let purge = async {
+                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
+                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
+            };
+            if let Err(error) = purge.await {
+                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
+            }
         }
         Ok(deleted)
     }
@@ -472,11 +530,19 @@ impl Context {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));
     }
 
-    // ---- responses --------------------------------------------------------
+    /// Records a usage metric counted against a resource of the project (`$usage->setResource($kind)
+    /// ->setResourceId($id)->setResourceInternalId($internal_id)->addMetric($key, $value)`).
+    pub fn resource_metric(&mut self, key: &str, value: i64, kind: &str, id: &str, internal_id: &str) {
+        let metric = UsageMetric::of_resource(key, value, kind, id, internal_id);
+        self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(metric);
+    }
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(status, crate::json::to_vec(model))
+        Response::json_bytes(
+            status,
+            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
+        )
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {
@@ -506,12 +572,13 @@ impl Context {
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).
     pub fn user_agent(&self, default: &str) -> String {
-        if self.is_key()
-            && let Some(v) = self.request.header("x-forwarded-user-agent").filter(|v| !v.is_empty())
-        {
-            return v.to_owned();
-        }
-        self.request.header("user-agent").map(str::to_owned).unwrap_or_else(|| default.to_owned())
+        user_agent(&self.request, self.is_key(), default)
+    }
+
+    /// [`Context::ip`] as an address. The text is the caller's address as its proxy wrote it,
+    /// which is what PHP stores and keys limits by; compare addresses and ranges on this.
+    pub fn ip_addr(&self) -> Option<std::net::IpAddr> {
+        self.ip.parse().ok()
     }
 
     /// The IP of the end user the request is made for (`getClientIP()`):
@@ -520,12 +587,9 @@ impl Context {
     /// tokens); rate limits and network rules stay on [`Context::ip`].
     pub fn client_ip(&self) -> String {
         if self.is_key()
-            && let Some(forwarded) = self.request.header("x-forwarded-ip")
+            && let Some(forwarded) = forwarded_ip(&self.request)
         {
-            let forwarded = forwarded.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B']);
-            if forwarded.parse::<std::net::IpAddr>().is_ok() {
-                return forwarded.to_owned();
-            }
+            return forwarded;
         }
         self.ip.clone()
     }
@@ -533,6 +597,13 @@ impl Context {
     /// Localised text.
     pub fn text(&self, key: &str, default: Option<&str>) -> String {
         self.state.translations.text(&self.locale, key, default)
+    }
+
+    /// A session's `countryName`: `countries.<code>`, or
+    /// `locale.country.unknown`.
+    pub fn country_name(&self, code: &str) -> String {
+        let unknown = self.text("locale.country.unknown", None);
+        self.text(&format!("countries.{}", code.to_lowercase()), Some(&unknown))
     }
 
     /// The `allowedHostnames` resource (CORS, origins and redirects).
@@ -557,7 +628,7 @@ impl Context {
     pub fn validate_redirect(&self, url: &str) -> std::result::Result<(), String> {
         let hosts = self.allowed_hostnames();
         let schemes = self.allowed_schemes();
-        crate::network::validate_redirect(url, &hosts, &schemes)
+        crate::network::validate_redirect(url, &hosts, &schemes, self.state.config.force_https)
     }
 
     /// Plan flags (`$plan`); empty in CE.
@@ -586,30 +657,206 @@ fn forwarded(request: &Request, trusted_proxies: &[String], header: &str) -> Opt
     crate::network::forwarded(request.headers(), header)
 }
 
-/// Request hostname (a trusted proxy's `x-forwarded-host`, else `host`,
-/// lower-cased, no port).
-fn request_hostname(request: &Request, trusted_proxies: &[String]) -> String {
-    let raw =
-        forwarded(request, trusted_proxies, "x-forwarded-host").unwrap_or_else(|| request.header_line_or("host", ""));
-    let host = if raw.starts_with('[') {
-        raw.split(']').next().map(|h| format!("{h}]")).unwrap_or_default()
+/// The forwarded headers believed of a request a trusted proxy sent: its host and port, with
+/// the scheme every request is believed for. The client's address is [`crate::network::client_ip`]'s.
+static PROXIED: LazyLock<Arc<TrustedHeaders>> = LazyLock::new(|| {
+    Arc::new(TrustedHeaders::new([""; 0], ["x-forwarded-proto"], ["x-forwarded-host"], ["x-forwarded-port"]))
+});
+
+/// The request, believing `X-Forwarded-Host` and `X-Forwarded-Port` when it comes from a trusted
+/// proxy, so that [`Request::hostname`] and [`Request::port`] read what PHP's do
+/// (`Appwrite\Utopia\Request::__construct`).
+fn trusting(request: Request, trusted_proxies: &[String]) -> Request {
+    if crate::network::from_proxy(request.remote_addr(), trusted_proxies) {
+        request.with_trusted(PROXIED.clone())
     } else {
-        raw.split(':').next().unwrap_or("").to_owned()
-    };
-    host.to_lowercase()
+        request
+    }
+}
+
+/// `Appwrite\Utopia\Request::getUserAgent()`: `X-Forwarded-User-Agent` for an API key that
+/// sends one, else `User-Agent`, else `default`.
+fn user_agent(request: &Request, key: bool, default: &str) -> String {
+    if key && let Some(forwarded) = request.header_line("x-forwarded-user-agent").filter(|v| !v.is_empty() && v != "0")
+    {
+        return forwarded;
+    }
+    request.user_agent(default)
+}
+
+/// The address `X-Forwarded-IP` names, as written, when it is a valid one
+/// (`Appwrite\Utopia\Request::getClientIP()`).
+fn forwarded_ip(request: &Request) -> Option<String> {
+    let line = request.header_line("x-forwarded-ip")?;
+    let forwarded = line.trim_matches(crate::network::BLANKS);
+    crate::network::valid_ip(forwarded).then(|| forwarded.to_owned())
 }
 
 /// `$mqtt->revoke($projectId, $userId)`, for hooks without a [`Context`].
 pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) {
-    if state.refuse_in_shadow(crate::shadow::Blocked::Publish, "mqtt") {
-        return;
-    }
-    let message = crate::json::to_string(&serde_json::json!({
-        "action": "revoke",
-        "project": project_id,
-        "userId": user_id,
-    }));
+    let message = php_std::json::to_string(
+        &serde_json::json!({
+            "action": "revoke",
+            "project": project_id,
+            "userId": user_id,
+        }),
+        Flags::UNESCAPED_UNICODE,
+    )
+    .unwrap_or_else(|_| "{}".to_owned());
     if let Err(e) = state.publish("mqtt", message.as_bytes()).await {
         tracing::error!(error = %e, "Failed to revoke MQTT connections");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::*;
+
+    /// A user's presences are deleted from the collection PHP keeps them in.
+    #[test]
+    fn presences_are_php_s_collection() {
+        let php =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/Appwrite/Presences/State.php"))
+                .unwrap();
+        assert!(php.contains(&format!("public const COLLECTION_ID = '{PRESENCES}';")));
+    }
+
+    fn request(headers: &[(&str, &str)], remote: &str) -> Request {
+        Request::new("GET", "/v1/health/version", headers.iter().copied(), Bytes::new()).with_remote(remote, None)
+    }
+
+    fn proxies() -> Vec<String> {
+        vec!["10.0.0.0/8".to_owned()]
+    }
+
+    fn hostname(host: &str) -> String {
+        trusting(request(&[("host", host)], "203.0.113.5"), &proxies()).hostname()
+    }
+
+    #[test]
+    fn an_ordinary_host_is_unchanged() {
+        for (host, expected) in [
+            ("example.com:443", "example.com"),
+            ("example.com", "example.com"),
+            ("Example.COM:8080", "example.com"),
+            ("localhost", "localhost"),
+            ("127.0.0.1:80", "127.0.0.1"),
+            ("[::1]", "[::1]"),
+            ("[::1]:8080", "[::1]"),
+            ("[2001:DB8::1]:443", "[2001:db8::1]"),
+        ] {
+            assert_eq!(hostname(host), expected, "{host}");
+        }
+    }
+
+    /// `strtolower(strval(parse_url($protocol . '://' . $host, PHP_URL_HOST)))`
+    /// (`packages/http/src/Adapter/Swoole/Request.php:143-148`); each value is what PHP 8.5 answers.
+    #[test]
+    fn the_host_is_read_as_parse_url_reads_it() {
+        for (host, expected) in [
+            ("x@admin.example.com", "admin.example.com"),
+            ("user@localhost", "localhost"),
+            ("user:secret@localhost:80", "localhost"),
+            ("user:p@ss@host.com", "host.com"),
+            ("@a.com", "a.com"),
+            ("admin.example.com/x", "admin.example.com"),
+            ("admin.example.com?x", "admin.example.com"),
+            ("admin.example.com#x", "admin.example.com"),
+            ("localhost?x", "localhost"),
+            ("a.com/b@c.com", "a.com"),
+            ("a.com?b@c.com", "a.com"),
+            ("allowed.com:x@other.com", "other.com"),
+            ("a.com:99999", ""),
+            ("a.com:65536", ""),
+            ("a.com:65535", "a.com"),
+            ("a.com:", "a.com"),
+            ("a.com:0", "a.com"),
+            ("a.com:8a", "a.com"),
+            ("a.com:80:90", "a.com:80"),
+            (":80", ""),
+            ("::1", ":"),
+            ("", ""),
+            ("a b.com", "a b.com"),
+            ("a.com\\b", "a.com\\b"),
+            ("a.com\tb", "a.com_b"),
+            ("ÄB.com", "Äb.com"),
+        ] {
+            assert_eq!(hostname(host), expected, "{host:?}");
+        }
+    }
+
+    /// A trusted proxy's `X-Forwarded-Host` (its rightmost entry) stands in for `Host`
+    /// (`packages/http/src/Adapter/Swoole/Request.php:153-156`, `src/Appwrite/Utopia/Request.php:35-41`).
+    #[test]
+    fn a_forwarded_host_is_read_the_same_way() {
+        let headers = [("host", "internal:8080"), ("x-forwarded-host", "spoofed.example, user@Example.com:8443/x")];
+        assert_eq!(trusting(request(&headers, "10.0.0.1"), &proxies()).hostname(), "example.com");
+        assert_eq!(trusting(request(&headers, "203.0.113.5"), &proxies()).hostname(), "internal");
+    }
+
+    /// A trusted proxy's `X-Forwarded-Port` when it is a number, else the port of the host
+    /// (`packages/http/src/Adapter/Swoole/Request.php:125-137`); no other caller's is believed.
+    #[test]
+    fn a_forwarded_port_is_believed_of_a_trusted_proxy() {
+        let port = |headers: &[(&str, &str)], remote: &str| trusting(request(headers, remote), &proxies()).port();
+        let headers = [("host", "internal:8080"), ("x-forwarded-port", "9000, 443")];
+        assert_eq!(port(&headers, "10.0.0.1"), "443");
+        assert_eq!(port(&headers, "203.0.113.5"), "8080");
+        let headers = [("host", "internal:8080"), ("x-forwarded-host", "example.com:8443")];
+        assert_eq!(port(&headers, "10.0.0.1"), "8443");
+        assert_eq!(port(&headers, "203.0.113.5"), "8080");
+        let headers = [("host", "internal:8080"), ("x-forwarded-port", "https")];
+        assert_eq!(port(&headers, "10.0.0.1"), "8080");
+        assert_eq!(port(&[("host", "example.com")], "10.0.0.1"), "");
+    }
+
+    /// `getHeaderLine('user-agent', $default)` (`packages/http/src/Request.php:356-365`) over the
+    /// one value Swoole keeps of a repeated `User-Agent`, the last.
+    #[test]
+    fn the_user_agent_is_the_last_one_sent() {
+        let one = request(&[("user-agent", "Mozilla/5.0")], "203.0.113.5");
+        assert_eq!(user_agent(&one, false, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&one, true, ""), "Mozilla/5.0");
+        let two = request(&[("user-agent", "Mozilla/5.0"), ("user-agent", "BadBot")], "203.0.113.5");
+        assert_eq!(user_agent(&two, false, ""), "BadBot");
+        let two = request(&[("user-agent", "BadBot"), ("User-Agent", "Mozilla/5.0")], "203.0.113.5");
+        assert_eq!(user_agent(&two, false, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&request(&[], "203.0.113.5"), true, "UNKNOWN"), "UNKNOWN");
+        assert_eq!(user_agent(&request(&[("user-agent", "")], "203.0.113.5"), false, "UNKNOWN"), "");
+    }
+
+    /// `getHeaderLine('x-forwarded-user-agent')`, kept when `!empty()` and the caller is an API key
+    /// (`src/Appwrite/Utopia/Request.php:297-310`): Swoole keeps every value of this header.
+    #[test]
+    fn a_repeated_forwarded_user_agent_is_read_whole() {
+        let headers = [("user-agent", "sdk"), ("x-forwarded-user-agent", "Mozilla/5.0")];
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), false, ""), "sdk");
+        let headers =
+            [("user-agent", "sdk"), ("x-forwarded-user-agent", "Mozilla/5.0"), ("x-forwarded-user-agent", "BadBot")];
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "Mozilla/5.0, BadBot");
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), false, ""), "sdk");
+        for empty in ["", "0"] {
+            let headers = [("user-agent", "sdk"), ("x-forwarded-user-agent", empty)];
+            assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "sdk", "{empty:?}");
+        }
+    }
+
+    /// `filter_var(trim(getHeaderLine('x-forwarded-ip')), FILTER_VALIDATE_IP)`
+    /// (`src/Appwrite/Utopia/Request.php:320-333`).
+    #[test]
+    fn a_forwarded_ip_is_read_as_written() {
+        let forwarded = |values: &[&str]| {
+            let headers: Vec<(&str, &str)> = values.iter().map(|value| ("x-forwarded-ip", *value)).collect();
+            forwarded_ip(&request(&headers, "203.0.113.5"))
+        };
+        assert_eq!(forwarded(&["203.0.113.9"]).as_deref(), Some("203.0.113.9"));
+        assert_eq!(forwarded(&[" 2001:0DB8:0:0:0:0:0:1 "]).as_deref(), Some("2001:0DB8:0:0:0:0:0:1"));
+        assert_eq!(forwarded(&["2001:db8::1"]).as_deref(), Some("2001:db8::1"));
+        for invalid in [&["203.0.113.9", "203.0.113.10"][..], &["[::1]"], &["1.2.3.4:80"], &["01.2.3.4"], &[""], &[]] {
+            assert_eq!(forwarded(invalid), None, "{invalid:?}");
+        }
     }
 }

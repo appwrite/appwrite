@@ -224,3 +224,8 @@ coerce strict bool true => [true,[],true]
 coerce strict bool false => [false,[],true]
 coerce strict bool null => ["TypeError",[],true]
 coerce strict bool [] => ["TypeError",[],true]
+builder used by another coroutine meanwhile !! Error: Cannot use a builder while another coroutine is using it
+builder property written by another coroutine meanwhile !! Error: Cannot use a builder while another coroutine is using it
+builder executor set by another coroutine meanwhile !! Error: Cannot use a builder while another coroutine is using it
+builder build that yields => ["SELECT * FROM `t` WHERE `y_``a``` IN (?)",[1]]
+builder used after the build => ["SELECT * FROM `t` WHERE `y_``a``` IN (?) LIMIT ?",[1,2]]

@@ -101,7 +101,7 @@ export function Mcp1LaunchBanner() {
         href={MCP1_URL}
         target="_blank"
         rel="noopener noreferrer"
-        {...analyticsAttrs(MCP1_LAUNCH_BANNER.event)}
+        {...analyticsAttrs(MCP1_LAUNCH_BANNER.event!)}
         aria-label={`${t('MCP1 by Appwrite: one URL for every MCP server')}. ${t('Try MCP1')}`}
         className="group relative z-0 flex min-h-14 w-full cursor-pointer items-center justify-center gap-1.5 ps-3 pe-10 transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:gap-3 sm:ps-12 sm:pe-12"
       >

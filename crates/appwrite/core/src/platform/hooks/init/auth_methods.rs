@@ -4,44 +4,44 @@
 use serde_json::Value;
 
 use crate::Result;
-use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
+use crate::platform::{Authentication, Group};
 
 /// The `auth` group: the console refuses denied countries, and the project's
 /// disabled authentication methods are refused to all but keys and
 /// privileged users.
-pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
-    if !ctx.route.has_group("auth") {
+pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
+    if !context.route.has_group(Group::Auth) {
         return Ok(());
     }
-    let denylist = &ctx.state.config.console_countries_denylist;
-    if !denylist.is_empty() && ctx.project.is_console() {
-        let country = ctx.geo().country_code(&ctx.ip).await.to_uppercase();
+    let denylist = &context.state.config.console_countries_denylist;
+    if !denylist.is_empty() && context.project.is_console() {
+        let country = context.geo().country_code(&context.ip).await.to_uppercase();
         if denylist.contains(&country) {
             return Err(Error::new(ErrorType::GeneralRegionAccessDenied));
         }
     }
-    if roles::is_key(&ctx.roles) || roles::is_privileged(&ctx.roles) {
+    if context.is_key() || context.is_privileged() {
         return Ok(());
     }
     // `app/config/auth.php`: the method, its `auths` key, the default and
     // the message when it is off.
-    let (key, default, name) = match ctx.route.labels.auth_type {
-        "email-password" => ("emailPassword", true, "Email / Password"),
-        "magic-url" => ("usersAuthMagicURL", true, "Magic URL"),
-        "anonymous" => ("anonymous", true, "Anonymous"),
-        "phone" => ("phone", true, "Phone"),
-        "invites" => ("invites", true, "Invites"),
-        "jwt" => ("JWT", true, "JWT"),
-        "email-otp" => ("emailOtp", true, "Email OTP"),
-        "passkey" => ("passkey", false, "Passkey"),
-        _ => {
+    let (key, default, name) = match context.route.labels.authentication {
+        Some(Authentication::EmailPassword) => ("emailPassword", true, "Email / Password"),
+        Some(Authentication::MagicUrl) => ("usersAuthMagicURL", true, "Magic URL"),
+        Some(Authentication::Anonymous) => ("anonymous", true, "Anonymous"),
+        Some(Authentication::Phone) => ("phone", true, "Phone"),
+        Some(Authentication::Invites) => ("invites", true, "Invites"),
+        Some(Authentication::Jwt) => ("JWT", true, "JWT"),
+        Some(Authentication::EmailOtp) => ("emailOtp", true, "Email OTP"),
+        Some(Authentication::Passkey) => ("passkey", false, "Passkey"),
+        None => {
             return Err(Error::with_message(ErrorType::UserAuthMethodUnsupported, "Unsupported authentication route"));
         }
     };
     // PHP refuses `=== false`, and a passkey `!== true`.
-    let value = ctx.project.auths.get(key);
+    let value = context.project.auths.get(key);
     let refused = if default { value == Some(&Value::Bool(false)) } else { value != Some(&Value::Bool(true)) };
     if refused {
         return Err(Error::with_message(

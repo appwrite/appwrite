@@ -25,9 +25,9 @@ use php_std::json;
 use utopia_query::Method;
 
 use crate::argument::{Bool, Int};
-use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
 use crate::emails::{construct, string, thrown};
+use crate::panic::guarded;
 use crate::string::Bytes;
 use crate::string::PhpString;
 use crate::string::Shared;
@@ -2186,16 +2186,16 @@ impl Query {
 pub fn retarget() {
     let ce = Query::get_metadata().ce();
     for (name, handler) in [
-        ("getmethod", get_method as FunctionHandler),
-        ("getattribute", get_attribute),
-        ("getvalues", get_values),
-        ("getalias", get_alias),
+        ("getmethod", guarded!(get_method)),
+        ("getattribute", guarded!(get_attribute)),
+        ("getvalues", guarded!(get_values)),
+        ("getalias", guarded!(get_alias)),
     ] {
         retarget::method(ce, name, handler);
     }
     let original = *CONSTRUCT.get_or_init(|| retarget::handler(ce, "__construct"));
     if original.is_some() {
-        retarget::method(ce, "__construct", new_query);
+        retarget::method(ce, "__construct", guarded!(new_query));
     }
 }
 
@@ -2207,7 +2207,7 @@ static CONSTRUCT: OnceLock<Option<retarget::Original>> = OnceLock::new();
 /// constructor assigns them, and a case object as `$this->method`. Any other call (another
 /// type, which PHP converts or refuses, or the wrong number of arguments) goes to ext-php-rs's
 /// handler, which converts and throws as before.
-extern "C" fn new_query(ex: &mut ExecuteData, retval: &mut Zval) {
+fn new_query(ex: &mut ExecuteData, retval: &mut Zval) {
     if !constructed(ex)
         && let Some(original) = CONSTRUCT.get().copied().flatten()
     {
@@ -2291,7 +2291,7 @@ fn receiver(ex: &mut ExecuteData) -> Option<&Query> {
     query
 }
 
-extern "C" fn get_method(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_method(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(query) = receiver(ex) {
         match query.case() {
             Ok(case) => *retval = case,
@@ -2299,17 +2299,17 @@ extern "C" fn get_method(ex: &mut ExecuteData, retval: &mut Zval) {
         }
     }
 }
-extern "C" fn get_attribute(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_attribute(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(query) = receiver(ex) {
         *retval = query.attribute.share().0;
     }
 }
-extern "C" fn get_values(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_values(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(query) = receiver(ex) {
         *retval = query.values.shallow_clone();
     }
 }
-extern "C" fn get_alias(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_alias(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(query) = receiver(ex) {
         *retval = query.alias.share().0;
     }

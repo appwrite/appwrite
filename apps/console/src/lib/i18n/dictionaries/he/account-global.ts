@@ -1018,6 +1018,10 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'בחרו מתודה כדי לבדוק ולשלוח בקשה.',
   'Select a project user': 'בחרו משתמש בפרויקט',
   'Select a service': 'בחרו שירות',
+  'The {service} API is not available in client SDKs.':
+    'ה-API של {service} אינו זמין ב-SDK של לקוח.',
+  'Use a server SDK instead.': 'השתמשו ב-SDK של שרת במקום.',
+  'View server reference': 'צפייה בתיעוד לשרת',
   'Select a user to act as, or choose Guest.':
     'בחרו משתמש לפעול בשמו, או בחרו אורח.',
   'Select at least one scope for the ephemeral key.':
@@ -1221,6 +1225,13 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'שדרגו את התוכנית כדי להימנע מהשהיה, או שחזרו את הפרויקט כדי להמשיך להשתמש בו כעת.',
   'Resuming…': 'מפעיל מחדש…',
   'Restore project': 'שחזור הפרויקט',
+  'Restoring project': 'משחזרים את הפרויקט',
+  'Project restored': 'הפרויקט שוחזר',
+  'Opening your project.': 'פותחים את הפרויקט שלכם.',
+  'Verifying access': 'אימות הרשאות',
+  'Lifting the pause': 'הסרת ההשהיה',
+  'Reopening API access': 'פתיחה מחדש של הגישה ל-API',
+  'Loading project data': 'טעינת נתוני הפרויקט',
   'Budget limit reached': 'מגבלת התקציב הושגה',
   'Back to organization': 'חזרה לארגון',
   'Back to console': 'חזרה לקונסול',

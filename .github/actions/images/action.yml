@@ -10,6 +10,10 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
+  services:
+    description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -32,13 +36,56 @@ runs:
 
     - name: Pull images
       shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
       run: |
+        # A registry that resets the connection fails a pull now and then.
+        pull() {
+          for attempt in 1 2 3; do
+            docker pull --quiet "$1" && return 0
+            echo "::warning::docker pull $1 failed (attempt ${attempt}/3)"
+            [ "$attempt" -lt 3 ] && sleep 10
+          done
+          return 1
+        }
+
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
-          docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar" &
+          exec_image="appwrite-worker-executions-dev"
+          functions_image="appwrite-worker-functions-dev"
+          mails_image="appwrite-worker-mails-dev"
+          screenshots_image="appwrite-worker-screenshots-dev"
+          webhooks_image="appwrite-worker-webhooks-dev"
+          (
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-executions.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-functions.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-mails.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-screenshots.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-webhooks.tar"
+          ) &
         else
           image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
-          docker pull --quiet "$image" &
+          exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
+          functions_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-functions-${GITHUB_SHA}"
+          mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+          screenshots_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
+          webhooks_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
+          (
+            pull "$image" &
+            p1=$!
+            pull "$exec_image" &
+            p2=$!
+            pull "$functions_image" &
+            p3=$!
+            pull "$mails_image" &
+            p4=$!
+            pull "$screenshots_image" &
+            p5=$!
+            pull "$webhooks_image" &
+            p6=$!
+            wait "$p1" && wait "$p2" && wait "$p3" && wait "$p4" && wait "$p5" && wait "$p6"
+          ) &
         fi
         pull=$!
 
@@ -49,12 +96,13 @@ runs:
             | (.environment.JOB_SIDECAR_IMAGE // (.image | sub("/orchestrator:"; "/job-sidecar:")))
           ')
           [ -n "$sidecar" ] || return 0
-          docker pull --quiet "$sidecar"
+          pull "$sidecar"
         }
 
         # Docker Hub registry timeouts are a common transient CI failure, so retry
         # the pull; `up` stays single-shot so genuine health failures still surface.
         for attempt in 1 2 3; do
+          [ "$SERVICES" = true ] || break
           if docker compose pull --quiet --ignore-buildable && pull_sidecar; then
             break
           elif [ "$attempt" -eq 3 ]; then
@@ -67,3 +115,8 @@ runs:
 
         wait "$pull"
         docker tag "$image" "$IMAGE"
+        docker tag "$exec_image" appwrite-worker-executions-dev
+        docker tag "$functions_image" appwrite-worker-functions-dev
+        docker tag "$mails_image" appwrite-worker-mails-dev
+        docker tag "$screenshots_image" appwrite-worker-screenshots-dev
+        docker tag "$webhooks_image" appwrite-worker-webhooks-dev

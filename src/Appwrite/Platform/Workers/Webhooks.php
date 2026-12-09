@@ -155,9 +155,12 @@ class Webhooks extends Action
         $rawUrl = $webhook->getAttribute('url');
 
         $signatureKey = $webhook->getAttribute('signatureKey');
+        // Deprecated: kept so existing receivers keep verifying. Use the signatures below.
         $signature = base64_encode(hash_hmac('sha1', $rawUrl . $payload, $signatureKey, true));
-        // Signed at each attempt, so a retry is not rejected as stale
-        $timestamp = \time();
+        // The delivery ID (the same on every attempt) and the timestamp are signed, so a
+        // receiver can use the ID as an idempotency key and reject stale deliveries.
+        // The timestamp is created per attempt, so a retry gets a fresh signature.
+        $timestamp = (string) \time();
         $httpUser = $webhook->getAttribute('httpUser');
         $httpPass = $webhook->getAttribute('httpPass');
 
@@ -184,9 +187,9 @@ class Webhooks extends Action
                     'X-' . APP_NAME . '-Webhook-Name' => $this->stripControlCharacters((string) $webhook->getAttribute('name', '')),
                     'X-' . APP_NAME . '-Webhook-User-Id' => $user->getId(),
                     'X-' . APP_NAME . '-Webhook-Project-Id' => $project->getId(),
+                    'X-' . APP_NAME . '-Webhook-Timestamp' => $timestamp,
                     'X-' . APP_NAME . '-Webhook-Signature' => $signature,
-                    Signatures::TIMESTAMP_HEADER => (string) $timestamp,
-                    ...Signatures::headers($signatureKey, $deliveryId, $timestamp, $rawUrl, $payload),
+                    ...Signatures::headers($signatureKey, $deliveryId, $timestamp, $payload),
                 ],
             );
 

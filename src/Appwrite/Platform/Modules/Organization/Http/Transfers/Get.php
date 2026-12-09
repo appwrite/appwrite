@@ -78,7 +78,7 @@ class Get extends Action
             throw new Exception(Exception::TRANSFER_NOT_FOUND);
         }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
+        $project = $authorization->skip(fn () => $this->getProject($transfer, $dbForPlatform));
         $accepted = $this->isAccepted($transfer, $project);
 
         $isSender = $transfer->getAttribute('senderInternalId') === $team->getSequence();

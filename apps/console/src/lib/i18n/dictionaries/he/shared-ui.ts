@@ -348,6 +348,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Spread the word': 'הפיצו את הבשורה',
   'Thank you for building with us.': 'תודה שאתם בונים איתנו.',
   'Just now': 'הרגע',
+  today: 'היום',
   'Ago relative time': 'לפני',
   'In relative time': 'בעוד',
   minute: 'דקה',
@@ -1443,8 +1444,8 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Reviews': 'מציגים את Appwrite Reviews',
   'One more thing': 'עוד דבר אחד',
   "What's next for TablesDB": 'מה הלאה ב-TablesDB',
-  'Joins, aggregates and grouping, all in one query.':
-    'Joins, צבירות וקיבוץ, הכול בשאילתה אחת.',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    'Joins, צבירות וקיבוץ בשאילתה אחת, ומהיר יותר בכל מנוע.',
   'Init has one more thing to show you.': 'ל-Init יש עוד דבר אחד להראות לכם.',
   'Check back when the countdown ends.': 'חזרו לכאן כשהספירה לאחור תסתיים.',
   'View launch': 'צפו בהשקה',

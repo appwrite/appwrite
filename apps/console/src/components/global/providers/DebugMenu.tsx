@@ -21,6 +21,7 @@ import {
   Settings,
   Globe,
   FlaskConical,
+  Split,
   AlertTriangle,
   Check,
   Minus,
@@ -133,6 +134,8 @@ import { DebugMenuDemosPanel } from '@/components/global/providers/DebugMenuDemo
 import { DebugMenuAgentSetupPanel } from '@/components/global/providers/DebugMenuAgentSetupPanel'
 import { DebugMenuTargetPanel } from '@/components/global/providers/DebugMenuTargetPanel'
 import { DebugMenuOnboardingPanel } from '@/components/global/providers/DebugMenuOnboardingPanel'
+import { DebugMenuAbTestsPanel } from '@/components/global/providers/DebugMenuAbTestsPanel'
+import { AB_TESTS, isAbTestRunning } from '@/lib/ab-tests'
 import {
   useInitLowPowerAnimationDecision,
   type InitLowPowerAnimationDecision,
@@ -239,6 +242,7 @@ interface MenuItem {
     | 'agentSetup'
     | 'targetPicker'
     | 'onboarding'
+    | 'abTests'
   /** Extra classes on submenu row buttons (e.g. separator above reset actions). */
   rowClassName?: string
   /** Feature flags submenu: group label for categorized lists. */
@@ -708,7 +712,8 @@ function isDebugPanelSubmenuVariant(
     variant === 'demos' ||
     variant === 'agentSetup' ||
     variant === 'targetPicker' ||
-    variant === 'onboarding'
+    variant === 'onboarding' ||
+    variant === 'abTests'
   )
 }
 
@@ -834,7 +839,8 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'demos' ||
     item.submenuVariant === 'agentSetup' ||
     item.submenuVariant === 'targetPicker' ||
-    item.submenuVariant === 'onboarding'
+    item.submenuVariant === 'onboarding' ||
+    item.submenuVariant === 'abTests'
   )
 }
 
@@ -1637,6 +1643,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       ],
     }
 
+    const runningAbTests = AB_TESTS.filter((test) =>
+      isAbTestRunning(test),
+    ).length
+    const abTestsBadge =
+      runningAbTests > 0 ? `${runningAbTests} running` : undefined
+
     return [
       {
         title: 'Appearance',
@@ -1758,6 +1770,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <Rocket className="h-3 w-3" />,
             submenuVariant: 'onboarding',
           },
+          {
+            label: 'A/B tests',
+            description:
+              'Every A/B test, its window and your variant. Pick another variant for this browser.',
+            badge: abTestsBadge,
+            icon: <Split className="h-3 w-3" />,
+            submenuVariant: 'abTests',
+          },
           ...(features.init
             ? [
                 {
@@ -1814,11 +1834,11 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Review',
-                'Show the Review product (AI code review of GitHub pull requests) in projects where the server has reviews enabled.',
-                'reviews',
+                'Sandboxes',
+                'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
+                'sandboxes',
                 profileId,
-                features.reviews,
+                features.sandboxes,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -1982,21 +2002,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                     showSuccessTeamCard: checked,
                   }))
                   setDebugOverride('showSuccessTeamCard', checked)
-                },
-                undefined,
-                'UI & tools',
-              ),
-              createDebugFeatureFlagItem(
-                'Project agents',
-                'Project Agents page (/agents). New projects land on it from the project root; off always opens Overview.',
-                'showProjectAgents',
-                overrides.showProjectAgents,
-                (checked) => {
-                  setOverrides((prev) => ({
-                    ...prev,
-                    showProjectAgents: checked,
-                  }))
-                  setDebugOverride('showProjectAgents', checked)
                 },
                 undefined,
                 'UI & tools',
@@ -2192,7 +2197,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.zero,
     features.beep,
     features.alerts,
-    features.reviews,
+    features.sandboxes,
     features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,
@@ -2603,7 +2608,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ? 'w-[min(92vw,720px)]'
               : currentSubmenu?.submenuVariant === 'targetPicker'
                 ? 'w-[min(92vw,520px)]'
-                : currentSubmenu?.submenuVariant === 'onboarding'
+                : currentSubmenu?.submenuVariant === 'onboarding' ||
+                    currentSubmenu?.submenuVariant === 'abTests'
                   ? 'w-[min(92vw,440px)]'
                   : 'w-80',
           )}
@@ -2751,6 +2757,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuAgentSetupPanel />
               ) : currentSubmenu.submenuVariant === 'onboarding' ? (
                 <DebugMenuOnboardingPanel onLaunch={() => setIsOpen(false)} />
+              ) : currentSubmenu.submenuVariant === 'abTests' ? (
+                <DebugMenuAbTestsPanel />
               ) : currentSubmenu.submenuVariant === 'targetPicker' ? (
                 <DebugMenuTargetPanel
                   onApply={applyOverrideAndGoHome}

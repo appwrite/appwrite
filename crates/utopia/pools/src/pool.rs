@@ -1,6 +1,7 @@
 //! [`Pool`] and the [`Connection`]s it lends.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -109,14 +110,27 @@ struct Book<T> {
 
 struct Inner<T, A> {
     adapter: A,
-    name: String,
+    name: Arc<str>,
     size: usize,
     timeout: f64,
     init: Init<T>,
     book: Mutex<Book<T>>,
     wait_time: Histogram,
     use_time: Histogram,
+    /// Callers holding an [`Extra`] of this pool now.
+    extras: Arc<AtomicUsize>,
     me: Weak<Inner<T, A>>,
+}
+
+/// A caller's leave to take a second connection of a pool beside the one it uses
+/// ([`Pool::extra`]), given back when dropped.
+#[derive(Debug)]
+pub struct Extra(Arc<AtomicUsize>);
+
+impl Drop for Extra {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// A slot reserved for a resource being created: freed on drop unless kept.
@@ -293,7 +307,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let use_time = telemetry.histogram("pool.connection.use_time", Some("s"), None, Some(&BOUNDARIES));
         let inner = Arc::new_cyclic(|me| Inner {
             adapter,
-            name: name.to_owned(),
+            name: Arc::from(name),
             size,
             timeout,
             init: Box::new(move || {
@@ -303,6 +317,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             book: Mutex::new(Book { active: Vec::new(), reserved: 0, checked_out_at: Vec::new() }),
             wait_time,
             use_time,
+            extras: Arc::new(AtomicUsize::new(0)),
             me: me.clone(),
         });
         type Sample<T, A> = fn(&Inner<T, A>) -> i64;
@@ -319,7 +334,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                     let size = i64::try_from(pool.size).unwrap_or(i64::MAX);
                     observer.observe(
                         sample(&pool).into(),
-                        &[("pool", Value::from(pool.name.as_str())), ("size", Value::Int(size))],
+                        &[("pool", Value::from(&*pool.name)), ("size", Value::Int(size))],
                     );
                 }
             });
@@ -368,12 +383,12 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let result = self.acquire(start, deadline).await;
         let waited = start.elapsed();
         inner.wait_time.record(waited.as_secs_f64(), &self.attributes());
-        crate::Timings::popped(waited, result.is_ok());
+        crate::Timings::popped(&inner.name, waited, result.is_ok());
         result
     }
 
     fn attributes(&self) -> [(&str, Value<'_>); 2] {
-        [("pool", Value::from(self.inner.name.as_str())), ("size", Value::Int(self.inner.size as i64))]
+        [("pool", Value::from(&*self.inner.name)), ("size", Value::Int(self.inner.size as i64))]
     }
 
     async fn acquire(&self, start: Instant, deadline: Instant) -> Result<Connection<T>, Error> {
@@ -537,6 +552,18 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         usize::try_from(count).unwrap_or(0)
     }
 
+    /// Leave to take a second connection beside the one the caller uses, while fewer than
+    /// `most` callers hold one; `None` when `most` already do. It bounds how many connections
+    /// callers running two statements at once add to the pool's demand, whatever each saw of
+    /// [`Pool::count`] when it decided.
+    ///
+    /// Not in PHP.
+    pub fn extra(&self, most: usize) -> Option<Extra> {
+        let extras = &self.inner.extras;
+        extras.try_update(Ordering::AcqRel, Ordering::Acquire, |held| (held < most).then_some(held + 1)).ok()?;
+        Some(Extra(extras.clone()))
+    }
+
     /// No connection can be had until one is handed back.
     ///
     /// PHP: `isEmpty()`.
@@ -574,9 +601,8 @@ impl<T: Resource, A: Adapter<T>> Inner<T, A> {
             let (_, at) = book.checked_out_at.swap_remove(i);
             let size = i64::try_from(self.size).unwrap_or(i64::MAX);
             let held = at.elapsed();
-            crate::Timings::released(held);
-            self.use_time
-                .record(held.as_secs_f64(), &[("pool", Value::from(self.name.as_str())), ("size", Value::Int(size))]);
+            crate::Timings::released(&self.name, held);
+            self.use_time.record(held.as_secs_f64(), &[("pool", Value::from(&*self.name)), ("size", Value::Int(size))]);
         }
     }
 

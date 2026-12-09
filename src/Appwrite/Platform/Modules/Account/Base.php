@@ -16,6 +16,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -67,6 +68,10 @@ abstract class Base extends Action
      */
     protected function getOAuth2CallbackPath(string $provider, Document $project): string
     {
+        if ($project instanceof Project) {
+            return $project->getOAuth2CallbackPath($provider);
+        }
+
         return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $project->getId();
     }
 
@@ -111,7 +116,34 @@ abstract class Base extends Action
         return [$owner, false];
     }
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    /**
+     * The token $tokenId names, or a token of the account it names: clients that predate tokenId send the account's ID
+     * that magic URL and OAuth2 redirects and server-created tokens gave them.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        [$owner, $verified] = $this->verifyFiledToken($tokenId, $secret, $type, $proofs, $dbForProject, $authorization);
+        if ($verified) {
+            return [$owner, $verified];
+        }
+
+        /** @var User $account */
+        $account = $authorization->skip(fn () => $dbForProject->getDocument('users', $tokenId));
+
+        foreach ($proofs as $proof) {
+            $verified = $account->isEmpty() ? false : $account->tokenVerify($type, $secret, $proof);
+            if ($verified) {
+                return [$account, $verified];
+            }
+        }
+
+        return [$account, false];
+    }
+
+    protected function createSession(string $tokenId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
@@ -130,15 +162,7 @@ abstract class Base extends Action
             // Not a JWT — use secret as-is (non-OAuth flows)
         }
 
-        /** @var User $userFromRequest */
-        $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
-
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
-        }
-
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
+        [$userFromRequest, $verifiedToken] = $this->verifyToken($tokenId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret

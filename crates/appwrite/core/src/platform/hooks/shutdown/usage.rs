@@ -20,6 +20,20 @@ impl Job {
         // `$parts[1] ?? $parts[0]` of the URI's segments.
         let parts: Vec<&str> = self.request.path.trim_matches('/').split('/').collect();
         let service = parts.get(1).or(parts.first()).copied().unwrap_or("").to_owned();
+        // Without a resource path, CE's usage hook fills what the request left unset with the
+        // project (`fillMissingResource()`), the network metrics included. With one (Cloud's
+        // `usage.resource`), nothing is filled: the metrics keep the resource the action last set
+        // (`setResource()`, as a database read sets its database), else none, and the stats
+        // worker reads the resource from the path.
+        let (resource_type, resource_id, resource_internal_id, resource_path) = match &self.usage_resource_path {
+            None => ("project".to_owned(), self.project.id.clone(), self.project.sequence.clone(), String::new()),
+            Some(path) => {
+                let last =
+                    self.metrics.iter().rev().find_map(|m| m.resource.clone().map(|r| (r, m.resource_id.clone())));
+                let ((kind, internal_id), id) = last.unwrap_or_default();
+                (kind, id.unwrap_or_default(), internal_id, path.clone())
+            }
+        };
         let base = |key: &str, value: i64| Metric {
             key: key.to_owned(),
             value,
@@ -27,10 +41,10 @@ impl Job {
             method: self.request.method.clone(),
             status: self.status.as_u16(),
             service: service.clone(),
-            resource_type: "project".to_owned(),
-            resource_id: self.project.id.clone(),
-            resource_internal_id: self.project.sequence.clone(),
-            resource_path: String::new(),
+            resource_type: resource_type.clone(),
+            resource_id: resource_id.clone(),
+            resource_internal_id: resource_internal_id.clone(),
+            resource_path: resource_path.clone(),
             team_id: String::new(),
             team_internal_id: String::new(),
             country: country.clone(),
@@ -54,6 +68,9 @@ impl Job {
                     metric.resource_type = kind.clone();
                     metric.resource_internal_id = internal_id.clone();
                 }
+                if let Some(id) = &recorded.resource_id {
+                    metric.resource_id = id.clone();
+                }
                 metric
             })
             .collect();
@@ -71,6 +88,6 @@ impl Job {
         }
         let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
         self.state.hooks.usage(&self.project, &self.request.query, &mut message);
-        self.publish(&self.state.config.queue_usage, &message).await;
+        self.publish_value(&self.state.config.queue_usage, message).await;
     }
 }

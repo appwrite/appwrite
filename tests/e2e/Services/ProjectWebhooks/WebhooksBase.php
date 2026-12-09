@@ -64,23 +64,24 @@ trait WebhooksBase
     }
 
     /**
-     * Verifies the timestamped signatures the way a receiver would: over "{deliveryId}.{timestamp}.{url}.{body}".
+     * Asserts the delivery carries a fresh timestamp and valid signatures, one per algorithm,
+     * each "{algorithm}=" + hex HMAC over "deliveryId.timestamp.body".
      */
-    protected function assertWebhookSignatures(array $webhook, string $signatureKey): void
+    protected function assertSignatures(array $webhook, string $signatureKey): void
     {
         $headers = \array_change_key_case($webhook['headers'], CASE_LOWER);
-
         $deliveryId = $headers['x-appwrite-webhook-delivery-id'] ?? '';
         $timestamp = $headers['x-appwrite-webhook-timestamp'] ?? '';
-        $this->assertNotEmpty($deliveryId);
-        $this->assertMatchesRegularExpression('/^\d+$/', $timestamp);
-        $this->assertLessThan(300, \abs(\time() - (int) $timestamp));
 
-        $signed = $deliveryId . '.' . $timestamp . '.' . $webhook['url'] . '.' . $webhook['body'];
-        foreach (['sha256' => 'sha256', 'sha384' => 'sha384', 'sha512' => 'sha512', 'sha3-512' => 'sha3-512'] as $suffix => $algorithm) {
+        $this->assertNotEmpty($deliveryId);
+        $this->assertTrue(\ctype_digit($timestamp));
+        $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
+
+        $signed = $deliveryId . '.' . $timestamp . '.' . $webhook['body'];
+        foreach (['256' => 'sha256', '384' => 'sha384', '512' => 'sha512', 'sha3-512' => 'sha3-512'] as $suffix => $algorithm) {
             $this->assertSame(
-                \base64_encode(\hash_hmac($algorithm, $signed, $signatureKey, true)),
-                $headers['x-appwrite-webhook-signature-' . $suffix] ?? null,
+                $algorithm . '=' . \hash_hmac($algorithm, $signed, $signatureKey),
+                $headers['x-appwrite-webhook-signature-' . $suffix] ?? '',
                 'Signature header for ' . $algorithm,
             );
         }
@@ -462,7 +463,6 @@ trait WebhooksBase
         $this->assertStringContainsString("databases.{$databaseId}.collections.{$actorsId}", $webhook['headers']['X-Appwrite-Webhook-Events']);
         $this->assertStringContainsString("databases.{$databaseId}.collections.{$actorsId}.create", $webhook['headers']['X-Appwrite-Webhook-Events']);
         $this->assertEquals($webhook['headers']['X-Appwrite-Webhook-Signature'], $signatureExpected);
-        $this->assertWebhookSignatures($webhook, $this->getProject()['signatureKey']);
         $this->assertEquals($webhook['headers']['X-Appwrite-Webhook-Id'] ?? '', $this->getProject()['webhookId']);
         $this->assertEquals($webhook['headers']['X-Appwrite-Webhook-Project-Id'] ?? '', $this->getProject()['$id']);
         $this->assertSame(empty($webhook['headers']['X-Appwrite-Webhook-User-Id'] ?? ''), true);

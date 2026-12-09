@@ -73,8 +73,8 @@ class Update extends Base
                 ],
                 contentType: ContentType::JSON,
             ))
-            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.userId'], 10, everyone: true)])
-            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'User ID.', false, ['dbForProject'])
+            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId'], 10, everyone: true)])
+            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', false, ['dbForProject'])
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
             ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
             ->inject('response')
@@ -94,7 +94,7 @@ class Update extends Base
     }
 
     public function action(
-        string $userId,
+        string $tokenId,
         string $secret,
         string $password,
         Response $response,
@@ -111,15 +111,7 @@ class Update extends Base
         Realtime $queueForRealtime,
         Bus $bus,
     ): void {
-        /** @var User $profile */
-        $profile = $dbForProject->getDocument('users', $userId);
-
-        $verifiedToken = $profile->isEmpty() ? false : $profile->tokenVerify(TOKEN_TYPE_RECOVERY_OTP, $secret, $proofForCode);
-
-        // createRecoveryOTP hands callers the token's ID in place of the account's, so the response can't tell which accounts exist
-        if (!$verifiedToken) {
-            [$profile, $verifiedToken] = $this->verifyFiledToken($userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
-        }
+        [$profile, $verifiedToken] = $this->verifyToken($tokenId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {

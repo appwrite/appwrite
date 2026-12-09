@@ -1313,8 +1313,8 @@ final class NotificationsTest extends TestCase
         }
         $this->assertSame($rows[0]->getId(), $headers['X-Appwrite-Webhook-Delivery-Id'] ?? null);
         $this->assertSame(
-            \base64_encode(\hash_hmac('sha256', $rows[0]->getId() . '.' . $timestamp . '.' . $request['url'] . '.' . $request['body'], 'tenant-secret', true)),
-            $headers['X-Appwrite-Webhook-Signature-SHA256'] ?? null,
+            'sha256=' . \hash_hmac('sha256', $rows[0]->getId() . '.' . $timestamp . '.' . $request['body'], 'tenant-secret'),
+            $headers['X-Appwrite-Webhook-Signature-256'] ?? null,
         );
     }
 

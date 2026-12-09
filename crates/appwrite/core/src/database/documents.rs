@@ -4,12 +4,13 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
-use crate::datetime::DateTime as NaiveDateTime;
+use std::sync::OnceLock;
+
 use serde_json::Value as Json;
-use utopia_database::value::{as_document, to_long, to_text};
+use utopia_database::datetime::Timestamp;
+use utopia_database::value::{Array, as_document, to_long, to_text};
 use utopia_database::{Database, Document, Value};
 
-use crate::datetime;
 use crate::{Error, Result};
 
 /// Typed reading of a document's attributes.
@@ -23,7 +24,7 @@ pub trait Attributes {
     /// A boolean attribute.
     fn boolean(&self, key: &str) -> Option<bool>;
     /// A date attribute.
-    fn datetime(&self, key: &str) -> Option<NaiveDateTime>;
+    fn datetime(&self, key: &str) -> Option<Timestamp>;
     /// A list of strings (array attributes, `$permissions`).
     fn strings(&self, key: &str) -> Vec<String>;
     /// A decoded JSON attribute as JSON.
@@ -49,8 +50,8 @@ impl Attributes for Document {
         }
     }
 
-    fn datetime(&self, key: &str) -> Option<NaiveDateTime> {
-        datetime::of(self.get(key))
+    fn datetime(&self, key: &str) -> Option<Timestamp> {
+        Timestamp::of(self.get(key))
     }
 
     fn strings(&self, key: &str) -> Vec<String> {
@@ -84,8 +85,8 @@ impl Attributes for Document {
 pub struct User {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub permissions: Vec<String>,
     pub name: Option<String>,
     pub email: Option<String>,
@@ -96,15 +97,15 @@ pub struct User {
     pub password: Option<String>,
     pub hash: Option<String>,
     pub hash_options: Option<Json>,
-    pub password_update: Option<NaiveDateTime>,
+    pub password_update: Option<Timestamp>,
     pub prefs: Option<Json>,
-    pub registration: Option<NaiveDateTime>,
+    pub registration: Option<Timestamp>,
     pub email_verification: Option<bool>,
     pub phone_verification: Option<bool>,
     pub reset: Option<bool>,
     pub mfa: Option<bool>,
     pub mfa_recovery_codes: Vec<String>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub accessed_at: Option<Timestamp>,
     pub email_canonical: Option<String>,
     pub email_is_free: Option<bool>,
     pub email_is_disposable: Option<bool>,
@@ -112,8 +113,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
-    pub targets: Vec<Target>,
-    pub sessions: Vec<Session>,
+    pub targets: Nested<Target>,
+    pub sessions: Sessions,
     pub memberships: Vec<Membership>,
     pub authenticators: Vec<Authenticator>,
     /// `type`: set on the key actors PHP builds, absent on stored users.
@@ -153,8 +154,8 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
-            targets: d.nested("targets").into_iter().map(Target::from).collect(),
-            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            targets: Nested::of(d, "targets"),
+            sessions: Nested::of(d, "sessions"),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
             authenticators: d.nested("authenticators").into_iter().map(Authenticator::from).collect(),
             kind: d.string("type"),
@@ -224,18 +225,167 @@ impl User {
     }
 }
 
+/// A user's sub-query documents (`sessions`, `targets`), typed the first
+/// time they are read as `T`s. Authenticating a request reads one session
+/// ([`Sessions::matching`]) and most requests read no target, so typing all of
+/// them would cost every request O(documents) the user holds.
+#[derive(Debug, Clone)]
+pub struct Nested<T> {
+    /// The attribute's list as stored (shared with the document read, not
+    /// copied), its documents read while `typed` is unset.
+    stored: Array,
+    typed: OnceLock<Vec<T>>,
+}
+
+/// A user's sessions (`subQuerySessions`).
+pub type Sessions = Nested<Session>;
+
+impl<T> Default for Nested<T> {
+    fn default() -> Self {
+        Self { stored: Array::new(), typed: OnceLock::new() }
+    }
+}
+
+impl<T> Nested<T> {
+    /// How many there are, without typing or walking them: a sub-query's
+    /// list holds only documents.
+    pub fn count(&self) -> usize {
+        self.typed.get().map_or(self.stored.len(), Vec::len)
+    }
+
+    /// The stored documents, in order.
+    fn documents(&self) -> impl Iterator<Item = &Document> {
+        self.stored.values().filter_map(as_document)
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> Nested<T> {
+    /// The documents of a sub-query, not typed yet.
+    pub fn stored(documents: Vec<Document>) -> Self {
+        Self { stored: documents.into_iter().map(Value::from).collect(), typed: OnceLock::new() }
+    }
+
+    /// The documents of `document`'s sub-query `key`, not typed yet. The
+    /// list is shared with `document`, so this costs the same for any number
+    /// of documents.
+    pub fn of(document: &Document, key: &str) -> Self {
+        let stored = match document.get(key) {
+            Some(Value::Array(items)) => items.clone(),
+            _ => Array::new(),
+        };
+        Self { stored, typed: OnceLock::new() }
+    }
+
+    fn typed(&self) -> &Vec<T> {
+        self.typed.get_or_init(|| self.documents().map(T::from).collect())
+    }
+}
+
+impl<T> From<Vec<T>> for Nested<T> {
+    fn from(typed: Vec<T>) -> Self {
+        Self { stored: Array::new(), typed: OnceLock::from(typed) }
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> std::ops::Deref for Nested<T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Vec<T> {
+        self.typed()
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> std::ops::DerefMut for Nested<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        self.typed();
+        self.typed.get_mut().expect("typed above")
+    }
+}
+
+impl<'n, T: for<'a> From<&'a Document>> IntoIterator for &'n Nested<T> {
+    type Item = &'n T;
+    type IntoIter = std::slice::Iter<'n, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// A session [`Sessions::matching`] looks at: its stored document, or its
+/// typed view once the sessions were typed.
+pub enum StoredSession<'a> {
+    Document(&'a Document),
+    Typed(&'a Session),
+}
+
+impl StoredSession<'_> {
+    /// `$id`.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Document(d) => d.id(),
+            Self::Typed(s) => &s.id,
+        }
+    }
+
+    /// Whether `provider` is set.
+    pub fn has_provider(&self) -> bool {
+        match self {
+            Self::Document(d) => matches!(d.get("provider"), Some(Value::Str(_))),
+            Self::Typed(s) => s.provider.is_some(),
+        }
+    }
+
+    /// The stored `secret` hash.
+    pub fn secret(&self) -> Option<&[u8]> {
+        match self {
+            Self::Document(d) => match d.get("secret") {
+                Some(Value::Str(s)) => Some(s.as_bytes()),
+                _ => None,
+            },
+            Self::Typed(s) => s.secret.as_deref().map(str::as_bytes),
+        }
+    }
+
+    /// The session typed.
+    fn typed(&self) -> Session {
+        match self {
+            Self::Document(d) => Session::from(*d),
+            Self::Typed(s) => (*s).clone(),
+        }
+    }
+}
+
+impl Sessions {
+    /// The sessions `keep` accepts, in order, each typed as it is reached;
+    /// the others stay as stored.
+    pub fn matching<'a>(
+        &'a self,
+        mut keep: impl FnMut(&StoredSession<'_>) -> bool + 'a,
+    ) -> impl Iterator<Item = Session> + 'a {
+        let typed = self.typed.get();
+        let stored = typed.is_none().then(|| self.documents()).into_iter().flatten();
+        typed
+            .into_iter()
+            .flatten()
+            .map(StoredSession::Typed)
+            .chain(stored.map(StoredSession::Document))
+            .filter(move |s| keep(s))
+            .map(|s| s.typed())
+    }
+}
+
 /// A session.
 #[derive(Debug, Clone, Default)]
 pub struct Session {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
     pub provider: Option<String>,
     pub provider_uid: Option<String>,
     pub provider_access_token: Option<String>,
-    pub provider_access_token_expiry: Option<NaiveDateTime>,
+    pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub secret: Option<String>,
     pub user_agent: Option<String>,
@@ -254,7 +404,7 @@ pub struct Session {
     pub device_model: Option<String>,
     pub country_code: Option<String>,
     pub factors: Vec<String>,
-    pub mfa_updated_at: Option<NaiveDateTime>,
+    pub mfa_updated_at: Option<Timestamp>,
     /// The document as stored, for the attributes an edition's model renders
     /// ([`crate::platform::Hooks::session_attributes`]).
     pub document: Document,
@@ -303,7 +453,41 @@ impl Session {
     /// `User::sessionChallengeRecent()`: an MFA challenge completed on this
     /// session within `MFA_RECENT_DURATION`.
     pub fn challenge_recent(&self) -> bool {
-        self.mfa_updated_at.is_some_and(|at| datetime::add_seconds(at, MFA_RECENT) >= datetime::now())
+        self.mfa_updated_at.is_some_and(|at| at.add_seconds(MFA_RECENT) >= Timestamp::now())
+    }
+}
+
+/// An account switching device, with the sessions it holds
+/// (`subQueryDeviceSessions`).
+#[derive(Debug, Clone, Default)]
+pub struct Device {
+    pub id: String,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
+    pub expire: Option<Timestamp>,
+    pub active_session_id: Option<String>,
+    pub secret: Option<String>,
+    pub sessions: Vec<Session>,
+    /// The device cookie's value to issue (`AuthDevice::ATTRIBUTE_COOKIE`): what the request
+    /// carried, or the one a new session minted. Never stored.
+    pub cookie: String,
+    /// The document as stored.
+    pub document: Document,
+}
+
+impl From<&Document> for Device {
+    fn from(d: &Document) -> Self {
+        Self {
+            id: d.id().to_owned(),
+            created_at: d.datetime("$createdAt"),
+            updated_at: d.datetime("$updatedAt"),
+            expire: d.datetime("expire"),
+            active_session_id: d.string("activeSessionId"),
+            secret: d.string("secret"),
+            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            cookie: String::new(),
+            document: d.clone(),
+        }
     }
 }
 
@@ -311,10 +495,10 @@ impl Session {
 #[derive(Debug, Clone, Default)]
 pub struct Token {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
     pub user_id: String,
     pub secret: Option<String>,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
     /// `phrase`: set on the token a response returns, never stored.
     pub phrase: Option<String>,
 }
@@ -337,8 +521,8 @@ impl From<&Document> for Token {
 pub struct Target {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
     pub user_internal_id: String,
     pub provider_type: String,
@@ -370,14 +554,14 @@ impl From<&Document> for Target {
 #[derive(Debug, Clone, Default)]
 pub struct Identity {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: Option<String>,
     pub provider: Option<String>,
     pub provider_uid: Option<String>,
     pub provider_email: Option<String>,
     pub provider_access_token: Option<String>,
-    pub provider_access_token_expiry: Option<NaiveDateTime>,
+    pub provider_access_token_expiry: Option<Timestamp>,
     pub provider_refresh_token: Option<String>,
     pub provider_id_token: Option<String>,
 }
@@ -404,15 +588,15 @@ impl From<&Document> for Identity {
 #[derive(Debug, Clone, Default)]
 pub struct Membership {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_id: String,
     pub user_internal_id: String,
     pub team_id: String,
     pub team_internal_id: String,
     pub roles: Vec<String>,
-    pub invited: Option<NaiveDateTime>,
-    pub joined: Option<NaiveDateTime>,
+    pub invited: Option<Timestamp>,
+    pub joined: Option<Timestamp>,
     pub confirm: Option<bool>,
     pub secret: Option<String>,
 }
@@ -441,14 +625,17 @@ impl From<&Document> for Membership {
 pub struct Team {
     pub id: String,
     pub sequence: i64,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub name: Option<String>,
     pub total: i64,
     pub prefs: Option<Json>,
     /// The primary member (`userId`, `userInternalId`), set by editions that
     /// keep one.
     pub user_internal_id: Option<String>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Team {
@@ -462,6 +649,7 @@ impl From<&Document> for Team {
             total: d.get("total").map(utopia_database::value::to_long).unwrap_or(0),
             prefs: d.json("prefs"),
             user_internal_id: d.string("userInternalId"),
+            document: d.clone(),
         }
     }
 }
@@ -470,11 +658,11 @@ impl From<&Document> for Team {
 #[derive(Debug, Clone, Default)]
 pub struct Challenge {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
     pub user_id: String,
     pub kind: Option<String>,
     pub code: Option<String>,
-    pub expire: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
 }
 
 impl From<&Document> for Challenge {
@@ -494,13 +682,13 @@ impl From<&Document> for Challenge {
 #[derive(Debug, Clone, Default)]
 pub struct Authenticator {
     pub id: String,
-    pub created_at: Option<NaiveDateTime>,
-    pub updated_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
     pub user_internal_id: String,
     pub kind: Option<String>,
     pub verified: Option<bool>,
     pub name: Option<String>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub accessed_at: Option<Timestamp>,
 }
 
 impl From<&Document> for Authenticator {
@@ -594,7 +782,7 @@ impl User {
         let hash = utopia_auth::hashes::Argon2::new();
         let mut attributes = Document::default();
         attributes.put("password", Value::Null);
-        attributes.put("hash", Value::from(utopia_auth::Hash::name(&hash)));
+        attributes.put("hash", utopia_auth::Hash::name(&hash).into());
         attributes.put(
             "hashOptions",
             utopia_database::value::from_plain(php_std::Value::Array(
@@ -725,7 +913,7 @@ impl User {
         )
         .await?;
         let mut voided = Document::default();
-        voided.put("secret", Value::from(""));
+        voided.put("secret", "".into());
         db.update_documents(
             "memberships",
             voided,
@@ -747,6 +935,37 @@ mod tests {
 
     fn totp(verified: bool) -> Authenticator {
         Authenticator { kind: Some("totp".to_owned()), verified: Some(verified), ..Authenticator::default() }
+    }
+
+    #[test]
+    fn nested_documents_share_the_users_list_and_read_the_same() {
+        let session = |id: &str| {
+            let mut d = Document::default();
+            d.put("$id", Value::from(id));
+            d.put("provider", Value::from("email"));
+            d
+        };
+        let sessions: Vec<Document> = ["s1", "s2", "s3"].into_iter().map(session).collect();
+        let mut user = Document::default();
+        user.put("$id", Value::from("u1"));
+        user.put("sessions", utopia_database::value::list(sessions.iter().cloned().map(Value::from)));
+        let Some(Value::Array(list)) = user.get("sessions") else { panic!("a list") };
+
+        let typed = User::from(&user);
+        assert!(typed.sessions.stored.shares(list), "the list is shared, not copied");
+        let ids = |s: &Sessions| s.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        let copied = Sessions::stored(sessions);
+        assert_eq!(typed.sessions.count(), 3);
+        assert_eq!(ids(&typed.sessions), ids(&copied));
+        assert_eq!(typed.sessions.matching(|s| s.id() != "s2").map(|s| s.id).collect::<Vec<_>>(), ["s1", "s3"]);
+        assert_eq!(typed.targets.count(), 0);
+        assert!(typed.targets.is_empty());
+
+        let mut changed = typed.clone();
+        changed.sessions.push(Session { id: "s4".to_owned(), ..Session::default() });
+        assert_eq!(changed.sessions.count(), 4);
+        assert_eq!(typed.sessions.count(), 3);
+        assert_eq!(user.nested("sessions").len(), 3, "the user read is unchanged");
     }
 
     #[test]

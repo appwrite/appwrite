@@ -682,20 +682,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             };
             $source = $deployment->getAttribute('buildPath', '');
 
-            $startCommand = $runtime['startCommand'];
-            if ($type === 'site') {
-                $frameworks = Config::getParam('frameworks', []);
-                $framework = $frameworks[$resource->getAttribute('framework', '')] ?? null;
-
-                if (!is_null($framework)) {
-                    $adapter = ($framework['adapters'] ?? [])[$deployment->getAttribute('adapter', '')] ?? null;
-                    if (!is_null($adapter) && isset($adapter['startCommand'])) {
-                        $startCommand = $adapter['startCommand'];
-                    }
-                }
-            }
-
-            $startCommand = Deployments::startCommand($deployment, $startCommand);
+            $startCommand = Deployments::startCommand($deployment, Deployments::defaultStartCommand($resource, $deployment, $runtime));
 
             $runtimeEntrypoint = match ($version) {
                 'v2' => '',
@@ -860,7 +847,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('responseStatusCode', 500)
                 ->setAttribute('status', 'failed')
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
 
             Console::error($th->getMessage());
 
@@ -1098,8 +1085,7 @@ Http::init()
                 $request->addFilter(new RequestV19());
             }
             if (version_compare($requestFormat, '1.8.0', '<')) {
-                $dbForProject = $getProjectDB($project);
-                $request->addFilter(new RequestV20($dbForProject, $params));
+                $request->addFilter(new RequestV20(fn (): Database => $getProjectDB($project), $params));
             }
             if (version_compare($requestFormat, '1.9.0', '<')) {
                 $request->addFilter(new RequestV21());
@@ -1125,6 +1111,9 @@ Http::init()
             if (version_compare($requestFormat, '2.8.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
+        }
+        if (!$requestFormat || version_compare($requestFormat, '2.8.0', '>=')) {
+            $request->addFilter(new RequestV28());
         }
 
         $localeParam = (string) $request->getParam('locale', $request->getHeaderLine('x-appwrite-locale', ''));

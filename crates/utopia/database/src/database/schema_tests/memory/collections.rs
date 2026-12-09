@@ -45,6 +45,67 @@ fn find_collection_returns_the_stored_collection() {
 }
 
 #[test]
+fn find_collection_reads_a_changed_or_recreated_definition_again() {
+    block_on(async {
+        let (_, db) = memory().await;
+        db.create_collection(collection("shelves", vec![Attribute::string("title", 64)], Vec::new())).await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()), ["title"]);
+        }
+        db.create_attribute("shelves", Attribute::string("author", 64)).await.unwrap();
+        assert_eq!(
+            keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()),
+            ["title", "author"]
+        );
+        db.delete_collection("shelves").await.unwrap();
+        db.create_collection(collection("shelves", vec![Attribute::string("isbn", 13)], Vec::new())).await.unwrap();
+        assert_eq!(keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()), ["isbn"]);
+    });
+}
+
+#[test]
+fn find_collection_carries_the_document_cache_epoch_of_each_read() {
+    block_on(async {
+        let adapter = crate::database::testing_intercepted::Intercepted::new();
+        let (_, cache) = crate::cache::testing::leasable();
+        let db = crate::database::Database::new(adapter, cache);
+        db.authorization().add_role("any");
+        db.set_database("utopiaTests").set_namespace("schema_epochs");
+        db.create(None).await.unwrap();
+        db.create_collection(collection("shelves", vec![Attribute::string("title", 64)], Vec::new())).await.unwrap();
+        let (collection_key, _) = db.cache_base_keys("shelves", None).await.unwrap();
+        let first = db.find_collection("shelves").await.unwrap().unwrap();
+        let epoch = db.load_document_cache_state(&collection_key).await.value;
+        assert!(epoch.is_some());
+        assert_eq!(first.cache_epoch(), epoch.as_deref());
+        let again = db.find_collection("shelves").await.unwrap().unwrap();
+        assert_eq!(again.cache_epoch(), epoch.as_deref());
+        assert_eq!(again, first);
+
+        db.advance_collection_cache_epoch("shelves", "first").await.unwrap();
+        let fresh = db.load_document_cache_state(&collection_key).await.value;
+        assert_ne!(fresh, epoch);
+        for _ in 0..2 {
+            let found = db.find_collection("shelves").await.unwrap().unwrap();
+            assert_eq!(found.cache_epoch(), fresh.as_deref());
+            assert_eq!(found, first);
+        }
+
+        db.create_attribute("shelves", Attribute::string("author", 64)).await.unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                keys(db.find_collection("shelves").await.unwrap().unwrap().attributes().unwrap()),
+                ["title", "author"]
+            );
+        }
+        db.delete_collection("shelves").await.unwrap();
+        for _ in 0..2 {
+            assert!(db.find_collection("shelves").await.unwrap().is_none());
+        }
+    });
+}
+
+#[test]
 fn find_collection_returns_none_for_a_missing_or_deleted_collection() {
     block_on(async {
         let (_, db) = memory().await;

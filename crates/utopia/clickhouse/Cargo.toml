@@ -1,6 +1,6 @@
 [package]
 name = "utopia-clickhouse"
-description = "Async ClickHouse HTTP client for bulk inserts, built on utopia-client, utopia-dsn, and utopia-query."
+description = "Async ClickHouse HTTP client for bulk inserts and reads, built on utopia-client, utopia-dsn, and utopia-query."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,14 @@ publish.workspace = true
 bytes.workspace = true
 thiserror.workspace = true
 utopia-async.workspace = true
-utopia-client.workspace = true
+utopia-client = { workspace = true, default-features = false }
 utopia-dsn.workspace = true
 utopia-query.workspace = true
+
+[features]
+default = ["span"]
+# Propagate the active utopia-span trace to ClickHouse (utopia-client's `span`).
+span = ["utopia-client/span"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }

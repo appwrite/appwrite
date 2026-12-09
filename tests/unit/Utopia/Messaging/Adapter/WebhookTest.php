@@ -105,19 +105,19 @@ final class WebhookTest extends TestCase
             // The legacy header is unchanged
             $this->assertSame('sha256=' . \hash_hmac('sha256', $timestamp . '.' . $request['body'], $secret), $headers['X-Appwrite-Webhook-Signature']);
 
-            $signed = 'alert-1.' . $timestamp . '.' . $request['url'] . '.' . $request['body'];
-            foreach (['SHA256' => 'sha256', 'SHA384' => 'sha384', 'SHA512' => 'sha512', 'SHA3-512' => 'sha3-512'] as $suffix => $algorithm) {
+            $signed = 'alert-1.' . $timestamp . '.' . $request['body'];
+            foreach (['256' => 'sha256', '384' => 'sha384', '512' => 'sha512', 'SHA3-512' => 'sha3-512'] as $suffix => $algorithm) {
                 $this->assertSame(
-                    \base64_encode(\hash_hmac($algorithm, $signed, $secret, true)),
+                    $algorithm . '=' . \hash_hmac($algorithm, $signed, $secret),
                     $headers['X-Appwrite-Webhook-Signature-' . $suffix] ?? null,
-                    $suffix,
+                    $algorithm,
                 );
             }
-            $seen[] = $headers['X-Appwrite-Webhook-Signature-SHA256'];
+            $seen[] = $headers['X-Appwrite-Webhook-Signature-256'];
         }
 
-        // Each URL gets signatures of its own
-        $this->assertNotSame($seen[0], $seen[1]);
+        // Every URL gets the same delivery, so the same signatures
+        $this->assertSame($seen[0], $seen[1]);
     }
 
     public function testDeliveryIdIsGeneratedWhenNotGiven(): void

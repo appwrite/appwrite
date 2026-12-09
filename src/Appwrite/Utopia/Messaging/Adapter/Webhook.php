@@ -72,10 +72,14 @@ class Webhook extends Adapter
         ];
 
         $secret = $message->getSigningSecret();
-        $signed = $secret !== null && $secret !== '';
-        if ($signed) {
+        if ($secret !== null && $secret !== '') {
             $signature = \hash_hmac('sha256', $timestamp . '.' . $body, $secret);
             $headers[] = self::SIGNATURE_HEADER . ': sha256=' . $signature;
+
+            // The same signatures as project webhooks
+            foreach (Signatures::headers($secret, $deliveryId, $timestamp, $body) as $name => $value) {
+                $headers[] = $name . ': ' . $value;
+            }
         }
 
         foreach ($message->getHeaders() as $name => $value) {
@@ -84,15 +88,7 @@ class Webhook extends Adapter
 
         $delivered = 0;
         foreach ($message->getUrls() as $url) {
-            $urlHeaders = $headers;
-            if ($signed) {
-                // The same signatures as project webhooks, which cover the URL each is sent to
-                foreach (Signatures::headers($secret, $deliveryId, (int) $timestamp, $url, $body) as $name => $value) {
-                    $urlHeaders[] = $name . ': ' . $value;
-                }
-            }
-
-            $result = $this->dispatch('POST', $url, $urlHeaders, $body, $message->getTimeout());
+            $result = $this->dispatch('POST', $url, $headers, $body, $message->getTimeout());
             if ($result['statusCode'] >= 200 && $result['statusCode'] < 300 && empty($result['error'])) {
                 $delivered++;
                 $response->addResult($url);
