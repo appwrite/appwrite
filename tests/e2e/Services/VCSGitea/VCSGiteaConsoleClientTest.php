@@ -1505,7 +1505,7 @@ final class VCSGiteaConsoleClientTest extends Scope
         $comments = $this->giteaApiHelper(Client::METHOD_GET, $repositoryPath . '/issues/' . $pullRequestNumber . '/comments');
         $this->assertEquals(200, $comments['headers']['status-code'], \json_encode($comments['body']));
         foreach ($comments['body'] as $comment) {
-            $this->assertStringNotContainsString('authorize-contributor', $comment['body'] ?? '', 'The forged delivery commented on the pull request.');
+            $this->assertStringNotContainsString('authorize-contributor', (string) ($comment['body'] ?? ''), 'The forged delivery commented on the pull request.');
         }
     }
 
