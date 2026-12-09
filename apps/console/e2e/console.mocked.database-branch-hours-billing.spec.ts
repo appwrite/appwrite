@@ -9,12 +9,15 @@ import { CONSOLE_SESSION_COOKIE_NAME } from '../src/lib/console-session-cookie'
  * the allowance is shared across the organization, so only the organization
  * row compares usage with it; each project row shows that project's hours
  * alone. A plan that bills usage per project (Pro, Scale) includes the
- * allowance per project and compares every project with it.
+ * allowance per project and compares every project with it. Cloud records
+ * the usage in seconds and the plan allowance in hours.
  */
 
 const orgId = 'branch-hours'
 const invoiceId = 'current-invoice'
 const aggregationId = 'branch-hours-aggregation'
+
+const SECONDS_PER_HOUR = 3_600
 
 const PERIOD = {
   from: '2026-11-01T00:00:00.000+00:00',
@@ -35,7 +38,7 @@ const invoice = {
       description: 'Database branch hours',
       amount: 150,
       resourceId: 'databaseBranchHours',
-      quantity: 900,
+      quantity: 900 * SECONDS_PER_HOUR,
       ...PERIOD,
     },
   ],
@@ -45,19 +48,37 @@ const aggregation = {
   $id: aggregationId,
   $updatedAt: invoice.$updatedAt,
   amount: 150,
-  resources: [{ resourceId: 'databaseBranchHours', value: 900, amount: 150 }],
+  resources: [
+    {
+      resourceId: 'databaseBranchHours',
+      value: 900 * SECONDS_PER_HOUR,
+      amount: 150,
+    },
+  ],
   breakdown: [
     {
       $id: 'project-a',
       name: 'Checkout',
       amount: 0,
-      resources: [{ resourceId: 'databaseBranchHours', value: 600, amount: 0 }],
+      resources: [
+        {
+          resourceId: 'databaseBranchHours',
+          value: 600 * SECONDS_PER_HOUR,
+          amount: 0,
+        },
+      ],
     },
     {
       $id: 'project-b',
       name: 'Search',
       amount: 0,
-      resources: [{ resourceId: 'databaseBranchHours', value: 300, amount: 0 }],
+      resources: [
+        {
+          resourceId: 'databaseBranchHours',
+          value: 300 * SECONDS_PER_HOUR,
+          amount: 0,
+        },
+      ],
     },
   ],
 }

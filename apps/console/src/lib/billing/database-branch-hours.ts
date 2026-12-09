@@ -7,6 +7,8 @@ import { translate } from '@/lib/i18n/translate'
 
 export const DATABASE_BRANCH_HOURS_RESOURCE_ID = 'databaseBranchHours'
 
+export const SECONDS_PER_HOUR = 3_600
+
 const DEFAULT_CURRENCY = 'USD'
 
 export const BillingUsageScope = {
@@ -44,6 +46,12 @@ function toHours(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.max(0, value)
     : 0
+}
+
+export function databaseBranchHoursFromSeconds(
+  seconds: number | null | undefined,
+): number {
+  return toHours(seconds) / SECONDS_PER_HOUR
 }
 
 export function getDatabaseBranchHoursPlan(
@@ -143,14 +151,19 @@ export function databaseBranchHoursAllowanceApplies(
 }
 
 export function getDatabaseBranchHoursUsage(
-  hours: number,
+  seconds: number,
   plan: Models.BillingPlan | null | undefined,
   scope: BillingUsageScope,
-): Pick<BillingProjectResourceItem, 'usageLabel' | 'usageDescription'> &
+): Pick<
+  BillingProjectResourceItem,
+  'usage' | 'usageLabel' | 'usageDescription'
+> &
   Partial<Pick<BillingProjectResourceItem, 'limit' | 'showLimit'>> {
+  const hours = databaseBranchHoursFromSeconds(seconds)
   const usageLabel = formatDatabaseBranchHours(hours)
   if (!databaseBranchHoursAllowanceApplies(plan, scope)) {
     return {
+      usage: hours,
       usageLabel,
       usageDescription: translate(
         'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.',
@@ -160,6 +173,7 @@ export function getDatabaseBranchHoursUsage(
     }
   }
   return {
+    usage: hours,
     usageLabel,
     usageDescription: describeDatabaseBranchHours(
       getDatabaseBranchHoursBilling(hours, plan),

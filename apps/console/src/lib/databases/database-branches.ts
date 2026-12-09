@@ -3,14 +3,13 @@ import {
   BillingUsageScope,
   databaseBranchHoursAllowanceScope,
   getDatabaseBranchHoursPlan,
+  SECONDS_PER_HOUR,
 } from '@/lib/billing/database-branch-hours'
 import { translate, type Translator } from '@/lib/i18n/translate'
 
 export const DATABASE_BRANCH_NAME_MAX_LENGTH = 36
 
 const DATABASE_BRANCH_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
-
-const SECONDS_PER_HOUR = 3_600
 
 export const DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS = 5_000
 
