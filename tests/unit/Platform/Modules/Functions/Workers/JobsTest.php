@@ -15,6 +15,8 @@ use Appwrite\Event\Webhook;
 use Appwrite\Platform\Modules\Functions\Workers\Jobs;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Vcs\Factory as VcsFactory;
+use Executor\Exception as ExecutorException;
+use Executor\Executor;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +27,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Queue\Message;
@@ -37,7 +40,29 @@ require_once __DIR__ . '/../../../../../../app/init.php';
 
 final class JobsTest extends TestCase
 {
+    private const string PROJECT = 'project-1';
+
+    private const string FUNCTION = 'fn-1';
+
+    private const string DEPLOYMENT = 'dep-1';
+
+    private const string LIVE = 'dep-live';
+
+    private const string RUNTIME_DELETED = 'runtime deleted';
+
+    private const string ENVIRONMENT_CLEARED = 'environment cleared';
+
+    private const string POINTER_SWITCHED = 'pointer switched';
+
+    private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
+
     private Span $span;
+
+    /** @var array<string, array<string, array<string, mixed>>> */
+    private array $documents = [];
+
+    /** @var list<string> */
+    private array $steps = [];
 
     protected function setUp(): void
     {
@@ -142,6 +167,150 @@ final class JobsTest extends TestCase
         $this->assertSame('deleted', $this->span->get('skipped'));
     }
 
+    public function testAutoActivatedBuildClearsItsPreviewEnvironmentBeforeGoingLive(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->exactly(2))
+            ->method('deleteRuntime')
+            ->with(self::PROJECT, self::DEPLOYMENT)
+            ->willReturnCallback(function (): bool {
+                $this->steps[] = self::RUNTIME_DELETED;
+
+                return true;
+            });
+
+        $this->finish($dbForProject, $executor);
+
+        $this->assertSame(
+            [self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::POINTER_SWITCHED],
+            $this->steps,
+            'Production must never serve the preview branch\'s credentials, nor a runtime started with them',
+        );
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testAutoActivatedBuildWithoutAnEnvironmentGoesLiveWithItsRuntimeUntouched(): void
+    {
+        $dbForProject = $this->builtFunction([]);
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->never())->method('deleteRuntime');
+
+        $this->finish($dbForProject, $executor);
+
+        $this->assertSame([self::POINTER_SWITCHED], $this->steps);
+        $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testAutoActivationThatCannotDropTheRuntimeLeavesTheFunctionOnItsLiveDeployment(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willThrowException(new ExecutorException('executor unavailable', 503));
+
+        try {
+            $this->finish($dbForProject, $executor);
+            $this->fail('The executor failure was expected to fail the callback so it is retried');
+        } catch (ExecutorException $error) {
+            $this->assertSame('executor unavailable', $error->getMessage());
+        }
+
+        $this->assertSame([], $this->steps);
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'A retry must still see the environment, or it skips dropping the runtime');
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    /**
+     * A function deployment that asked to be activated, built and only waiting
+     * for its exit callback to go live.
+     *
+     * @param array<string, string> $environment
+     */
+    private function builtFunction(array $environment): Database
+    {
+        $this->documents = [
+            'functions' => [
+                self::FUNCTION => [
+                    '$id' => self::FUNCTION,
+                    '$sequence' => '1',
+                    '$collection' => 'functions',
+                    'deploymentId' => self::LIVE,
+                    'deploymentInternalId' => '10',
+                    'scheduleId' => '',
+                ],
+            ],
+            'deployments' => [
+                self::DEPLOYMENT => [
+                    '$id' => self::DEPLOYMENT,
+                    '$sequence' => '11',
+                    '$collection' => 'deployments',
+                    'resourceId' => self::FUNCTION,
+                    'resourceInternalId' => '1',
+                    'resourceType' => 'functions',
+                    'type' => 'manual',
+                    'status' => 'building',
+                    'activate' => true,
+                    'buildPath' => '/storage/builds/' . self::DEPLOYMENT . '.tar.gz',
+                    'buildStartedAt' => DateTime::now(),
+                    'buildEndedAt' => DateTime::now(),
+                    'buildDuration' => null,
+                    'environment' => $environment,
+                ],
+            ],
+        ];
+
+        $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
+        $dbForProject->method('getDocument')->willReturnCallback(
+            fn (string $collection, string $id): Document => new Document($this->documents[$collection][$id] ?? [])
+        );
+        $dbForProject->method('findOne')->willReturnCallback(
+            fn (string $collection): Document => new Document($this->documents[$collection][self::DEPLOYMENT] ?? [])
+        );
+        $dbForProject->method('updateDocuments')->willReturnCallback(function (string $collection, Document $updates): int {
+            foreach ($this->documents[$collection] as $id => $document) {
+                $this->documents[$collection][$id] = [...$document, ...$updates->getArrayCopy()];
+            }
+
+            return \count($this->documents[$collection]);
+        });
+        $dbForProject->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update): Document {
+            $changes = $update->getArrayCopy();
+            if ($collection === 'deployments' && \array_key_exists('environment', $changes) && $changes['environment'] === []) {
+                $this->steps[] = self::ENVIRONMENT_CLEARED;
+            }
+            if ($collection === 'functions' && \array_key_exists('deploymentId', $changes)) {
+                $this->steps[] = self::POINTER_SWITCHED;
+            }
+            $this->documents[$collection][$id] = [...$this->documents[$collection][$id], ...$changes];
+
+            return new Document($this->documents[$collection][$id]);
+        });
+
+        return $dbForProject;
+    }
+
+    private function finish(Database $dbForProject, Executor $executor): void
+    {
+        $deviceForBuilds = $this->createStub(Device::class);
+        $deviceForBuilds->method('getType')->willReturn(DeviceType::S3);
+        $deviceForBuilds->method('exists')->willReturn(true);
+        $deviceForBuilds->method('getFileSize')->willReturn(1000);
+        $project = new Document(['$id' => self::PROJECT, '$sequence' => '7']);
+
+        $this->deliver(
+            message: $this->message(CallbackEvent::Exit->value, ['jobId' => 'job-1', 'exitCode' => 0, 'image' => 'node', 'durationSeconds' => 12.0], $project),
+            project: $project,
+            dbForProject: $dbForProject,
+            dbForPlatform: $this->createStub(Database::class),
+            deviceForBuilds: $deviceForBuilds,
+            locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+            realtime: $this->createStub(Realtime::class),
+            executor: $executor,
+        );
+    }
+
     /**
      * @param array<string, mixed> $data
      */
@@ -199,6 +368,7 @@ final class JobsTest extends TestCase
         Device $deviceForBuilds,
         callable $locks,
         Realtime $realtime,
+        ?Executor $executor = null,
     ): void {
         $device = $this->createStub(Device::class);
 
@@ -224,6 +394,7 @@ final class JobsTest extends TestCase
             platform: [],
             plan: [],
             bus: new Bus(),
+            executor: $executor ?? $this->createStub(Executor::class),
         );
     }
 }

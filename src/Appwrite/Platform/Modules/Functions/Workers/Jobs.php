@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Functions\Workers;
 use Appwrite\Bus\Events\RuleUpdated;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
+use Appwrite\Deployment\Environment;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Deployment\Output;
 use Appwrite\Event\Event;
@@ -21,6 +22,7 @@ use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Response\Model\Deployment;
 use Appwrite\Vcs\Factory as VcsFactory;
+use Executor\Executor;
 use OpenRuntimes\Orchestrator\Callback\JobArtifact;
 use OpenRuntimes\Orchestrator\Callback\JobExit;
 use OpenRuntimes\Orchestrator\Callback\JobLog;
@@ -113,6 +115,8 @@ class Jobs extends Action
      */
     private array $gates = [];
 
+    protected Executor $executor;
+
     protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
         $code = $artifact->error?->code;
@@ -154,6 +158,7 @@ class Jobs extends Action
             ->inject('platform')
             ->inject('plan')
             ->inject('bus')
+            ->inject('executor')
             ->callback($this->action(...));
     }
 
@@ -179,7 +184,9 @@ class Jobs extends Action
         array $platform,
         array $plan,
         Bus $bus,
+        Executor $executor,
     ): void {
+        $this->executor = $executor;
         $event = JobsMessage::fromArray($message->getPayload());
 
         $deploymentId = $event->data['meta']['deploymentId'] ?? '';
@@ -1078,6 +1085,8 @@ class Jobs extends Action
      */
     protected function activate(Database $dbForProject, Database $dbForPlatform, Document $project, Document $resource, Document $deployment, Bus $bus): void
     {
+        Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+
         // Template deployments reuse providerBranch for their resolved ref (tags
         // included), which must not repoint a rule pinned to a real branch.
         $branch = $deployment->getAttribute('providerBranch', '');
