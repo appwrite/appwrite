@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::Value as Json;
-use utopia_database::adapter::Spare;
+use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
 use utopia_http::Response;
@@ -161,10 +161,11 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         context.response_headers.push((list_cache::HEADER, if hit { "hit" } else { "miss" }.to_owned()));
         (documents, total, reads)
     } else {
-        let together = !context.state.is_shadow() && spare(&databases_db);
+        let extra = (include_total && !context.state.is_shadow()).then(|| extra(&databases_db)).flatten();
         let total = include_total.then(count);
         let (documents, total) =
-            page_and_total(read(), total, together).await.map_err(|e| failed(api, &collection_id, e))?;
+            page_and_total(read(), total, extra.is_some()).await.map_err(|e| failed(api, &collection_id, e))?;
+        drop(extra);
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)
     };
@@ -196,15 +197,24 @@ async fn read(
     if selects { find.await } else { db.skip_relationships(find).await }
 }
 
-/// Whether `db` can lend the page and its total a connection each without waiting, and is less
-/// than half busy: a pool outside a transaction. A busier pool (or the database behind it) has
-/// no room for a second statement per list, which would only lengthen the queue. A shadow is
-/// never asked: its pool is short already.
-fn spare(db: &utopia_database::Database) -> bool {
-    db.adapter().spare_connections().is_some_and(room)
+/// Leave to read the page and its total on a connection each, when `db` can lend both without
+/// waiting, is less than half busy, and fewer than [`most`] lists of its pool already do: a
+/// pool outside a transaction. A busier pool (or the database behind it) has no room for a
+/// second statement per list, which would only lengthen the queue. A shadow is never asked:
+/// its pool is short already.
+fn extra(db: &utopia_database::Database) -> Option<ExtraConnection> {
+    let adapter = db.adapter();
+    adapter.spare_connections().filter(|spare| room(*spare))?;
+    adapter.extra_connection(most)
 }
 
-/// [`spare`] for a pool with `spare` connections free.
+/// How many lists of a pool of `size` read their page and total at once: lists arriving
+/// together each see the pool idle, and this bounds the connections they add.
+fn most(size: usize) -> usize {
+    (size / 4).max(1)
+}
+
+/// [`extra`]'s half-busy rule for a pool with `spare` connections free.
 fn room(spare: Spare) -> bool {
     spare.free >= 2 && spare.free * 2 > spare.size
 }
@@ -288,6 +298,12 @@ mod tests {
         assert_eq!(failed(Api::Tables, "people", timeout).kind.name(), "database_timeout");
         let query = utopia_database::Error::new(Failure::Query, "Invalid query");
         assert_eq!(failed(Api::Tables, "people", query).kind.name(), "general_query_invalid");
+    }
+
+    /// A pool of 24 lets 6 lists read at once, 10 lets 2, Cloud's dedicated pools of 4 one.
+    #[test]
+    fn a_pool_lends_a_quarter_of_its_connections_to_lists_reading_at_once() {
+        assert_eq!([24, 10, 4, 2, 1].map(most), [6, 2, 1, 1, 1]);
     }
 
     /// Server-ce's pools of 24 read at once while 11 are out at most, Cloud's dedicated pools of

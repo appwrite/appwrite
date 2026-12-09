@@ -57,8 +57,8 @@ use utopia_pools::{Connection as Lent, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
-    Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Adapter, Casting, Connection, ExtraConnection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery,
+    Relationships, Schemaless, Spare, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -1063,13 +1063,22 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn spare_connections(&self) -> Option<Spare> {
-        // A read goes to the replicas unless the handle sticks to the write pool.
-        let pool = match &self.replica {
-            Some(replica) if !replica.is_sticky() => &replica.read,
-            _ => &self.pool,
-        };
+        let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
         Some(Spare { free, size: pool.size() })
+    }
+
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
+        if self.pin().is_some() {
+            return None;
+        }
+        let write = self.pool.extra(most(self.pool.size()))?;
+        match &self.replica {
+            Some(replica) => {
+                replica.read.extra(most(replica.read.size())).map(|read| ExtraConnection::new((write, read)))
+            }
+            None => Some(ExtraConnection::new(write)),
+        }
     }
 
     fn is_retryable(&self, failure: &Error) -> bool {
@@ -1344,6 +1353,14 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
 }
 
 impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
+    /// The pool a read goes to: the replicas unless the handle sticks to the write pool.
+    fn read_pool(&self) -> &utopia_pools::Pool<Pooled, S> {
+        match &self.replica {
+            Some(replica) if !replica.is_sticky() => &replica.read,
+            _ => &self.pool,
+        }
+    }
+
     async fn transaction(&self, body: TransactionBody<'_>) -> Result<()> {
         if let Some(pinned) = self.pin() {
             body(pinned).await;
