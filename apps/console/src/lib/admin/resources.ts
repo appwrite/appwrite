@@ -30,7 +30,9 @@ export type ResourceRow = {
 
 type ListArgs = {
   search: string
-  cursor: string
+  /** 1-based page and its size. */
+  page: number
+  limit: number
   /** The parent resource for child kinds; `parentKind` says which. */
   parentId?: string
   parentKind?: ResourceKind
@@ -51,13 +53,8 @@ export type ResourceKindConfig = {
   ) => Promise<{ rows: ResourceRow[]; total: number }>
 }
 
-export const RESOURCE_PAGE_SIZE = 25
-
-function queries(cursor: string) {
-  return [
-    Query.limit(RESOURCE_PAGE_SIZE),
-    ...(cursor ? [Query.cursorAfter(cursor)] : []),
-  ]
+function queries({ page, limit }: Pick<ListArgs, 'page' | 'limit'>) {
+  return [Query.limit(limit), Query.offset((page - 1) * limit)]
 }
 
 function searchParam(search: string) {
@@ -70,9 +67,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     noun: 'database',
     blockType: BlockResourceType.Databases,
     threatType: ThreatResourceType.Databases,
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.tablesDB.list({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -93,9 +90,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     blockType: BlockResourceType.Functions,
     threatType: ThreatResourceType.Functions,
     child: 'deployments',
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.functions.list({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -116,9 +113,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     blockType: BlockResourceType.Sites,
     threatType: ThreatResourceType.Sites,
     child: 'deployments',
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.sites.list({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -139,9 +136,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     blockType: BlockResourceType.Buckets,
     threatType: ThreatResourceType.Buckets,
     child: 'files',
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.storage.listBuckets({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -159,9 +156,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     label: 'Users',
     noun: 'user',
     threatType: ThreatResourceType.Users,
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.users.list({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -181,9 +178,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     noun: 'topic',
     blockType: BlockResourceType.Topics,
     child: 'subscribers',
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.messaging.listTopics({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -200,9 +197,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     label: 'Providers',
     noun: 'provider',
     blockType: BlockResourceType.Providers,
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.messaging.listProviders({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -221,9 +218,9 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     label: 'Messages',
     noun: 'message',
     blockType: BlockResourceType.Messages,
-    list: async (sdk, { search, cursor }) => {
+    list: async (sdk, { search, page, limit }) => {
       const r = await sdk.messaging.listMessages({
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -243,8 +240,8 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     noun: 'deployment',
     threatType: ThreatResourceType.Deployments,
     isChild: true,
-    list: async (sdk, { search, cursor, parentId, parentKind }) => {
-      const args = { queries: queries(cursor), search: searchParam(search) }
+    list: async (sdk, { search, page, limit, parentId, parentKind }) => {
+      const args = { queries: queries({ page, limit }), search: searchParam(search) }
       const r =
         parentKind === 'sites'
           ? await sdk.sites.listDeployments({ siteId: parentId!, ...args })
@@ -269,10 +266,10 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     noun: 'file',
     threatType: ThreatResourceType.Files,
     isChild: true,
-    list: async (sdk, { search, cursor, parentId }) => {
+    list: async (sdk, { search, page, limit, parentId }) => {
       const r = await sdk.storage.listFiles({
         bucketId: parentId!,
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {
@@ -291,10 +288,10 @@ export const RESOURCE_KINDS: Record<ResourceKind, ResourceKindConfig> = {
     noun: 'subscriber',
     blockType: BlockResourceType.Subscribers,
     isChild: true,
-    list: async (sdk, { search, cursor, parentId }) => {
+    list: async (sdk, { search, page, limit, parentId }) => {
       const r = await sdk.messaging.listSubscribers({
         topicId: parentId!,
-        queries: queries(cursor),
+        queries: queries({ page, limit }),
         search: searchParam(search),
       })
       return {

@@ -1,6 +1,6 @@
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { CreditStatus, type Models } from '@appwrite.io/console'
-import { MoreHorizontal } from 'lucide-react'
+import { CreditCard, MoreHorizontal, Receipt, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,16 +21,57 @@ import {
   type AdminPaymentFilters,
 } from '@/lib/react-query/hooks/admin'
 import { toastActionError } from '../actions/ActionDialog'
-import { AdminTable, type AdminColumn } from './AdminTable'
-import { EntityLink, IdCell, Money, StatusBadge, When } from './Cells'
+import { AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
+import {
+  EntityLink,
+  IdCell,
+  Money,
+  Stacked,
+  StatusBadge,
+  useAdminNames,
+  When,
+} from './Cells'
 import { useAdminSearch } from './use-admin-search'
 
-function organizationColumn<T extends { teamId: string }>(): AdminColumn<T> {
+function organizationColumn<T extends { teamId: string }>(
+  name: (id: string) => string | undefined,
+): AdminColumn<T> {
   return {
     key: 'organization',
     header: 'Organization',
-    cell: (row) => <EntityLink entity={{ kind: 'organization', id: row.teamId }} />,
+    cell: (row) => (
+      <EntityLink
+        entity={{ kind: 'organization', id: row.teamId, name: name(row.teamId) }}
+      />
+    ),
   }
+}
+
+function RowMenu({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={label}>
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function ErrorLine({ message }: { message: string | undefined }) {
+  if (!message) return null
+  return (
+    <p
+      className="mt-1 max-w-[220px] truncate text-[12px] text-red-600 dark:text-red-400"
+      title={message}
+    >
+      {message}
+    </p>
+  )
 }
 
 function period(from: string, to: string) {
@@ -47,7 +88,11 @@ export function CreditsTable({
   filters: AdminCreditFilters
   hideOrganization?: boolean
 }) {
-  const query = useInfiniteQuery(adminCreditsQueryOptions(filters))
+  const [paging, setPaging] = useAdminPaging(filters)
+  const query = useQuery(adminCreditsQueryOptions(filters, paging))
+  const names = useAdminNames({
+    organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
+  })
   const refresh = useAdminRefresh()
   const status = useMutation({
     mutationFn: (args: { creditId: string; status: CreditStatus }) =>
@@ -60,17 +105,18 @@ export function CreditsTable({
   })
 
   const columns: AdminColumn<Models.Credit>[] = [
-    ...(hideOrganization ? [] : [organizationColumn<Models.Credit>()]),
+    ...(hideOrganization ? [] : [organizationColumn<Models.Credit>(names.organization)]),
     { key: 'balance', header: 'Balance', cell: (c) => <Money amount={c.credits} /> },
     { key: 'granted', header: 'Granted', cell: (c) => <Money amount={c.total} /> },
     {
       key: 'source',
       header: 'Source',
-      cell: (c) => (
-        <span className="font-mono text-[12px] text-muted-foreground">
-          {c.couponId.startsWith('manual:') ? 'Manual' : c.couponId || '—'}
-        </span>
-      ),
+      cell: (c) =>
+        c.couponId.startsWith('manual:') ? (
+          <Stacked primary="Granted by staff" secondary={c.couponId.slice('manual:'.length)} />
+        ) : (
+          <Stacked primary="Coupon" secondary={c.couponId || '—'} />
+        ),
     },
     { key: 'status', header: 'Status', cell: (c) => <StatusBadge status={c.status} /> },
     { key: 'expires', header: 'Expires', cell: (c) => <When date={c.expiration} /> },
@@ -80,25 +126,32 @@ export function CreditsTable({
   return (
     <AdminTable
       query={query}
+      paging={paging}
+      onPagingChange={setPaging}
+      itemLabel="credits"
+      emptyIcon={Wallet}
       columns={columns}
       emptyTitle="No credits"
       emptyDescription="Credits granted to organizations appear here."
       rowActions={(c) =>
         c.status === 'expired' ? null : (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-[13px]"
-            disabled={status.isPending}
-            onClick={() =>
-              status.mutate({
-                creditId: c.$id,
-                status: c.status === CreditStatus.Active ? CreditStatus.Disabled : CreditStatus.Active,
-              })
-            }
-          >
-            {c.status === CreditStatus.Active ? 'Disable' : 'Enable'}
-          </Button>
+          <RowMenu label="Credit actions">
+            <DropdownMenuItem
+              disabled={status.isPending}
+              variant={c.status === CreditStatus.Active ? 'destructive' : 'default'}
+              onSelect={() =>
+                status.mutate({
+                  creditId: c.$id,
+                  status:
+                    c.status === CreditStatus.Active
+                      ? CreditStatus.Disabled
+                      : CreditStatus.Active,
+                })
+              }
+            >
+              {c.status === CreditStatus.Active ? 'Disable credit' : 'Enable credit'}
+            </DropdownMenuItem>
+          </RowMenu>
         )
       }
     />
@@ -122,21 +175,20 @@ export function InvoicesTable({
   filters: AdminInvoiceFilters
   hideOrganization?: boolean
 }) {
-  const query = useInfiniteQuery(adminInvoicesQueryOptions(filters))
+  const [paging, setPaging] = useAdminPaging(filters)
+  const query = useQuery(adminInvoicesQueryOptions(filters, paging))
+  const names = useAdminNames({
+    organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
+  })
   const { openAction } = useAdminSearch()
 
   const columns: AdminColumn<Models.Invoice>[] = [
     {
       key: 'period',
       header: 'Period',
-      cell: (i) => (
-        <div className="min-w-0">
-          <p className="text-[13px] text-foreground">{period(i.from, i.to)}</p>
-          <p className="truncate font-mono text-[12px] text-muted-foreground">{i.$id}</p>
-        </div>
-      ),
+      cell: (i) => <Stacked primary={period(i.from, i.to)} secondary={i.$id} />,
     },
-    ...(hideOrganization ? [] : [organizationColumn<Models.Invoice>()]),
+    ...(hideOrganization ? [] : [organizationColumn<Models.Invoice>(names.organization)]),
     { key: 'amount', header: 'Amount', cell: (i) => <Money amount={i.grossAmount} currency={i.currency} /> },
     { key: 'credits', header: 'Credits used', cell: (i) => <Money amount={i.creditsUsed} currency={i.currency} /> },
     {
@@ -145,11 +197,7 @@ export function InvoicesTable({
       cell: (i) => (
         <div className="min-w-0">
           <StatusBadge status={i.status} />
-          {i.lastError ? (
-            <p className="mt-1 max-w-[220px] truncate text-[12px] text-red-600 dark:text-red-400" title={i.lastError}>
-              {i.lastError}
-            </p>
-          ) : null}
+          <ErrorLine message={i.lastError ?? undefined} />
         </div>
       ),
     },
@@ -159,27 +207,25 @@ export function InvoicesTable({
   return (
     <AdminTable
       query={query}
+      paging={paging}
+      onPagingChange={setPaging}
+      itemLabel="invoices"
+      emptyIcon={Receipt}
       columns={columns}
       emptyTitle="No invoices"
+      emptyDescription="Nothing matches these filters."
       rowActions={(i) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Invoice actions">
-              <MoreHorizontal className="h-4 w-4" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem onSelect={() => void openInvoicePdf(i.$id)}>
-              Download PDF
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => openAction('refund', { invoiceId: i.$id })}
-            >
-              Refund
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <RowMenu label="Invoice actions">
+          <DropdownMenuItem onSelect={() => void openInvoicePdf(i.$id)}>
+            Download PDF
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => openAction('refund', { invoiceId: i.$id })}
+          >
+            Refund invoice
+          </DropdownMenuItem>
+        </RowMenu>
       )}
     />
   )
@@ -193,35 +239,32 @@ export function PaymentsTable({
   filters: AdminPaymentFilters
   hideOrganization?: boolean
 }) {
-  const query = useInfiniteQuery(adminPaymentsQueryOptions(filters))
+  const [paging, setPaging] = useAdminPaging(filters)
+  const query = useQuery(adminPaymentsQueryOptions(filters, paging))
+  const names = useAdminNames({
+    organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
+  })
   const { openAction } = useAdminSearch()
 
   const columns: AdminColumn<Models.Payment>[] = [
     {
       key: 'payment',
-      header: 'Payment',
+      header: 'Amount',
       cell: (p) => (
-        <div className="min-w-0">
-          <IdCell id={p.$id} />
-          {p.providerPaymentId ? (
-            <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{p.providerPaymentId}</p>
-          ) : null}
-        </div>
+        <Stacked
+          primary={<Money amount={p.amount} currency={p.currency} />}
+          secondary={p.providerPaymentId || p.$id}
+        />
       ),
     },
-    ...(hideOrganization ? [] : [organizationColumn<Models.Payment>()]),
-    { key: 'amount', header: 'Amount', cell: (p) => <Money amount={p.amount} currency={p.currency} /> },
+    ...(hideOrganization ? [] : [organizationColumn<Models.Payment>(names.organization)]),
     {
       key: 'status',
       header: 'Status',
       cell: (p) => (
         <div className="min-w-0">
           <StatusBadge status={p.status} />
-          {p.lastError ? (
-            <p className="mt-1 max-w-[220px] truncate text-[12px] text-red-600 dark:text-red-400" title={p.lastError}>
-              {p.lastError}
-            </p>
-          ) : null}
+          <ErrorLine message={p.lastError ?? undefined} />
         </div>
       ),
     },
@@ -232,18 +275,26 @@ export function PaymentsTable({
   return (
     <AdminTable
       query={query}
+      paging={paging}
+      onPagingChange={setPaging}
+      itemLabel="payments"
+      emptyIcon={CreditCard}
       columns={columns}
       emptyTitle="No payments"
+      emptyDescription="Nothing matches these filters."
       rowActions={(p) =>
         p.invoiceId ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-[13px]"
-            onClick={() => openAction('refund', { invoiceId: p.invoiceId })}
-          >
-            Refund
-          </Button>
+          <RowMenu label="Payment actions">
+            <DropdownMenuItem onSelect={() => void openInvoicePdf(p.invoiceId)}>
+              Download invoice
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => openAction('refund', { invoiceId: p.invoiceId })}
+            >
+              Refund invoice
+            </DropdownMenuItem>
+          </RowMenu>
         ) : null
       }
     />

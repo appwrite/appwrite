@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { BlockResourceType, ThreatStatus, type Models } from '@appwrite.io/console'
-import { MoreHorizontal } from 'lucide-react'
+import { MoreHorizontal, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
@@ -23,11 +23,15 @@ import {
   type AdminThreatFilters,
 } from '@/lib/react-query/hooks/admin'
 import { toastActionError } from '../actions/ActionDialog'
-import { AdminTable, type AdminColumn } from './AdminTable'
-import { EntityLink, Facts, IdCell, StatusBadge, When } from './Cells'
+import { AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
+import { EntityLink, Facts, IdCell, Stacked, StatusBadge, useAdminNames, When } from './Cells'
 import { useAdminSearch } from './use-admin-search'
 
 const BLOCKABLE = new Set<string>(Object.values(BlockResourceType))
+
+function singular(type: string) {
+  return type.endsWith('s') ? type.slice(0, -1) : type
+}
 
 function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
@@ -69,7 +73,15 @@ export function ThreatsTable({
   /** Columns the page already shows, such as the project on a project page. */
   hide?: ('project' | 'organization')[]
 }) {
-  const query = useInfiniteQuery(adminThreatsQueryOptions(filters))
+  const [paging, setPaging] = useAdminPaging(filters)
+  const query = useQuery(adminThreatsQueryOptions(filters, paging))
+  const rows = query.data?.items ?? []
+  const names = useAdminNames({
+    organizations: hide.includes('organization') ? [] : rows.map((t) => t.teamId),
+    projects: hide.includes('project')
+      ? []
+      : rows.map((t) => ({ organizationId: t.teamId, projectId: t.projectId })),
+  })
   const { search, setSearch } = useAdminSearch()
   const status = useThreatStatus()
   const [deleting, setDeleting] = useState<Models.Threat | null>(null)
@@ -79,14 +91,11 @@ export function ThreatsTable({
       key: 'resource',
       header: 'Resource',
       cell: (t) => (
-        <div className="min-w-0">
-          <p className="text-[13px] font-medium capitalize text-foreground">
-            {t.resourceType}
-          </p>
-          <p className="truncate font-mono text-[12px] text-muted-foreground">
-            {t.resourceId}
-          </p>
-        </div>
+        <Stacked
+          primary={<span className="capitalize">{t.resourceType}</span>}
+          secondary={t.resourceId}
+          className="max-w-[200px]"
+        />
       ),
     },
     ...(hide.includes('project')
@@ -97,7 +106,12 @@ export function ThreatsTable({
             header: 'Project',
             cell: (t: Models.Threat) => (
               <EntityLink
-                entity={{ kind: 'project', id: t.projectId, organizationId: t.teamId || undefined }}
+                entity={{
+                  kind: 'project',
+                  id: t.projectId,
+                  name: names.project(t.projectId),
+                  organizationId: t.teamId || undefined,
+                }}
               />
             ),
           },
@@ -109,7 +123,9 @@ export function ThreatsTable({
             key: 'organization',
             header: 'Organization',
             cell: (t: Models.Threat) => (
-              <EntityLink entity={{ kind: 'organization', id: t.teamId }} />
+              <EntityLink
+                entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+              />
             ),
           },
         ]),
@@ -117,15 +133,15 @@ export function ThreatsTable({
       key: 'finding',
       header: 'Finding',
       cell: (t) => (
-        <div className="min-w-0 max-w-[260px]">
-          <p className="truncate text-[13px] text-foreground">
-            {t.description || t.type || '—'}
-          </p>
-          <p className="truncate text-[12px] text-muted-foreground">
-            {[t.scanVerdict, t.scanSeverity, t.analysisVerdict].filter(Boolean).join(' · ') ||
-              t.type}
-          </p>
-        </div>
+        <Stacked
+          primary={<span className="font-normal">{t.description || t.type || '—'}</span>}
+          secondary={
+            [t.scanVerdict, t.scanSeverity, t.analysisVerdict].filter(Boolean).join(' · ') ||
+            t.type
+          }
+          mono={false}
+          className="max-w-[280px]"
+        />
       ),
     },
     { key: 'status', header: 'Status', cell: (t) => <StatusBadge status={t.status} /> },
@@ -136,6 +152,10 @@ export function ThreatsTable({
     <>
       <AdminTable
         query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="threats"
+        emptyIcon={ShieldCheck}
         columns={columns}
         selectedId={search.threatId}
         onRowClick={(t) => setSearch({ threatId: t.$id }, { replace: false })}
@@ -189,7 +209,7 @@ function ThreatMenu({
         ) : null}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openAction('block', threatBlockFields(threat))}>
-          Block {BLOCKABLE.has(threat.resourceType) ? threat.resourceType.replace(/s$/, '') : 'project'}
+          Block {BLOCKABLE.has(threat.resourceType) ? singular(threat.resourceType) : 'project'}
         </DropdownMenuItem>
         {BLOCKABLE.has(threat.resourceType) && threat.resourceType !== 'projects' ? (
           <DropdownMenuItem
@@ -267,7 +287,7 @@ export function ThreatSheet() {
       key={openCount}
       open={open}
       onOpenChange={(next) => !next && setSearch({ threatId: undefined })}
-      title={t ? `${capitalize(t.resourceType.replace(/s$/, ''))} threat` : 'Threat'}
+      title={t ? `${capitalize(singular(t.resourceType))} threat` : 'Threat'}
       description={threatId}
     >
       <div className="space-y-5 px-6 pt-2 pb-6">
@@ -302,6 +322,11 @@ function ThreatDetails({
   onStatus: (status: ThreatStatus) => void
   onBlock: () => void
 }) {
+  const names = useAdminNames({
+    organizations: [t.teamId],
+    users: [t.userId],
+    projects: [{ organizationId: t.teamId, projectId: t.projectId }],
+  })
   return (
     <>
       <div className="flex flex-wrap gap-2">
@@ -337,14 +362,28 @@ function ThreatDetails({
             label: 'Project',
             value: (
               <EntityLink
-                entity={{ kind: 'project', id: t.projectId, organizationId: t.teamId || undefined }}
+                entity={{
+                  kind: 'project',
+                  id: t.projectId,
+                  name: names.project(t.projectId),
+                  organizationId: t.teamId || undefined,
+                }}
               />
             ),
           },
-          { label: 'Organization', value: <EntityLink entity={{ kind: 'organization', id: t.teamId }} /> },
+          {
+            label: 'Organization',
+            value: (
+              <EntityLink
+                entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+              />
+            ),
+          },
           {
             label: 'Owner',
-            value: t.userId ? <EntityLink entity={{ kind: 'user', id: t.userId }} /> : null,
+            value: t.userId ? (
+              <EntityLink entity={{ kind: 'user', id: t.userId, name: names.user(t.userId) }} />
+            ) : null,
           },
           { label: 'Region', value: t.region || null },
           { label: 'Type', value: t.type || null },

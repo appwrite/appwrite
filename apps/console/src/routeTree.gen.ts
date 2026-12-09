@@ -142,8 +142,10 @@ import { Route as PublicAdminIndexRouteImport } from './routes/_public/admin.ind
 import { Route as PublicAdminBlocksRouteImport } from './routes/_public/admin.blocks'
 import { Route as PublicAdminCacheRouteImport } from './routes/_public/admin.cache'
 import { Route as PublicAdminCreditsRouteImport } from './routes/_public/admin.credits'
+import { Route as PublicAdminExplorerRouteImport } from './routes/_public/admin.explorer'
 import { Route as PublicAdminInvoicesRouteImport } from './routes/_public/admin.invoices'
 import { Route as PublicAdminPaymentsRouteImport } from './routes/_public/admin.payments'
+import { Route as PublicAdminStaffRouteImport } from './routes/_public/admin.staff'
 import { Route as PublicAdminThreatsRouteImport } from './routes/_public/admin.threats'
 import { Route as PublicAgentIndexRouteImport } from './routes/_public/agent.index'
 import { Route as PublicAgentAgentIdRouteImport } from './routes/_public/agent.$agentId'
@@ -1236,6 +1238,11 @@ const PublicAdminCreditsRoute = PublicAdminCreditsRouteImport.update({
   path: '/credits',
   getParentRoute: () => PublicAdminRoute,
 } as any)
+const PublicAdminExplorerRoute = PublicAdminExplorerRouteImport.update({
+  id: '/explorer',
+  path: '/explorer',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
 const PublicAdminInvoicesRoute = PublicAdminInvoicesRouteImport.update({
   id: '/invoices',
   path: '/invoices',
@@ -1244,6 +1251,11 @@ const PublicAdminInvoicesRoute = PublicAdminInvoicesRouteImport.update({
 const PublicAdminPaymentsRoute = PublicAdminPaymentsRouteImport.update({
   id: '/payments',
   path: '/payments',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminStaffRoute = PublicAdminStaffRouteImport.update({
+  id: '/staff',
+  path: '/staff',
   getParentRoute: () => PublicAdminRoute,
 } as any)
 const PublicAdminThreatsRoute = PublicAdminThreatsRouteImport.update({
@@ -4081,8 +4093,10 @@ export interface FileRoutesByFullPath {
   '/admin/blocks': typeof PublicAdminBlocksRoute
   '/admin/cache': typeof PublicAdminCacheRoute
   '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
   '/admin/invoices': typeof PublicAdminInvoicesRoute
   '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
   '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
@@ -4626,8 +4640,10 @@ export interface FileRoutesByTo {
   '/admin/blocks': typeof PublicAdminBlocksRoute
   '/admin/cache': typeof PublicAdminCacheRoute
   '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
   '/admin/invoices': typeof PublicAdminInvoicesRoute
   '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
   '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/auth/preview': typeof PublicAuthPreviewRoute
@@ -5126,8 +5142,10 @@ export interface FileRoutesById {
   '/_public/admin/blocks': typeof PublicAdminBlocksRoute
   '/_public/admin/cache': typeof PublicAdminCacheRoute
   '/_public/admin/credits': typeof PublicAdminCreditsRoute
+  '/_public/admin/explorer': typeof PublicAdminExplorerRoute
   '/_public/admin/invoices': typeof PublicAdminInvoicesRoute
   '/_public/admin/payments': typeof PublicAdminPaymentsRoute
+  '/_public/admin/staff': typeof PublicAdminStaffRoute
   '/_public/admin/threats': typeof PublicAdminThreatsRoute
   '/_public/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/_public/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
@@ -5678,8 +5696,10 @@ export interface FileRouteTypes {
     | '/admin/blocks'
     | '/admin/cache'
     | '/admin/credits'
+    | '/admin/explorer'
     | '/admin/invoices'
     | '/admin/payments'
+    | '/admin/staff'
     | '/admin/threats'
     | '/agent/$agentId'
     | '/agent/automations'
@@ -6223,8 +6243,10 @@ export interface FileRouteTypes {
     | '/admin/blocks'
     | '/admin/cache'
     | '/admin/credits'
+    | '/admin/explorer'
     | '/admin/invoices'
     | '/admin/payments'
+    | '/admin/staff'
     | '/admin/threats'
     | '/agent/$agentId'
     | '/auth/preview'
@@ -6722,8 +6744,10 @@ export interface FileRouteTypes {
     | '/_public/admin/blocks'
     | '/_public/admin/cache'
     | '/_public/admin/credits'
+    | '/_public/admin/explorer'
     | '/_public/admin/invoices'
     | '/_public/admin/payments'
+    | '/_public/admin/staff'
     | '/_public/admin/threats'
     | '/_public/agent/$agentId'
     | '/_public/agent/automations'
@@ -8144,6 +8168,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAdminCreditsRouteImport
       parentRoute: typeof PublicAdminRoute
     }
+    '/_public/admin/explorer': {
+      id: '/_public/admin/explorer'
+      path: '/explorer'
+      fullPath: '/admin/explorer'
+      preLoaderRoute: typeof PublicAdminExplorerRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
     '/_public/admin/invoices': {
       id: '/_public/admin/invoices'
       path: '/invoices'
@@ -8156,6 +8187,13 @@ declare module '@tanstack/react-router' {
       path: '/payments'
       fullPath: '/admin/payments'
       preLoaderRoute: typeof PublicAdminPaymentsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/staff': {
+      id: '/_public/admin/staff'
+      path: '/staff'
+      fullPath: '/admin/staff'
+      preLoaderRoute: typeof PublicAdminStaffRouteImport
       parentRoute: typeof PublicAdminRoute
     }
     '/_public/admin/threats': {
@@ -11250,8 +11288,10 @@ interface PublicAdminRouteChildren {
   PublicAdminBlocksRoute: typeof PublicAdminBlocksRoute
   PublicAdminCacheRoute: typeof PublicAdminCacheRoute
   PublicAdminCreditsRoute: typeof PublicAdminCreditsRoute
+  PublicAdminExplorerRoute: typeof PublicAdminExplorerRoute
   PublicAdminInvoicesRoute: typeof PublicAdminInvoicesRoute
   PublicAdminPaymentsRoute: typeof PublicAdminPaymentsRoute
+  PublicAdminStaffRoute: typeof PublicAdminStaffRoute
   PublicAdminThreatsRoute: typeof PublicAdminThreatsRoute
   PublicAdminIndexRoute: typeof PublicAdminIndexRoute
   PublicAdminOrganizationsOrganizationIdRoute: typeof PublicAdminOrganizationsOrganizationIdRoute
@@ -11263,8 +11303,10 @@ const PublicAdminRouteChildren: PublicAdminRouteChildren = {
   PublicAdminBlocksRoute: PublicAdminBlocksRoute,
   PublicAdminCacheRoute: PublicAdminCacheRoute,
   PublicAdminCreditsRoute: PublicAdminCreditsRoute,
+  PublicAdminExplorerRoute: PublicAdminExplorerRoute,
   PublicAdminInvoicesRoute: PublicAdminInvoicesRoute,
   PublicAdminPaymentsRoute: PublicAdminPaymentsRoute,
+  PublicAdminStaffRoute: PublicAdminStaffRoute,
   PublicAdminThreatsRoute: PublicAdminThreatsRoute,
   PublicAdminIndexRoute: PublicAdminIndexRoute,
   PublicAdminOrganizationsOrganizationIdRoute:

@@ -12,6 +12,7 @@ const OPERATOR = { $id: 'operator000000000001', name: 'Ops Operator', email: 'op
 const ORG = 'phishorg000000000001'
 const PROJECT = 'phishproject00000001'
 const OWNER = 'phishowner0000000001'
+const STAFF = 'newstaff000000000001'
 
 const now = new Date().toISOString()
 
@@ -129,6 +130,16 @@ async function mockAppwriteApi(page: Page, calls: Call[]) {
       // verify the email again.
       if (path === '/account/prefs') return json(200, method === 'GET' ? {} : account)
       if (path === '/admin/threats') return json(200, { total: 0, threats: [] })
+      if (path === '/users' && method === 'GET') {
+        if (decodeURIComponent(url.search).includes('impersonator')) return json(200, { total: 1, users: [account] })
+        return json(200, { total: 1, users: [user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' })] })
+      }
+      if (path === `/users/${STAFF}` && method === 'GET') {
+        return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' }))
+      }
+      if (path === `/admin/users/${STAFF}/impersonator` && method === 'PATCH') {
+        return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
+      }
       if (path === `/admin/organizations/${ORG}`) return json(200, organization)
       if (path === `/admin/organizations/${ORG}/memberships`) {
         return json(200, { total: 1, memberships: [owner] })
@@ -209,5 +220,25 @@ test.describe('admin explorer (mocked API)', () => {
       resourceType: 'sites',
       resourceId: 'bank-login',
     })
+  })
+
+  test('lists staff and adds a console user from a link', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/staff?action=staff&userId=${STAFF}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const dialog = page.getByRole('dialog', { name: 'Add staff' })
+    await expect(dialog.getByText('Dana Okafor')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Add to staff' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('cell', { name: /Ops Operator/ })).toBeVisible()
+    const grant = calls.find(
+      (c) => c.method === 'PATCH' && c.path === `/admin/users/${STAFF}/impersonator`,
+    )
+    expect(grant?.body).toMatchObject({ impersonator: true })
   })
 })

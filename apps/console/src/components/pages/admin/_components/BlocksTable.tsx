@@ -1,9 +1,16 @@
 import { useState } from 'react'
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
+import { MoreHorizontal, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   adminBlocksQueryOptions,
@@ -11,8 +18,8 @@ import {
   type AdminBlockFilters,
 } from '@/lib/react-query/hooks/admin'
 import { toastActionError } from '../actions/ActionDialog'
-import { AdminTable, type AdminColumn } from './AdminTable'
-import { EntityLink, StatusBadge, When } from './Cells'
+import { AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
+import { EntityLink, Stacked, StatusBadge, When } from './Cells'
 import { useAdminSearch } from './use-admin-search'
 
 /** Resource blocks, newest first, each removable. */
@@ -23,7 +30,8 @@ export function BlocksTable({
   filters: AdminBlockFilters
   hideProject?: boolean
 }) {
-  const query = useInfiniteQuery(adminBlocksQueryOptions(filters))
+  const [paging, setPaging] = useAdminPaging(filters)
+  const query = useQuery(adminBlocksQueryOptions(filters, paging))
   const { setSearch } = useAdminSearch()
   const refresh = useAdminRefresh()
   const [removing, setRemoving] = useState<Models.AdminBlock | null>(null)
@@ -42,14 +50,15 @@ export function BlocksTable({
       key: 'resource',
       header: 'Blocked',
       cell: (b) => (
-        <div className="min-w-0">
-          <p className="text-[13px] font-medium capitalize text-foreground">
-            {b.resourceType}
-          </p>
-          <p className="truncate font-mono text-[12px] text-muted-foreground">
-            {b.resourceType === 'projects' ? 'Whole project' : b.resourceId || 'Every resource of this type'}
-          </p>
-        </div>
+        <Stacked
+          primary={<span className="capitalize">{b.resourceType}</span>}
+          secondary={
+            b.resourceType === 'projects'
+              ? 'Whole project'
+              : b.resourceId || `Every ${b.resourceType.endsWith('s') ? b.resourceType.slice(0, -1) : b.resourceType} in the project`
+          }
+          className="max-w-[220px]"
+        />
       ),
     },
     ...(hideProject
@@ -68,29 +77,10 @@ export function BlocksTable({
       key: 'reason',
       header: 'Reason',
       cell: (b) => (
-        <p className="max-w-[260px] truncate text-[13px] text-muted-foreground" title={b.reason}>
-          {b.reason || '—'}
+        <p className="max-w-[280px] truncate text-[13px] text-foreground/90" title={b.reason}>
+          {b.reason || <span className="text-muted-foreground">—</span>}
         </p>
       ),
-    },
-    {
-      key: 'threat',
-      header: 'Threat',
-      cell: (b) =>
-        b.threatId ? (
-          <button
-            type="button"
-            className="link-neutral cursor-pointer font-mono text-[12px] hover:underline"
-            onClick={(event) => {
-              event.stopPropagation()
-              setSearch({ threatId: b.threatId }, { replace: false })
-            }}
-          >
-            {b.threatId}
-          </button>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
     },
     {
       key: 'expires',
@@ -104,18 +94,33 @@ export function BlocksTable({
     <>
       <AdminTable
         query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="blocks"
+        emptyIcon={ShieldCheck}
         columns={columns}
         emptyTitle="Nothing is blocked"
         emptyDescription="Blocks you create appear here."
         rowActions={(b) => (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-[13px]"
-            onClick={() => setRemoving(b)}
-          >
-            Remove
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Block actions">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              {b.threatId ? (
+                <DropdownMenuItem
+                  onSelect={() => setSearch({ threatId: b.threatId }, { replace: false })}
+                >
+                  View threat
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(b)}>
+                Remove block
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       />
       <ConfirmActionDialog
@@ -123,7 +128,7 @@ export function BlocksTable({
         onOpenChange={(open) => !open && setRemoving(null)}
         title="Remove block"
         description="Requests to the resource are served again right away."
-        confirmLabel="Remove"
+        confirmLabel="Remove block"
         isConfirming={remove.isPending}
         onConfirm={() => removing && remove.mutate(removing.$id)}
       />

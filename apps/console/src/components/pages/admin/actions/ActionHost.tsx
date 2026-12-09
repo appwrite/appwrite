@@ -9,7 +9,7 @@ import {
   UserStatusAction,
   type ActionTarget,
 } from './BlockActions'
-import { AggregateAction, CacheAction, RoleAction } from './PlatformActions'
+import { AggregateAction, CacheAction, RoleAction, StaffAction } from './PlatformActions'
 import { ThreatAction } from './ThreatAction'
 
 /**
@@ -28,7 +28,8 @@ export function AdminActionHost() {
   if (!search.action) return null
 
   const target: ActionTarget = {
-    userId: params.userId,
+    // A row on the Staff page names its user in the URL (`?userId=`).
+    userId: params.userId ?? search.userId,
     // A row action names its project in the URL (`?projectId=`).
     projectId: params.projectId ?? search.projectId,
     organizationId: params.organizationId ?? search.organizationId,
@@ -73,6 +74,8 @@ export function AdminActionHost() {
       case 'admin':
       case 'impersonator':
         return <RoleAction {...props} role={search.action} />
+      case 'staff':
+        return <StaffAction {...props} />
       default:
         return null
     }

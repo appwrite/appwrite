@@ -27,21 +27,20 @@ import {
   adminUserQueryOptions,
   adminUserSessionsQueryOptions,
 } from '@/lib/react-query/hooks/admin'
-import { adminErrorMessage } from '../../_components/AdminTable'
+import { AdminEmpty, AdminError, HEAD_CLASSNAME, SkeletonRows } from '../../_components/AdminTable'
 import { EntityLink, Facts, Panel, StatusBadge, When } from '../../_components/Cells'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
+import { PANE_BUTTON_CLASSNAME } from '../../_components/Pane'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
 type OperatorUser = Models.User & { impersonator?: boolean }
 
 const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: UserRound },
-  { id: 'organizations', label: 'Organizations', icon: Building2 },
-  { id: 'sessions', label: 'Sessions', icon: KeyRound },
+  { id: 'overview', label: 'Overview', icon: UserRound, group: 'User' },
+  { id: 'organizations', label: 'Organizations', icon: Building2, group: 'User' },
+  { id: 'sessions', label: 'Sessions', icon: KeyRound, group: 'Security' },
 ] as const
 
-const HEAD =
-  'px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider'
 
 /** A console user: profile, organizations, sessions, staff flags and blocks. */
 export function View({ userId }: { userId: string }) {
@@ -85,7 +84,7 @@ export function View({ userId }: { userId: string }) {
         data ? (
           <>
             {blocked ? <Badge variant="error">Blocked</Badge> : null}
-            {data.impersonator ? <Badge variant="info">Operator</Badge> : null}
+            {data.impersonator ? <Badge variant="outline">Staff</Badge> : null}
           </>
         ) : null
       }
@@ -98,9 +97,7 @@ export function View({ userId }: { userId: string }) {
     >
       {user.isError ? (
         <SectionPane title="User">
-          <p className="m-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-[13px] text-red-600 dark:text-red-400">
-            {adminErrorMessage(user.error)}
-          </p>
+          <AdminError error={user.error} />
         </SectionPane>
       ) : section === 'organizations' ? (
         <SectionPane title="Organizations">
@@ -114,7 +111,7 @@ export function View({ userId }: { userId: string }) {
         <SectionPane
           title="Overview"
           actions={
-            <Button size="sm" variant="outline" className="h-8 text-[13px]" onClick={impersonate}>
+            <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME} onClick={impersonate}>
               Open Console as user
             </Button>
           }
@@ -164,36 +161,73 @@ function Overview({ user }: { user: OperatorUser }) {
       </Panel>
       <Panel
         title="Staff access"
-        description="Admin calls the Admin API; impersonation browses console users and acts as them. The Console cannot read the admin flag, so both buttons are shown for it."
+        description="What this person can do in Admin. Cloud does not return the Admin API flag, so both of its actions are offered."
       >
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-foreground">Admin</span>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" className="h-8 text-[13px]" onClick={() => openAction('admin', { value: 'true' })}>
-                Grant
-              </Button>
-              <Button size="sm" variant="outline" className="h-8 text-[13px]" onClick={() => openAction('admin', { value: 'false' })}>
-                Revoke
-              </Button>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[13px] text-foreground">
-              Impersonation{' '}
-              <span className="text-muted-foreground">· {user.impersonator ? 'on' : 'off'}</span>
-            </span>
+        <div className="divide-y divide-border">
+          <StaffRow
+            label="Impersonation"
+            description="Opens Admin, browses console users and acts as any of them."
+            state={user.impersonator ? 'On' : 'Off'}
+          >
             <Button
               size="sm"
               variant="outline"
-              className="h-8 text-[13px]"
+              className={PANE_BUTTON_CLASSNAME}
               onClick={() => openAction('impersonator', { value: String(!user.impersonator) })}
             >
               {user.impersonator ? 'Revoke' : 'Grant'}
             </Button>
-          </div>
+          </StaffRow>
+          <StaffRow
+            label="Admin API"
+            description="Organizations, billing, threats, blocks and caches."
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              className={PANE_BUTTON_CLASSNAME}
+              onClick={() => openAction('admin', { value: 'true' })}
+            >
+              Grant
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className={PANE_BUTTON_CLASSNAME}
+              onClick={() => openAction('admin', { value: 'false' })}
+            >
+              Revoke
+            </Button>
+          </StaffRow>
         </div>
       </Panel>
+    </div>
+  )
+}
+
+function StaffRow({
+  label,
+  description,
+  state,
+  children,
+}: {
+  label: string
+  description: string
+  state?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium text-foreground">
+          {label}
+          {state ? (
+            <span className="ms-2 font-normal text-muted-foreground">{state}</span>
+          ) : null}
+        </p>
+        <p className="text-[12px] text-muted-foreground">{description}</p>
+      </div>
+      <div className="flex shrink-0 gap-2">{children}</div>
     </div>
   )
 }
@@ -204,25 +238,29 @@ function Memberships({
   query: ReturnType<typeof useQuery<Models.MembershipList>>
 }) {
   const navigate = useNavigate()
-  if (query.isError) {
-    return <p className="m-4 text-[13px] text-red-600 dark:text-red-400">{adminErrorMessage(query.error)}</p>
-  }
-  if (!query.data) return <p className="p-4 text-[13px] text-muted-foreground">Loading</p>
-  if (query.data.memberships.length === 0) {
-    return <p className="px-6 py-16 text-center text-[14px] font-medium">No organizations</p>
+  if (query.isError) return <AdminError error={query.error} />
+  if (query.data?.memberships.length === 0) {
+    return (
+      <AdminEmpty
+        icon={Building2}
+        title="No organizations"
+        description="This user is not a member of any organization."
+      />
+    )
   }
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent border-b border-border">
-          <TableHead className={HEAD}>Organization</TableHead>
-          <TableHead className={HEAD}>Roles</TableHead>
-          <TableHead className={HEAD}>Status</TableHead>
-          <TableHead className={HEAD}>Joined</TableHead>
+        <TableRow className="border-0 hover:bg-transparent">
+          <TableHead className={HEAD_CLASSNAME}>Organization</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Roles</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Status</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Joined</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {query.data.memberships.map((m) => (
+        {!query.data ? <SkeletonRows columns={4} /> : null}
+        {query.data?.memberships.map((m) => (
           <TableRow
             key={m.$id}
             className="cursor-pointer"
@@ -252,25 +290,29 @@ function Memberships({
 
 function Sessions({ userId }: { userId: string }) {
   const sessions = useQuery(adminUserSessionsQueryOptions(userId))
-  if (sessions.isError) {
-    return <p className="m-4 text-[13px] text-red-600 dark:text-red-400">{adminErrorMessage(sessions.error)}</p>
-  }
-  if (!sessions.data) return <p className="p-4 text-[13px] text-muted-foreground">Loading</p>
-  if (sessions.data.sessions.length === 0) {
-    return <p className="px-6 py-16 text-center text-[14px] font-medium">No active sessions</p>
+  if (sessions.isError) return <AdminError error={sessions.error} />
+  if (sessions.data?.sessions.length === 0) {
+    return (
+      <AdminEmpty
+        icon={KeyRound}
+        title="No active sessions"
+        description="The user is signed out of the Console everywhere."
+      />
+    )
   }
   return (
     <Table>
       <TableHeader>
-        <TableRow className="hover:bg-transparent border-b border-border">
-          <TableHead className={HEAD}>Client</TableHead>
-          <TableHead className={HEAD}>Location</TableHead>
-          <TableHead className={HEAD}>Sign-in</TableHead>
-          <TableHead className={HEAD}>Created</TableHead>
+        <TableRow className="border-0 hover:bg-transparent">
+          <TableHead className={HEAD_CLASSNAME}>Client</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Location</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Sign-in</TableHead>
+          <TableHead className={HEAD_CLASSNAME}>Created</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
-        {sessions.data.sessions.map((s) => (
+        {!sessions.data ? <SkeletonRows columns={4} /> : null}
+        {sessions.data?.sessions.map((s) => (
           <TableRow key={s.$id}>
             <TableCell className="px-4 py-3 text-[13px]">
               {[s.clientName, s.osName].filter(Boolean).join(' on ') || '—'}

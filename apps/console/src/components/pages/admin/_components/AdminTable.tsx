@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
-import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query'
+import { useState, type ComponentType, type ReactNode } from 'react'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { AppwriteException } from '@appwrite.io/console'
-import { Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { CircleAlert, Inbox } from 'lucide-react'
+import { EmptyState } from '@/components/global/shared/EmptyState'
+import { Pagination } from '@/components/global/shared/Pagination'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -11,7 +13,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { AdminPage } from '@/lib/react-query/hooks/admin'
+import {
+  FIRST_PAGE,
+  type AdminPage,
+  type AdminPaging,
+} from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
 
 export type AdminColumn<T> = {
@@ -20,6 +26,12 @@ export type AdminColumn<T> = {
   cell: (row: T) => ReactNode
   className?: string
 }
+
+const PAGE_SIZE_OPTIONS = [25, 50, 100]
+const SKELETON_ROWS = 8
+
+export const HEAD_CLASSNAME =
+  'sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]'
 
 /**
  * Why the Admin API refused, in words an operator can act on. The API answers
@@ -41,120 +53,173 @@ export function adminErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.'
 }
 
+/**
+ * The page a list shows. It goes back to the first page when `resetKey`
+ * (the list's filters and search) changes.
+ */
+export function useAdminPaging(resetKey: unknown) {
+  const key = JSON.stringify(resetKey ?? null)
+  const [state, setState] = useState({ key, paging: FIRST_PAGE })
+  if (state.key !== key) {
+    setState({ key, paging: { ...state.paging, page: 1 } })
+  }
+  const paging = state.key === key ? state.paging : { ...state.paging, page: 1 }
+  const setPaging = (next: AdminPaging) => setState({ key, paging: next })
+  return [paging, setPaging] as const
+}
+
+/** Placeholder rows while a list loads. */
+export function SkeletonRows({ columns, rows = SKELETON_ROWS }: { columns: number; rows?: number }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, index) => (
+        <TableRow key={index} className="hover:bg-transparent">
+          {Array.from({ length: columns }, (_, column) => (
+            <TableCell key={column} className="px-4 py-3.5">
+              <Skeleton className="h-4 w-[70%] max-w-[160px]" />
+            </TableCell>
+          ))}
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
+/** The pane's message when a list has nothing to show. */
+export function AdminEmpty({
+  icon = Inbox,
+  title,
+  description,
+}: {
+  icon?: ComponentType<{ className?: string }>
+  title: string
+  description?: string
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-16">
+      <EmptyState icon={icon} title={title} description={description} isEmpty />
+    </div>
+  )
+}
+
+/** The pane's message when a list cannot load. */
+export function AdminError({ error }: { error: unknown }) {
+  return (
+    <div className="m-4 flex items-start gap-2.5 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-[13px] text-red-600 dark:text-red-400">
+      <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+      <p className="min-w-0">{adminErrorMessage(error)}</p>
+    </div>
+  )
+}
+
+/**
+ * One page of an Admin list: a sticky header, rows, and the Console's
+ * pagination pinned under them.
+ */
 export function AdminTable<T extends { $id: string }>({
   query,
+  paging,
+  onPagingChange,
   columns,
   onRowClick,
   rowActions,
   emptyTitle,
   emptyDescription,
+  emptyIcon = Inbox,
+  itemLabel = 'rows',
   selectedId,
 }: {
-  query: UseInfiniteQueryResult<InfiniteData<AdminPage<T>, unknown>>
+  query: UseQueryResult<AdminPage<T>>
+  paging: AdminPaging
+  onPagingChange: (paging: AdminPaging) => void
   columns: AdminColumn<T>[]
   onRowClick?: (row: T) => void
   rowActions?: (row: T) => ReactNode
   emptyTitle: string
   emptyDescription?: string
+  emptyIcon?: ComponentType<{ className?: string }>
+  itemLabel?: string
   selectedId?: string
 }) {
-  const rows = query.data?.pages.flatMap((page) => page.items) ?? []
-  const total = query.data?.pages[0]?.total ?? 0
+  const rows = query.data?.items ?? []
+  const total = query.data?.total ?? 0
 
-  if (query.isError) {
-    return (
-      <div className="m-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-[13px] text-red-600 dark:text-red-400">
-        {adminErrorMessage(query.error)}
-      </div>
-    )
-  }
+  if (query.isError) return <AdminError error={query.error} />
 
-  if (query.isPending) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-16 text-[13px] text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Loading
-      </div>
-    )
-  }
-
-  if (rows.length === 0) {
-    return (
-      <div className="px-6 py-16 text-center">
-        <p className="text-[14px] font-medium text-foreground">{emptyTitle}</p>
-        {emptyDescription ? (
-          <p className="mt-1 text-[13px] text-muted-foreground">
-            {emptyDescription}
-          </p>
-        ) : null}
-      </div>
-    )
+  if (!query.isPending && rows.length === 0 && paging.page === 1) {
+    return <AdminEmpty icon={emptyIcon} title={emptyTitle} description={emptyDescription} />
   }
 
   return (
-    <div className="min-w-0">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent border-b border-border">
-            {columns.map((column) => (
-              <TableHead
-                key={column.key}
-                className={cn(
-                  'px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider',
-                  column.className,
-                )}
-              >
-                {column.header}
-              </TableHead>
-            ))}
-            {rowActions ? (
-              <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider text-right w-[56px]" />
-            ) : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow
-              key={row.$id}
-              data-state={row.$id === selectedId ? 'selected' : undefined}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={cn(onRowClick && 'cursor-pointer')}
-            >
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className={cn(
+          'min-h-0 flex-1 overflow-auto transition-opacity',
+          query.isPlaceholderData && 'opacity-60',
+        )}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className="border-0 hover:bg-transparent">
               {columns.map((column) => (
-                <TableCell
+                <TableHead
                   key={column.key}
-                  className={cn('px-4 py-3 text-[13px]', column.className)}
+                  className={cn(HEAD_CLASSNAME, column.className)}
                 >
-                  {column.cell(row)}
-                </TableCell>
+                  {column.header}
+                </TableHead>
               ))}
               {rowActions ? (
-                <TableCell
-                  className="px-4 py-3 text-right"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {rowActions(row)}
-                </TableCell>
+                <TableHead className={cn(HEAD_CLASSNAME, 'w-[56px]')} />
               ) : null}
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-[12px] text-muted-foreground">
-        <span className="tabular-nums">
-          {rows.length} of {total >= 5000 ? '5000+' : total}
-        </span>
-        {query.hasNextPage ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-[13px]"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
-          >
-            {query.isFetchingNextPage ? 'Loading' : 'Load more'}
-          </Button>
-        ) : null}
+          </TableHeader>
+          <TableBody>
+            {query.isPending
+              ? <SkeletonRows columns={columns.length + (rowActions ? 1 : 0)} />
+              : rows.map((row) => (
+                  <TableRow
+                    key={row.$id}
+                    data-state={row.$id === selectedId ? 'selected' : undefined}
+                    onClick={onRowClick ? () => onRowClick(row) : undefined}
+                    className={cn('group/row', onRowClick && 'cursor-pointer')}
+                  >
+                    {columns.map((column) => (
+                      <TableCell
+                        key={column.key}
+                        className={cn(
+                          'px-4 py-3 align-middle text-[13px]',
+                          column.className,
+                        )}
+                      >
+                        {column.cell(row)}
+                      </TableCell>
+                    ))}
+                    {rowActions ? (
+                      <TableCell
+                        className="px-4 py-3 text-end"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {rowActions(row)}
+                      </TableCell>
+                    ) : null}
+                  </TableRow>
+                ))}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="h-[54px] shrink-0 border-t border-border bg-background px-4">
+        <Pagination
+          currentPage={paging.page}
+          totalItems={total}
+          pageSize={paging.limit}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          onPageChange={(page) => onPagingChange({ ...paging, page })}
+          onPageSizeChange={(limit) => onPagingChange({ page: 1, limit })}
+          itemLabel={itemLabel}
+          className="mt-0 h-full min-h-0 border-0 py-0"
+          scrollToTopOnPageChange={false}
+        />
       </div>
     </div>
   )

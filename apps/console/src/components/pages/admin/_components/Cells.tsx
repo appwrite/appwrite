@@ -1,9 +1,15 @@
 import type { ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Badge } from '@/components/ui/badge'
 import { adminEntityLink, type AdminEntity } from '@/lib/admin/entities'
+import {
+  adminOrganizationNamesQueryOptions,
+  adminProjectNamesQueryOptions,
+  adminUserNamesQueryOptions,
+} from '@/lib/react-query/hooks/admin'
 import { getPlanBadgeColor, getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { cn } from '@/lib/utils'
@@ -42,7 +48,7 @@ export function StatusBadge({ status }: { status: string | undefined | null }) {
       variant={STATUS_VARIANTS[status.toLowerCase()] ?? 'outline'}
       className="capitalize"
     >
-      {status.replace(/_/g, ' ')}
+      {status.split('_').join(' ')}
     </Badge>
   )
 }
@@ -96,14 +102,43 @@ export function Money({
   return <span className="tabular-nums">{formatAmount(amount, currency)}</span>
 }
 
-/** Link to another entity's Admin page, showing its name or ID. */
+/**
+ * Names of the organizations, users and projects a page of rows refers to by
+ * ID, loaded in one request per kind. Projects need their organization.
+ */
+export function useAdminNames({
+  organizations = [],
+  users = [],
+  projects = [],
+}: {
+  organizations?: (string | undefined | null)[]
+  users?: (string | undefined | null)[]
+  projects?: { organizationId?: string | null; projectId?: string | null }[]
+}) {
+  const teams = useQuery(adminOrganizationNamesQueryOptions(organizations))
+  const people = useQuery(adminUserNamesQueryOptions(users))
+  const apps = useQuery(adminProjectNamesQueryOptions(projects))
+  return {
+    organization: (id: string | undefined | null) =>
+      (id && teams.data?.get(id)?.name) || undefined,
+    user: (id: string | undefined | null) => {
+      const user = id ? people.data?.get(id) : undefined
+      return user ? user.name || user.email || undefined : undefined
+    },
+    project: (id: string | undefined | null) =>
+      (id && apps.data?.get(id)?.name) || undefined,
+  }
+}
+
+/**
+ * Link to another entity's Admin page: its name over its ID once the name is
+ * known, else the ID alone.
+ */
 export function EntityLink({
   entity,
-  children,
   className,
 }: {
   entity: AdminEntity
-  children?: ReactNode
   className?: string
 }) {
   if (!entity.id) return <span className="text-muted-foreground">—</span>
@@ -111,14 +146,53 @@ export function EntityLink({
     <Link
       {...adminEntityLink(entity)}
       onClick={(event) => event.stopPropagation()}
-      className={cn(
-        'link-neutral min-w-0 truncate font-mono text-[12px] hover:underline',
-        entity.name && 'font-sans text-[13px]',
-        className,
-      )}
+      title={entity.name ? `${entity.name} (${entity.id})` : entity.id}
+      className={cn('group/link block min-w-0 max-w-[220px]', className)}
     >
-      {children ?? entity.name ?? entity.id}
+      {entity.name ? (
+        <>
+          <span className="block truncate text-[13px] font-medium text-foreground group-hover/link:underline">
+            {entity.name}
+          </span>
+          <span className="block truncate font-mono text-[11px] text-muted-foreground">
+            {entity.id}
+          </span>
+        </>
+      ) : (
+        <span className="block truncate font-mono text-[12px] text-foreground/80 group-hover/link:underline">
+          {entity.id}
+        </span>
+      )}
     </Link>
+  )
+}
+
+/** Two-line cell: a primary value over a muted, monospaced detail. */
+export function Stacked({
+  primary,
+  secondary,
+  mono = true,
+  className,
+}: {
+  primary: ReactNode
+  secondary?: ReactNode
+  mono?: boolean
+  className?: string
+}) {
+  return (
+    <div className={cn('min-w-0', className)}>
+      <p className="truncate text-[13px] font-medium text-foreground">{primary}</p>
+      {secondary ? (
+        <p
+          className={cn(
+            'truncate text-muted-foreground',
+            mono ? 'font-mono text-[11px]' : 'text-[12px]',
+          )}
+        >
+          {secondary}
+        </p>
+      ) : null}
+    </div>
   )
 }
 

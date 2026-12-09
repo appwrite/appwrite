@@ -48,8 +48,8 @@ export function FilterSelect({
 }
 
 /**
- * Exact-ID filter: applies as you type, after a short pause, and keeps the
- * URL as the source of truth.
+ * A filter typed into a box: an exact ID, or a search. It applies after a
+ * short pause and keeps the URL as the source of truth.
  */
 export function IdFilter({
   value,

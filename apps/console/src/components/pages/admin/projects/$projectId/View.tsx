@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ProjectResourceType, type Models } from '@appwrite.io/console'
 import {
@@ -47,9 +47,9 @@ import {
   adminProjectResourcesQueryOptions,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
-import { AdminTable, type AdminColumn } from '../../_components/AdminTable'
+import { AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { BlocksTable } from '../../_components/BlocksTable'
-import { EntityLink, Facts, Panel, StatusBadge, When } from '../../_components/Cells'
+import { EntityLink, Facts, Panel, Stacked, StatusBadge, useAdminNames, When } from '../../_components/Cells'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
@@ -57,10 +57,10 @@ import { ThreatsTable } from '../../_components/ThreatsTable'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
 const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: Layers },
-  { id: 'resources', label: 'Resources', icon: Boxes },
-  { id: 'blocks', label: 'Blocks', icon: ShieldBan },
-  { id: 'threats', label: 'Threats', icon: ShieldAlert },
+  { id: 'overview', label: 'Overview', icon: Layers, group: 'Project' },
+  { id: 'resources', label: 'Resources', icon: Boxes, group: 'Project' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
+  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
 ] as const
 
 const CACHEABLE = new Set<string>(Object.values(ProjectResourceType))
@@ -227,13 +227,24 @@ function Overview({
   project: Models.Project
   owner: Models.Membership | undefined
 }) {
+  const names = useAdminNames({
+    organizations: [p.teamId],
+    projects: [{ organizationId: p.teamId, projectId: p.parentId }],
+  })
   return (
     <div className="space-y-4 p-4">
       <Panel title="Project">
         <Facts
           facts={[
             { label: 'Name', value: p.name || null },
-            { label: 'Organization', value: <EntityLink entity={{ kind: 'organization', id: p.teamId }} /> },
+            {
+              label: 'Organization',
+              value: (
+                <EntityLink
+                  entity={{ kind: 'organization', id: p.teamId, name: names.organization(p.teamId) }}
+                />
+              ),
+            },
             {
               label: 'Owner',
               value: owner ? (
@@ -245,7 +256,14 @@ function Overview({
             {
               label: 'Environment of',
               value: p.parentId ? (
-                <EntityLink entity={{ kind: 'project', id: p.parentId, organizationId: p.teamId }} />
+                <EntityLink
+                  entity={{
+                    kind: 'project',
+                    id: p.parentId,
+                    name: names.project(p.parentId),
+                    organizationId: p.teamId,
+                  }}
+                />
               ) : null,
             },
             { label: 'Labels', value: p.labels?.length ? p.labels.join(', ') : null },
@@ -306,21 +324,21 @@ function Resources({
   const term = useDebouncedValue(draft.trim(), 200)
   useEffect(() => setDraft(''), [kind, parentId])
 
-  const query = useInfiniteQuery(
-    adminProjectResourcesQueryOptions({ projectId, region, actorId, kind, parentId, search: term }),
+  const [paging, setPaging] = useAdminPaging([kind, parentId, term, actorId])
+  const query = useQuery(
+    adminProjectResourcesQueryOptions({ projectId, region, actorId, kind, parentId, search: term, paging }),
   )
 
   const columns: AdminColumn<ResourceRow>[] = [
     {
       key: 'name',
-      header: shownConfig.noun.replace(/^./, (c) => c.toUpperCase()),
+      header: shownConfig.noun.charAt(0).toUpperCase() + shownConfig.noun.slice(1),
       cell: (r) => (
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-medium text-foreground">{r.name}</p>
-          {r.name !== r.$id ? (
-            <p className="truncate font-mono text-[12px] text-muted-foreground">{r.$id}</p>
-          ) : null}
-        </div>
+        <Stacked
+          primary={r.name}
+          secondary={r.name !== r.$id ? r.$id : undefined}
+          className="max-w-[320px]"
+        />
       ),
     },
     { key: 'detail', header: 'Detail', cell: (r) => <span className="text-[13px] text-muted-foreground">{r.detail || '—'}</span> },
@@ -415,6 +433,10 @@ function Resources({
       ) : (
         <AdminTable
           query={query}
+          paging={paging}
+          onPagingChange={setPaging}
+          itemLabel={shownConfig.label.toLowerCase()}
+          emptyIcon={Boxes}
           columns={columns}
           emptyTitle={term ? `No ${shownConfig.label.toLowerCase()} match` : `No ${shownConfig.label.toLowerCase()}`}
           onRowClick={

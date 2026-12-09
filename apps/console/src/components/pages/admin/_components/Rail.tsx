@@ -4,19 +4,19 @@ import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
   Boxes,
   Building2,
-  CreditCard,
-  DatabaseZap,
-  Gauge,
   Loader2,
+  PanelLeft,
+  PanelLeftClose,
   Pin,
   PinOff,
-  Receipt,
-  ShieldAlert,
-  ShieldBan,
   UserRound,
-  Wallet,
 } from 'lucide-react'
-import { useKeyboardShortcut } from '@/hooks/use-keyboard-shortcuts'
+import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import {
   adminEntityKey,
   adminEntityLink,
@@ -28,18 +28,17 @@ import {
 import { apiNavItemClassName } from '@/lib/api-explorer/nav-styles'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
-  adminQueueCountQueryOptions,
   adminSearchQueryOptions,
   isLookupTerm,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
 import { getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
+import { useAdminColumns } from './Columns'
 import {
-  CountChip,
   GROUP_LABEL_CLASSNAME,
   NavGroup,
-  NavItem,
+  PANE_HEADER_CLASSNAME,
   PaneSearch,
   PaneTitleRow,
 } from './Pane'
@@ -50,15 +49,12 @@ export const ENTITY_ICONS: Record<AdminEntityKind, typeof UserRound> = {
   project: Boxes,
 }
 
-const QUEUES = [
-  { to: '/admin', label: 'Overview', icon: Gauge },
-  { to: '/admin/threats', label: 'Threats', icon: ShieldAlert },
-  { to: '/admin/blocks', label: 'Blocks', icon: ShieldBan },
-  { to: '/admin/credits', label: 'Credits', icon: Wallet },
-  { to: '/admin/invoices', label: 'Invoices', icon: Receipt },
-  { to: '/admin/payments', label: 'Payments', icon: CreditCard },
-  { to: '/admin/cache', label: 'Cache', icon: DatabaseZap },
-] as const
+const FOCUS_EVENT = 'admin-explorer-focus'
+
+/** Focus the explorer search, once the rail is on screen. */
+export function focusAdminSearch() {
+  window.setTimeout(() => window.dispatchEvent(new Event(FOCUS_EVENT)), 60)
+}
 
 type ResultItem = { group: string; entity: AdminEntity }
 
@@ -90,9 +86,9 @@ function userEntity(user: {
 }
 
 /**
- * Explorer column: one search over users, organizations and projects, the
- * operator's queues, and their pinned and recent entities. `/` focuses the
- * search; arrows and Enter open a result.
+ * Explorer column: one search over users, organizations and projects, then
+ * the operator's pinned and recent ones. `/` focuses the search; arrows and
+ * Enter open a result. Collapses to icons, as the partners clients list does.
  */
 export function AdminRail() {
   const navigate = useNavigate()
@@ -104,16 +100,21 @@ export function AdminRail() {
   const debounced = useDebouncedValue(term.trim(), 150)
   const { recent, pinned, isPinned, togglePinned, clearRecent } =
     useAdminEntities()
+  const { collapsed, setCollapsed } = useAdminColumns()
 
-  useKeyboardShortcut('/', () => inputRef.current?.focus())
+  useEffect(() => {
+    const focus = () => {
+      setCollapsed(false)
+      window.requestAnimationFrame(() => inputRef.current?.focus())
+    }
+    window.addEventListener(FOCUS_EVENT, focus)
+    return () => window.removeEventListener(FOCUS_EVENT, focus)
+  }, [setCollapsed])
 
   const search = useQuery({
     ...adminSearchQueryOptions(debounced),
     placeholderData: keepPreviousData,
   })
-  const openThreats = useQuery(
-    adminQueueCountQueryOptions('threats', { status: 'open' }),
-  )
 
   const items = useMemo((): ResultItem[] => {
     const value = debounced
@@ -184,12 +185,80 @@ export function AdminRail() {
   const searching = term.trim().length > 0
   const pending = searching && (debounced !== term.trim() || search.isFetching)
 
+  const recentOnly = recent.filter((entity) => !isPinned(entity))
+
+  if (collapsed) {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-background">
+        <div className={cn(PANE_HEADER_CLASSNAME, 'justify-center px-0')}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 w-8 cursor-pointer px-0"
+                onClick={() => setCollapsed(false)}
+                aria-label="Expand explorer"
+              >
+                <PanelLeft className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">Expand explorer</TooltipContent>
+          </Tooltip>
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto p-1.5">
+          {[...pinned, ...recentOnly].map((entity, index) => {
+            const Icon = ENTITY_ICONS[entity.kind]
+            return (
+              <div key={adminEntityKey(entity)} className="w-full">
+                {index === pinned.length && pinned.length > 0 ? (
+                  <div role="separator" className="mx-auto my-1.5 w-6 border-t border-border" />
+                ) : null}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => open(entity)}
+                      aria-label={entity.name ?? entity.id}
+                      className={cn(
+                        'flex h-9 w-full cursor-pointer items-center justify-center',
+                        apiNavItemClassName(isEntityPath(pathname, entity)),
+                        'px-0',
+                      )}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">{entity.name ?? entity.id}</TooltipContent>
+                </Tooltip>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       <PaneTitleRow title="Explorer">
         {pending ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
         ) : null}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 w-8 cursor-pointer px-0"
+              onClick={() => setCollapsed(true)}
+              aria-label="Collapse explorer"
+            >
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Collapse explorer</TooltipContent>
+        </Tooltip>
       </PaneTitleRow>
       <div className="shrink-0 px-4 py-3">
         <PaneSearch
@@ -197,18 +266,15 @@ export function AdminRail() {
           value={term}
           onChange={setTerm}
           onKeyDown={onKeyDown}
-          placeholder="Search users, organizations, IDs"
+          placeholder="Name, email or ID"
           className="w-full"
+          shortcut="/"
         />
-        {!searching ? (
-          <p className="mt-2 px-0.5 text-[11px] text-muted-foreground">
-            Press <kbd className="rounded border border-border px-1 font-mono">/</kbd> to search by name, email or ID.
-          </p>
-        ) : null}
       </div>
+      <div className="h-px shrink-0 bg-border" role="separator" aria-hidden />
       <div
         ref={listRef}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-4"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3"
       >
         {searching ? (
           <SearchResults
@@ -219,28 +285,13 @@ export function AdminRail() {
             isPending={search.isPending && !search.data}
             term={debounced}
           />
+        ) : pinned.length === 0 && recentOnly.length === 0 ? (
+          <p className="px-2 py-1 text-[12px] leading-relaxed text-muted-foreground">
+            Search for a user, an organization or a project. What you open
+            stays here; pin what you come back to.
+          </p>
         ) : (
           <>
-            <NavGroup label="Queues">
-              {QUEUES.map((queue) => (
-                <NavItem
-                  key={queue.to}
-                  icon={queue.icon}
-                  label={queue.label}
-                  active={
-                    queue.to === '/admin'
-                      ? pathname === '/admin' || pathname === '/admin/'
-                      : pathname.startsWith(queue.to)
-                  }
-                  onClick={() => void navigate({ to: queue.to })}
-                  trailing={
-                    queue.to === '/admin/threats' ? (
-                      <CountChip value={openThreats.data} />
-                    ) : undefined
-                  }
-                />
-              ))}
-            </NavGroup>
             {pinned.length > 0 ? (
               <NavGroup label="Pinned">
                 {pinned.map((entity) => (
@@ -255,7 +306,7 @@ export function AdminRail() {
                 ))}
               </NavGroup>
             ) : null}
-            {recent.length > 0 ? (
+            {recentOnly.length > 0 ? (
               <NavGroup
                 label="Recent"
                 action={
@@ -268,18 +319,16 @@ export function AdminRail() {
                   </button>
                 }
               >
-                {recent
-                  .filter((entity) => !isPinned(entity))
-                  .map((entity) => (
-                    <EntityRow
-                      key={adminEntityKey(entity)}
-                      entity={entity}
-                      active={isEntityPath(pathname, entity)}
-                      pinned={false}
-                      onOpen={open}
-                      onTogglePin={togglePinned}
-                    />
-                  ))}
+                {recentOnly.map((entity) => (
+                  <EntityRow
+                    key={adminEntityKey(entity)}
+                    entity={entity}
+                    active={isEntityPath(pathname, entity)}
+                    pinned={false}
+                    onOpen={open}
+                    onTogglePin={togglePinned}
+                  />
+                ))}
               </NavGroup>
             ) : null}
           </>

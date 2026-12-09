@@ -9,7 +9,7 @@
  */
 
 import {
-  infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useQueryClient,
 } from '@tanstack/react-query'
@@ -18,12 +18,12 @@ import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   RESOURCE_KINDS,
-  RESOURCE_PAGE_SIZE,
   type ResourceKind,
   type ResourceRow,
 } from '@/lib/admin/resources'
+import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
 
-export const ADMIN_PAGE_SIZE = 25
+export const ADMIN_PAGE_SIZE = ROWS_DEFAULT_PAGE_SIZE
 const SEARCH_LIMIT = 6
 
 export type AdminPage<T> = { items: T[]; total: number }
@@ -38,17 +38,13 @@ export function useAdminRefresh() {
   )
 }
 
-function pageQueries(cursor: string, extra: string[]) {
-  return [
-    ...extra,
-    Query.limit(ADMIN_PAGE_SIZE),
-    ...(cursor ? [Query.cursorAfter(cursor)] : []),
-  ]
-}
+/** A 1-based page of a list and how many rows it holds. */
+export type AdminPaging = { page: number; limit: number }
 
-function nextCursor<T extends { $id: string }>(last: AdminPage<T>) {
-  if (last.items.length < ADMIN_PAGE_SIZE) return undefined
-  return last.items[last.items.length - 1]?.$id
+export const FIRST_PAGE: AdminPaging = { page: 1, limit: ADMIN_PAGE_SIZE }
+
+function pageQueries({ page, limit }: AdminPaging, extra: string[]) {
+  return [...extra, Query.limit(limit), Query.offset((page - 1) * limit)]
 }
 
 function equalFilters(filters: Record<string, string | undefined>) {
@@ -57,17 +53,20 @@ function equalFilters(filters: Record<string, string | undefined>) {
     .map(([key, value]) => Query.equal(key, [value!.trim()]))
 }
 
-/** One paged Admin list: `fetchPage` gets the paging queries to send. */
+/**
+ * One page of an Admin list: `fetchPage` gets the queries to send. The last
+ * page stays on screen while the next one loads.
+ */
 function adminList<T extends { $id: string }>(
   queryKey: readonly unknown[],
+  paging: AdminPaging,
   fetchPage: (queries: string[]) => Promise<AdminPage<T>>,
   extra: string[] = [],
 ) {
-  return infiniteQueryOptions({
-    queryKey: ['admin', ...queryKey],
-    queryFn: ({ pageParam }) => fetchPage(pageQueries(pageParam, extra)),
-    initialPageParam: '',
-    getNextPageParam: nextCursor<T>,
+  return queryOptions({
+    queryKey: ['admin', ...queryKey, paging.page, paging.limit],
+    queryFn: () => fetchPage(pageQueries(paging, extra)),
+    placeholderData: keepPreviousData,
     staleTime: 15 * 1000,
     retry: false,
   })
@@ -161,9 +160,11 @@ export function adminOrganizationQueryOptions(organizationId: string) {
 export function adminOrganizationProjectsQueryOptions(
   organizationId: string,
   search: string,
+  paging: AdminPaging = FIRST_PAGE,
 ) {
   return adminList(
     ['organization', organizationId, 'projects', search],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -179,9 +180,11 @@ export function adminOrganizationProjectsQueryOptions(
 export function adminOrganizationMembershipsQueryOptions(
   organizationId: string,
   search: string,
+  paging: AdminPaging = FIRST_PAGE,
 ) {
   return adminList(
     ['organization', organizationId, 'memberships', search],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -197,9 +200,11 @@ export function adminOrganizationMembershipsQueryOptions(
 export function adminOrganizationDomainsQueryOptions(
   organizationId: string,
   search: string,
+  paging: AdminPaging = FIRST_PAGE,
 ) {
   return adminList(
     ['organization', organizationId, 'domains', search],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -214,9 +219,11 @@ export function adminOrganizationDomainsQueryOptions(
 
 export function adminOrganizationAggregationsQueryOptions(
   organizationId: string,
+  paging: AdminPaging = FIRST_PAGE,
 ) {
   return adminList(
     ['organization', organizationId, 'aggregations'],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -310,23 +317,158 @@ export function adminProjectResourcesQueryOptions(args: {
   kind: ResourceKind
   parentId?: string
   search: string
+  paging: AdminPaging
 }) {
-  const { projectId, region, actorId, kind, parentId, search } = args
+  const { projectId, region, actorId, kind, parentId, search, paging } = args
   const shown = parentId ? RESOURCE_KINDS[kind].child ?? kind : kind
-  return infiniteQueryOptions({
-    queryKey: ['admin', 'project', projectId, 'resources', actorId, kind, parentId, search],
-    queryFn: async ({ pageParam }): Promise<AdminPage<ResourceRow>> => {
+  return queryOptions({
+    queryKey: ['admin', 'project', projectId, 'resources', actorId, kind, parentId, search, paging.page, paging.limit],
+    queryFn: async (): Promise<AdminPage<ResourceRow>> => {
       const result = await RESOURCE_KINDS[shown].list(
         sdk.forProjectAs(projectId, region, actorId!),
-        { search, cursor: pageParam, parentId, parentKind: kind },
+        { search, ...paging, parentId, parentKind: kind },
       )
       return { items: result.rows, total: result.total }
     },
-    initialPageParam: '',
-    getNextPageParam: (last) =>
-      last.items.length < RESOURCE_PAGE_SIZE ? undefined : last.items.at(-1)?.$id,
+    placeholderData: keepPreviousData,
     enabled: !!projectId && !!actorId,
     staleTime: 15 * 1000,
+    retry: false,
+  })
+}
+
+/* Staff */
+
+/**
+ * Console users with the `impersonator` flag. The `admin` flag is neither
+ * returned nor queryable on console users, so admins cannot be listed.
+ */
+export function adminStaffQueryOptions(search: string, paging: AdminPaging = FIRST_PAGE) {
+  return queryOptions({
+    queryKey: ['admin', 'staff', search, paging.page, paging.limit],
+    queryFn: async (): Promise<AdminPage<Models.User>> => {
+      const result = await sdk.forConsole.users.list({
+        queries: pageQueries(paging, [
+          Query.equal('impersonator', [true]),
+          Query.orderDesc('$createdAt'),
+        ]),
+        search: search || undefined,
+      })
+      return { items: result.users, total: result.total }
+    },
+    placeholderData: keepPreviousData,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+/** Console users matching an email, a name or an ID, to add as staff. */
+export function adminUserLookupQueryOptions(term: string) {
+  const search = term.trim()
+  return queryOptions({
+    queryKey: ['admin', 'user-lookup', search],
+    queryFn: async () => {
+      const [byId, matches] = await Promise.all([
+        isLookupTerm(search)
+          ? sdk.forConsole.users.get({ userId: search }).catch(() => null)
+          : Promise.resolve(null),
+        sdk.forConsole.users
+          .list({ search, queries: [Query.limit(SEARCH_LIMIT)], total: false })
+          .then((r) => r.users)
+          .catch(() => []),
+      ])
+      return byId
+        ? [byId, ...matches.filter((user) => user.$id !== byId.$id)]
+        : matches
+    },
+    enabled: search.length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+/* Names: one request per page of rows, so lists show names over IDs */
+
+function uniqueIds(ids: (string | undefined | null)[]) {
+  return [...new Set(ids.filter((id): id is string => !!id))].sort()
+}
+
+/** Organizations by ID, for the names in a page of rows. */
+export function adminOrganizationNamesQueryOptions(
+  ids: (string | undefined | null)[],
+) {
+  const unique = uniqueIds(ids)
+  return queryOptions({
+    queryKey: ['admin', 'names', 'organizations', unique],
+    queryFn: async () => {
+      const { teams } = await sdk.forAdmin().listOrganizations({
+        queries: [Query.equal('$id', unique), Query.limit(unique.length)],
+        total: false,
+      })
+      return new Map(teams.map((team) => [team.$id, team]))
+    },
+    enabled: unique.length > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+/** Console users by ID, for the names in a page of rows. */
+export function adminUserNamesQueryOptions(ids: (string | undefined | null)[]) {
+  const unique = uniqueIds(ids)
+  return queryOptions({
+    queryKey: ['admin', 'names', 'users', unique],
+    queryFn: async () => {
+      const { users } = await sdk.forConsole.users.list({
+        queries: [Query.equal('$id', unique), Query.limit(unique.length)],
+        total: false,
+      })
+      return new Map(users.map((user) => [user.$id, user]))
+    },
+    enabled: unique.length > 0,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+/**
+ * Projects by ID within their organization: projects are listed per
+ * organization only, so rows that carry both (threats) can name them.
+ */
+export function adminProjectNamesQueryOptions(
+  pairs: { organizationId?: string | null; projectId?: string | null }[],
+) {
+  const byOrganization = new Map<string, Set<string>>()
+  for (const { organizationId, projectId } of pairs) {
+    if (!organizationId || !projectId) continue
+    const set = byOrganization.get(organizationId) ?? new Set<string>()
+    set.add(projectId)
+    byOrganization.set(organizationId, set)
+  }
+  const groups = [...byOrganization.entries()]
+    .map(([organizationId, ids]) => ({ organizationId, ids: [...ids].sort() }))
+    .sort((a, b) => a.organizationId.localeCompare(b.organizationId))
+  return queryOptions({
+    queryKey: ['admin', 'names', 'projects', groups],
+    queryFn: async () => {
+      const lists = await Promise.all(
+        groups.map(({ organizationId, ids }) =>
+          sdk
+            .forAdmin()
+            .listOrganizationProjects({
+              organizationId,
+              queries: [Query.equal('$id', ids), Query.limit(ids.length)],
+              total: false,
+            })
+            .then((r) => r.projects)
+            .catch(() => []),
+        ),
+      )
+      return new Map(lists.flat().map((project) => [project.$id, project]))
+    },
+    enabled: groups.length > 0,
+    staleTime: 5 * 60 * 1000,
     retry: false,
   })
 }
@@ -342,9 +484,10 @@ export type AdminThreatFilters = {
   resourceId?: string
 }
 
-export function adminThreatsQueryOptions(filters: AdminThreatFilters) {
+export function adminThreatsQueryOptions(filters: AdminThreatFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
     ['threats', filters],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -371,9 +514,10 @@ export type AdminBlockFilters = {
   threatId?: string
 }
 
-export function adminBlocksQueryOptions(filters: AdminBlockFilters) {
+export function adminBlocksQueryOptions(filters: AdminBlockFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
     ['blocks', filters],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -385,9 +529,10 @@ export function adminBlocksQueryOptions(filters: AdminBlockFilters) {
 
 export type AdminCreditFilters = { teamId?: string; status?: string }
 
-export function adminCreditsQueryOptions(filters: AdminCreditFilters) {
+export function adminCreditsQueryOptions(filters: AdminCreditFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
     ['credits', filters],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -399,9 +544,10 @@ export function adminCreditsQueryOptions(filters: AdminCreditFilters) {
 
 export type AdminInvoiceFilters = { teamId?: string; status?: string }
 
-export function adminInvoicesQueryOptions(filters: AdminInvoiceFilters) {
+export function adminInvoicesQueryOptions(filters: AdminInvoiceFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
     ['invoices', filters],
+    paging,
     (queries) =>
       sdk
         .forAdmin()
@@ -427,9 +573,10 @@ export type AdminPaymentFilters = {
   status?: string
 }
 
-export function adminPaymentsQueryOptions(filters: AdminPaymentFilters) {
+export function adminPaymentsQueryOptions(filters: AdminPaymentFilters, paging: AdminPaging = FIRST_PAGE) {
   return adminList(
     ['payments', filters],
+    paging,
     (queries) =>
       sdk
         .forAdmin()

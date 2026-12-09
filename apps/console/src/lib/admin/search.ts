@@ -16,6 +16,7 @@ export const ADMIN_ACTIONS = [
   'aggregate',
   'admin',
   'impersonator',
+  'staff',
 ] as const
 
 export type AdminAction = (typeof ADMIN_ACTIONS)[number]
@@ -52,6 +53,8 @@ export const adminSearchSchema = z.object({
   /** Threats page: the threat shown in the side panel. */
   threatId: text,
   action: z.enum(ADMIN_ACTIONS).optional().catch(undefined),
+  /** Staff page: the console user an action is for. */
+  userId: text,
   projectId: text,
   resourceType: text,
   resourceId: text,
@@ -72,6 +75,7 @@ export type AdminSearch = z.infer<typeof adminSearchSchema>
 /** Fields that belong to an open action; cleared together when it closes. */
 export const ADMIN_ACTION_FIELDS = [
   'action',
+  'userId',
   'projectId',
   'resourceType',
   'resourceId',

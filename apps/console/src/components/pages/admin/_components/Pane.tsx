@@ -31,9 +31,11 @@ export function PaneTitleRow({
 }) {
   return (
     <div className={cn(PANE_HEADER_CLASSNAME, className)}>
-      <h2 className={PANE_TITLE_CLASSNAME}>{title}</h2>
+      <h2 className={PANE_TITLE_CLASSNAME}>
+        <span className="min-w-0 truncate">{title}</span>
+      </h2>
       {children ? (
-        <div className="ms-auto flex min-h-8 flex-nowrap items-center gap-2">
+        <div className="ms-auto flex min-h-8 shrink-0 flex-nowrap items-center gap-2">
           {children}
         </div>
       ) : null}
@@ -73,6 +75,7 @@ export function PaneSearch({
   inputRef,
   onKeyDown,
   autoFocus,
+  shortcut,
 }: {
   value: string
   onChange: (value: string) => void
@@ -81,6 +84,8 @@ export function PaneSearch({
   inputRef?: React.Ref<HTMLInputElement>
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>
   autoFocus?: boolean
+  /** Key that focuses the box, shown while it is empty. */
+  shortcut?: string
 }) {
   return (
     <div className={cn('relative min-w-0 w-[16rem] max-w-full shrink', className)}>
@@ -106,6 +111,10 @@ export function PaneSearch({
         >
           <X className="h-3.5 w-3.5" />
         </button>
+      ) : shortcut ? (
+        <kbd className="pointer-events-none absolute end-2 top-1/2 flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded border border-border bg-background px-1 font-mono text-[11px] text-muted-foreground">
+          {shortcut}
+        </kbd>
       ) : null}
     </div>
   )

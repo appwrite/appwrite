@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -41,9 +41,9 @@ import {
 } from '@/lib/react-query/hooks/admin'
 import { getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
-import { AdminTable, adminErrorMessage, type AdminColumn } from '../../_components/AdminTable'
+import { AdminError, AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { CreditsTable, InvoicesTable, PaymentsTable } from '../../_components/BillingTables'
-import { EntityLink, Facts, IdCell, Money, Panel, PlanBadge, StatusBadge, When } from '../../_components/Cells'
+import { EntityLink, Facts, IdCell, Money, Panel, PlanBadge, Stacked, StatusBadge, When } from '../../_components/Cells'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
@@ -51,15 +51,15 @@ import { ThreatsTable } from '../../_components/ThreatsTable'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
 const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: Layers },
-  { id: 'projects', label: 'Projects', icon: Boxes },
-  { id: 'members', label: 'Members', icon: Users },
-  { id: 'domains', label: 'Domains', icon: Globe },
-  { id: 'usage', label: 'Usage', icon: Activity },
-  { id: 'credits', label: 'Credits', icon: Wallet },
-  { id: 'invoices', label: 'Invoices', icon: Receipt },
-  { id: 'payments', label: 'Payments', icon: CreditCard },
-  { id: 'threats', label: 'Threats', icon: ShieldAlert },
+  { id: 'overview', label: 'Overview', icon: Layers, group: 'Organization' },
+  { id: 'projects', label: 'Projects', icon: Boxes, group: 'Organization' },
+  { id: 'members', label: 'Members', icon: Users, group: 'Organization' },
+  { id: 'domains', label: 'Domains', icon: Globe, group: 'Organization' },
+  { id: 'usage', label: 'Usage', icon: Activity, group: 'Billing' },
+  { id: 'credits', label: 'Credits', icon: Wallet, group: 'Billing' },
+  { id: 'invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
+  { id: 'payments', label: 'Payments', icon: CreditCard, group: 'Billing' },
+  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
 ] as const
 
 /** Organization statuses that accept writes; anything else can be unblocked. */
@@ -111,9 +111,7 @@ export function View({ organizationId }: { organizationId: string }) {
     if (organization.isError) {
       return (
         <SectionPane title="Organization">
-          <p className="m-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-[13px] text-red-600 dark:text-red-400">
-            {adminErrorMessage(organization.error)}
-          </p>
+          <AdminError error={organization.error} />
         </SectionPane>
       )
     }
@@ -298,23 +296,22 @@ function Projects({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
   const { openAction } = useAdminSearch()
   const { draft, setDraft, term } = useSectionSearch()
-  const query = useInfiniteQuery(adminOrganizationProjectsQueryOptions(organizationId, term))
+  const [paging, setPaging] = useAdminPaging(term)
+  const query = useQuery(adminOrganizationProjectsQueryOptions(organizationId, term, paging))
 
   const columns: AdminColumn<Models.Project>[] = [
     {
       key: 'name',
       header: 'Project',
       cell: (p) => (
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-medium text-foreground">{p.name}</p>
-          <p className="truncate font-mono text-[12px] text-muted-foreground">
-            {p.$id}
-            {p.parentId ? ` · environment of ${p.parentId}` : ''}
-          </p>
-        </div>
+        <Stacked
+          primary={p.name || p.$id}
+          secondary={p.parentId ? `${p.$id} · environment of ${p.parentId}` : p.$id}
+          className="max-w-[280px]"
+        />
       ),
     },
-    { key: 'region', header: 'Region', cell: (p) => <span className="uppercase text-[12px]">{p.region || '—'}</span> },
+    { key: 'region', header: 'Region', cell: (p) => <span className="font-mono text-[12px] uppercase text-muted-foreground">{p.region || '—'}</span> },
     { key: 'status', header: 'Status', cell: (p) => <StatusBadge status={p.status || 'active'} /> },
     { key: 'accessed', header: 'Console visit', cell: (p) => <When date={p.consoleAccessedAt} /> },
     { key: 'created', header: 'Created', cell: (p) => <When date={p.$createdAt} /> },
@@ -331,6 +328,10 @@ function Projects({ organizationId }: { organizationId: string }) {
     >
       <AdminTable
         query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="projects"
+        emptyIcon={Boxes}
         columns={columns}
         emptyTitle={term ? 'No projects match' : 'No projects'}
         onRowClick={(p) =>
@@ -375,17 +376,20 @@ function Projects({ organizationId }: { organizationId: string }) {
 function Members({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
   const { draft, setDraft, term } = useSectionSearch()
-  const query = useInfiniteQuery(adminOrganizationMembershipsQueryOptions(organizationId, term))
+  const [paging, setPaging] = useAdminPaging(term)
+  const query = useQuery(adminOrganizationMembershipsQueryOptions(organizationId, term, paging))
 
   const columns: AdminColumn<Models.Membership>[] = [
     {
       key: 'member',
       header: 'Member',
       cell: (m) => (
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-medium text-foreground">{m.userName || m.userEmail || m.userId}</p>
-          <p className="truncate text-[12px] text-muted-foreground">{m.userName ? m.userEmail : m.userPhone}</p>
-        </div>
+        <Stacked
+          primary={m.userName || m.userEmail || m.userId}
+          secondary={m.userName ? m.userEmail : m.userPhone || m.userId}
+          mono={false}
+          className="max-w-[280px]"
+        />
       ),
     },
     { key: 'roles', header: 'Roles', cell: (m) => <span className="text-[13px] capitalize">{m.roles.join(', ')}</span> },
@@ -405,26 +409,45 @@ function Members({ organizationId }: { organizationId: string }) {
     >
       <AdminTable
         query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="members"
+        emptyIcon={Users}
         columns={columns}
         emptyTitle={term ? 'No members match' : 'No members'}
         onRowClick={(m) =>
           void navigate({ to: '/admin/users/$userId', params: { userId: m.userId } })
         }
         rowActions={(m) => (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 text-[13px]"
-            onClick={() =>
-              void navigate({
-                to: '/admin/users/$userId',
-                params: { userId: m.userId },
-                search: { action: 'block' },
-              })
-            }
-          >
-            Block
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Member actions">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onSelect={() =>
+                  void navigate({ to: '/admin/users/$userId', params: { userId: m.userId } })
+                }
+              >
+                Open user
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() =>
+                  void navigate({
+                    to: '/admin/users/$userId',
+                    params: { userId: m.userId },
+                    search: { action: 'block' },
+                  })
+                }
+              >
+                Block user
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       />
     </SectionPane>
@@ -433,7 +456,8 @@ function Members({ organizationId }: { organizationId: string }) {
 
 function Domains({ organizationId }: { organizationId: string }) {
   const { draft, setDraft, term } = useSectionSearch()
-  const query = useInfiniteQuery(adminOrganizationDomainsQueryOptions(organizationId, term))
+  const [paging, setPaging] = useAdminPaging(term)
+  const query = useQuery(adminOrganizationDomainsQueryOptions(organizationId, term, paging))
   const columns: AdminColumn<Models.Domain>[] = [
     { key: 'domain', header: 'Domain', cell: (d) => <span className="font-medium">{d.domain}</span> },
     { key: 'registrar', header: 'Registrar', cell: (d) => d.registrar || '—' },
@@ -450,14 +474,23 @@ function Domains({ organizationId }: { organizationId: string }) {
         </PaneToolbar>
       }
     >
-      <AdminTable query={query} columns={columns} emptyTitle={term ? 'No domains match' : 'No domains'} />
+      <AdminTable
+        query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="domains"
+        emptyIcon={Globe}
+        columns={columns}
+        emptyTitle={term ? 'No domains match' : 'No domains'}
+      />
     </SectionPane>
   )
 }
 
 function Usage({ organizationId }: { organizationId: string }) {
   const { openAction } = useAdminSearch()
-  const query = useInfiniteQuery(adminOrganizationAggregationsQueryOptions(organizationId))
+  const [paging, setPaging] = useAdminPaging(organizationId)
+  const query = useQuery(adminOrganizationAggregationsQueryOptions(organizationId, paging))
   const columns: AdminColumn<Models.AggregationTeam>[] = [
     {
       key: 'period',
@@ -484,7 +517,16 @@ function Usage({ organizationId }: { organizationId: string }) {
         </Button>
       }
     >
-      <AdminTable query={query} columns={columns} emptyTitle="No usage recorded" />
+      <AdminTable
+        query={query}
+        paging={paging}
+        onPagingChange={setPaging}
+        itemLabel="periods"
+        emptyIcon={Activity}
+        columns={columns}
+        emptyTitle="No usage recorded"
+        emptyDescription="Usage appears once an aggregation has run."
+      />
     </SectionPane>
   )
 }
