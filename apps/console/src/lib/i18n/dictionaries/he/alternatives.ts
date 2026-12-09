@@ -664,7 +664,7 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Ship': 'השקה',
   'Ship sign-in your users will trust': 'השיקו התחברות שהמשתמשים שלכם יסמכו עליה',
   'Ship the whole stack from one place': 'שחררו את כל הסטאק ממקום אחד',
-  'Short-lived, never merge back': 'קצרי חיים, בלי מיזוג חזרה',
+  'Keep or expire, never merge back': 'לשמור או לתת לפוג, בלי מיזוג חזרה',
   'Sign in to Acme': 'התחברות ל-Acme',
   'Sign-in': 'התחברות',
   'Sites has presets for Next.js, Nuxt, SvelteKit, Astro, Remix, TanStack Start, Angular, Analog, and more, plus Flutter Web and React Native for web. Any static output can be deployed too.':
