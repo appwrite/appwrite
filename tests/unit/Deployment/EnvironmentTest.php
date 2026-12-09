@@ -73,8 +73,9 @@ final class EnvironmentTest extends TestCase
             }))
             ->willReturn(new Document(['$id' => 'deployment1', 'environment' => []]));
 
-        $deployment = Environment::clear($dbForProject, new Document(['$id' => 'deployment1', 'environment' => ['DATABASE_URL' => 'preview']]));
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => ['DATABASE_URL' => 'preview']]);
 
+        $this->assertTrue(Environment::clear($dbForProject, $deployment), 'Clearing a populated environment must report a change');
         $this->assertSame([], $deployment->getAttribute('environment'));
     }
 
@@ -85,7 +86,7 @@ final class EnvironmentTest extends TestCase
 
         $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
 
-        $this->assertSame($deployment, Environment::clear($dbForProject, $deployment));
+        $this->assertFalse(Environment::clear($dbForProject, $deployment), 'An empty environment must report no change');
     }
 
     public function testInvalidNamesAreDropped(): void

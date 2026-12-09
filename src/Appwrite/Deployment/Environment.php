@@ -36,14 +36,17 @@ final class Environment
         return \array_merge($variables, $platform);
     }
 
-    public static function clear(Database $dbForProject, Document $deployment): Document
+    public static function clear(Database $dbForProject, Document $deployment): bool
     {
         if (empty($deployment->getAttribute(self::ATTRIBUTE, []))) {
-            return $deployment;
+            return false;
         }
 
-        return $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
+        $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
             self::ATTRIBUTE => [],
         ]));
+        $deployment->setAttribute(self::ATTRIBUTE, []);
+
+        return true;
     }
 }
