@@ -23,7 +23,7 @@ use utopia_compression::{Algorithm, Gzip, Zstd};
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Database, Document, PermissionType, Value};
 use utopia_http::{Aborted, Response};
-use utopia_storage::{Cipher, Device, Sink};
+use utopia_storage::{Cipher, Device, DeviceType, Sink};
 use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
@@ -233,7 +233,7 @@ pub fn disposition(kind: &str, filename: &str) -> String {
     for &byte in filename.as_bytes() {
         if byte >= 0xC0 {
             fallback.push('_');
-        } else if !(byte < 32 || byte >= 127 || byte == b'"' || byte == b'\\' || byte == b';') {
+        } else if (32..127).contains(&byte) && !matches!(byte, b'"' | b'\\' | b';') {
             fallback.push(byte as char);
         }
     }
@@ -336,8 +336,26 @@ async fn stored_or(source: Option<Vec<u8>>, device: &dyn Device, path: &str) -> 
     }
 }
 
-/// `$deviceForFiles->read($path, $offset, $length)`.
+/// `$deviceForFiles->read($path, $offset, $length)`. The local device reads a
+/// whole file of more than 1 MiB in one call given its size, rather than a
+/// megabyte per call; any other device streams the object into memory, where
+/// its `read()` would spool what passes 2 MiB to a temporary file first.
 async fn read(device: &dyn Device, path: &str, offset: u64, length: Option<u64>) -> Result<Bytes> {
+    if device.kind() != DeviceType::Local {
+        let mut out = Vec::with_capacity(length.unwrap_or(0).min(READ_BUFFER as u64) as usize);
+        let mut sink = |chunk: Bytes| {
+            out.extend_from_slice(&chunk);
+            Ok(())
+        };
+        device.stream(path, &mut sink, offset, length, None).await.map_err(storage_error)?;
+        return Ok(out.into());
+    }
+    let length = match length {
+        None if offset == 0 => {
+            Some(device.file_size(path).await.map_err(storage_error)?).filter(|size| *size > 1 << 20)
+        }
+        length => length,
+    };
     let body = device.read(path, offset, length, None, None).await.map_err(storage_error)?;
     body.bytes().await.map_err(|error| Error::internal(error.to_string()))
 }
