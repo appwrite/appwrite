@@ -1222,6 +1222,14 @@ final class SitesCustomServerTest extends Scope
 
         $this->setupSiteDomain($siteId);
 
+        $secret = 'secret-' . \bin2hex(\random_bytes(8));
+        $variable = $this->createVariable($siteId, [
+            'key' => 'SECRET_FOR_TESTS',
+            'value' => $secret,
+            'secret' => true,
+        ]);
+        $this->assertEquals(201, $variable['headers']['status-code']);
+
         $deploymentId = $this->setupDeployment($siteId, [
             'code' => $this->packageSite('astro'),
             'activate' => 'true'
@@ -1230,12 +1238,22 @@ final class SitesCustomServerTest extends Scope
         // Build-time key (APPWRITE_SITE_API_KEY) can call the API with granted scopes
         $deployment = $this->getDeployment($siteId, $deploymentId);
         $this->assertEquals(200, $deployment['headers']['status-code']);
-        $this->assertStringContainsStringIgnoringCase('200 OK', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"total":', $deployment['body']['buildLogs']);
-        $this->assertStringContainsStringIgnoringCase('"users":', $deployment['body']['buildLogs']);
+        $buildLogs = $deployment['body']['buildLogs'];
+        $this->assertStringContainsStringIgnoringCase('200 OK', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"total":', $buildLogs);
+        $this->assertStringContainsStringIgnoringCase('"users":', $buildLogs);
 
-        $this->assertEquals(1, \preg_match('/KEY_FOR_TESTS=(\S+)/', $deployment['body']['buildLogs'], $matches));
-        $this->assertEphemeralKey($matches[1], ['users.read']);
+        // Neither the build key nor a secret variable printed by the build is stored in its logs
+        $this->assertStringContainsString('KEY_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString(API_KEY_EPHEMERAL . '_ey', (string) $buildLogs);
+        $this->assertStringContainsString('SECRET_FOR_TESTS=***', (string) $buildLogs);
+        $this->assertStringNotContainsString($secret, (string) $buildLogs);
+
+        $this->assertEquals(1, \preg_match('/KEY_CLAIMS_FOR_TESTS=([A-Za-z0-9_-]+)/', $buildLogs, $matches));
+        $claims = \json_decode(\base64_decode(\strtr($matches[1], '-_', '+/')), true);
+        $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
+        $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
+        $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
 
         // Runtime key (x-appwrite-key header) can call the API with granted scopes
         $domain = $this->getSiteDomain($siteId);

@@ -7,6 +7,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Deployment\Output;
+use Appwrite\Deployment\Redaction;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
@@ -73,6 +74,9 @@ use Utopia\System\System;
 class Jobs extends Action
 {
     private const DEDUPE_TTL = 3600;
+
+    /** How long a deployment's secret values are reused for log redaction, so a rotated one is picked up. */
+    private const SECRETS_TTL = 30;
     private const LOCK_TTL = 30;
     private const LOCK_TIMEOUT = 10.0;
 
@@ -112,6 +116,13 @@ class Jobs extends Action
      * @var array<string, Channel>
      */
     private array $gates = [];
+
+    /**
+     * Secret values to mask in each deployment's build logs, keyed by deployment lock.
+     *
+     * @var array<string, array{expires: float, values: list<string>}>
+     */
+    private array $secrets = [];
 
     protected static function userMessage(Document $deployment, JobArtifact $artifact): ?string
     {
@@ -390,7 +401,9 @@ class Jobs extends Action
                     if ($chunks !== [] || $events !== []) {
                         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
                         if (!$deployment->isEmpty() && $deployment->getAttribute('status') !== 'canceled') {
-                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, \implode("\n", $chunks), \array_keys($events), $vcsFactory, $platform, $cache);
+                            // Mask secrets before anything is stored or broadcast
+                            $chunk = $chunks === [] ? '' : Redaction::redact(\implode("\n", $chunks), $this->secrets($key, $dbForProject, $deployment));
+                            $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, $chunk, \array_keys($events), $vcsFactory, $platform, $cache);
                             $this->broadcast($queueForRealtime, $project, $deployment, $deploymentId);
                         }
                     }
@@ -411,6 +424,33 @@ class Jobs extends Action
                 unset($this->gates[$key]);
             }
         }
+    }
+
+    /**
+     * The secret variable values of the deployment's function or site. A build
+     * streams many log batches, so they are read once per SECRETS_TTL rather than
+     * per batch, and reread after it so a rotated value is masked too.
+     *
+     * @return list<string>
+     */
+    private function secrets(string $key, Database $dbForProject, Document $deployment): array
+    {
+        $now = \microtime(true);
+        foreach ($this->secrets as $cached => $entry) {
+            if ($entry['expires'] <= $now) {
+                unset($this->secrets[$cached]);
+            }
+        }
+
+        if (!isset($this->secrets[$key])) {
+            $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', ''));
+            $this->secrets[$key] = [
+                'expires' => $now + self::SECRETS_TTL,
+                'values' => $resource->isEmpty() ? [] : Redaction::secrets($resource),
+            ];
+        }
+
+        return $this->secrets[$key]['values'];
     }
 
     /**
