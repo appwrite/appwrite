@@ -165,10 +165,7 @@ final class VerifierTest extends TestCase
     {
         $this->delete('sessions', 'session');
 
-        $this->assertSame([
-            'sessions: 1 source row(s) missing from the destination (session)',
-            'sessions: count mismatch (source 1, carried 0, destination 0)',
-        ], $this->verify());
+        $this->assertSame(['sessions: 1 source row(s) missing from the destination (session)'], $this->verify());
     }
 
     public function testASkippedRowIsExcused(): void

@@ -79,7 +79,7 @@ final class HandlesTest extends TestCase
         $metadata = $this->fixture->read($destination, Database::METADATA, 'orders');
 
         $this->assertSame('7', (string) $metadata->getTenant(), 'A table created for a project must carry its tenant, or every other project could see and drop it');
-        $this->assertTrue($this->fixture->read($other, Database::METADATA, 'orders')->isEmpty(), 'Another tenant must not see the table');
+        $this->assertSame('', $this->fixture->read($other, Database::METADATA, 'orders')->getId(), 'Another tenant must not see the table');
     }
 
     public function testTheSourceAndDestinationReachTheirOwnHosts(): void

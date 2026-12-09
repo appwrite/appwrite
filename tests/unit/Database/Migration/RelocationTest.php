@@ -260,10 +260,7 @@ final class RelocationTest extends TestCase
     {
         \putenv('_APP_DATABASE_SHARED_NAMESPACE=' . self::LIVE);
 
-        $users = Fixture::collections()['users'];
-        $live = $this->fixture->handles->setup(Fixture::MAIN, self::LIVE);
-        $live->create();
-        $live->createCollection(Collection::create(id: 'users', attributes: $users['attributes'], indexes: $users['indexes']));
+        $live = $this->fixture->shared(namespace: self::LIVE);
 
         $nine = $this->fixture->project('9', Factory::projectDsn(Fixture::MAIN));
         $four = $this->fixture->project('4', Factory::projectDsn(Fixture::MAIN));

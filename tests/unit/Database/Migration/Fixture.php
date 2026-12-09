@@ -58,7 +58,7 @@ final class Fixture
     private ?Database $platform = null;
 
     /**
-     * @var array<string, Database> host => tenant-less handle of its bootstrapped shared namespace
+     * @var array<string, Database> host and namespace => tenant-less handle of that bootstrapped shared namespace
      */
     private array $shared = [];
 
@@ -170,13 +170,13 @@ final class Fixture
     }
 
     /**
-     * Bootstrap the shared namespace on $host once: the database and its `_metadata`,
+     * Bootstrap the shared $namespace on $host once: the database and its `_metadata`,
      * and with $system every project collection and the audit collection, all global.
      * Returns the tenant-less handle the bootstrap ran through.
      */
-    public function shared(string $host = self::MAIN, bool $system = true): Database
+    public function shared(string $host = self::MAIN, bool $system = true, string $namespace = self::NAMESPACE): Database
     {
-        return $this->shared[$host] ??= $this->seed($this->handles->setup($host, self::NAMESPACE), $system);
+        return $this->shared[$host . '/' . $namespace] ??= $this->seed($this->handles->setup($host, $namespace), $system);
     }
 
     public function source(Document $project, string $host = self::MAIN): Database

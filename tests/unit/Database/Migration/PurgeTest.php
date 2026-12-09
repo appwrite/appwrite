@@ -85,7 +85,7 @@ final class PurgeTest extends TestCase
 
         foreach ($this->sevenTables as $table) {
             $this->assertFalse($this->seven->collectionExists($table), "Tenant 7's table {$table} must be dropped");
-            $this->assertTrue($this->metadata($this->seven, $table)->isEmpty(), "Tenant 7's _metadata row for {$table} must be deleted");
+            $this->assertSame('', $this->metadata($this->seven, $table)->getId(), "Tenant 7's _metadata row for {$table} must be deleted");
         }
 
         foreach (self::SYSTEM_ROWS as $collection => $id) {
@@ -104,7 +104,7 @@ final class PurgeTest extends TestCase
 
         foreach ([self::ORPHAN_DATABASE, self::ORPHAN_COLLECTION, self::ORPHAN_BUCKET, self::JUNCTION] as $table) {
             $this->assertFalse($this->seven->collectionExists($table), "The orphan {$table} must be dropped");
-            $this->assertTrue($this->metadata($this->seven, $table)->isEmpty());
+            $this->assertSame('', $this->metadata($this->seven, $table)->getId());
         }
     }
 
@@ -112,11 +112,11 @@ final class PurgeTest extends TestCase
     {
         $interrupted = $this->sevenTables[1];
         Drop::table($this->seven, $interrupted);
-        $this->assertFalse($this->metadata($this->seven, $interrupted)->isEmpty(), 'The interrupted purge must leave the _metadata row of a dropped table');
+        $this->assertSame($interrupted, $this->metadata($this->seven, $interrupted)->getId(), 'The interrupted purge must leave the _metadata row of a dropped table');
 
         $this->purge();
 
-        $this->assertTrue($this->metadata($this->seven, $interrupted)->isEmpty());
+        $this->assertSame('', $this->metadata($this->seven, $interrupted)->getId());
         foreach ($this->sevenTables as $table) {
             $this->assertFalse($this->seven->collectionExists($table));
         }
