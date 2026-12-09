@@ -206,6 +206,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     executions: Number.MAX_SAFE_INTEGER,
     executionsRetentionCount: Number.MAX_SAFE_INTEGER,
     GBHours: Number.MAX_SAFE_INTEGER,
+    databaseBranchHours: Number.MAX_SAFE_INTEGER,
     realtime: Number.MAX_SAFE_INTEGER,
     realtimeMessages: Number.MAX_SAFE_INTEGER,
     messages: Number.MAX_SAFE_INTEGER,

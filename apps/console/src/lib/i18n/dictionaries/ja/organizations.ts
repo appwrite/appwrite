@@ -1969,4 +1969,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Near limit': '上限間近',
   'Limit reached': '上限に到達',
   'Usage could not be loaded.': '使用量を読み込めませんでした。',
+  'Database branch hours': 'データベースブランチの稼働時間',
+  'Hours database branches ran this billing period. Your plan includes {included} hours, then {price} per hour.': '今回の請求期間にデータベースブランチが稼働した時間です。プランには{included}時間が含まれ、それを超えると1時間あたり{price}です。',
+  'Hours database branches ran this billing period, at {price} per hour.': '今回の請求期間にデータベースブランチが稼働した時間です。1時間あたり{price}です。',
+  '{hours} hours beyond the allowance, estimated at {cost}.': '含まれる時間を{hours}時間超過しており、見積もりは{cost}です。',
 }

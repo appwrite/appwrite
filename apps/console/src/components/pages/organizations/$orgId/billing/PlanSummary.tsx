@@ -37,6 +37,10 @@ import {
 } from '@/lib/billing/project-breakdown-resources'
 import { getProjectBreakdownTotals } from '@/lib/billing/project-breakdown-totals'
 import {
+  DATABASE_BRANCH_HOURS_RESOURCE_ID,
+  getDatabaseBranchHoursUsage,
+} from '@/lib/billing/database-branch-hours'
+import {
   databaseSpecificationsQueryOptions,
   dedicatedDatabaseSourceFromEngine,
 } from '@/lib/react-query/hooks'
@@ -1009,6 +1013,9 @@ function usageCategories(
       requiresUpgrade: unavailable,
       ...(id === 'storage'
         ? { storageBreakdown: getBillingStorageBreakdownFromResources(usage) }
+        : {}),
+      ...(id === DATABASE_BRANCH_HOURS_RESOURCE_ID
+        ? getDatabaseBranchHoursUsage(value, plan)
         : {}),
     })
   }

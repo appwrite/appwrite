@@ -1946,4 +1946,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Near limit': 'קרוב למגבלה',
   'Limit reached': 'הגעת למגבלה',
   'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
+  'Database branch hours': 'שעות Branches של מסדי נתונים',
+  'Hours database branches ran this billing period. Your plan includes {included} hours, then {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית. התוכנית שלך כוללת {included} שעות, ולאחר מכן {price} לשעה.',
+  'Hours database branches ran this billing period, at {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית, בעלות של {price} לשעה.',
+  '{hours} hours beyond the allowance, estimated at {cost}.': '{hours} שעות מעבר למכסה, בעלות משוערת של {cost}.',
 }

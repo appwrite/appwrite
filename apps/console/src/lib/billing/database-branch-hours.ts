@@ -1,0 +1,108 @@
+import type { Models } from '@appwrite.io/console'
+import type {
+  BillingProjectResourceItem,
+  BillingProjectResourceMapping,
+} from '@/lib/billing/project-breakdown-resources'
+import { translate } from '@/lib/i18n/translate'
+
+export const DATABASE_BRANCH_HOURS_RESOURCE_ID = 'databaseBranchHours'
+
+const DEFAULT_CURRENCY = 'USD'
+
+export const DATABASE_BRANCH_HOURS_RESOURCE: BillingProjectResourceMapping = {
+  name: 'Database branch hours',
+  format: 'number',
+  planKey: DATABASE_BRANCH_HOURS_RESOURCE_ID,
+  category: 'dedicated-databases',
+  showOnlyWhenUsed: true,
+}
+
+export type DatabaseBranchHoursBilling = {
+  used: number
+  included: number
+  overageHours: number
+  hourlyPrice: number
+  overageCost: number
+  currency: string
+}
+
+function toHours(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, value)
+    : 0
+}
+
+export function getDatabaseBranchHoursBilling(
+  hours: number,
+  plan: Models.BillingPlan | null | undefined,
+): DatabaseBranchHoursBilling {
+  const used = toHours(hours)
+  const included = toHours(plan?.databaseBranchHours)
+  const pricing = plan?.usage?.databaseBranchHours
+  const hourlyPrice = toHours(pricing?.price)
+  const overageHours = Math.ceil(Math.max(0, used - included))
+  return {
+    used,
+    included,
+    overageHours,
+    hourlyPrice,
+    overageCost: overageHours * hourlyPrice,
+    currency: pricing?.currency || DEFAULT_CURRENCY,
+  }
+}
+
+export function formatDatabaseBranchHours(hours: number): string {
+  const value = toHours(hours)
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
+  if (value >= 100) return Math.round(value).toLocaleString('en-US')
+  if (value >= 10) return value.toFixed(1).replace(/\.0$/, '')
+  return value.toFixed(2).replace(/\.?0+$/, '')
+}
+
+function formatPrice(
+  amount: number,
+  currency: string,
+  maximumFractionDigits: number,
+): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits,
+  }).format(amount)
+}
+
+export function describeDatabaseBranchHours(
+  billing: DatabaseBranchHoursBilling,
+): string {
+  const price = formatPrice(billing.hourlyPrice, billing.currency, 4)
+  const allowance =
+    billing.included > 0
+      ? translate(
+          'Hours database branches ran this billing period. Your plan includes {included} hours, then {price} per hour.',
+        )
+          .replace('{included}', formatDatabaseBranchHours(billing.included))
+          .replace('{price}', price)
+      : translate(
+          'Hours database branches ran this billing period, at {price} per hour.',
+        ).replace('{price}', price)
+  if (billing.overageHours === 0) return allowance
+  const overage = translate(
+    '{hours} hours beyond the allowance, estimated at {cost}.',
+  )
+    .replace('{hours}', billing.overageHours.toLocaleString('en-US'))
+    .replace('{cost}', formatPrice(billing.overageCost, billing.currency, 2))
+  return `${allowance} ${overage}`
+}
+
+export function getDatabaseBranchHoursUsage(
+  hours: number,
+  plan: Models.BillingPlan | null | undefined,
+): Pick<BillingProjectResourceItem, 'usageLabel' | 'usageDescription'> {
+  return {
+    usageLabel: formatDatabaseBranchHours(hours),
+    usageDescription: describeDatabaseBranchHours(
+      getDatabaseBranchHoursBilling(hours, plan),
+    ),
+  }
+}
