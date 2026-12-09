@@ -27,12 +27,20 @@ final readonly class Handles
 
     public function source(Document $project, string $host, bool $schemaless = false): Database
     {
+        return $this->raw($host, '_' . $project->getSequence(), $schemaless);
+    }
+
+    /**
+     * Reads a shared namespace past its tenant filter, so it sees every tenant's rows.
+     */
+    public function raw(string $host, string $namespace, bool $schemaless = false): Database
+    {
         $database = $this->configure(new Database($this->adapter($host), $this->cache), $schemaless);
 
         $database
             ->setSharedTables(false)
             ->setTenant(null)
-            ->setNamespace('_' . $project->getSequence());
+            ->setNamespace($namespace);
 
         return $database->addHook(new Permissions());
     }

@@ -43,6 +43,16 @@ final class Relocation
         CollectionKind::Bucket,
     ];
 
+    private const array CLAIMED = [
+        CollectionKind::Database,
+        CollectionKind::Collection,
+        CollectionKind::Bucket,
+    ];
+
+    private const string DATABASE_PREFIX = 'database_';
+
+    private const string COLLECTION_INFIX = '_collection_';
+
     private const int PAGE = 100;
 
     /**
@@ -163,14 +173,27 @@ final class Relocation
         $databases = $this->rows($source, self::DATABASES);
         $hosts = $this->hosts($databases, $host, legacy: true);
         $schemaless = $this->schemaless($databases);
+        $occupied = $this->occupied($databases);
 
-        $this->restart($project, $source, $destination, $hosts, $schemaless);
+        $this->restart($project, $source, $destination, $host, $databases, $hosts, $schemaless, $occupied);
 
         $main = new ProjectScope($source, $destination, $this->system);
-        $pairs = $this->build($source, $destination, $main, $structure);
+        $pairs = $main->pairs(self::CARRIED);
+
+        $this->claim($project, $this->conflicts($this->occupancy($destination, $host, $schemaless, $occupied), $pairs));
+
+        $this->build($source, $destination, $main, $structure, $pairs);
+        $pairs = [...$pairs, ...$main->pairs([CollectionKind::Junction])];
         $rows = $this->fill($source, $destination, $main, $pairs);
 
-        $products = $this->products($project, $hosts, $schemaless, $main->resolver(), $structure);
+        $transfers = [
+            ...$this->moves($project, $databases, $schemaless, $occupied, $main->resolver()),
+            ...$this->plan($project, $hosts, $schemaless, $occupied, $main->resolver()),
+        ];
+
+        $this->claim($project, $this->collisions($transfers));
+
+        $products = $this->transfer($transfers, $structure);
 
         $this->sweep->run($destination, $this->swept($pairs));
 
@@ -196,16 +219,20 @@ final class Relocation
      * The product tables an earlier attempt copied are named after the destination
      * `databases` rows that attempt wrote, so they are cleared before the purge removes those rows.
      *
+     * @param list<Document> $databases
      * @param list<string> $hosts
      * @param list<string> $schemaless
+     * @param array<string, list<string>> $occupied
      */
-    private function restart(Document $project, Database $source, Verbatim $destination, array $hosts, array $schemaless): void
+    private function restart(Document $project, Database $source, Verbatim $destination, string $host, array $databases, array $hosts, array $schemaless, array $occupied): void
     {
         if ($this->rows($destination, self::DATABASES) !== []) {
-            $this->clear($project, $hosts, $schemaless, (new ProjectScope($source, $destination, $this->system))->resolver());
+            $parents = (new ProjectScope($source, $destination, $this->system))->resolver();
+
+            $this->clear($project, $hosts, $schemaless, $occupied, $parents, $this->moves($project, $databases, $schemaless, $occupied, $parents));
         }
 
-        $this->purge->run($destination, (string) $project->getSequence());
+        $this->purge->run($destination, (string) $project->getSequence(), $occupied[self::location($host, Factory::projectNamespace())] ?? []);
     }
 
     /**
@@ -231,10 +258,16 @@ final class Relocation
 
         $parents = new Resolver($destination, $destination, static fn (string $collection, Document $row): Document => $row, true);
         $schemaless = $this->schemaless($databases);
+        $occupied = $this->occupied($databases);
         $structure = new Structure();
 
-        $this->clear($project, $hosts, $schemaless, $parents);
-        $products = $this->products($project, $hosts, $schemaless, $parents, $structure);
+        $this->clear($project, $hosts, $schemaless, $occupied, $parents);
+
+        $transfers = $this->plan($project, $hosts, $schemaless, $occupied, $parents);
+
+        $this->claim($project, $this->collisions($transfers));
+
+        $products = $this->transfer($transfers, $structure);
 
         $this->warn($project, [...$products['discrepancies'], ...$structure->discrepancies()]);
 
@@ -249,15 +282,72 @@ final class Relocation
     }
 
     /**
+     * A database a dedicated project already serves from shared tables keeps them named after
+     * its dedicated sequence, which its shared `databases` row no longer has.
+     *
+     * @param list<Document> $databases
+     * @param list<string> $schemaless
+     * @param array<string, list<string>> $occupied
+     * @return list<Transfer>
+     */
+    private function moves(Document $project, array $databases, array $schemaless, array $occupied, Resolver $parents): array
+    {
+        $moves = [];
+
+        foreach ($databases as $row) {
+            if (!self::served($row)) {
+                continue;
+            }
+
+            $sequence = (string) $row->getSequence();
+
+            try {
+                $target = $parents->destination(self::DATABASES, $sequence);
+            } catch (Vanished) {
+                continue;
+            }
+
+            if ($target === $sequence) {
+                continue;
+            }
+
+            $dsn = self::dsn((string) $row->getAttribute(self::DATABASE, ''));
+            $host = $dsn->getHost();
+            $handle = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''), schemaless: \in_array($host, $schemaless, true));
+            $occupancy = $this->occupancy($handle, $host, $schemaless, $occupied);
+            $from = self::prefix($sequence);
+            $names = [];
+
+            foreach ($occupancy->owned() as $table) {
+                if (\str_starts_with($table, $from)) {
+                    $names[$table] = self::prefix($target) . \substr($table, \strlen($from));
+                }
+            }
+
+            if ($names === []) {
+                continue;
+            }
+
+            $pairs = [];
+            foreach ($names as $source => $destination) {
+                $pairs[] = ['source' => (string) $source, 'destination' => $destination];
+            }
+
+            $moves[] = new Transfer($host, $handle, $handle, new Rename($names), $pairs, $occupancy);
+        }
+
+        return $moves;
+    }
+
+    /**
      * @param list<string> $hosts
      * @param list<string> $schemaless the hosts among $hosts that serve documentsdb databases
-     * @return array{rows: int, issues: list<string>, discrepancies: list<string>}
+     * @param array<string, list<string>> $occupied
+     * @return list<Transfer>
      */
-    private function products(Document $project, array $hosts, array $schemaless, Resolver $parents, Structure $structure): array
+    private function plan(Document $project, array $hosts, array $schemaless, array $occupied, Resolver $parents): array
     {
-        $rows = 0;
-        $issues = [];
-        $discrepancies = [];
+        $transfers = [];
 
         foreach ($hosts as $host) {
             [$source, $destination] = $this->product($project, $host, $schemaless);
@@ -267,15 +357,39 @@ final class Relocation
             }
 
             $scope = new ProjectScope($source, $destination, $this->system, $parents);
-            $pairs = $this->build($source, $destination, $scope, $structure);
-            $rows += $this->fill($source, $destination, $scope, $pairs);
 
-            foreach ($this->verifier->verify($source, $destination, $pairs, $scope, false) as $issue) {
-                $issues[] = "{$host}: {$issue}";
+            $transfers[] = new Transfer($host, $source, $destination, $scope, $scope->pairs(self::CARRIED), $this->occupancy($destination, $host, $schemaless, $occupied));
+        }
+
+        return $transfers;
+    }
+
+    /**
+     * @param list<Transfer> $transfers
+     * @return array{rows: int, issues: list<string>, discrepancies: list<string>}
+     */
+    private function transfer(array $transfers, Structure $structure): array
+    {
+        $rows = 0;
+        $issues = [];
+        $discrepancies = [];
+
+        foreach ($transfers as $transfer) {
+            $this->build($transfer->source, $transfer->destination, $transfer->scope, $structure, $transfer->pairs);
+
+            $pairs = [
+                ...$transfer->pairs,
+                ...($transfer->scope instanceof ProjectScope ? $transfer->scope->pairs([CollectionKind::Junction]) : []),
+            ];
+
+            $rows += $this->fill($transfer->source, $transfer->destination, $transfer->scope, $pairs);
+
+            foreach ($this->verifier->verify($transfer->source, $transfer->destination, $pairs, $transfer->scope, false) as $issue) {
+                $issues[] = "{$transfer->host}: {$issue}";
             }
 
-            foreach ($scope->discrepancies() as $discrepancy) {
-                $discrepancies[] = "{$host}: {$discrepancy}";
+            foreach ($transfer->scope->discrepancies() as $discrepancy) {
+                $discrepancies[] = "{$transfer->host}: {$discrepancy}";
             }
         }
 
@@ -283,15 +397,69 @@ final class Relocation
     }
 
     /**
-     * Drops only the product tables a copy of the legacy ones writes, never every table the
-     * tenant owns on a product host: the tenant may keep live databases there.
+     * @param list<Transfer> $transfers
+     * @return list<string>
+     */
+    private function collisions(array $transfers): array
+    {
+        $collisions = [];
+
+        foreach ($transfers as $transfer) {
+            foreach ($this->conflicts($transfer->occupancy, $transfer->pairs) as $conflict) {
+                $collisions[] = "{$transfer->host}: {$conflict}";
+            }
+        }
+
+        return $collisions;
+    }
+
+    /**
+     * @param list<array{source: string, destination: string}> $pairs
+     * @return list<string>
+     */
+    private function conflicts(Occupancy $occupancy, array $pairs): array
+    {
+        $tables = [];
+
+        foreach ($pairs as $pair) {
+            if (\in_array($this->kind($pair['destination']), self::CLAIMED, true)) {
+                $tables[] = $pair['destination'];
+            }
+        }
+
+        return $occupancy->conflicts($tables);
+    }
+
+    /**
+     * @param list<string> $conflicts
+     *
+     * @throws Unverified
+     */
+    private function claim(Document $project, array $conflicts): void
+    {
+        if ($conflicts !== []) {
+            throw new Unverified($project->getId(), $conflicts);
+        }
+    }
+
+    /**
+     * Drops only the tables a copy writes, never every table the tenant owns on a product
+     * host: the tenant may keep live databases there.
      *
      * @param list<string> $hosts
      * @param list<string> $schemaless
+     * @param array<string, list<string>> $occupied
      * @param Resolver $parents names the destination databases an earlier attempt copied
+     * @param list<Transfer> $moves
      */
-    private function clear(Document $project, array $hosts, array $schemaless, Resolver $parents): void
+    private function clear(Document $project, array $hosts, array $schemaless, array $occupied, Resolver $parents, array $moves = []): void
     {
+        foreach ($moves as $move) {
+            foreach ($move->pairs as $pair) {
+                $move->occupancy->release($pair['destination']);
+            }
+        }
+
         foreach ($hosts as $host) {
             [$source, $destination] = $this->product($project, $host, $schemaless);
 
@@ -299,20 +467,50 @@ final class Relocation
                 continue;
             }
 
-            $pairs = \array_reverse((new ProjectScope($source, $destination, $this->system, $parents))->pairs([CollectionKind::Collection, CollectionKind::Junction]));
+            $occupancy = $this->occupancy($destination, $host, $schemaless, $occupied);
 
-            $destination->getAuthorization()->skip(static function () use ($pairs, $destination): void {
-                foreach ($pairs as $pair) {
-                    Drop::table($destination, $pair['destination']);
-
-                    if (!$destination->getDocument(Database::METADATA, $pair['destination'])->isEmpty()) {
-                        $destination->deleteDocument(Database::METADATA, $pair['destination']);
-                    }
-
-                    $destination->purgeCachedCollection($pair['destination']);
-                }
-            });
+            foreach (\array_reverse((new ProjectScope($source, $destination, $this->system, $parents))->pairs([CollectionKind::Collection, CollectionKind::Junction])) as $pair) {
+                $occupancy->release($pair['destination']);
+            }
         }
+    }
+
+    /**
+     * @param list<string> $schemaless
+     * @param array<string, list<string>> $occupied
+     */
+    private function occupancy(Verbatim $tenant, string $host, array $schemaless, array $occupied): Occupancy
+    {
+        $namespace = $tenant->getNamespace();
+
+        return new Occupancy(
+            $tenant,
+            $this->handles->raw($host, $namespace, schemaless: \in_array($host, $schemaless, true)),
+            $occupied[self::location($host, $namespace)] ?? [],
+        );
+    }
+
+    /**
+     * The name prefixes of the databases among $databases already served from shared tables,
+     * by the host and namespace that serve them.
+     *
+     * @param list<Document> $databases
+     * @return array<string, list<string>>
+     */
+    private function occupied(array $databases): array
+    {
+        $occupied = [];
+
+        foreach ($databases as $row) {
+            if (!self::served($row)) {
+                continue;
+            }
+
+            $dsn = self::dsn((string) $row->getAttribute(self::DATABASE, ''));
+            $occupied[self::location($dsn->getHost(), $dsn->getParam(self::NAMESPACE, ''))][] = self::DATABASE_PREFIX . $row->getSequence() . '_';
+        }
+
+        return $occupied;
     }
 
     /**
@@ -332,12 +530,10 @@ final class Relocation
     }
 
     /**
-     * @return list<array{source: string, destination: string}> junctions last
+     * @param list<array{source: string, destination: string}> $pairs
      */
-    private function build(Database $source, Verbatim $destination, ProjectScope $scope, Structure $structure): array
+    private function build(Database $source, Verbatim $destination, Scope $scope, Structure $structure, array $pairs): void
     {
-        $pairs = $scope->pairs(self::CARRIED);
-
         foreach ($pairs as $pair) {
             if ($this->kind($pair['source']) !== CollectionKind::System) {
                 $structure->create($source, $destination, $pair['source'], $pair['destination']);
@@ -349,14 +545,12 @@ final class Relocation
                 $structure->relate($source, $destination, $pair['source'], $scope);
             }
         }
-
-        return [...$pairs, ...$scope->pairs([CollectionKind::Junction])];
     }
 
     /**
      * @param list<array{source: string, destination: string}> $pairs
      */
-    private function fill(Database $source, Verbatim $destination, ProjectScope $scope, array $pairs): int
+    private function fill(Database $source, Verbatim $destination, Scope $scope, array $pairs): int
     {
         $rows = 0;
 
@@ -467,6 +661,7 @@ final class Relocation
                 $this->executionRepoint->run($this->executions, $source, $destination, $project);
             }
 
+            $this->abandon($project, $source, $destination);
             $this->forget($destination);
         }
 
@@ -483,6 +678,42 @@ final class Relocation
 
         if ($dropped > 0) {
             Console::info("Project {$project->getId()}: dropped {$dropped} dedicated table(s)");
+        }
+    }
+
+    /**
+     * Drops the tables a moved database was served from before the flip. The dedicated
+     * `databases` rows are the only record of its old sequence, so this runs before they go.
+     */
+    private function abandon(Document $project, Database $source, Verbatim $destination): void
+    {
+        $current = [];
+        foreach ($this->rows($destination, self::DATABASES) as $row) {
+            $current[$row->getId()] = (string) $row->getSequence();
+        }
+
+        foreach ($this->rows($source, self::DATABASES) as $row) {
+            $sequence = (string) $row->getSequence();
+
+            if (!self::served($row) || ($current[$row->getId()] ?? $sequence) === $sequence) {
+                continue;
+            }
+
+            $dsn = self::dsn((string) $row->getAttribute(self::DATABASE, ''));
+            $host = $dsn->getHost();
+            $schemaless = $this->schemaless([$row]);
+            $handle = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''), schemaless: $schemaless !== []);
+            $occupancy = $this->occupancy($handle, $host, $schemaless, []);
+            $kept = \array_map(
+                static fn (Document $table): string => self::prefix($sequence) . $table->getSequence(),
+                $this->rows($destination, self::DATABASE_PREFIX . $sequence),
+            );
+
+            foreach ($occupancy->owned() as $table) {
+                if (\str_starts_with($table, self::prefix($sequence)) && !\in_array($table, $kept, true)) {
+                    $occupancy->release($table);
+                }
+            }
         }
     }
 
@@ -628,6 +859,23 @@ final class Relocation
         } while (\count($page) === self::PAGE);
 
         return $rows;
+    }
+
+    private static function served(Document $row): bool
+    {
+        $value = (string) $row->getAttribute(self::DATABASE, '');
+
+        return $value !== '' && self::shared($value);
+    }
+
+    private static function location(string $host, string $namespace): string
+    {
+        return $host . '/' . $namespace;
+    }
+
+    private static function prefix(string $sequence): string
+    {
+        return self::DATABASE_PREFIX . $sequence . self::COLLECTION_INFIX;
     }
 
     private static function legacy(Document $project): string

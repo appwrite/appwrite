@@ -32,16 +32,18 @@ final readonly class Purge
     }
 
     /**
+     * @param list<string> $live the name prefixes of the tenant's databases already served from these tables, which stay
+     *
      * @throws \InvalidArgumentException when $destination is not $tenant's shared-tables handle
      */
-    public function run(Database $destination, string $tenant): void
+    public function run(Database $destination, string $tenant, array $live = []): void
     {
         if (!$destination->hasSharedTables() || (string) $destination->getTenant() !== $tenant) {
             throw new \InvalidArgumentException("Purging tenant {$tenant} needs that tenant's shared-tables handle");
         }
 
-        $destination->getAuthorization()->skip(function () use ($destination, $tenant): void {
-            foreach ($this->tables($destination, $tenant) as $table) {
+        $destination->getAuthorization()->skip(function () use ($destination, $tenant, $live): void {
+            foreach ($this->tables($destination, $tenant, $live) as $table) {
                 Drop::table($destination, $table);
                 $destination->deleteDocument(Database::METADATA, $table);
                 $destination->purgeCachedCollection($table);
@@ -60,14 +62,15 @@ final readonly class Purge
      * A tenant handle also reads the tenantless rows of the global collections, which are
      * never the tenant's to drop.
      *
+     * @param list<string> $live
      * @return list<string>
      */
-    private function tables(Database $destination, string $tenant): array
+    private function tables(Database $destination, string $tenant, array $live): array
     {
         $ordered = [];
 
         foreach ($destination->cursor(Database::METADATA) as $metadata) {
-            if (!$this->owns($metadata, $tenant)) {
+            if (!$this->owns($metadata, $tenant) || Occupancy::covers($live, $metadata->getId())) {
                 continue;
             }
 

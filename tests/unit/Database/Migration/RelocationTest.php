@@ -354,11 +354,11 @@ final class RelocationTest extends TestCase
     public function testALiveProductDatabaseOfADedicatedProjectSurvivesItsRelocation(): void
     {
         $project = $this->fixture->project('5');
-        $kept = $this->keep($project);
+        $this->keep($project);
 
         $this->relocation->move($project);
 
-        $this->assertProductsRelocated($project, $kept);
+        $this->assertProductsRelocated($project);
     }
 
     public function testALiveProductDatabaseOfADedicatedProjectSurvivesAResumedRelocation(): void
@@ -378,8 +378,12 @@ final class RelocationTest extends TestCase
             $this->assertSame($project->getId(), $error->project);
         }
 
+        $products = $this->fixture->destination($project, Fixture::VECTORS);
+
         $this->assertSame(Fixture::MAIN, $this->reload($project)->getAttribute('database'), 'A project whose copy did not verify is not flipped');
-        $this->assertSame('Five', $this->fixture->read($this->fixture->destination($project, Fixture::VECTORS), $this->embeddings($project), 'vector')->getAttribute('label'), 'The product copy ran before the failure');
+        $this->assertSame('Five', $this->fixture->read($products, $this->named($project, 'vectors', 'embeddings'), 'vector')->getAttribute('label'), 'The product copy ran before the failure');
+        $this->assertSame('Current', $this->fixture->read($products, $this->named($project, 'current', 'kept'), 'kept')->getAttribute('label'), 'The live database was moved before the failure');
+        $this->assertSame(['kept'], $this->ids($products, $kept), 'Until the flip the live database is still served from its old tables');
 
         $source->getAuthorization()->skip(static function () use ($source, $files): void {
             $source->deleteCollection($files);
@@ -388,7 +392,65 @@ final class RelocationTest extends TestCase
 
         $this->relocation()->move($this->reload($project));
 
-        $this->assertProductsRelocated($project, $kept);
+        $this->assertProductsRelocated($project);
+    }
+
+    public function testALegacyProductTableNamedLikeALiveOneIsNeverWrittenIntoNorDropped(): void
+    {
+        $project = $this->fixture->project('5');
+        $source = $this->fixture->legacy($project);
+        $this->vectors($project, $source);
+        $live = $this->current($project, $source);
+        $products = $this->fixture->destination($project, Fixture::VECTORS);
+
+        try {
+            $this->relocation->move($project);
+            $this->fail('A copy onto the table of a live database of the project must not run');
+        } catch (Unverified $error) {
+            $this->assertStringContainsString($live, \implode('; ', $error->issues));
+        }
+
+        $this->assertSame($live, $this->named($project, 'vectors', 'embeddings'), 'The legacy table copies onto the name the live database is served from');
+        $this->assertSame(Fixture::MAIN, $this->reload($project)->getAttribute('database'), 'A project whose copy collides is not flipped');
+        $this->assertSame(['kept'], $this->ids($products, $live), 'Nothing is written into the live table');
+
+        $this->relocation()->move($this->reload($project));
+
+        $this->assertNotSame($live, $this->named($project, 'vectors', 'embeddings'), 'A resumed move names the copy after fresh sequences');
+        $this->assertProductsRelocated($project);
+    }
+
+    public function testATableAnotherTenantServesUnderTheNameOfACopyIsNeverWrittenIntoNorDropped(): void
+    {
+        $taken = 'database_2_collection_1';
+
+        $project = $this->fixture->project('5');
+        $this->vectors($project, $this->fixture->legacy($project));
+
+        $this->fixture->shared(Fixture::VECTORS, system: false);
+        $theirs = $this->fixture->destination($this->fixture->project('6'), Fixture::VECTORS);
+        $theirs->createCollection(Collection::create(id: $taken, attributes: [Attribute::string('label', 64)]));
+        $this->fixture->create($theirs, $taken, ['$id' => 'theirs', 'label' => 'Six']);
+
+        $products = $this->fixture->destination($project, Fixture::VECTORS);
+
+        try {
+            $this->relocation->move($project);
+            $this->fail('A copy onto a table another tenant already serves must not run');
+        } catch (Unverified $error) {
+            $this->assertStringContainsString($taken, \implode('; ', $error->issues));
+        }
+
+        $this->assertSame($taken, $this->named($project, 'vectors', 'embeddings'), 'The legacy table copies onto the name of the other tenant\'s table');
+        $this->assertSame(Fixture::MAIN, $this->reload($project)->getAttribute('database'), 'A project whose copy collides is not flipped');
+        $this->assertNull($this->collection($products, $taken), 'The project never claims the other tenant\'s table');
+        $this->assertSame(['theirs'], $this->ids($theirs, $taken));
+
+        $this->relocation()->move($this->reload($project));
+
+        $this->assertSame(Factory::projectDsn(Fixture::MAIN), $this->reload($project)->getAttribute('database'));
+        $this->assertSame('Five', $this->fixture->read($products, $this->named($project, 'vectors', 'embeddings'), 'vector')->getAttribute('label'));
+        $this->assertSame(['theirs'], $this->ids($theirs, $taken), 'A resumed move leaves the other tenant\'s table alone');
     }
 
     public function testOnlyASharedNamespaceIsLive(): void
@@ -524,21 +586,26 @@ final class RelocationTest extends TestCase
      * A dedicated project with a vectorsdb database on legacy tables and a live one already on
      * the shared tables of the same host.
      *
-     * @return string the live product table
+     * @return string the table the live database is served from before the move
      */
     private function keep(Document $project): string
     {
         $source = $this->fixture->legacy($project);
+        $kept = $this->current($project, $source);
+        $this->vectors($project, $source);
 
+        return $kept;
+    }
+
+    /**
+     * A vectorsdb database the dedicated project already serves from the shared tables.
+     *
+     * @return string the table it is served from
+     */
+    private function current(Document $project, Database $source): string
+    {
         $current = $this->fixture->create($source, 'databases', ['$id' => 'current', 'name' => 'Current', 'type' => DATABASE_TYPE_VECTORSDB, 'database' => Factory::projectDsn(Fixture::VECTORS)]);
         $kept = $this->table($source, $current, $this->definitions($source, $current), 'kept', create: false);
-
-        $vectors = $this->fixture->create($source, 'databases', ['$id' => 'vectors', 'name' => 'Vectors', 'type' => DATABASE_TYPE_VECTORSDB, 'database' => Fixture::VECTORS]);
-        $embeddings = $this->table($source, $vectors, $this->definitions($source, $vectors), 'embeddings', create: false);
-
-        $product = $this->fixture->legacy($project, Fixture::VECTORS, system: false);
-        $product->createCollection(Collection::create(id: $embeddings['table'], attributes: [Attribute::string('label', 64)]));
-        $this->fixture->create($product, $embeddings['table'], ['$id' => 'vector', 'label' => 'Five']);
 
         $this->fixture->shared(Fixture::VECTORS, system: false);
         $products = $this->fixture->destination($project, Fixture::VECTORS);
@@ -548,25 +615,48 @@ final class RelocationTest extends TestCase
         return $kept['table'];
     }
 
-    private function embeddings(Document $project): string
+    private function vectors(Document $project, Database $source): void
     {
-        $vectors = $this->sequence($project, 'databases', 'vectors');
+        $vectors = $this->fixture->create($source, 'databases', ['$id' => 'vectors', 'name' => 'Vectors', 'type' => DATABASE_TYPE_VECTORSDB, 'database' => Fixture::VECTORS]);
+        $embeddings = $this->table($source, $vectors, $this->definitions($source, $vectors), 'embeddings', create: false);
 
-        return 'database_' . $vectors . '_collection_' . $this->fixture->read($this->fixture->destination($project), 'database_' . $vectors, 'embeddings')->getSequence();
+        $product = $this->fixture->legacy($project, Fixture::VECTORS, system: false);
+        $product->createCollection(Collection::create(id: $embeddings['table'], attributes: [Attribute::string('label', 64)]));
+        $this->fixture->create($product, $embeddings['table'], ['$id' => 'vector', 'label' => 'Five']);
     }
 
-    private function assertProductsRelocated(Document $project, string $kept): void
+    /**
+     * The table a database's collection is served from, as its destination rows name it.
+     */
+    private function named(Document $project, string $database, string $collection): string
+    {
+        $sequence = $this->sequence($project, 'databases', $database);
+
+        return 'database_' . $sequence . '_collection_' . $this->fixture->read($this->fixture->destination($project), 'database_' . $sequence, $collection)->getSequence();
+    }
+
+    private function assertProductsRelocated(Document $project): void
     {
         $products = $this->fixture->destination($project, Fixture::VECTORS);
-        $embeddings = $this->embeddings($project);
+        $kept = $this->named($project, 'current', 'kept');
+        $embeddings = $this->named($project, 'vectors', 'embeddings');
         $expected = [$kept, $embeddings];
         \sort($expected);
 
         $this->assertSame(Factory::projectDsn(Fixture::MAIN), $this->reload($project)->getAttribute('database'));
-        $this->assertSame('Current', $this->fixture->read($products, $kept, 'kept')->getAttribute('label'), 'A live product table on the same host keeps its rows');
+        $this->assertSame(['kept'], $this->ids($products, $kept), 'The live database is served from the tables its shared databases row names');
+        $this->assertSame('Current', $this->fixture->read($products, $kept, 'kept')->getAttribute('label'));
         $this->assertSame('Five', $this->fixture->read($products, $embeddings, 'vector')->getAttribute('label'), 'The legacy product table is relocated');
-        $this->assertSame($expected, $this->owned($products, (string) $project->getSequence()), 'The tenant owns the live product table and the relocated one, and no earlier copy');
+        $this->assertSame($expected, $this->owned($products, (string) $project->getSequence()), 'The tenant owns the moved live table and the relocated one, and neither the table the live database was served from before nor an earlier copy');
         $this->assertFalse($this->fixture->source($project, Fixture::VECTORS)->collectionExists(Database::METADATA), 'The dedicated product tables are dropped');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function ids(Database $database, string $collection): array
+    {
+        return \array_map(static fn (Document $row): string => $row->getId(), $this->fixture->find($database, $collection));
     }
 
     /**
