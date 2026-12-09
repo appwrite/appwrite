@@ -26,6 +26,7 @@ import {
   ShieldBan,
   ShieldCheck,
   Trash2,
+  TriangleAlert,
   UserRound,
   Users,
   X,
@@ -35,6 +36,7 @@ import { toast } from 'sonner'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
 import { CopyableId } from '@/components/global/shared/CopyableId'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -53,6 +55,7 @@ import {
   type AdminThreatFilters,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
+import { getBillingPlanDisplayLabel, isPayingTier } from '@/lib/utils/plan-filter'
 import { ActionDialog, toastActionError } from '../actions/ActionDialog'
 import {
   AdminTable,
@@ -64,6 +67,7 @@ import {
   EntityLink,
   Facts,
   IdCell,
+  PlanBadge,
   RESOURCE_ICONS,
   ResourceCell,
   SeverityBadge,
@@ -399,12 +403,18 @@ export function ThreatsTable({
           {
             key: 'organization',
             header: 'Organization',
-            cell: (t: Models.Threat) => (
-              <EntityLink
-                entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
-                withIcon
-              />
-            ),
+            cell: (t: Models.Threat) => {
+              const plan = names.organizationPlan(t.teamId)
+              return (
+                <div className="flex min-w-0 items-center gap-2">
+                  <EntityLink
+                    entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
+                    withIcon
+                  />
+                  {plan ? <PlanBadge plan={plan} /> : null}
+                </div>
+              )
+            },
           },
         ]),
     {
@@ -619,10 +629,12 @@ function BlockAndResolveDialog({
   // Accounts arrive after the dialog opens, so it keeps the ones left out.
   const [spared, setSpared] = useState<Set<string>>(new Set())
   const one = threats.length === 1 ? threats[0] : undefined
+  const organizations = [...new Set(threats.map((t) => t.teamId).filter(Boolean))]
   const names = useAdminNames({
-    organizations: one ? [one.teamId] : [],
+    organizations,
     projects: one ? [{ organizationId: one.teamId, projectId: one.projectId }] : [],
   })
+  const paying = organizations.filter((id) => isPayingTier(names.organizationPlan(id)))
   const { accounts, loading, failed } = useThreatAccounts(threats)
   const blocked = accounts.filter((account) => !spared.has(account.id))
   const distinct = (key: (threat: Models.Threat) => string | false) =>
@@ -703,6 +715,16 @@ function BlockAndResolveDialog({
         )
       }
     >
+      {paying.length > 0 ? (
+        <PayingCustomers
+          organizations={paying.map((id) => ({
+            name: names.organization(id) ?? id,
+            plan: getBillingPlanDisplayLabel(names.organizationPlan(id)),
+          }))}
+          of={organizations.length}
+          findings={threats.length}
+        />
+      ) : null}
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
         <div>
           <BlockOption
@@ -763,6 +785,44 @@ function BlockAndResolveDialog({
         ))}
       </div>
     </ActionDialog>
+  )
+}
+
+/**
+ * Asks for care before blocking organizations that pay: a block stops a
+ * customer's projects, and a wrong one costs their trust and revenue.
+ */
+function PayingCustomers({
+  organizations,
+  of,
+  findings,
+}: {
+  organizations: { name: string; plan: string }[]
+  /** Organizations the threats are in, paying or not. */
+  of: number
+  findings: number
+}) {
+  const [first] = organizations
+  const alone = organizations.length === 1
+  const shown = organizations.slice(0, 3).map((org) => `${org.name} (${org.plan})`)
+  const more = organizations.length - shown.length
+  return (
+    <Alert className="border-amber-500/30 bg-transparent">
+      <TriangleAlert className="text-amber-600 dark:text-amber-400" />
+      <AlertTitle className="text-[13px] font-medium text-amber-700 dark:text-amber-400">
+        {alone
+          ? `${first.name} pays for ${first.plan}`
+          : `${organizations.length} of ${plural(of, 'organization')} pay`}
+      </AlertTitle>
+      <AlertDescription className="text-[12px] leading-snug text-muted-foreground">
+        {alone ? null : (
+          <p>{shown.join(', ') + (more > 0 ? `, and ${more} more` : '')}.</p>
+        )}
+        <p>
+          {`Blocking stops a paying customer. Make sure the ${findings === 1 ? 'finding is' : 'findings are'} real before you go on.`}
+        </p>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -1104,6 +1164,12 @@ function ThreatDetails({ threat: t }: { threat: Models.Threat }) {
                 entity={{ kind: 'organization', id: t.teamId, name: names.organization(t.teamId) }}
               />
             ),
+          },
+          {
+            label: 'Plan',
+            value: names.organizationPlan(t.teamId) ? (
+              <PlanBadge plan={names.organizationPlan(t.teamId)} />
+            ) : null,
           },
           {
             label: 'Owner',

@@ -64,6 +64,13 @@ const STICKY_END_CLASSNAME =
 const PAGE_SIZE_OPTIONS = [25, 50, 100]
 const SKELETON_ROWS = 8
 
+/**
+ * The pick column. The base table cells drop their end padding around a
+ * checkbox, which shrinks the column to the box itself and lets the next
+ * sticky header paint over its edge, shadow and focus ring.
+ */
+const CHECKBOX_CELL_CLASSNAME = 'w-[44px] [&:has([role=checkbox])]:pe-1'
+
 export const HEAD_CLASSNAME =
   'sticky top-0 z-10 bg-background px-4 py-3 text-[12px] font-semibold uppercase tracking-wider text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]'
 
@@ -233,7 +240,7 @@ export function AdminTable<T extends { $id: string }>({
           <TableHeader>
             <TableRow className="border-0 hover:bg-transparent">
               {selection ? (
-                <TableHead className={cn(HEAD_CLASSNAME, 'w-[44px] pe-0')}>
+                <TableHead className={cn(HEAD_CLASSNAME, CHECKBOX_CELL_CLASSNAME)}>
                   <Checkbox
                     aria-label="Select every row on this page"
                     checked={allPicked ? true : pickedRows.length > 0 ? 'indeterminate' : false}
@@ -280,7 +287,7 @@ export function AdminTable<T extends { $id: string }>({
                   >
                     {selection ? (
                       <TableCell
-                        className="w-[44px] px-4 py-3 pe-0 align-middle"
+                        className={cn('px-4 py-3 align-middle', CHECKBOX_CELL_CLASSNAME)}
                         onClick={(event) => {
                           event.stopPropagation()
                           pick(index, event.shiftKey)

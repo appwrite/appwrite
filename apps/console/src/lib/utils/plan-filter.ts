@@ -121,6 +121,16 @@ export function isPayingBillingPlan(
 }
 
 /**
+ * True when an organization's raw tier is one it pays for: every plan but Free
+ * and Education. For rows that carry only the tier, with no plan record (and
+ * price) loaded; custom contracts count as paying.
+ */
+export function isPayingTier(tier: string | number | null | undefined): boolean {
+  const plan = getPlanNameFromTier(tier)
+  return plan !== 'free' && plan !== 'education'
+}
+
+/**
  * True for a self-serve Pro plan. Excludes Start, Core, custom contracts, and
  * self-hosted, whose plan record has `selfService: false`.
  */

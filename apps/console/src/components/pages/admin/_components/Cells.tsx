@@ -333,6 +333,9 @@ export function useAdminNames({
   return {
     organization: (id: string | undefined | null) =>
       (id && teams.data?.get(id)?.name) || undefined,
+    /** The organization's billing tier, once its record has loaded. */
+    organizationPlan: (id: string | undefined | null) =>
+      (id && teams.data?.get(id)?.billingPlan) || undefined,
     user: (id: string | undefined | null) => {
       const user = id ? people.data?.get(id) : undefined
       return user ? user.name || user.email || undefined : undefined
