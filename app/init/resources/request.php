@@ -43,7 +43,6 @@ use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use OpenRuntimes\Orchestrator\Jobs;
-use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
