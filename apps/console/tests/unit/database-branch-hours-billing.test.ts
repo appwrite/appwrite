@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import type { Models } from '@appwrite.io/console'
 import {
+  BillingUsageScope,
   DATABASE_BRANCH_HOURS_RESOURCE_ID,
+  databaseBranchHoursAllowanceApplies,
   describeDatabaseBranchHours,
   formatDatabaseBranchHours,
   getDatabaseBranchHoursBilling,
@@ -154,12 +156,67 @@ describe('describeDatabaseBranchHours', () => {
     )
   })
 
-  test('usage label and description for a billing row', () => {
-    expect(getDatabaseBranchHoursUsage(12.34, pro)).toEqual({
+  test('usage label and description for an organization billing row', () => {
+    expect(
+      getDatabaseBranchHoursUsage(12.34, pro, BillingUsageScope.Organization),
+    ).toEqual({
       usageLabel: '12.3',
       usageDescription:
         'Hours database branches ran this billing period. Your plan includes 750 hours, then $0.01 per hour.',
     })
+  })
+
+  test('a project row shows usage only, never the organization allowance', () => {
+    expect(
+      getDatabaseBranchHoursUsage(900, pro, BillingUsageScope.Project),
+    ).toEqual({
+      usageLabel: '900',
+      usageDescription:
+        'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.',
+      limit: null,
+      showLimit: false,
+    })
+  })
+
+  test('a project row on a per-project plan compares with the allowance', () => {
+    const perProject = {
+      ...pro,
+      usagePerProject: true,
+    } as Models.BillingPlan
+
+    expect(
+      getDatabaseBranchHoursUsage(850, perProject, BillingUsageScope.Project),
+    ).toEqual({
+      usageLabel: '850',
+      usageDescription:
+        'Hours database branches ran this billing period. Your plan includes 750 hours, then $0.01 per hour. 100 hours beyond the allowance, estimated at $1.00.',
+    })
+  })
+})
+
+describe('databaseBranchHoursAllowanceApplies', () => {
+  test('applies to the organization total', () => {
+    expect(
+      databaseBranchHoursAllowanceApplies(pro, BillingUsageScope.Organization),
+    ).toBe(true)
+  })
+
+  test('does not apply to one project of a pooled plan', () => {
+    expect(
+      databaseBranchHoursAllowanceApplies(pro, BillingUsageScope.Project),
+    ).toBe(false)
+    expect(
+      databaseBranchHoursAllowanceApplies(null, BillingUsageScope.Project),
+    ).toBe(false)
+  })
+
+  test('applies to each project of a per-project plan', () => {
+    expect(
+      databaseBranchHoursAllowanceApplies(
+        { ...pro, usagePerProject: true } as Models.BillingPlan,
+        BillingUsageScope.Project,
+      ),
+    ).toBe(true)
   })
 })
 
@@ -182,16 +239,9 @@ describe('database branch hours in org billing', () => {
     expect(getBillingPlanResourceLimit(free, 'databaseBranchHours')).toBe(0)
   })
 
-  test('sorts after the dedicated database metrics and before compute', () => {
-    const index = BILLING_PROJECT_RESOURCE_ID_ORDER.indexOf(
+  test('sorts after every other resource, so it lists last among the dedicated database rows', () => {
+    expect(BILLING_PROJECT_RESOURCE_ID_ORDER.at(-1)).toBe(
       DATABASE_BRANCH_HOURS_RESOURCE_ID,
-    )
-
-    expect(index).toBeGreaterThan(
-      BILLING_PROJECT_RESOURCE_ID_ORDER.indexOf('dedicatedDbExtensions'),
-    )
-    expect(index).toBeLessThan(
-      BILLING_PROJECT_RESOURCE_ID_ORDER.indexOf('executions'),
     )
   })
 

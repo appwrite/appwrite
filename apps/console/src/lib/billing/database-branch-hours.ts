@@ -9,6 +9,14 @@ export const DATABASE_BRANCH_HOURS_RESOURCE_ID = 'databaseBranchHours'
 
 const DEFAULT_CURRENCY = 'USD'
 
+export const BillingUsageScope = {
+  Organization: 'organization',
+  Project: 'project',
+} as const
+
+export type BillingUsageScope =
+  (typeof BillingUsageScope)[keyof typeof BillingUsageScope]
+
 export const DATABASE_BRANCH_HOURS_RESOURCE: BillingProjectResourceMapping = {
   name: 'Database branch hours',
   format: 'number',
@@ -110,12 +118,34 @@ export function describeDatabaseBranchHours(
   return `${allowance} ${overage}`
 }
 
+export function databaseBranchHoursAllowanceApplies(
+  plan: Models.BillingPlan | null | undefined,
+  scope: BillingUsageScope,
+): boolean {
+  return (
+    scope === BillingUsageScope.Organization || plan?.usagePerProject === true
+  )
+}
+
 export function getDatabaseBranchHoursUsage(
   hours: number,
   plan: Models.BillingPlan | null | undefined,
-): Pick<BillingProjectResourceItem, 'usageLabel' | 'usageDescription'> {
+  scope: BillingUsageScope,
+): Pick<BillingProjectResourceItem, 'usageLabel' | 'usageDescription'> &
+  Partial<Pick<BillingProjectResourceItem, 'limit' | 'showLimit'>> {
+  const usageLabel = formatDatabaseBranchHours(hours)
+  if (!databaseBranchHoursAllowanceApplies(plan, scope)) {
+    return {
+      usageLabel,
+      usageDescription: translate(
+        'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.',
+      ),
+      limit: null,
+      showLimit: false,
+    }
+  }
   return {
-    usageLabel: formatDatabaseBranchHours(hours),
+    usageLabel,
     usageDescription: describeDatabaseBranchHours(
       getDatabaseBranchHoursBilling(hours, plan),
     ),

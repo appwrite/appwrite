@@ -1973,4 +1973,5 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Hours database branches ran this billing period. Your plan includes {included} hours, then {price} per hour.': '今回の請求期間にデータベースブランチが稼働した時間です。プランには{included}時間が含まれ、それを超えると1時間あたり{price}です。',
   'Hours database branches ran this billing period, at {price} per hour.': '今回の請求期間にデータベースブランチが稼働した時間です。1時間あたり{price}です。',
   '{hours} hours beyond the allowance, estimated at {cost}.': '含まれる時間を{hours}時間超過しており、見積もりは{cost}です。',
+  'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.': '今回の請求期間にこのプロジェクトのデータベースブランチが稼働した時間です。プランに含まれる時間は組織全体に適用されます。',
 }

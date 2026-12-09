@@ -308,7 +308,6 @@ export const BILLING_PROJECT_RESOURCE_ID_ORDER: string[] = [
   'databasesReads',
   'databasesWrites',
   ...DEDICATED_DB_BILLING_METRIC_IDS,
-  DATABASE_BRANCH_HOURS_RESOURCE_ID,
   'executions',
   'GBHours',
   'screenshotsGenerated',
@@ -316,6 +315,7 @@ export const BILLING_PROJECT_RESOURCE_ID_ORDER: string[] = [
   'realtimeMessages',
   'realtimeBandwidth',
   'reviewCredits',
+  DATABASE_BRANCH_HOURS_RESOURCE_ID,
 ]
 
 function formatDedicatedDbEngineLabel(engine: string): string {
