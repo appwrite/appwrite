@@ -3,6 +3,7 @@
 mod mongo;
 
 use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
@@ -122,7 +123,6 @@ pub struct Databases {
     platform: Backend,
     platform_ns: String,
     shards: HashMap<String, Arc<Backend>>,
-    shared_tables: Vec<String>,
     migration_mapping: HashMap<String, String>,
     keys: OpenSslKeys,
 }
@@ -150,7 +150,6 @@ impl Databases {
             platform,
             platform_ns: config.platform_namespace(),
             shards,
-            shared_tables: config.shared_tables(),
             migration_mapping: config.migration_mapping(),
             keys,
         })
@@ -170,7 +169,9 @@ impl Databases {
 
         match &self.platform {
             Backend::Mongo(db) => {
-                let Some(row) = mongo::by_id(db, &table, project_id, None).await? else { return Ok(None) };
+                let Some(row) = mongo::find_one(db, &table, doc! { "_uid": project_id }).await? else {
+                    return Ok(None);
+                };
                 let project = mongo::payload(row)?;
                 Ok(Some(ProjectRow {
                     accessed_at: project["accessedAt"].as_str().unwrap_or_default().into(),
@@ -538,18 +539,16 @@ impl Databases {
     }
 
     fn resolve_project_shard<'a>(&'a self, project: &'a ProjectContext) -> Result<ProjectTarget<'a>, String> {
-        let (pool_name, namespace, shared) =
-            resolve_shard_target(&project.database, &project.sequence, &self.shared_tables, &self.migration_mapping)?;
+        if project.sequence.is_empty() {
+            return Err("missing project sequence".into());
+        }
+        let (pool_name, namespace) = resolve_shard_target(&project.database, &self.migration_mapping)?;
         let backend = self
             .shards
             .get(&pool_name)
             .or_else(|| self.shards.get("database_db_main"))
             .ok_or_else(|| format!("unknown project database pool '{pool_name}'"))?;
-        let tenant = shared.then_some(project.sequence.as_str());
-        if tenant == Some("") {
-            return Err("missing project sequence for shared database".into());
-        }
-        Ok(ProjectTarget { backend, namespace, tenant })
+        Ok(ProjectTarget { backend, namespace, sequence: &project.sequence })
     }
 
     /// Reads a user (`$id`, `$sequence`, `name`, `email`, `type`) from the project database.
@@ -560,28 +559,21 @@ impl Databases {
         let target = self.resolve_project_shard(project)?;
         let table = target.table("users");
         match target.backend {
-            Backend::Mongo(db) => mongo::by_id(db, &table, user_id, target.tenant)
+            Backend::Mongo(db) => mongo::find_one(db, &table, mongo::scope(doc! { "_uid": user_id }, target.sequence))
                 .await?
                 .map(|row| mongo::payload(row).map(|p| UserContext::from_json(&p)))
                 .transpose(),
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                let row: Option<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
-                    conn.exec_first(
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
                         format!(
                             "SELECT `_uid`, `_id`, `name`, `email` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"
                         ),
-                        (user_id, tenant),
+                        (user_id, target.tenant::<i64>()?),
                     )
                     .await
-                } else {
-                    conn.exec_first(
-                        format!("SELECT `_uid`, `_id`, `name`, `email` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
-                        (user_id,),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("select user: {e}"))?;
+                    .map_err(|e| format!("select user: {e}"))?;
                 Ok(row.map(|r| UserContext {
                     id: mysql_str(&r, 0),
                     sequence: mysql_str(&r, 1),
@@ -593,22 +585,13 @@ impl Databases {
             Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
-                let row = if let Some(tenant) = target.numeric_tenant::<i32>()? {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT "_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("email", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                            &[&user_id, &tenant],
-                        )
-                        .await
-                } else {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT "_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("email", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
-                            &[&user_id],
-                        )
-                        .await
-                }
-                .map_err(|e| format!("select user: {e}"))?;
+                let row = client
+                    .query_opt(
+                        &format!(r#"SELECT "_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("email", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
+                        &[&user_id, &target.tenant::<i32>()?],
+                    )
+                    .await
+                    .map_err(|e| format!("select user: {e}"))?;
                 Ok(row.map(|r| UserContext {
                     id: r.get(0),
                     sequence: r.get(1),
@@ -636,7 +619,11 @@ impl Databases {
 
         let mut func = match target.backend {
             Backend::Mongo(db) => {
-                let Some(row) = mongo::by_id(db, &fn_table, function_id, target.tenant).await? else { return Ok(None) };
+                let Some(row) =
+                    mongo::find_one(db, &fn_table, mongo::scope(doc! { "_uid": function_id }, target.sequence)).await?
+                else {
+                    return Ok(None);
+                };
                 let mut function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
                 // PHP resolves varsProject and vars independently, each capped at APP_LIMIT_SUBQUERY.
                 for (filter, values) in [
@@ -645,7 +632,7 @@ impl Databases {
                 ] {
                     let mut variables = db
                         .collection::<Document>(&vars_table)
-                        .find(mongo::scope(filter, target.tenant))
+                        .find(mongo::scope(filter, target.sequence))
                         .projection(doc! { "key": 1, "value": 1 })
                         .sort(doc! { "_id": 1 })
                         .limit(1000)
@@ -663,17 +650,14 @@ impl Databases {
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let cols = "`_uid`, `_id`, `name`, `deploymentId`, `runtime`, `version`, `timeout`, `logging`, `runtimeSpecification`, `scopes`";
-                let row: Option<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
-                    conn.exec_first(
+                let tenant = target.tenant::<i64>()?;
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
                         format!("SELECT {cols} FROM `{fn_table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
                         (function_id, tenant),
                     )
                     .await
-                } else {
-                    conn.exec_first(format!("SELECT {cols} FROM `{fn_table}` WHERE `_uid` = ? LIMIT 1"), (function_id,))
-                        .await
-                }
-                .map_err(|e| format!("select function: {e}"))?;
+                    .map_err(|e| format!("select function: {e}"))?;
                 let Some(row) = row else { return Ok(None) };
 
                 let seq = mysql_str(&row, 1);
@@ -694,8 +678,8 @@ impl Databases {
 
                 // Load project variables (`resourceType = 'project'`) and function variables
                 // (`resourceType = 'function' AND resourceInternalId = seq`).
-                let var_rows: Vec<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
-                    conn.exec(
+                let var_rows: Vec<MysqlRow> = conn
+                    .exec(
                         format!(
                             "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
                              WHERE `_tenant` = ? AND (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
@@ -704,18 +688,7 @@ impl Databases {
                         (tenant, &seq),
                     )
                     .await
-                } else {
-                    conn.exec(
-                        format!(
-                            "SELECT `resourceType`, `key`, `value` FROM `{vars_table}` \
-                             WHERE (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
-                             LIMIT 2000"
-                        ),
-                        (&seq,),
-                    )
-                    .await
-                }
-                .map_err(|e| format!("select variables: {e}"))?;
+                    .map_err(|e| format!("select variables: {e}"))?;
 
                 for vr in var_rows {
                     let rt = mysql_str(&vr, 0);
@@ -734,22 +707,14 @@ impl Databases {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let cols = r#""_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("deploymentId", ''), COALESCE("runtime", ''), COALESCE("version", 'v2'), COALESCE("timeout", 900)::bigint, COALESCE("logging", true), COALESCE("runtimeSpecification", ''), COALESCE("scopes"::text, '[]')"#;
-                let row = if let Some(tenant) = target.numeric_tenant::<i32>()? {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT {cols} FROM "{fn_table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                            &[&function_id, &tenant],
-                        )
-                        .await
-                } else {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT {cols} FROM "{fn_table}" WHERE "_uid" = $1 LIMIT 1"#),
-                            &[&function_id],
-                        )
-                        .await
-                }
-                .map_err(|e| format!("select function: {}", pg_err(&e)))?;
+                let tenant = target.tenant::<i32>()?;
+                let row = client
+                    .query_opt(
+                        &format!(r#"SELECT {cols} FROM "{fn_table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
+                        &[&function_id, &tenant],
+                    )
+                    .await
+                    .map_err(|e| format!("select function: {}", pg_err(&e)))?;
                 let Some(row) = row else { return Ok(None) };
 
                 let seq: String = row.get(1);
@@ -769,28 +734,16 @@ impl Databases {
                     vars: Vec::new(),
                 };
 
-                let var_rows = if let Some(tenant) = target.numeric_tenant::<i32>()? {
-                    client
-                        .query(
-                            &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
-                                   WHERE "_tenant" = $1 AND ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $2)) LIMIT 2000"#
-                            ),
-                            &[&tenant, &seq],
-                        )
-                        .await
-                } else {
-                    client
-                        .query(
-                            &format!(
-                                r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
-                                   WHERE ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $1)) LIMIT 2000"#
-                            ),
-                            &[&seq],
-                        )
-                        .await
-                }
-                .map_err(|e| format!("select variables: {}", pg_err(&e)))?;
+                let var_rows = client
+                    .query(
+                        &format!(
+                            r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
+                               WHERE "_tenant" = $1 AND ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $2)) LIMIT 2000"#
+                        ),
+                        &[&tenant, &seq],
+                    )
+                    .await
+                    .map_err(|e| format!("select variables: {}", pg_err(&e)))?;
 
                 for vr in var_rows {
                     let rt: String = vr.get(0);
@@ -831,7 +784,7 @@ impl Databases {
 
         match target.backend {
             Backend::Mongo(db) => {
-                let filter = mongo::scope(doc! { "events": { "$in": events } }, target.tenant);
+                let filter = mongo::scope(doc! { "events": { "$in": events } }, target.sequence);
                 let mut cursor = db
                     .collection::<Document>(&table)
                     .find(filter)
@@ -857,10 +810,7 @@ impl Databases {
             Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let mut conds = Vec::with_capacity(events.len());
-                let mut params: Vec<MysqlValue> = Vec::new();
-                if let Some(tenant) = target.numeric_tenant::<i64>()? {
-                    params.push(MysqlValue::Int(tenant));
-                }
+                let mut params: Vec<MysqlValue> = vec![MysqlValue::Int(target.tenant::<i64>()?)];
                 for ev in events {
                     conds.push("JSON_CONTAINS(`events`, ?)");
                     let encoded = serde_json::to_string(ev).unwrap_or_else(|_| "\"\"".to_owned());
@@ -869,11 +819,7 @@ impl Databases {
                 params.push(MysqlValue::UInt(limit as u64));
                 params.push(MysqlValue::UInt(offset as u64));
 
-                let where_clause = if target.tenant.is_some() {
-                    format!("`_tenant` = ? AND ({})", conds.join(" OR "))
-                } else {
-                    conds.join(" OR ")
-                };
+                let where_clause = format!("`_tenant` = ? AND ({})", conds.join(" OR "));
                 let sql = format!(
                     "SELECT `_uid`, `events` FROM `{table}` WHERE {where_clause} ORDER BY `_id` ASC LIMIT ? OFFSET ?"
                 );
@@ -887,30 +833,17 @@ impl Databases {
                 let events_slice: Vec<&str> = events.iter().map(String::as_str).collect();
                 let limit_i64 = limit as i64;
                 let offset_i64 = offset as i64;
-                let rows = if let Some(tenant) = target.numeric_tenant::<i32>()? {
-                    client
-                        .query(
-                            &format!(
-                                r#"SELECT "_uid"::text, COALESCE("events"::text, '[]') FROM "{table}"
-                                   WHERE "_tenant" = $1 AND NULLIF("events"::text, '')::jsonb ?| $2
-                                   ORDER BY "_id" ASC LIMIT $3 OFFSET $4"#
-                            ),
-                            &[&tenant, &events_slice, &limit_i64, &offset_i64],
-                        )
-                        .await
-                } else {
-                    client
-                        .query(
-                            &format!(
-                                r#"SELECT "_uid"::text, COALESCE("events"::text, '[]') FROM "{table}"
-                                   WHERE NULLIF("events"::text, '')::jsonb ?| $1
-                                   ORDER BY "_id" ASC LIMIT $2 OFFSET $3"#
-                            ),
-                            &[&events_slice, &limit_i64, &offset_i64],
-                        )
-                        .await
-                }
-                .map_err(|e| format!("find functions by events: {}", pg_err(&e)))?;
+                let rows = client
+                    .query(
+                        &format!(
+                            r#"SELECT "_uid"::text, COALESCE("events"::text, '[]') FROM "{table}"
+                               WHERE "_tenant" = $1 AND NULLIF("events"::text, '')::jsonb ?| $2
+                               ORDER BY "_id" ASC LIMIT $3 OFFSET $4"#
+                        ),
+                        &[&target.tenant::<i32>()?, &events_slice, &limit_i64, &offset_i64],
+                    )
+                    .await
+                    .map_err(|e| format!("find functions by events: {}", pg_err(&e)))?;
                 Ok(rows
                     .into_iter()
                     .map(|r| (r.get::<_, String>(0), parse_string_list(&r.get::<_, String>(1))))
@@ -932,7 +865,11 @@ impl Databases {
         let table = target.table("deployments");
         match target.backend {
             Backend::Mongo(db) => {
-                let Some(row) = mongo::by_id(db, &table, deployment_id, target.tenant).await? else { return Ok(None) };
+                let Some(row) =
+                    mongo::find_one(db, &table, mongo::scope(doc! { "_uid": deployment_id }, target.sequence)).await?
+                else {
+                    return Ok(None);
+                };
                 Ok(DeploymentPayload::from_json(&mongo::payload(row)?))
             }
             Backend::Mysql(pool) => {
@@ -941,17 +878,13 @@ impl Databases {
                     `providerRepositoryName`, `providerRepositoryOwner`, `providerRepositoryUrl`, \
                     `providerBranch`, `providerBranchUrl`, `providerCommitHash`, `providerCommitMessage`, `providerCommitUrl`, \
                     `providerCommitAuthor`, `providerCommitAuthorUrl`";
-                let row: Option<MysqlRow> = if let Some(tenant) = target.numeric_tenant::<i64>()? {
-                    conn.exec_first(
+                let row: Option<MysqlRow> = conn
+                    .exec_first(
                         format!("SELECT {cols} FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                        (deployment_id, tenant),
+                        (deployment_id, target.tenant::<i64>()?),
                     )
                     .await
-                } else {
-                    conn.exec_first(format!("SELECT {cols} FROM `{table}` WHERE `_uid` = ? LIMIT 1"), (deployment_id,))
-                        .await
-                }
-                .map_err(|e| format!("select deployment: {e}"))?;
+                    .map_err(|e| format!("select deployment: {e}"))?;
                 Ok(row.map(|r| DeploymentPayload {
                     id: mysql_str(&r, 0),
                     sequence: mysql_str(&r, 1),
@@ -979,22 +912,13 @@ impl Databases {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let cols = r#""_uid"::text, "_id"::text, COALESCE("resourceId", ''), COALESCE("status", ''), COALESCE("buildPath", ''), COALESCE("entrypoint", ''), COALESCE("startCommand", ''), COALESCE("type", ''), COALESCE("providerRepositoryName", ''), COALESCE("providerRepositoryOwner", ''), COALESCE("providerRepositoryUrl", ''), COALESCE("providerBranch", ''), COALESCE("providerBranchUrl", ''), COALESCE("providerCommitHash", ''), COALESCE("providerCommitMessage", ''), COALESCE("providerCommitUrl", ''), COALESCE("providerCommitAuthor", ''), COALESCE("providerCommitAuthorUrl", '')"#;
-                let row = if let Some(tenant) = target.numeric_tenant::<i32>()? {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                            &[&deployment_id, &tenant],
-                        )
-                        .await
-                } else {
-                    client
-                        .query_opt(
-                            &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
-                            &[&deployment_id],
-                        )
-                        .await
-                }
-                .map_err(|e| format!("select deployment: {}", pg_err(&e)))?;
+                let row = client
+                    .query_opt(
+                        &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
+                        &[&deployment_id, &target.tenant::<i32>()?],
+                    )
+                    .await
+                    .map_err(|e| format!("select deployment: {}", pg_err(&e)))?;
                 Ok(row.map(|r| DeploymentPayload {
                     id: r.get(0),
                     sequence: r.get(1),
@@ -1042,12 +966,12 @@ impl Databases {
 struct ProjectTarget<'a> {
     backend: &'a Backend,
     namespace: String,
-    tenant: Option<&'a str>,
+    sequence: &'a str,
 }
 
 impl ProjectTarget<'_> {
-    fn numeric_tenant<T: std::str::FromStr>(&self) -> Result<Option<T>, String> {
-        self.tenant.map(|s| s.parse().map_err(|_| format!("invalid numeric project sequence '{s}'"))).transpose()
+    fn tenant<T: FromStr>(&self) -> Result<T, String> {
+        sql_tenant(self.sequence)
     }
 
     fn table(&self, collection: &str) -> String {
@@ -1055,14 +979,18 @@ impl ProjectTarget<'_> {
     }
 }
 
-/// Resolves a project's `database` attribute (`appwrite://database_foo?namespace=_1` or `database_foo`)
-/// into `(pool_name, table_namespace, is_shared_tables)`.
+/// Binds a project sequence as a SQL `_tenant`, refusing values that do not fit the column type.
+fn sql_tenant<T: FromStr>(sequence: &str) -> Result<T, String> {
+    sequence.parse().map_err(|_| format!("invalid numeric project sequence '{sequence}'"))
+}
+
+/// Resolves a project's `database` attribute (`appwrite://database_foo?namespace=_projects` or
+/// `database_foo`) into `(pool_name, table_namespace)`. A DSN without a `namespace` param resolves to
+/// the empty namespace, matching PHP.
 pub fn resolve_shard_target(
     project_database: &str,
-    project_sequence: &str,
-    shared_tables: &[String],
     migration_mapping: &HashMap<String, String>,
-) -> Result<(String, String, bool), String> {
+) -> Result<(String, String), String> {
     let raw = if project_database.is_empty() { "database_db_main" } else { project_database };
     let dsn = Dsn::parse(raw)
         .or_else(|_| Dsn::parse(&format!("mysql://{raw}")))
@@ -1072,16 +1000,11 @@ pub fn resolve_shard_target(
     if let Some(mapped) = migration_mapping.get(&pool_name) {
         pool_name = mapped.clone();
     }
-    let shared = shared_tables.iter().any(|s| s == &pool_name);
-    let namespace = if shared {
-        match dsn.param("namespace") {
-            Ok(Some(ns)) => String::from_utf8_lossy(ns).into_owned(),
-            _ => String::new(),
-        }
-    } else {
-        format!("_{project_sequence}")
+    let namespace = match dsn.param("namespace") {
+        Ok(Some(namespace)) => String::from_utf8_lossy(namespace).into_owned(),
+        _ => String::new(),
     };
-    Ok((pool_name, namespace, shared))
+    Ok((pool_name, namespace))
 }
 
 #[derive(Deserialize)]
@@ -1215,23 +1138,31 @@ mod tests {
     }
 
     #[test]
-    fn resolves_shared_dedicated_and_migrated_project_shards() {
-        let shared = vec!["database_db_fra1".to_owned()];
+    fn resolves_shared_and_migrated_project_shards() {
         let mapping = HashMap::from([("database_db_old".to_owned(), "database_db_fra1".to_owned())]);
+        let resolve = |database: &str| resolve_shard_target(database, &mapping).unwrap();
 
-        let (pool, ns, is_shared) =
-            resolve_shard_target("appwrite://database_db_fra1?namespace=_1", "42", &shared, &mapping).unwrap();
-        assert_eq!((pool.as_str(), ns.as_str(), is_shared), ("database_db_fra1", "_1", true));
+        assert_eq!(
+            resolve("appwrite://database_db_main?database=appwrite&namespace=_projects"),
+            ("database_db_main".to_owned(), "_projects".to_owned())
+        );
+        assert_eq!(
+            resolve("appwrite://database_db_fra1?namespace=_1"),
+            ("database_db_fra1".to_owned(), "_1".to_owned())
+        );
+        assert_eq!(resolve("db_old"), ("database_db_fra1".to_owned(), String::new()));
+        assert_eq!(resolve("database_db_main"), ("database_db_main".to_owned(), String::new()));
+        assert_eq!(resolve("appwrite://database_db_main"), ("database_db_main".to_owned(), String::new()));
+        assert_eq!(resolve(""), ("database_db_main".to_owned(), String::new()));
+    }
 
-        let (pool, ns, is_shared) = resolve_shard_target("db_old", "42", &shared, &mapping).unwrap();
-        assert_eq!((pool.as_str(), ns.as_str(), is_shared), ("database_db_fra1", "", true));
-
-        let (pool, ns, is_shared) = resolve_shard_target("database_db_main", "42", &shared, &mapping).unwrap();
-        assert_eq!((pool.as_str(), ns.as_str(), is_shared), ("database_db_main", "_42", false));
-
-        let (pool, ns, is_shared) =
-            resolve_shard_target("appwrite://database_db_main", "42", &shared, &mapping).unwrap();
-        assert_eq!((pool.as_str(), ns.as_str(), is_shared), ("database_db_main", "_42", false));
+    #[test]
+    fn binds_sql_tenant_within_the_column_type() {
+        assert_eq!(sql_tenant::<i32>("42"), Ok(42));
+        assert_eq!(sql_tenant::<i64>("3000000000"), Ok(3_000_000_000));
+        assert!(sql_tenant::<i32>("3000000000").is_err(), "an int4 tenant must refuse an overflowing sequence");
+        assert!(sql_tenant::<i64>("65f1c2d3e4b5a69788796a5b").is_err(), "a SQL tenant must be numeric");
+        assert!(sql_tenant::<i64>("").is_err(), "a SQL tenant must not be empty");
     }
 
     #[test]

@@ -35,7 +35,7 @@ abstract class Store
 {
     private const int READY_TTL_SECONDS = 15;
 
-    private const int VERSION_SHIFT = 60;
+    protected const int VERSION_SHIFT = 60;
 
     private const int VERSION_DELETE_RANK = 7;
 
@@ -245,6 +245,11 @@ abstract class Store
                 'error' => $th->getMessage(),
             ];
         }
+    }
+
+    public function isEnabled(): bool
+    {
+        return $this->dsn !== '' && $this->client !== null;
     }
 
     public function isReady(): bool
@@ -501,7 +506,7 @@ abstract class Store
     }
 
     /** @return list<string> */
-    private function columns(): array
+    protected function columns(): array
     {
         return [...\array_keys(self::HEAD), ...\array_keys($this->schema()), ...\array_keys(self::TAIL)];
     }

@@ -4,6 +4,11 @@ namespace Appwrite\Platform\Workers;
 
 use Appwrite\Alert\Monitors;
 use Appwrite\Bus\Events\RuleDeleted;
+use Appwrite\Database\Factory;
+use Appwrite\Database\Migration\Drop;
+use Appwrite\Database\Migration\Handles;
+use Appwrite\Database\Migration\Relocation;
+use Appwrite\Deletes\Collections;
 use Appwrite\Deletes\Identities;
 use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
@@ -25,13 +30,11 @@ use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Usage\Context as UsageContext;
 use Executor\Executor;
 use Throwable;
-use Utopia\Abuse\Adapter\TimeLimit\Database as AbuseDatabase;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Filesystem;
 use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider;
-use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -41,10 +44,12 @@ use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\Restricted;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Query;
+use Utopia\Database\Validator\Authorization;
 use Utopia\DSN\DSN;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention as LockContention;
 use Utopia\Platform\Action;
+use Utopia\Pools\Group;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
 use Utopia\Storage\Device;
@@ -72,6 +77,8 @@ class Deletes extends Action
      * under it on every delivery the queue allowed.
      */
     private const REVIEW_STUCK_RETENTION_SECONDS = 12 * 60 * 60; // 12 hours
+
+    private ?Handles $handles = null;
 
     public static function getName(): string
     {
@@ -109,7 +116,10 @@ class Deletes extends Action
             ->inject('queueForRealtime')
             ->inject('locks')
             ->inject('logs')
-            ->inject('uploads');
+            ->inject('uploads')
+            ->inject('pools')
+            ->inject('cache')
+            ->inject('authorization');
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -147,6 +157,9 @@ class Deletes extends Action
         callable $locks,
         Logs $logs,
         Uploads $uploads,
+        Group $pools,
+        Cache $cache,
+        Authorization $authorization,
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -187,6 +200,9 @@ class Deletes extends Action
             $locks,
             $logs,
             $uploads,
+            $pools,
+            $cache,
+            $authorization,
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -287,7 +303,14 @@ class Deletes extends Action
         ?callable $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
+        ?Group $pools = null,
+        ?Cache $cache = null,
+        ?Authorization $authorization = null,
     ): void {
+        $this->handles = $pools !== null && $cache !== null && $authorization !== null
+            ? new Handles($pools, $cache, $authorization)
+            : null;
+
         $payload = $message->getPayload();
 
         if (empty($payload)) {
@@ -472,47 +495,6 @@ class Deletes extends Action
             Query::equal('projectInternalId', [$projectInternalId]),
             Query::equal('reportInternalId', [$reportInternalId]),
         ], $dbForPlatform);
-    }
-
-    private function cleanDatabase(
-        Document $databaseDoc,
-        callable $executionActionPerDatabase,
-        bool $projectTables,
-        array $projectCollectionIds
-    ): void {
-        $executionActionPerDatabase(
-            $databaseDoc,
-            fn (Database $dbForDatabases) => $this->cleanDatabaseCollections(
-                $dbForDatabases,
-                $projectTables,
-                $projectCollectionIds
-            )
-        );
-    }
-
-    private function cleanDatabaseCollections(
-        Database $dbForDatabases,
-        bool $projectTables,
-        array $projectCollectionIds
-    ): void {
-        foreach ($dbForDatabases->cursor(Database::METADATA, batchSize: 25) as $collection) {
-            $collectionId = $collection->getId();
-
-            try {
-                if ($projectTables || !\in_array($collectionId, $projectCollectionIds, true)) {
-                    $dbForDatabases->deleteCollection($collectionId);
-                    continue;
-                }
-
-                $this->deleteByGroup(
-                    $collectionId,
-                    [Query::orderAsc()],
-                    database: $dbForDatabases
-                );
-            } catch (Throwable $e) {
-                Console::error('Error deleting ' . $collectionId . ' ' . $e->getMessage());
-            }
-        }
     }
 
     /**
@@ -1369,13 +1351,6 @@ class Deletes extends Action
             Console::error("Failed to delete logs of project {$projectId}: " . $th->getMessage());
         }
 
-        try {
-            $dsn = new DSN($document->getAttribute('database', 'console'));
-        } catch (\InvalidArgumentException) {
-            // TODO: Temporary until all projects are using shared tables
-            $dsn = new DSN('mysql://' . $document->getAttribute('database', 'console'));
-        }
-
         // Delete Platforms
         try {
             $this->deleteByGroup('platforms', [
@@ -1525,101 +1500,33 @@ class Deletes extends Action
          */
         $dbForProject = $getProjectDB($document);
 
+        $collections = new Collections();
+
         try {
-            /**
-             * Disable validation because of Cursor validation on $id underscores
-             */
+            // Cursor validation rejects the underscores collection ids carry.
             $dbForProject->setValidation(false);
 
+            $databases = $this->databases($document, $dbForProject);
 
-            $projectCollectionIds = [
-                ...\array_keys(Config::getParam('collections', [])['projects']),
-                AbuseDatabase::COLLECTION,
-            ];
-
-            $sharedTables = \explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', ''));
-
-            $projectTables = !\in_array($dsn->getHost(), $sharedTables);
-
-            $allDatabases = [
-                new Document([
-                    'database' => $document->getAttribute('database')
-                ]),
-                ...$dbForProject->find('databases', [
-                    Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
-                    Query::limit(5000),
-                ]),
-            ];
-            $databasesToClean = [];
-
-            foreach ($allDatabases as $db) {
-                $key = $db->getAttribute('database');
-
-                if ($key) {
-                    $databasesToClean[$key] ??= $db;
-                }
-            }
-
-            $databasesToClean = array_values($databasesToClean);
-
-            $executionActionPerDatabase = function (Document $databaseDoc, $callback) use ($getDatabasesDB, $document) {
-                /**
-                * @var Database $dbForDatabases
-                */
-                $dbForDatabases = $getDatabasesDB($databaseDoc, $document);
-                $callback($dbForDatabases);
-            };
-
-            batch(array_map(
-                fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase, $projectTables, $projectCollectionIds) {
+            batch(\array_map(
+                fn (Document $database) => function () use ($database, $document, $getDatabasesDB, $collections): void {
                     try {
-                        $this->cleanDatabase(
-                            $databaseDoc,
-                            $executionActionPerDatabase,
-                            $projectTables,
-                            $projectCollectionIds
-                        );
+                        $collections->clean($getDatabasesDB($database, $document));
                     } catch (Throwable $th) {
-                        Console::error('Failed to delete database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
+                        Console::error('Failed to delete database ' . $database->getAttribute('database') . ': ' . $th->getMessage());
                     }
                 },
-                $databasesToClean
+                $databases
             ));
 
-            // Delete metadata table
-            if ($projectTables) {
-                batch(array_map(
-                    fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase) {
-                        try {
-                            $executionActionPerDatabase(
-                                $databaseDoc,
-                                fn (Database $dbForDatabases) =>
-                                    $dbForDatabases->deleteCollection(Database::METADATA)
-                            );
-                        } catch (Throwable $th) {
-                            Console::error('Failed to delete metadata table for database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
-                        }
-                    },
-                    $databasesToClean
-                ));
-            } else {
-                $queries = \array_map(
-                    fn ($id) => Query::notEqual('$id', $id),
-                    $projectCollectionIds
-                );
-
-                $queries[] = Query::orderAsc();
-
-                try {
-                    $this->deleteByGroup(
-                        Database::METADATA,
-                        $queries,
-                        $dbForProject
-                    );
-                } catch (Throwable $th) {
-                    Console::error('Failed to delete metadata documents: ' . $th->getMessage());
-                }
+            try {
+                $count = $collections->forget($dbForProject);
+                Console::info("Deleted {$count} metadata documents of project {$projectId}");
+            } catch (Throwable $th) {
+                Console::error('Failed to delete metadata documents: ' . $th->getMessage());
             }
+
+            $this->dropLegacyNamespaces($document, $databases);
 
             // Delete all storage directories
             try {
@@ -1681,9 +1588,122 @@ class Deletes extends Action
             } catch (Throwable $th) {
                 Console::error('Failed to delete imports storage directory: ' . $th->getMessage());
             }
-
         } finally {
             $dbForProject->setValidation(true);
+        }
+    }
+
+    /**
+     * @return list<Document>
+     */
+    private function databases(Document $project, Database $dbForProject): array
+    {
+        $products = [];
+
+        try {
+            $products = $this->products($dbForProject);
+        } catch (Throwable $th) {
+            Console::error("Failed to list the databases of project {$project->getId()}: " . $th->getMessage());
+        }
+
+        $databases = [];
+
+        foreach ([new Document(['database' => $project->getAttribute('database', '')]), ...$products] as $database) {
+            $dsn = (string) $database->getAttribute('database', '');
+
+            if ($dsn !== '') {
+                $databases[$dsn] ??= $database;
+            }
+        }
+
+        return \array_values($databases);
+    }
+
+    /**
+     * @return list<Document>
+     */
+    private function products(Database $database): array
+    {
+        return \array_values($database->find('databases', [
+            Query::equal('type', [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB]),
+            Query::limit(5000),
+        ]));
+    }
+
+    /**
+     * A project deleted before migrate relocated it keeps its `_{sequence}` namespaces,
+     * which migrate can no longer reach once the project row is gone.
+     *
+     * @param list<Document> $databases
+     */
+    private function dropLegacyNamespaces(Document $project, array $databases): void
+    {
+        if ($this->handles === null) {
+            return;
+        }
+
+        $main = (string) $project->getAttribute('database', '');
+
+        if ($main !== '' && self::dsn($main)->getScheme() !== Factory::SCHEME) {
+            try {
+                $source = $this->handles->source($project, self::dsn($main)->getHost());
+
+                if ($source->collectionExists(Database::METADATA)) {
+                    \array_push($databases, ...$source->getAuthorization()->skip(fn (): array => $this->products($source)));
+                }
+            } catch (Throwable $th) {
+                Console::error("Failed to list the legacy databases of project {$project->getId()}: " . $th->getMessage());
+            }
+        }
+
+        if (Relocation::live($project, $databases)) {
+            Console::warning("Project {$project->getId()}: namespace _{$project->getSequence()} is a shared-tables namespace, not a legacy one, so nothing was dropped");
+
+            return;
+        }
+
+        $hosts = [];
+
+        foreach ($databases as $database) {
+            $value = (string) $database->getAttribute('database', '');
+
+            if ($value === '') {
+                continue;
+            }
+
+            $dsn = self::dsn($value);
+
+            if ($dsn->getScheme() !== Factory::SCHEME) {
+                $hosts[$dsn->getHost()] = true;
+            }
+        }
+
+        $drop = new Drop();
+
+        foreach (\array_keys($hosts) as $host) {
+            $host = (string) $host;
+
+            try {
+                $dropped = $drop->run($this->handles->source($project, $host));
+
+                if ($dropped > 0) {
+                    Console::info("Dropped {$dropped} legacy tables of project {$project->getId()} on {$host}");
+                }
+            } catch (Throwable $th) {
+                Console::error("Failed to drop the legacy tables of project {$project->getId()} on {$host}: " . $th->getMessage());
+            }
+        }
+    }
+
+    /**
+     * A bare host name is a legacy MySQL DSN, as the database factory routes it.
+     */
+    private static function dsn(string $value): DSN
+    {
+        try {
+            return new DSN($value);
+        } catch (\InvalidArgumentException) {
+            return new DSN('mysql://' . $value);
         }
     }
 
@@ -2479,10 +2499,7 @@ class Deletes extends Action
     ): void {
         $start = \microtime(true);
 
-        $message = 'collection:'.$database->getNamespace().'_'.$collection;
-        if ($database->hasSharedTables()) {
-            $message .= ' Tenant:'.$database->getTenant();
-        }
+        $message = $this->describe($database, $collection);
 
         /**
          * deleteDocuments uses a cursor, we need to add a unique order by field or use default
@@ -2495,7 +2512,6 @@ class Deletes extends Action
                 onNext: $callback
             );
         } catch (Throwable $th) {
-            $tenant = $database->hasSharedTables() ? 'Tenant:'. $database->getTenant() : '';
             Console::error("Failed to delete documents for {$message} :{$th->getMessage()}");
             return;
         }
@@ -2526,12 +2542,20 @@ class Deletes extends Action
 
         $end = \microtime(true);
 
-        $message = 'collection:'.$database->getNamespace().'_'.$collection;
-        if ($database->hasSharedTables()) {
-            $message .= ' Tenant:'.$database->getTenant();
-        }
+        $message = $this->describe($database, $collection);
 
         Console::info("Listed {$count} documents by group in " . ($end - $start) . " seconds {$message}");
+    }
+
+    private function describe(Database $database, string $collection): string
+    {
+        $message = 'collection:' . $database->getNamespace() . '_' . $collection;
+
+        if ($database->hasSharedTables()) {
+            $message .= ' Tenant:' . $database->getTenant();
+        }
+
+        return $message;
     }
 
     /**

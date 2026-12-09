@@ -134,8 +134,11 @@ impl Project {
         self.id == Self::CONSOLE
     }
 
-    pub fn sequence_i64(&self) -> i64 {
-        self.sequence.parse().unwrap_or(0)
+    /// The project's tenant on shared tables: its sequence, which must be an integer.
+    pub fn tenant(&self) -> Result<i64> {
+        self.sequence
+            .parse()
+            .map_err(|_| crate::Error::internal(format!("Invalid project sequence: '{}'", self.sequence)))
     }
 
     /// The console project (`app/config/console.php`).

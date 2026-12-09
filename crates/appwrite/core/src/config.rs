@@ -231,7 +231,6 @@ pub struct Config {
     pub compression_min_size: usize,
     pub response_format: Option<String>,
     pub databases: Vec<DatabaseDsn>,
-    pub shared_tables: Vec<String>,
     pub redis: RedisServers,
     /// `_APP_DATABASE_PLATFORM_NAMESPACE`: the platform database's table
     /// prefix (`_console`; Cloud's is `console15x`).
@@ -457,7 +456,6 @@ impl Config {
             compression_min_size: env_int("_APP_COMPRESSION_MIN_SIZE_BYTES", 1024) as usize,
             response_format: env("_APP_SYSTEM_RESPONSE_FORMAT"),
             databases,
-            shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
             redis: RedisServers::new(
                 RedisDsn {
                     source: "_APP_REDIS_HOST".to_owned(),

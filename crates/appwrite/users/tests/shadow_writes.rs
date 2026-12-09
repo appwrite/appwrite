@@ -212,6 +212,11 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
     pools
 }
 
+/// Whether `key` caches a document of the project database rather than of the platform's.
+fn project_key(key: &str) -> bool {
+    key.starts_with("default-cache-database_db_main:")
+}
+
 fn database_file(test: &str, name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("appwrite-shadow-writes-{}-{test}-{name}.sqlite", std::process::id()))
 }
@@ -240,8 +245,7 @@ fn unique(key: &str, attribute: &str) -> Index {
 /// of everything ([`seed_grace`]) and `u3` (Lin) alone. Returns the databases, to read them back.
 async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases =
-        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let mut keys = Attribute::string("keys", 16384);
@@ -883,7 +887,7 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     let mut purged_once = purged.clone();
     purged_once.sort();
     purged_once.dedup();
-    let live_user_purges: Vec<String> = live_purges.iter().filter(|key| key.contains("_1::")).cloned().collect();
+    let live_user_purges: Vec<String> = live_purges.iter().filter(|key| project_key(key)).cloned().collect();
     assert_eq!(purged_once, live_user_purges, "the dry run purged other keys than the live write: {live_purges:?}");
     let recorded = envelope["effects"]["queues"].as_array().unwrap();
     assert_eq!(
@@ -1132,7 +1136,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     let mut purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"]["purged"].clone()).unwrap();
     purged.sort();
     purged.dedup();
-    let live_user_purges: Vec<String> = live_purges.iter().filter(|key| key.contains("_1::")).cloned().collect();
+    let live_user_purges: Vec<String> = live_purges.iter().filter(|key| project_key(key)).cloned().collect();
     assert_eq!(purged, live_user_purges, "the dry run purged other keys than the live write: {live_purges:?}");
     let saved = envelope["effects"]["cache"]["saved"].as_array().unwrap();
     assert!(saved.iter().all(Json::is_string), "{saved:?}");
@@ -1423,7 +1427,7 @@ async fn check(name: &'static str) {
     let mut purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"]["purged"].clone()).unwrap();
     let project_keys = |keys: &[String]| {
         let mut keys: Vec<String> =
-            keys.iter().filter(|key| key.contains("_1::")).map(|key| without_generated_ids(key)).collect();
+            keys.iter().filter(|key| project_key(key)).map(|key| without_generated_ids(key)).collect();
         keys.sort();
         keys.dedup();
         keys

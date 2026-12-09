@@ -21,7 +21,7 @@ use utopia_pools::{Channel, Pool as ResourcePool};
 
 use crate::config::{Config, dsn_schema};
 
-/// Project collections touched by `worker-screenshots` (global collections on shared-table pools).
+/// Project collections touched by `worker-screenshots`, global across tenants.
 const SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS: &[&str] = &["sites", "deployments"];
 
 /// Project context carried in the `v1-screenshots` queue message (`Appwrite\Event\Message\ProjectContext`).
@@ -247,7 +247,6 @@ pub struct Databases {
     platform: ShardPool,
     platform_ns: String,
     shards: HashMap<String, ShardPool>,
-    shared_tables: Vec<String>,
     migration_mapping: HashMap<String, String>,
     cache: Arc<Cache>,
     is_cloud: bool,
@@ -279,7 +278,6 @@ impl Databases {
             platform,
             platform_ns: config.platform_namespace(),
             shards,
-            shared_tables: config.shared_tables(),
             migration_mapping: config.migration_mapping(),
             cache,
             is_cloud: config.is_cloud(),
@@ -289,18 +287,20 @@ impl Databases {
     fn platform_db(&self) -> Result<Database, String> {
         // CE names each adapter after its pool (`console`); Cloud leaves the DSN host for cache keys.
         let hostname = (!self.is_cloud).then_some("console");
-        build_database(
+        let db = build_database(
             self.platform.adapter(hostname),
             self.cache.clone(),
             &self.platform.schema,
             &self.platform_ns,
-            None,
-        )
+        )?;
+        db.set_shared_tables(false).set_tenant(DbValue::Null);
+        Ok(db)
     }
 
     fn project_db(&self, project: &ProjectContext) -> Result<Database, String> {
-        let (pool_name, namespace, shared) =
-            resolve_shard_target(&project.database, &project.sequence, &self.shared_tables, &self.migration_mapping)?;
+        let tenant =
+            project.sequence.parse::<i64>().map_err(|_| format!("invalid project sequence '{}'", project.sequence))?;
+        let (pool_name, namespace) = resolve_shard_target(&project.database, &self.migration_mapping)?;
         let (resolved_name, shard) = match self.shards.get(&pool_name) {
             Some(s) => (pool_name, s),
             None => match self.shards.get("database_db_main") {
@@ -308,18 +308,12 @@ impl Databases {
                 None => return Err(format!("unknown project database pool '{pool_name}'")),
             },
         };
-        let tenant = if shared {
-            Some(
-                project
-                    .sequence
-                    .parse::<i64>()
-                    .map_err(|_| format!("invalid project sequence '{}'", project.sequence))?,
-            )
-        } else {
-            None
-        };
         let hostname = (!self.is_cloud).then_some(resolved_name.as_str());
-        build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace, tenant)
+        let db = build_database(shard.adapter(hostname), self.cache.clone(), &shard.schema, &namespace)?;
+        let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
+        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(DbValue::Int(tenant));
+        db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
+        Ok(db)
     }
 }
 
@@ -328,7 +322,6 @@ fn build_database(
     cache: Arc<Cache>,
     schema: &str,
     namespace: &str,
-    tenant: Option<i64>,
 ) -> Result<Database, String> {
     let db = Database::new(adapter, cache);
     db.set_authorization(Arc::new(Authorization::new(false)));
@@ -336,15 +329,6 @@ fn build_database(
     db.set_drop_unknown_attributes(true);
     db.set_namespace(namespace);
     db.add_hook(Hook::write(Arc::new(Permissions::new()))).map_err(|e| format!("add permissions hook: {e}"))?;
-
-    if let Some(tenant_id) = tenant {
-        let globals: Vec<String> = SCREENSHOT_PROJECT_GLOBAL_COLLECTIONS.iter().copied().map(str::to_owned).collect();
-        db.set_shared_tables(true).set_global_collections(&globals).set_tenant(DbValue::Int(tenant_id));
-        db.add_hook(Hook::write(Arc::new(Tenancy::default()))).map_err(|e| format!("add tenancy hook: {e}"))?;
-    } else {
-        db.set_shared_tables(false).set_tenant(DbValue::Null);
-    }
-
     Ok(db)
 }
 
@@ -696,14 +680,13 @@ fn doc_str(doc: &Document, key: &str) -> String {
     }
 }
 
-/// Resolves a project's `database` attribute (`appwrite://database_foo?namespace=_1` or `database_foo`)
-/// into `(pool_name, table_namespace, is_shared_tables)`.
+/// Resolves a project's `database` attribute (`appwrite://database_foo?namespace=_projects` or
+/// `database_foo`) into `(pool_name, table_namespace)`. A DSN without a `namespace` param resolves to
+/// the empty namespace, matching PHP.
 pub fn resolve_shard_target(
     project_database: &str,
-    project_sequence: &str,
-    shared_tables: &[String],
     migration_mapping: &HashMap<String, String>,
-) -> Result<(String, String, bool), String> {
+) -> Result<(String, String), String> {
     let raw = if project_database.is_empty() { "database_db_main" } else { project_database };
     let dsn = Dsn::parse(raw)
         .or_else(|_| Dsn::parse(&format!("mysql://{raw}")))
@@ -713,16 +696,11 @@ pub fn resolve_shard_target(
     if let Some(mapped) = migration_mapping.get(&pool_name) {
         pool_name = mapped.clone();
     }
-    let shared = shared_tables.iter().any(|s| s == &pool_name);
-    let namespace = if shared {
-        match dsn.param("namespace") {
-            Ok(Some(ns)) => String::from_utf8_lossy(ns).into_owned(),
-            _ => String::new(),
-        }
-    } else {
-        format!("_{project_sequence}")
+    let namespace = match dsn.param("namespace") {
+        Ok(Some(namespace)) => String::from_utf8_lossy(namespace).into_owned(),
+        _ => String::new(),
     };
-    Ok((pool_name, namespace, shared))
+    Ok((pool_name, namespace))
 }
 
 fn strip_read_permission(perm: &str) -> Option<String> {
@@ -756,29 +734,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolves_shared_and_dedicated_project_shards() {
-        let shared = vec!["database_selfhosted_fra1_2".to_owned()];
+    fn resolves_shared_and_migrated_project_shards() {
         let mapping =
             HashMap::from([("database_selfhosted_fra1_1".to_owned(), "database_selfhosted_fra1_2".to_owned())]);
+        let resolve = |database: &str| resolve_shard_target(database, &mapping).unwrap();
 
-        let (pool, ns, is_shared) =
-            resolve_shard_target("appwrite://database_selfhosted_fra1_2?namespace=_1", "42", &shared, &HashMap::new())
-                .unwrap();
-        assert_eq!(pool, "database_selfhosted_fra1_2");
-        assert_eq!(ns, "_1");
-        assert!(is_shared);
-
-        let (pool2, ns2, is_shared2) =
-            resolve_shard_target("appwrite://database_selfhosted_fra1_1?namespace=_1", "42", &shared, &mapping)
-                .unwrap();
-        assert_eq!(pool2, "database_selfhosted_fra1_2");
-        assert_eq!(ns2, "_1");
-        assert!(is_shared2);
-
-        let (pool3, ns3, is_shared3) = resolve_shard_target("", "42", &shared, &HashMap::new()).unwrap();
-        assert_eq!(pool3, "database_db_main");
-        assert_eq!(ns3, "_42");
-        assert!(!is_shared3);
+        assert_eq!(
+            resolve("appwrite://database_selfhosted_fra1_2?namespace=_1"),
+            ("database_selfhosted_fra1_2".to_owned(), "_1".to_owned())
+        );
+        assert_eq!(
+            resolve("appwrite://database_selfhosted_fra1_1?namespace=_1"),
+            ("database_selfhosted_fra1_2".to_owned(), "_1".to_owned())
+        );
+        assert_eq!(resolve(""), ("database_db_main".to_owned(), String::new()));
+        assert_eq!(resolve("database_db_main"), ("database_db_main".to_owned(), String::new()));
     }
 
     #[test]
@@ -805,7 +775,7 @@ mod tests {
     async fn utopia_database_roundtrip_for_deployments_sites_rules_and_bucket_files() {
         let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
         let cache = Arc::new(Cache::from_dyn(Arc::new(MemoryCache::new())));
-        let db = build_database(adapter, cache, "appwrite", "_console", None).unwrap();
+        let db = build_database(adapter, cache, "appwrite", "_console").unwrap();
         db.create(None).await.unwrap();
 
         let make_col = |id: &str, attrs: Vec<Attribute>| {
@@ -958,8 +928,8 @@ mod tests {
         let worker_cache = crate::configure_cache(Cache::from_dyn(backing), &cfg);
         let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
 
-        let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42", None).unwrap();
-        let worker_db = build_database(adapter, worker_cache, "appwrite", "_42", None).unwrap();
+        let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42").unwrap();
+        let worker_db = build_database(adapter, worker_cache, "appwrite", "_42").unwrap();
         api_db.create(None).await.unwrap();
 
         api_db

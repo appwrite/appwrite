@@ -9,5 +9,5 @@ Consumes the `v1-screenshots` queue, captures light and dark site deployment pre
 - **Concurrent theme capture:** requests `light` and `dark` themes in parallel (`1280×720`, `deviceScaleFactor: 1.5`, framework-aware sleep: `5000ms` for `vue`/`lynx`/`flutter`, `3000ms` otherwise).
 - **Rollback & abandonment:** deletes any uploaded screenshot files and `bucket_{seq}` rows if saving or updating fails; abandons (acks without dead-lettering) missing deployments/sites, missing rules/buckets, unroutable-host errors, or the final NATS attempt.
 - **Storage backends:** supports `local`, `s3` (custom endpoints / path-style / AWS S3), `dospaces`, `backblaze`, `linode`, and `wasabi` via `utopia-storage`.
-- **SQL backends:** supports MySQL/MariaDB and PostgreSQL, shared tables (`_tenant`) and dedicated project tables, sharded project DB pools (`_APP_CONNECTIONS_DB_PROJECT`) and migration mappings (`_APP_DATABASE_MIGRATION_MAPPING`), with Utopia cache purging.
+- **SQL backends:** supports MySQL/MariaDB and PostgreSQL, shared tables (`_tenant`), sharded project DB pools (`_APP_CONNECTIONS_DB_PROJECT`) and migration mappings (`_APP_DATABASE_MIGRATION_MAPPING`), with Utopia cache purging.
 - **Telemetry:** exports `worker.screenshots.capture` counter and `worker.screenshots.capture.duration` histogram (`s`) alongside shared worker traces and logs.

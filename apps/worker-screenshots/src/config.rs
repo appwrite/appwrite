@@ -51,9 +51,6 @@ pub struct Database {
     /// Comma-separated project shard DSNs (`_APP_CONNECTIONS_DB_PROJECT`, e.g. `shard1=mysql://...,shard2=mysql://...`).
     #[key(env = "_APP_CONNECTIONS_DB_PROJECT", path = "database.project_dsn")]
     pub project_dsn: Option<Secret<String>>,
-    /// Comma-separated pool names that use shared tables (`_APP_DATABASE_SHARED_TABLES`).
-    #[key(env = "_APP_DATABASE_SHARED_TABLES", path = "database.shared_tables", default = "")]
-    pub shared_tables: String,
     /// Shard migration map (`_APP_DATABASE_MIGRATION_MAPPING`, `old=new,...`).
     #[key(env = "_APP_DATABASE_MIGRATION_MAPPING", path = "database.migration_mapping", default = "")]
     pub migration_mapping: String,
@@ -366,17 +363,6 @@ impl Config {
         if s.is_empty() { "appwrite".to_owned() } else { s.to_owned() }
     }
 
-    /// Shared-table project pool names (`_APP_DATABASE_SHARED_TABLES`).
-    pub fn shared_tables(&self) -> Vec<String> {
-        self.database
-            .shared_tables
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| if s.starts_with("database_") { s.to_owned() } else { format!("database_{s}") })
-            .collect()
-    }
-
     /// Shard migration map (`_APP_DATABASE_MIGRATION_MAPPING`).
     pub fn migration_mapping(&self) -> HashMap<String, String> {
         let mut map = HashMap::new();
@@ -486,14 +472,13 @@ mod tests {
     }
 
     #[test]
-    fn resolves_project_shards_shared_tables_and_router_url() {
+    fn resolves_project_shards_and_router_url() {
         let cfg = Config::load(&[&Environment::from_iter([
             ("_APP_EDITION", "cloud"),
             (
                 "_APP_CONNECTIONS_DB_PROJECT",
                 "selfhosted_fra1_1=mysql://u:p@db1:3306/appwrite,selfhosted_fra1_2=mysql://u:p@db2:3306/appwrite",
             ),
-            ("_APP_DATABASE_SHARED_TABLES", "database_selfhosted_fra1_2"),
             ("_APP_DATABASE_MIGRATION_MAPPING", "selfhosted_fra1_1=selfhosted_fra1_2"),
             ("_APP_OPTIONS_FORCE_HTTPS", "enabled"),
         ])])
@@ -504,7 +489,6 @@ mod tests {
         assert_eq!(shards.len(), 2);
         assert_eq!(shards[0].name, "database_selfhosted_fra1_1");
         assert_eq!(shards[1].name, "database_selfhosted_fra1_2");
-        assert_eq!(cfg.shared_tables(), vec!["database_selfhosted_fra1_2"]);
         assert_eq!(
             cfg.migration_mapping().get("database_selfhosted_fra1_1").map(String::as_str),
             Some("database_selfhosted_fra1_2")

@@ -14,14 +14,9 @@ final class PoolTest extends TestCase
     private const array VARIABLES = [
         '_APP_DATABASE_DOCUMENTSDB_KEYS',
         '_APP_DATABASE_DOCUMENTSDB_OVERRIDE',
-        '_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES',
         '_APP_DATABASE_SHARED_NAMESPACE',
-        '_APP_DATABASE_SHARED_TABLES',
         '_APP_DATABASE_VECTORSDB_KEYS',
         '_APP_DATABASE_VECTORSDB_OVERRIDE',
-        '_APP_DATABASE_VECTORSDB_SHARED_TABLES',
-        '_APP_DB_HOST_DOCUMENTSDB',
-        '_APP_DB_HOST_VECTORSDB',
     ];
 
     /** @var array<string, mixed> */
@@ -68,38 +63,40 @@ final class PoolTest extends TestCase
     {
         Config::setParam('pools-documentsdb', ['documents']);
 
-        $this->assertSame('mongodb://documents', Pool::dsn('documentsdb', 'default', null));
+        $this->assertSame(
+            'appwrite://documents?database=appwrite&namespace=_projects',
+            Pool::dsn('documentsdb', 'default', 'appwrite://project?database=appwrite&namespace=_projects')
+        );
     }
 
     public function testSelectsVectorsDatabasePool(): void
     {
         Config::setParam('pools-vectorsdb', ['vectors']);
 
-        $this->assertSame('postgresql://vectors', Pool::dsn('vectorsdb', 'default', null));
-    }
-
-    public function testSelectsSharedPoolForSharedProject(): void
-    {
-        Config::setParam('pools-documentsdb', ['documents-dedicated', 'documents-shared']);
-        \putenv('_APP_DATABASE_SHARED_TABLES=projects-shared');
-        \putenv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES=documents-shared');
-        \putenv('_APP_DATABASE_SHARED_NAMESPACE=tenant');
-
         $this->assertSame(
-            'appwrite://documents-shared?database=appwrite&namespace=tenant',
-            Pool::dsn('documentsdb', 'default', 'mysql://projects-shared')
+            'appwrite://vectors?database=appwrite&namespace=_projects',
+            Pool::dsn('vectorsdb', 'default', null)
         );
     }
 
-    public function testSelectsDedicatedPoolForDedicatedProject(): void
+    public function testSelectsPoolRegardlessOfProjectDatabase(): void
     {
-        Config::setParam('pools-documentsdb', ['documents-dedicated', 'documents-shared']);
-        \putenv('_APP_DATABASE_SHARED_TABLES=projects-shared');
-        \putenv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES=documents-shared');
+        Config::setParam('pools-documentsdb', ['documents']);
 
         $this->assertSame(
-            'mongodb://documents-dedicated',
-            Pool::dsn('documentsdb', 'default', 'mysql://projects-dedicated')
+            'appwrite://documents?database=appwrite&namespace=_projects',
+            Pool::dsn('documentsdb', 'default', 'mysql://project')
+        );
+    }
+
+    public function testHonoursNamespaceOverride(): void
+    {
+        Config::setParam('pools-vectorsdb', ['vectors']);
+        \putenv('_APP_DATABASE_SHARED_NAMESPACE=tenant');
+
+        $this->assertSame(
+            'appwrite://vectors?database=appwrite&namespace=tenant',
+            Pool::dsn('vectorsdb', 'default', null)
         );
     }
 
@@ -109,7 +106,7 @@ final class PoolTest extends TestCase
         \putenv('_APP_DATABASE_DOCUMENTSDB_KEYS=fra-documents,nyc-documents');
 
         $this->assertSame(
-            'mongodb://fra-documents',
+            'appwrite://fra-documents?database=appwrite&namespace=_projects',
             Pool::dsn('documentsdb', 'fra', null)
         );
     }
@@ -120,8 +117,18 @@ final class PoolTest extends TestCase
         \putenv('_APP_DATABASE_DOCUMENTSDB_OVERRIDE=documents-override');
 
         $this->assertSame(
-            'mongodb://documents-override',
+            'appwrite://documents-override?database=appwrite&namespace=_projects',
             Pool::dsn('documentsdb', 'default', null)
         );
+    }
+
+    public function testRejectsMissingPool(): void
+    {
+        Config::setParam('pools-vectorsdb', []);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('No vectorsdb database pool available');
+
+        Pool::dsn('vectorsdb', 'default', null);
     }
 }
