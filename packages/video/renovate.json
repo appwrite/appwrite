@@ -18,16 +18,6 @@
       "enabled": false
     },
     {
-      "description": "PHPUnit 12 needs PHP 8.3 and 13 needs 8.4. Lift this when the PHP floor moves.",
-      "matchPackageNames": ["phpunit/phpunit"],
-      "allowedVersions": "<12"
-    },
-    {
-      "description": "utopia-php/console 0.2.9 and later need PHP 8.5, so the 8.2 lock can never install them.",
-      "matchPackageNames": ["utopia-php/console"],
-      "allowedVersions": "<0.2.9"
-    },
-    {
       "description": "Only tagged FFmpeg releases, not the -dev tags cut at the start of each cycle.",
       "matchPackageNames": ["FFmpeg/FFmpeg"],
       "allowedVersions": "/^\\d+\\.\\d+(\\.\\d+)?$/"

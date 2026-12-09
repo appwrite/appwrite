@@ -260,7 +260,7 @@ the interesting output of an encode is the file it wrote, not its commentary. Ra
 something needs explaining; whatever the backend then prints arrives as `LOG` events.
 
 Finished **encode / pack / grab / tile / subtitle** jobs also report a status line — green via
-`Utopia\Console::success`, and red via `Console::error` for a failed backend command before the
+`Utopia\Console\Console::success`, and red via `Utopia\Console\Console::error` for a failed backend command before the
 exception is thrown. Probe stays quiet on success. `Adapter::QUIET` suppresses both status lines as
 well as `LOG` events; progress events keep firing at every level, because progress is structured
 data rather than commentary.
