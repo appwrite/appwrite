@@ -136,7 +136,7 @@ final class CeremonyTest extends TestCase
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'residentKey'));
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'userVerification'));
         $this->assertSame('none', Authenticator::string($options, 'attestation'));
-        $expected = Algorithm::MLDSA44->isSupported() ? [-7, -257, -48, -49, -50] : [-7, -257];
+        $expected = Algorithm::MLDSA44->isSupported() ? [-50, -49, -48, -7, -257] : [-7, -257];
         $this->assertSame(\array_map(fn (int $id): array => ['type' => 'public-key', 'alg' => $id], $expected), $options['pubKeyCredParams']);
 
         $ceremony = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);

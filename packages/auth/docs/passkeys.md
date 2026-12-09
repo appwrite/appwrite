@@ -38,7 +38,7 @@ Passing the user's existing records excludes authenticators that already hold on
 
 ## Algorithms
 
-`Algorithm` lists the supported signature algorithms by COSE identifier. A ceremony offers ES256 and RS256 first, followed by ML-DSA-44, ML-DSA-65 and ML-DSA-87 when cose-lib 4.9 or later and the OpenSSL provider support ML-DSA. You can pass an explicit list in preference order:
+`Algorithm` lists the supported signature algorithms by COSE identifier. With cose-lib 4.9 or later and an OpenSSL provider that supports ML-DSA, a ceremony offers ML-DSA-87, ML-DSA-65, ML-DSA-44, ES256 and RS256 in that order. Otherwise it offers ES256 and RS256. You can pass an explicit list in preference order:
 
 ```php
 use Utopia\Auth\Passkeys\Algorithm;
