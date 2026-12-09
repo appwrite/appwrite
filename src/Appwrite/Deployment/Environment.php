@@ -3,6 +3,7 @@
 namespace Appwrite\Deployment;
 
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
+use Executor\Executor;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
@@ -36,17 +37,31 @@ final class Environment
         return \array_merge($variables, $platform);
     }
 
-    public static function clear(Database $dbForProject, Document $deployment): bool
+    public static function clear(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
-        if (empty($deployment->getAttribute(self::ATTRIBUTE, []))) {
-            return false;
+        $environment = $deployment->getAttribute(self::ATTRIBUTE, []);
+
+        if (empty($environment)) {
+            return;
         }
 
-        $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
-            self::ATTRIBUTE => [],
-        ]));
-        $deployment->setAttribute(self::ATTRIBUTE, []);
+        $executor->deleteRuntime($projectId, $deployment->getId());
+        self::store($dbForProject, $deployment, []);
 
-        return true;
+        try {
+            $executor->deleteRuntime($projectId, $deployment->getId());
+        } catch (\Throwable $error) {
+            self::store($dbForProject, $deployment, $environment);
+
+            throw $error;
+        }
+    }
+
+    private static function store(Database $dbForProject, Document $deployment, mixed $environment): void
+    {
+        $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
+            self::ATTRIBUTE => $environment,
+        ]));
+        $deployment->setAttribute(self::ATTRIBUTE, $environment);
     }
 }

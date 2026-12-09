@@ -5,12 +5,23 @@ declare(strict_types=1);
 namespace Tests\Unit\Deployment;
 
 use Appwrite\Deployment\Environment;
+use Executor\Exception as ExecutorException;
+use Executor\Executor;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
 final class EnvironmentTest extends TestCase
 {
+    private const string DELETE = 'deleteRuntime';
+
+    private const string FAILURE = 'executor unavailable';
+
+    private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
+
+    /** @var list<string|array<string, string>> */
+    private array $calls = [];
+
     public function testEnvironmentOverridesVariables(): void
     {
         $variables = Environment::merge(
@@ -61,32 +72,53 @@ final class EnvironmentTest extends TestCase
         );
     }
 
-    public function testClearEmptiesTheEnvironmentWithASparseUpdate(): void
+    public function testClearLeavesADeploymentWithoutAnEnvironmentAndItsRuntimeUntouched(): void
     {
-        $dbForProject = $this->createMock(Database::class);
-        $dbForProject->expects($this->once())
-            ->method('updateDocument')
-            ->with('deployments', 'deployment1', $this->callback(function (Document $update): bool {
-                $this->assertSame(['environment' => []], $update->getArrayCopy());
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
 
-                return true;
-            }))
-            ->willReturn(new Document(['$id' => 'deployment1', 'environment' => []]));
+        Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
 
-        $deployment = new Document(['$id' => 'deployment1', 'environment' => ['DATABASE_URL' => 'preview']]);
+        $this->assertSame([], $this->calls);
+    }
 
-        $this->assertTrue(Environment::clear($dbForProject, $deployment), 'Clearing a populated environment must report a change');
+    public function testClearDropsTheRuntimeOnBothSidesOfASparseUpdate(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+
+        Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls, 'A runtime started before or during the clear must not keep the preview credentials');
         $this->assertSame([], $deployment->getAttribute('environment'));
     }
 
-    public function testClearSkipsADeploymentWithoutAnEnvironment(): void
+    public function testAFailedFirstDeleteLeavesTheEnvironmentForARetry(): void
     {
-        $dbForProject = $this->createMock(Database::class);
-        $dbForProject->expects($this->never())->method('updateDocument');
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+        $database = $this->database($deployment);
 
-        $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
+        $this->assertFailure(fn () => Environment::clear($database, $this->executor([1]), 'project1', $deployment));
+        $this->assertSame([self::DELETE], $this->calls);
+        $this->assertSame(self::PREVIEW, $deployment->getAttribute('environment'), 'A retry must still see the environment, or it skips dropping the runtime');
 
-        $this->assertFalse(Environment::clear($dbForProject, $deployment), 'An empty environment must report no change');
+        $this->calls = [];
+        Environment::clear($database, $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+    }
+
+    public function testAFailedSecondDeleteRestoresTheEnvironmentForARetry(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
+        $database = $this->database($deployment);
+
+        $this->assertFailure(fn () => Environment::clear($database, $this->executor([2]), 'project1', $deployment));
+        $this->assertSame([self::DELETE, [], self::DELETE, self::PREVIEW], $this->calls);
+        $this->assertSame(self::PREVIEW, $deployment->getAttribute('environment'), 'A retry must still see the environment, or it skips dropping the runtime');
+
+        $this->calls = [];
+        Environment::clear($database, $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
     }
 
     public function testInvalidNamesAreDropped(): void
@@ -116,5 +148,50 @@ final class EnvironmentTest extends TestCase
     {
         $this->assertSame(['KEPT' => 'user'], Environment::merge(['KEPT' => 'user'], new Document()));
         $this->assertSame(['KEPT' => 'user'], Environment::merge(['KEPT' => 'user'], new Document(['environment' => null])));
+    }
+
+    private function assertFailure(callable $clear): void
+    {
+        try {
+            $clear();
+            $this->fail('The executor failure was expected to propagate');
+        } catch (ExecutorException $error) {
+            $this->assertSame(self::FAILURE, $error->getMessage());
+        }
+    }
+
+    /**
+     * @param list<int> $failures 1-based indexes of the deleteRuntime calls that throw
+     */
+    private function executor(array $failures = []): Executor
+    {
+        $executor = $this->createStub(Executor::class);
+        $count = 0;
+        $executor->method('deleteRuntime')->willReturnCallback(function (string $projectId, string $deploymentId) use ($failures, &$count): bool {
+            $this->assertSame(['project1', 'deployment1'], [$projectId, $deploymentId]);
+            $this->calls[] = self::DELETE;
+            $count++;
+
+            if (\in_array($count, $failures, true)) {
+                throw new ExecutorException(self::FAILURE, 500);
+            }
+
+            return true;
+        });
+
+        return $executor;
+    }
+
+    private function database(Document $deployment): Database
+    {
+        $database = $this->createStub(Database::class);
+        $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment): Document {
+            $this->assertSame(['deployments', 'deployment1', ['environment']], [$collection, $id, \array_keys($update->getArrayCopy())], 'Only the environment may be written');
+            $this->calls[] = $update->getAttribute('environment');
+
+            return new Document([...$deployment->getArrayCopy(), ...$update->getArrayCopy()]);
+        });
+
+        return $database;
     }
 }

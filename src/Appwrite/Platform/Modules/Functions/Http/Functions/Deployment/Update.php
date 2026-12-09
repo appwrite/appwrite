@@ -109,9 +109,7 @@ class Update extends Base
             throw new Exception(Exception::BUILD_NOT_READY);
         }
 
-        if (Environment::clear($dbForProject, $deployment)) {
-            $executor->deleteRuntime($project->getId(), $deployment->getId());
-        }
+        Environment::clear($dbForProject, $executor, $project->getId(), $deployment);
 
         $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
             'deploymentInternalId' => $deployment->getSequence(),

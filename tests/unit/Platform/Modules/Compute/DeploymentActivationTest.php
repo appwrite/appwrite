@@ -8,6 +8,7 @@ use Appwrite\Event\Event;
 use Appwrite\Platform\Modules\Functions\Http\Functions\Deployment\Update as FunctionDeploymentUpdate;
 use Appwrite\Platform\Modules\Sites\Http\Sites\Deployment\Update as SiteDeploymentUpdate;
 use Appwrite\Utopia\Response;
+use Executor\Exception as ExecutorException;
 use Executor\Executor;
 use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
@@ -18,6 +19,8 @@ use Utopia\Database\Validator\Authorization;
 final class DeploymentActivationTest extends TestCase
 {
     private const string ACTIVATED = 'activated';
+
+    private const string UNAVAILABLE = 'executor unavailable';
 
     /** @var list<array{string, string, array<string, mixed>}> */
     private array $updates = [];
@@ -71,14 +74,49 @@ final class DeploymentActivationTest extends TestCase
         $this->assertSame(['sites'], \array_column($this->updates, 0));
     }
 
+    public function testAFailedRuntimeDeletionBeforeTheClearLeavesTheSiteOnItsCurrentDeployment(): void
+    {
+        $dbForProject = $this->project('sites', 'site1', ['DATABASE_URL' => 'postgres://preview']);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willThrowException(new ExecutorException(self::UNAVAILABLE, 503));
+
+        $this->assertExecutorFailure(fn () => (new SiteDeploymentUpdate())->action('site1', 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor));
+
+        $this->assertSame([], $this->updates, 'Nothing may change, so a retry repeats the whole sequence');
+    }
+
+    public function testAFailedRuntimeDeletionAfterTheClearRestoresTheEnvironmentAndLeavesTheFunctionOnItsCurrentDeployment(): void
+    {
+        $dbForProject = $this->project('functions', 'function1', ['DATABASE_URL' => 'postgres://preview']);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnOnConsecutiveCalls(true, $this->throwException(new ExecutorException(self::UNAVAILABLE, 503)));
+
+        $this->assertExecutorFailure(fn () => (new FunctionDeploymentUpdate())->action('function1', 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor));
+
+        $this->assertSame(['deployments', 'deployments'], \array_column($this->updates, 0), 'The function must not go live while a runtime may still hold the preview credentials');
+        $this->assertSame(['environment' => []], $this->updates[0][2]);
+        $this->assertSame(['environment' => ['DATABASE_URL' => 'postgres://preview']], $this->updates[1][2], 'A retry must still see the environment, or it skips dropping the runtime');
+    }
+
+    private function assertExecutorFailure(callable $activate): void
+    {
+        try {
+            $activate();
+            $this->fail('The executor failure was expected to propagate');
+        } catch (ExecutorException $error) {
+            $this->assertSame(self::UNAVAILABLE, $error->getMessage());
+        }
+    }
+
     private function expectRuntimeDeletion(): Executor
     {
         $executor = $this->createMock(Executor::class);
-        $executor->expects($this->once())
+        $expected = [[], ['deployments']];
+        $executor->expects($this->exactly(2))
             ->method('deleteRuntime')
             ->with('project1', 'deployment1')
-            ->willReturnCallback(function (): bool {
-                $this->assertSame(['deployments'], \array_column($this->updates, 0), 'The warm runtime must be dropped after the environment is cleared, or a cold start could reload the preview credentials');
+            ->willReturnCallback(function () use (&$expected): bool {
+                $this->assertSame(\array_shift($expected), \array_column($this->updates, 0), 'The warm runtime must be dropped before the environment is cleared and again after, or a runtime started in between keeps the preview credentials');
 
                 return true;
             });
