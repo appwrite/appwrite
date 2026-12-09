@@ -9,13 +9,8 @@ use Utopia\Database\Document;
 use Utopia\Database\Query;
 
 /**
- * Moves a relocated project's executions onto its functions' and sites' new
- * `$sequence`. `resourceInternalId` is in the store's sort key, so each live
- * execution is written again under the new id, then the old snapshots are
- * retired up to the instant read before the rewrite, so a straggler written
- * meanwhile stays live for the next run. Never {@see Store::deleteByResource()}:
- * its tombstones carry the top version rank and would hide the rewritten
- * executions from {@see Store::get()} too.
+ * Never {@see Store::deleteByResource()} the old id: its tombstones carry the top version
+ * rank and would hide the rewritten executions from {@see Store::get()} too.
  */
 readonly class ExecutionRepoint
 {
@@ -27,17 +22,13 @@ readonly class ExecutionRepoint
 
     private const array RESOURCES = [RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES];
 
-    /**
-     * @param int $slice Snapshots of one resource a single retire statement groups at most.
-     */
+    private const array COLUMNS = [Document::ID, Document::SEQUENCE];
+
     public function __construct(
         private int $slice = self::SLICE,
     ) {
     }
 
-    /**
-     * @return int executions rewritten
-     */
     public function run(Store $store, Database $source, Database $destination, Document $project): int
     {
         $rewritten = 0;
@@ -80,7 +71,7 @@ readonly class ExecutionRepoint
         $last = null;
 
         do {
-            $queries = [Query::orderAsc('$sequence'), Query::limit(self::PAGE)];
+            $queries = [Query::select(self::COLUMNS), Query::orderAsc(Document::SEQUENCE), Query::limit(self::PAGE)];
             if ($last !== null) {
                 $queries[] = Query::cursorAfter($last);
             }
@@ -115,7 +106,7 @@ readonly class ExecutionRepoint
                 Query::equal('resourceInternalId', [$from]),
                 Query::equal('resourceType', [$type]),
                 Query::equal('resourceId', [$uid]),
-                Query::orderAsc('$sequence'),
+                Query::orderAsc(Document::SEQUENCE),
                 Query::limit(self::PAGE),
             ];
             if ($last !== null) {
@@ -190,7 +181,7 @@ readonly class ExecutionRepoint
 
     /**
      * @param list<string> $uids
-     * @return array<string, string> uid => destination sequence
+     * @return array<string, string>
      */
     private function sequences(Database $destination, Document $project, string $collection, array $uids): array
     {
@@ -201,7 +192,8 @@ readonly class ExecutionRepoint
         $documents = $destination->withTenant(
             $project->getSequence(),
             static fn (): array => $destination->getAuthorization()->skip(static fn (): array => $destination->find($collection, [
-                Query::equal('$id', $uids),
+                Query::select(self::COLUMNS),
+                Query::equal(Document::ID, $uids),
                 Query::limit(\count($uids)),
             ])),
         );

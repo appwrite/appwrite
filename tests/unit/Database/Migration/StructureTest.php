@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Factory;
-use Appwrite\Database\Migration\Scope;
 use Appwrite\Database\Migration\Structure;
-use Appwrite\Database\Migration\Vanished;
 use Appwrite\Database\Migration\Verbatim;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
+use Utopia\Database\Adapter;
+use Utopia\Database\Adapter\Pool as DatabasePool;
 use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -27,6 +27,8 @@ use Utopia\Database\Permission;
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipSide;
 use Utopia\Database\Role;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Pool;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Query\Schema\IndexType;
 
@@ -163,6 +165,20 @@ final class StructureTest extends TestCase
     public function testAnArrayIndexIsLeftOutOfAMySQLDestination(): void
     {
         $destination = $this->standalone(new SQLite(self::mysql()));
+        $this->labelled();
+
+        $this->assertTrue($this->structure->create($this->source, $destination, self::POSTS, self::NAMES[self::POSTS]));
+
+        $this->assertSame(['title_index'], $this->keys($this->definition($destination, self::NAMES[self::POSTS])->getAttribute('indexes')));
+        $this->assertSame(
+            [self::NAMES[self::POSTS] . ': Index labels_index is not carried: it is over an array attribute, which MySQL cannot index per tenant'],
+            $this->structure->discrepancies(),
+        );
+    }
+
+    public function testAPooledDestinationIsAskedItsDriverWhileItHoldsTheConnection(): void
+    {
+        $destination = $this->standalone(self::pooled());
         $this->labelled();
 
         $this->assertTrue($this->structure->create($this->source, $destination, self::POSTS, self::NAMES[self::POSTS]));
@@ -325,7 +341,7 @@ final class StructureTest extends TestCase
         $this->source->createRelationship(self::POSTS, Relationship::manyToOne(self::TAGS, 'tag', false, 'posts'));
         $this->create(self::POSTS);
 
-        $this->structure->relate($this->source, $this->destination, self::POSTS, self::scope([self::POSTS => self::NAMES[self::POSTS]]));
+        $this->structure->relate($this->source, $this->destination, self::POSTS, new FakeScope([self::POSTS => self::NAMES[self::POSTS]], preserve: true));
 
         $posts = $this->definition($this->destination, self::NAMES[self::POSTS]);
         $this->assertSame(['title', 'views'], $this->keys($posts->getAttribute('attributes')));
@@ -343,7 +359,7 @@ final class StructureTest extends TestCase
 
     private function relate(string $sourceId): void
     {
-        $this->structure->relate($this->source, $this->destination, $sourceId, self::scope(self::NAMES));
+        $this->structure->relate($this->source, $this->destination, $sourceId, new FakeScope(self::NAMES, preserve: true));
     }
 
     /**
@@ -460,7 +476,7 @@ final class StructureTest extends TestCase
      * A destination on its own connection, configured as the move's tenant-scoped
      * destination handle is.
      */
-    private function standalone(SQLite $adapter): Database
+    private function standalone(Adapter $adapter): Database
     {
         $database = new Database($adapter, new Cache(new NoCache()));
 
@@ -485,61 +501,6 @@ final class StructureTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $names source collection => destination collection
-     */
-    private static function scope(array $names): Scope
-    {
-        return new class ($names) implements Scope {
-            /**
-             * @var array<string, list<string>>
-             */
-            private array $skips = [];
-
-            /**
-             * @param array<string, string> $names
-             */
-            public function __construct(private readonly array $names)
-            {
-            }
-
-            public function translate(string $collection): string
-            {
-                return $this->names[$collection] ?? throw new Vanished("{$collection} has no destination");
-            }
-
-            public function translateId(string $collection, string $documentId): string
-            {
-                return $documentId;
-            }
-
-            public function translateDocument(string $collection, Document $document): Document
-            {
-                return $document;
-            }
-
-            public function preservesSequence(string $collection): bool
-            {
-                return true;
-            }
-
-            public function skipped(string $collection, string $documentId, string $reason): void
-            {
-                $this->skips[$collection][] = $documentId;
-            }
-
-            public function skips(): array
-            {
-                return $this->skips;
-            }
-
-            public function discrepancies(): array
-            {
-                return [];
-            }
-        };
-    }
-
-    /**
      * A connection that reports itself as MySQL's driver while running on SQLite.
      */
     private static function mysql(): PDO
@@ -551,6 +512,36 @@ final class StructureTest extends TestCase
                 return $attribute === PDO::ATTR_DRIVER_NAME ? 'mysql' : parent::getAttribute($attribute);
             }
         };
+    }
+
+    /**
+     * A pool of one connection that reports MySQL's driver only while the pool has it lent
+     * out, so a driver read after the connection went back reads SQLite's.
+     */
+    private static function pooled(): DatabasePool
+    {
+        $connection = new class ('sqlite::memory:') extends PDO {
+            private ?Pool $pool = null;
+
+            public function lend(Pool $pool): void
+            {
+                $this->pool = $pool;
+            }
+
+            #[\Override]
+            public function getAttribute(int $attribute): mixed
+            {
+                $lent = $this->pool !== null && !$this->pool->isFull();
+
+                return $attribute === PDO::ATTR_DRIVER_NAME && $lent ? 'mysql' : parent::getAttribute($attribute);
+            }
+        };
+
+        $adapter = new SQLite($connection);
+        $pool = new Pool(new Stack(), 'structure', 1, static fn (): SQLite => $adapter, 1.0);
+        $connection->lend($pool);
+
+        return new DatabasePool($pool);
     }
 
     /**

@@ -8,14 +8,6 @@ use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Query;
 
-/**
- * The gate before a project is flipped onto the shared tables: confirms the destination
- * holds every source row the move carried, and nothing else, and that every reference
- * the sweep rewrites names the row its uid names.
- *
- * Both handles are scoped to the project, so every count and lookup on the destination
- * matches on the tenant as well as the uid.
- */
 final readonly class Verifier
 {
     private const int PAGE = 1000;
@@ -29,17 +21,20 @@ final readonly class Verifier
     ];
 
     /**
-     * @param array<string> $system the project's system collection ids
+     * @param array<string> $system
      */
-    public function __construct(private array $system)
-    {
+    public function __construct(
+        private array $system,
+        private int $page = self::PAGE,
+    ) {
+        if ($page < 1) {
+            throw new \InvalidArgumentException('A page must hold at least one row');
+        }
     }
 
     /**
      * @param list<array{source: string, destination: string}> $pairs
-     * @param bool $references whether to check the references of the system, database
-     *        and bucket collections as well as the rows
-     * @return list<string> what does not match, human-readable; empty when verified
+     * @return list<string>
      */
     public function verify(Database $source, Database $destination, array $pairs, Scope $scope, bool $references): array
     {
@@ -58,10 +53,6 @@ final readonly class Verifier
     }
 
     /**
-     * Every source row is on the destination under its translated uid unless the move
-     * recorded it as left behind, and the destination holds exactly the rows found
-     * there, so it carries nothing the source does not hold.
-     *
      * @param list<string> $skipped
      * @return list<string>
      */
@@ -77,6 +68,7 @@ final readonly class Verifier
         $sourceCount = 0;
         $carried = 0;
         $missing = [];
+        $collisions = [];
         $last = null;
 
         do {
@@ -88,12 +80,24 @@ final readonly class Verifier
                 $documentId = $row->getId();
 
                 try {
-                    $translated[$scope->translateId($sourceCollection, $documentId)] = $documentId;
+                    $destinationId = $scope->translateId($sourceCollection, $documentId);
                 } catch (Vanished) {
                     if (!isset($excused[$documentId])) {
                         $missing[] = $documentId;
                     }
+                    continue;
                 }
+
+                $holder = $translated[$destinationId] ?? null;
+
+                if ($holder !== null && !isset($excused[$holder])) {
+                    if (!isset($excused[$documentId])) {
+                        $collisions[] = $documentId;
+                    }
+                    continue;
+                }
+
+                $translated[$destinationId] = $documentId;
             }
 
             $present = $this->sequences($destination, $destinationCollection, \array_map(\strval(...), \array_keys($translated)));
@@ -106,12 +110,16 @@ final readonly class Verifier
             }
 
             $last = $page[\count($page) - 1] ?? null;
-        } while (\count($page) === self::PAGE);
+        } while (\count($page) === $this->page);
 
         $issues = [];
 
         if ($missing !== []) {
-            $issues[] = "{$destinationCollection}: " . \count($missing) . ' source row(s) missing from the destination (' . \implode(', ', \array_slice($missing, 0, self::SAMPLE)) . ')';
+            $issues[] = "{$destinationCollection}: " . \count($missing) . ' source row(s) missing from the destination (' . $this->sample($missing) . ')';
+        }
+
+        if ($collisions !== []) {
+            $issues[] = "{$destinationCollection}: " . \count($collisions) . ' source row(s) translate to a destination uid another source row already takes (' . $this->sample($collisions) . ')';
         }
 
         if ($destinationCount !== $carried) {
@@ -122,10 +130,6 @@ final readonly class Verifier
     }
 
     /**
-     * Every classified reference whose uid names a row the destination holds must hold
-     * that row's destination sequence, and every `*InternalId` and polymorphic type must
-     * be one the sweep knows, or it would leave the source sequence in place.
-     *
      * @return list<string>
      */
     private function references(Database $destination, string $collection): array
@@ -169,7 +173,7 @@ final readonly class Verifier
         do {
             $page = $this->page($destination, $collection, $columns, $last);
 
-            /** @var array<string, array<string, list<array{label: string, internal: string}>>> $pending target => parent uid => naming references */
+            /** @var array<string, array<string, list<array{label: string, internal: string}>>> $pending */
             $pending = [];
 
             foreach ($page as $row) {
@@ -226,7 +230,7 @@ final readonly class Verifier
             }
 
             $last = $page[\count($page) - 1] ?? null;
-        } while (\count($page) === self::PAGE);
+        } while (\count($page) === $this->page);
 
         foreach ($unknown as $label => $types) {
             foreach (\array_keys($types) as $type) {
@@ -252,7 +256,7 @@ final readonly class Verifier
         $queries = [
             Query::select($columns),
             Query::orderAsc(Document::SEQUENCE),
-            Query::limit(self::PAGE),
+            Query::limit($this->page),
         ];
 
         if ($after !== null) {
@@ -266,13 +270,13 @@ final readonly class Verifier
 
     /**
      * @param list<string> $uids
-     * @return array<string, string> uid => sequence, for the uids $collection holds
+     * @return array<string, string>
      */
     private function sequences(Database $database, string $collection, array $uids): array
     {
         $sequences = [];
 
-        foreach (\array_chunk($uids, \max(1, \min(self::PAGE, $database->getMaxQueryValues()))) as $chunk) {
+        foreach (\array_chunk($uids, \max(1, \min($this->page, $database->getMaxQueryValues()))) as $chunk) {
             $rows = $database->getAuthorization()->skip(
                 static fn (): array => $database->find($collection, [
                     Query::select([Document::ID, Document::SEQUENCE]),
@@ -287,6 +291,14 @@ final readonly class Verifier
         }
 
         return $sequences;
+    }
+
+    /**
+     * @param list<string> $documentIds
+     */
+    private function sample(array $documentIds): string
+    {
+        return \implode(', ', \array_slice($documentIds, 0, self::SAMPLE));
     }
 
     private function count(Database $database, string $collection): int

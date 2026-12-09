@@ -10,9 +10,11 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
 use Utopia\Database\Adapter\SQLite;
+use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Filter\Callback;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
@@ -31,6 +33,8 @@ final class ExecutionRepointTest extends TestCase
 
     private const array COLLECTIONS = [RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES, 'deployments'];
 
+    private const string COUNTED = 'counted';
+
     private const string BOUND = 'bitAnd(version, {mask:UInt64}) <= {instant:UInt64}';
 
     /** Two full pages of a function's executions and part of a third. */
@@ -47,6 +51,8 @@ final class ExecutionRepointTest extends TestCase
     private ExecutionTable $table;
 
     private ExecutionTableStore $store;
+
+    private int $decoded = 0;
 
     protected function setUp(): void
     {
@@ -101,6 +107,35 @@ final class ExecutionRepointTest extends TestCase
         foreach ($this->table->statements() as $statement) {
             $this->assertDoesNotMatchRegularExpression('/^\s*(DELETE|ALTER)\b/i', $statement['sql'], 'Nothing the repoint sends may be a mutation.');
         }
+    }
+
+    public function testResourcesAreReadWithoutDecodingTheirOtherAttributes(): void
+    {
+        $codec = new Callback(
+            self::COUNTED,
+            static fn (mixed $value): mixed => $value,
+            function (mixed $value): mixed {
+                $this->decoded++;
+
+                return $value;
+            },
+        );
+
+        foreach ([$this->source, $this->destination] as $database) {
+            $database->getFilters()->register($codec);
+            foreach (self::COLLECTIONS as $collection) {
+                $database->createAttribute($collection, Attribute::string(key: 'vars', size: 64, filters: [self::COUNTED]));
+            }
+        }
+
+        $this->resource(RESOURCE_TYPE_FUNCTIONS, 'fn', 11, 31);
+        $this->resource('deployments', 'fnDeployment', 21, 41);
+        $this->execution('e1', RESOURCE_TYPE_FUNCTIONS, '11', 'fn', '21', 'fnDeployment', 101);
+        $this->decoded = 0;
+
+        $this->assertSame(1, $this->repoint());
+        $this->assertSame('41', $this->table->latest()['e1']['deploymentInternalId']);
+        $this->assertSame(0, $this->decoded, 'Only uid and sequence may be read, so no other attribute, a subquery among them, is decoded');
     }
 
     public function testASecondRunRewritesNothing(): void
