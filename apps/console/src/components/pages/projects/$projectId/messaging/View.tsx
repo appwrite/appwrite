@@ -14,13 +14,21 @@ import {
   useProject,
   useOrganizationPlan,
   useOrganizationScopes,
+  useProjectMessagingPushProviderTotals,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import {
+  canSeeUsageNav,
   canWriteMessages,
   canWriteTopics,
   canWriteProviders,
 } from '@/lib/console-access-checks'
+import { hasPushDeliveries } from '@/lib/usage/messaging-usage'
+import {
+  getUsageLogRetentionFloor,
+  getUsageLogRetentionHoursFromPlan,
+  hasFiniteUsageLogRetention,
+} from '@/lib/usage/usage-log-retention'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
@@ -61,6 +69,7 @@ import { MessagingCreateControls } from './_components/MessagingCreateControls'
 import { MessagingEmptyState } from './_components/MessagingEmptyState'
 import { MessageErrorDialog } from './_components/MessageErrorDialog'
 import { MessagePreview } from './_components/MessagePreview'
+import { MessageProviderDeliveries } from './_components/MessageProviderDeliveries'
 import { MessageStatusBadge } from './_components/MessageStatusBadge'
 import { Overview } from './Overview'
 
@@ -284,9 +293,31 @@ export function View() {
   const { project } = useProject(projectId)
 
   // Get organization plan to check limits
-  useOrganizationPlan(project?.teamId)
+  const { plan, isFetched: planFetched } = useOrganizationPlan(project?.teamId)
   const { features } = useConsoleProfile()
   const { access } = useOrganizationScopes(project?.teamId)
+
+  // Sent pushes on the page show their deliveries per provider on hover, all
+  // loaded in one usage request for the page.
+  const showUsage = features.usageStats && canSeeUsageNav(access, features)
+  const retentionHours = getUsageLogRetentionHoursFromPlan(plan)
+  const pushMessages = useMemo(() => {
+    if (activeTab !== 'messages') return []
+    const now = Date.now()
+    const floor = hasFiniteUsageLogRetention(plan)
+      ? getUsageLogRetentionFloor(retentionHours, now)
+      : null
+    return (messages ?? []).filter((message) =>
+      hasPushDeliveries(message, floor, now),
+    )
+  }, [activeTab, messages, plan, retentionHours])
+  const pushDeliveries = useProjectMessagingPushProviderTotals(
+    projectId,
+    pushMessages,
+    retentionHours,
+    // Wait for the plan, which sets how far back usage goes.
+    { enabled: showUsage && (!project?.teamId || planFetched) },
+  )
 
   // Create controls belong to the list tabs; on the overview they live in
   // the Recent messages card, which creates messages.
@@ -687,12 +718,32 @@ export function View() {
                                   </Link>
                                 </TableCell>
                                 <TableCell className="px-4 py-3">
-                                  <div className="flex items-center gap-2">
-                                    <TypeIcon className="h-4 w-4 text-muted-foreground" />
-                                    <span className="text-[13px] text-muted-foreground capitalize">
-                                      {message.providerType}
-                                    </span>
-                                  </div>
+                                  {showUsage &&
+                                  pushMessages.includes(message) ? (
+                                    <MessageProviderDeliveries
+                                      rows={pushDeliveries.data?.get(
+                                        message.$id,
+                                      )}
+                                      loading={
+                                        pushDeliveries.isPending &&
+                                        !pushDeliveries.isError
+                                      }
+                                    >
+                                      <div className="flex w-fit items-center gap-2">
+                                        <TypeIcon className="h-4 w-4 text-muted-foreground" />
+                                        <span className="text-[13px] text-muted-foreground capitalize underline decoration-dotted decoration-muted-foreground/50 underline-offset-2 cursor-help">
+                                          {message.providerType}
+                                        </span>
+                                      </div>
+                                    </MessageProviderDeliveries>
+                                  ) : (
+                                    <div className="flex items-center gap-2">
+                                      <TypeIcon className="h-4 w-4 text-muted-foreground" />
+                                      <span className="text-[13px] text-muted-foreground capitalize">
+                                        {message.providerType}
+                                      </span>
+                                    </div>
+                                  )}
                                 </TableCell>
                                 <TableCell className="px-4 py-3">
                                   {getMessageStatusBadge(
