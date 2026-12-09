@@ -23,6 +23,28 @@ fn compressions() -> &'static utopia_async::sync::Semaphore {
     })
 }
 
+/// [`Response::flush`] on the blocking pool, holding one of the [`compressions`] permits. Its
+/// own boxed future, taking `response` out of the caller's (left empty), so the requests that
+/// flush in place keep a small poll frame.
+#[inline(never)]
+fn flush_off_thread(response: &mut Response) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+    let mut response = std::mem::replace(response, Response::no_content_response());
+    Box::pin(async move {
+        // The job holds the permit: a request cancelled while it runs still counts.
+        let permit = compressions().acquire().await;
+        let flushed = utopia_async::spawn_blocking(move || {
+            let _permit = permit;
+            response.flush();
+            response
+        });
+        match flushed.await {
+            Ok(response) => response,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(error) => panic!("{error}"),
+        }
+    })
+}
+
 /// A [`tower::Layer`] that sends the inner service's [`Response`] the way
 /// [`Response::send`] does: compressed when the request's `Accept-Encoding`
 /// and the [`Compression`] settings allow it, with `X-Debug-Speed` measured
@@ -88,18 +110,7 @@ where
                 response.flush();
                 return Ok(response);
             }
-            // The job holds the permit: a request cancelled while it runs still counts.
-            let permit = compressions().acquire().await;
-            let flushed = utopia_async::spawn_blocking(move || {
-                let _permit = permit;
-                response.flush();
-                response
-            });
-            match flushed.await {
-                Ok(response) => Ok(response),
-                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-                Err(error) => panic!("{error}"),
-            }
+            Ok(flush_off_thread(&mut response).await)
         })
     }
 }
