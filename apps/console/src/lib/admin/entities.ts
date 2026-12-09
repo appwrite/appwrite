@@ -1,4 +1,19 @@
 import { useCallback, useSyncExternalStore } from 'react'
+import {
+  Activity,
+  Boxes,
+  Building2,
+  CreditCard,
+  Globe,
+  KeyRound,
+  Layers,
+  Receipt,
+  ShieldAlert,
+  ShieldBan,
+  UserRound,
+  Users,
+  Wallet,
+} from 'lucide-react'
 
 /** What the Admin explorer opens: a console user, an organization or a project. */
 export type AdminEntityKind = 'user' | 'organization' | 'project'
@@ -21,6 +36,67 @@ export const ADMIN_ENTITY_LABELS: Record<AdminEntityKind, string> = {
 
 export function adminEntityKey(entity: Pick<AdminEntity, 'kind' | 'id'>) {
   return `${entity.kind}:${entity.id}`
+}
+
+/**
+ * Each entity page's sections, in nav order. Row menus list them as the
+ * row's tabs.
+ */
+export const USER_SECTIONS = [
+  { id: 'overview', label: 'Overview', icon: UserRound, group: 'User' },
+  { id: 'organizations', label: 'Organizations', icon: Building2, group: 'User' },
+  { id: 'sessions', label: 'Sessions', icon: KeyRound, group: 'Security' },
+] as const
+
+export const ORGANIZATION_SECTIONS = [
+  { id: 'overview', label: 'Overview', icon: Layers, group: 'Organization' },
+  { id: 'projects', label: 'Projects', icon: Boxes, group: 'Organization' },
+  { id: 'members', label: 'Members', icon: Users, group: 'Organization' },
+  { id: 'domains', label: 'Domains', icon: Globe, group: 'Organization' },
+  { id: 'usage', label: 'Usage', icon: Activity, group: 'Billing' },
+  { id: 'credits', label: 'Credits', icon: Wallet, group: 'Billing' },
+  { id: 'invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
+  { id: 'payments', label: 'Payments', icon: CreditCard, group: 'Billing' },
+  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
+] as const
+
+export const PROJECT_SECTIONS = [
+  { id: 'overview', label: 'Overview', icon: Layers, group: 'Project' },
+  { id: 'resources', label: 'Resources', icon: Boxes, group: 'Project' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
+  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
+] as const
+
+export const ADMIN_ENTITY_SECTIONS = {
+  user: USER_SECTIONS,
+  organization: ORGANIZATION_SECTIONS,
+  project: PROJECT_SECTIONS,
+} as const
+
+/**
+ * An entity's page as a path, for what leaves the router: a new tab, the
+ * clipboard. `search` adds a section or an action to open.
+ */
+export function adminEntityPath(
+  entity: Pick<AdminEntity, 'kind' | 'id' | 'organizationId'>,
+  search: { section?: string; action?: string } = {},
+) {
+  const base =
+    entity.kind === 'user'
+      ? '/admin/users/'
+      : entity.kind === 'organization'
+        ? '/admin/organizations/'
+        : '/admin/projects/'
+  const query = new URLSearchParams()
+  if (entity.kind === 'project' && entity.organizationId) {
+    query.set('organizationId', entity.organizationId)
+  }
+  if (search.section && search.section !== 'overview') {
+    query.set('section', search.section)
+  }
+  if (search.action) query.set('action', search.action)
+  const rest = query.toString()
+  return `${base}${encodeURIComponent(entity.id)}${rest ? `?${rest}` : ''}`
 }
 
 /** Route and params of an entity's page. */
@@ -169,5 +245,13 @@ export function useAdminEntities() {
 
   const clearRecent = useCallback(() => write(RECENT_KEY, []), [])
 
-  return { recent, pinned, isPinned, togglePinned, clearRecent }
+  const removeRecent = useCallback((entity: Pick<AdminEntity, 'kind' | 'id'>) => {
+    const key = adminEntityKey(entity)
+    write(
+      RECENT_KEY,
+      read(RECENT_KEY).filter((item) => adminEntityKey(item) !== key),
+    )
+  }, [])
+
+  return { recent, pinned, isPinned, togglePinned, clearRecent, removeRecent }
 }

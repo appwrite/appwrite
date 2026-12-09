@@ -1,21 +1,11 @@
 import type { ComponentType, ReactNode } from 'react'
-import { ChevronDown, Pin, PinOff } from 'lucide-react'
+import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  ADMIN_ENTITY_LABELS,
-  useAdminEntities,
-  type AdminEntity,
-} from '@/lib/admin/entities'
+import { ADMIN_ENTITY_LABELS, type AdminEntity } from '@/lib/admin/entities'
 import type { AdminAction, AdminActionSearch } from '@/lib/admin/search'
 import { SplitLayout } from './Columns'
+import { useEntityMenu } from './EntityMenu'
 import {
   CountChip,
   NavGroup,
@@ -24,6 +14,7 @@ import {
   PaneTitleRow,
 } from './Pane'
 import { ENTITY_ICONS } from './Rail'
+import { AdminRowMenu, type AdminMenuItem } from './RowMenu'
 import { useAdminSearch } from './use-admin-search'
 
 export type EntitySection = {
@@ -40,7 +31,7 @@ export type EntityAction = {
   action?: AdminAction
   onSelect?: () => void
   label: string
-  icon: ComponentType<{ className?: string }>
+  icon: LucideIcon
   fields?: AdminActionSearch
   destructive?: boolean
 }
@@ -77,15 +68,17 @@ export function EntityShell({
             <ActionsMenu entity={entity} actions={actions} />
           </PaneTitleRow>
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* Badges share the kind's row, which keeps its height whether
+                they have loaded or not, so the sections below never move. */}
             <div className="space-y-2.5 border-b border-border px-4 py-3">
-              <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                {ADMIN_ENTITY_LABELS[entity.kind]}
+              <div className="flex h-[22px] items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {ADMIN_ENTITY_LABELS[entity.kind]}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">{badges}</div>
               </div>
               <CopyableId id={entity.id} size="sm" maxWidth={220} />
-              {badges ? (
-                <div className="flex flex-wrap items-center gap-1.5">{badges}</div>
-              ) : null}
             </div>
             <nav
               className="space-y-4 px-4 py-3"
@@ -122,7 +115,11 @@ export function EntityShell({
   )
 }
 
-/** Every action of the open entity, destructive ones last. */
+/**
+ * Every action of the open entity, in the order of its rows' menus: actions,
+ * Pin, Copy, open in a new tab or window, then block. The page's sections
+ * sit beside it, so it lists no tabs.
+ */
 function ActionsMenu({
   entity,
   actions,
@@ -131,50 +128,31 @@ function ActionsMenu({
   actions: EntityAction[]
 }) {
   const { openAction } = useAdminSearch()
-  const { isPinned, togglePinned } = useAdminEntities()
-  const pinned = isPinned(entity)
-  const safe = actions.filter((item) => !item.destructive)
-  const destructive = actions.filter((item) => item.destructive)
-  const run = (item: EntityAction) =>
-    item.action ? openAction(item.action, item.fields) : item.onSelect?.()
+  const entityMenu = useEntityMenu()
+  const item = (entry: EntityAction): AdminMenuItem => ({
+    label: entry.label,
+    icon: entry.icon,
+    onSelect: () =>
+      entry.action ? openAction(entry.action, entry.fields) : entry.onSelect?.(),
+  })
+  const menu = {
+    ...entityMenu(entity, {
+      actions: actions.filter((entry) => !entry.destructive).map(item),
+    }),
+    tabs: undefined,
+    last: actions.filter((entry) => entry.destructive).map(item),
+  }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="sm"
-          variant="outline"
-          className={PANE_BUTTON_CLASSNAME}
-        >
+    <AdminRowMenu
+      menu={menu}
+      trigger={
+        <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME}>
           Actions
           <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
         </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        {safe.map((item) => (
-          <DropdownMenuItem key={item.label} onSelect={() => run(item)}>
-            <item.icon className="h-4 w-4" />
-            {item.label}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => togglePinned(entity)}>
-          {pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
-          {pinned ? 'Unpin from explorer' : 'Pin to explorer'}
-        </DropdownMenuItem>
-        {destructive.length > 0 ? <DropdownMenuSeparator /> : null}
-        {destructive.map((item) => (
-          <DropdownMenuItem
-            key={item.label}
-            variant="destructive"
-            onSelect={() => run(item)}
-          >
-            <item.icon className="h-4 w-4" />
-            {item.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      }
+    />
   )
 }
 

@@ -144,6 +144,7 @@ import { Route as PublicAdminCacheRouteImport } from './routes/_public/admin.cac
 import { Route as PublicAdminCreditsRouteImport } from './routes/_public/admin.credits'
 import { Route as PublicAdminExplorerRouteImport } from './routes/_public/admin.explorer'
 import { Route as PublicAdminInvoicesRouteImport } from './routes/_public/admin.invoices'
+import { Route as PublicAdminLinksRouteImport } from './routes/_public/admin.links'
 import { Route as PublicAdminPaymentsRouteImport } from './routes/_public/admin.payments'
 import { Route as PublicAdminStaffRouteImport } from './routes/_public/admin.staff'
 import { Route as PublicAdminThreatsRouteImport } from './routes/_public/admin.threats'
@@ -1246,6 +1247,11 @@ const PublicAdminExplorerRoute = PublicAdminExplorerRouteImport.update({
 const PublicAdminInvoicesRoute = PublicAdminInvoicesRouteImport.update({
   id: '/invoices',
   path: '/invoices',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminLinksRoute = PublicAdminLinksRouteImport.update({
+  id: '/links',
+  path: '/links',
   getParentRoute: () => PublicAdminRoute,
 } as any)
 const PublicAdminPaymentsRoute = PublicAdminPaymentsRouteImport.update({
@@ -4095,6 +4101,7 @@ export interface FileRoutesByFullPath {
   '/admin/credits': typeof PublicAdminCreditsRoute
   '/admin/explorer': typeof PublicAdminExplorerRoute
   '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
   '/admin/payments': typeof PublicAdminPaymentsRoute
   '/admin/staff': typeof PublicAdminStaffRoute
   '/admin/threats': typeof PublicAdminThreatsRoute
@@ -4642,6 +4649,7 @@ export interface FileRoutesByTo {
   '/admin/credits': typeof PublicAdminCreditsRoute
   '/admin/explorer': typeof PublicAdminExplorerRoute
   '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
   '/admin/payments': typeof PublicAdminPaymentsRoute
   '/admin/staff': typeof PublicAdminStaffRoute
   '/admin/threats': typeof PublicAdminThreatsRoute
@@ -5144,6 +5152,7 @@ export interface FileRoutesById {
   '/_public/admin/credits': typeof PublicAdminCreditsRoute
   '/_public/admin/explorer': typeof PublicAdminExplorerRoute
   '/_public/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/_public/admin/links': typeof PublicAdminLinksRoute
   '/_public/admin/payments': typeof PublicAdminPaymentsRoute
   '/_public/admin/staff': typeof PublicAdminStaffRoute
   '/_public/admin/threats': typeof PublicAdminThreatsRoute
@@ -5698,6 +5707,7 @@ export interface FileRouteTypes {
     | '/admin/credits'
     | '/admin/explorer'
     | '/admin/invoices'
+    | '/admin/links'
     | '/admin/payments'
     | '/admin/staff'
     | '/admin/threats'
@@ -6245,6 +6255,7 @@ export interface FileRouteTypes {
     | '/admin/credits'
     | '/admin/explorer'
     | '/admin/invoices'
+    | '/admin/links'
     | '/admin/payments'
     | '/admin/staff'
     | '/admin/threats'
@@ -6746,6 +6757,7 @@ export interface FileRouteTypes {
     | '/_public/admin/credits'
     | '/_public/admin/explorer'
     | '/_public/admin/invoices'
+    | '/_public/admin/links'
     | '/_public/admin/payments'
     | '/_public/admin/staff'
     | '/_public/admin/threats'
@@ -8180,6 +8192,13 @@ declare module '@tanstack/react-router' {
       path: '/invoices'
       fullPath: '/admin/invoices'
       preLoaderRoute: typeof PublicAdminInvoicesRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/links': {
+      id: '/_public/admin/links'
+      path: '/links'
+      fullPath: '/admin/links'
+      preLoaderRoute: typeof PublicAdminLinksRouteImport
       parentRoute: typeof PublicAdminRoute
     }
     '/_public/admin/payments': {
@@ -11290,6 +11309,7 @@ interface PublicAdminRouteChildren {
   PublicAdminCreditsRoute: typeof PublicAdminCreditsRoute
   PublicAdminExplorerRoute: typeof PublicAdminExplorerRoute
   PublicAdminInvoicesRoute: typeof PublicAdminInvoicesRoute
+  PublicAdminLinksRoute: typeof PublicAdminLinksRoute
   PublicAdminPaymentsRoute: typeof PublicAdminPaymentsRoute
   PublicAdminStaffRoute: typeof PublicAdminStaffRoute
   PublicAdminThreatsRoute: typeof PublicAdminThreatsRoute
@@ -11305,6 +11325,7 @@ const PublicAdminRouteChildren: PublicAdminRouteChildren = {
   PublicAdminCreditsRoute: PublicAdminCreditsRoute,
   PublicAdminExplorerRoute: PublicAdminExplorerRoute,
   PublicAdminInvoicesRoute: PublicAdminInvoicesRoute,
+  PublicAdminLinksRoute: PublicAdminLinksRoute,
   PublicAdminPaymentsRoute: PublicAdminPaymentsRoute,
   PublicAdminStaffRoute: PublicAdminStaffRoute,
   PublicAdminThreatsRoute: PublicAdminThreatsRoute,

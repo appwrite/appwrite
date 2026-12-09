@@ -1,14 +1,22 @@
 import { useIsFetching } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { THREAT_RESOURCE_TYPES, THREAT_STATUSES } from '@/lib/admin/labels'
+import {
+  THREAT_DETECTIONS,
+  THREAT_RESOURCE_TYPES,
+  THREAT_STATUSES,
+} from '@/lib/admin/labels'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import { SectionPane } from '../_components/EntityShell'
-import { FilterSelect, IdFilter } from '../_components/Filters'
+import { FilterSelect, IdFilter, ResourceFilter } from '../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../_components/Pane'
 import { ThreatsTable } from '../_components/ThreatsTable'
 import { useAdminSearch } from '../_components/use-admin-search'
 
-/** The threat queue: open threats first, filterable by status, type and project. */
+/**
+ * The threat queue: open threats first, filterable by project, resource,
+ * status, resource type and how the threat was found. The API filters on
+ * those fields only: findings (description, verdicts) cannot be searched.
+ */
 export function View() {
   const { search, setSearch, openAction } = useAdminSearch()
   const refresh = useAdminRefresh()
@@ -30,6 +38,13 @@ export function View() {
             value={search.project}
             onChange={(project) => setSearch({ project })}
             placeholder="Project ID"
+            className="w-[10rem]"
+          />
+          <ResourceFilter
+            type={search.type}
+            id={search.resource}
+            types={THREAT_RESOURCE_TYPES}
+            onChange={({ type, id }) => setSearch({ type, resource: id })}
           />
           <FilterSelect
             label="Status"
@@ -38,10 +53,10 @@ export function View() {
             options={THREAT_STATUSES}
           />
           <FilterSelect
-            label="Type"
-            value={search.type}
-            onChange={(type) => setSearch({ type })}
-            options={THREAT_RESOURCE_TYPES}
+            label="Detection"
+            value={search.detection}
+            onChange={(detection) => setSearch({ detection })}
+            options={THREAT_DETECTIONS}
           />
         </PaneToolbar>
       }
@@ -50,7 +65,9 @@ export function View() {
         filters={{
           status,
           resourceType: search.type,
+          type: search.detection,
           projectId: search.project,
+          resourceId: search.resource,
         }}
       />
     </SectionPane>

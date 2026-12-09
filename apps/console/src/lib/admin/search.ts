@@ -50,6 +50,10 @@ export const adminSearchSchema = z.object({
   project: text,
   invoice: text,
   type: text,
+  /** Threats page: how the threat was found (scan, analysis, hash, manual). */
+  detection: text,
+  /** Threats page: the flagged resource, by exact ID. */
+  resource: text,
   /** Threats page: the threat shown in the side panel. */
   threatId: text,
   action: z.enum(ADMIN_ACTIONS).optional().catch(undefined),

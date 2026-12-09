@@ -95,7 +95,34 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-async function mockAppwriteApi(page: Page, calls: Call[]) {
+function threat(id: string, resourceId: string) {
+  return {
+    $id: id,
+    $createdAt: now,
+    $updatedAt: now,
+    projectId: PROJECT,
+    teamId: ORG,
+    userId: OWNER,
+    region: 'fra',
+    resourceType: 'sites',
+    resourceId,
+    resourceCreatedAt: now,
+    type: 'phishing',
+    status: 'open',
+    description: `Phishing page on ${resourceId}`,
+    createdBy: 'scanner',
+    hashSignature: '',
+    analysisFiles: [],
+  }
+}
+
+const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-login')]
+
+async function mockAppwriteApi(
+  page: Page,
+  calls: Call[],
+  { staff = true }: { staff?: boolean } = {},
+) {
   const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
   await page.route(
     (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
@@ -124,12 +151,20 @@ async function mockAppwriteApi(page: Page, calls: Call[]) {
         impersonate: request.headers()['x-appwrite-impersonate-user-id'] ?? '',
       })
 
-      const account = user({ ...OPERATOR, impersonator: true })
+      const account = user({ ...OPERATOR, impersonator: staff })
       if (path === '/account') return json(200, account)
       // A prefs update answers with the whole account, or the Console asks to
       // verify the email again.
       if (path === '/account/prefs') return json(200, method === 'GET' ? {} : account)
-      if (path === '/admin/threats') return json(200, { total: 0, threats: [] })
+      if (path === '/admin/threats') return json(200, { total: THREATS.length, threats: THREATS })
+      if (path === '/manager/users/status' && method === 'PATCH') {
+        return json(200, user({ $id: OWNER, name: 'Mallory Phisher', status: false }))
+      }
+      if (path === '/manager/organizations/status' && method === 'PATCH') {
+        return json(200, { ...organization, status: 'blocked' })
+      }
+      const status = THREATS.find((t) => path === `/admin/threats/${t.$id}/status`)
+      if (status && method === 'PATCH') return json(200, { ...status, ...JSON.parse(request.postData() || '{}') })
       if (path === '/users' && method === 'GET') {
         if (decodeURIComponent(url.search).includes('impersonator')) return json(200, { total: 1, users: [account] })
         return json(200, { total: 1, users: [user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' })] })
@@ -240,5 +275,78 @@ test.describe('admin explorer (mocked API)', () => {
       (c) => c.method === 'PATCH' && c.path === `/admin/users/${STAFF}/impersonator`,
     )
     expect(grant?.body).toMatchObject({ impersonator: true })
+  })
+
+  test('resolves the picked threats in one go', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+
+    await page.getByRole('checkbox', { name: 'Select every row on this page' }).click()
+    const bulk = page.getByRole('toolbar', { name: 'Bulk actions' })
+    await expect(bulk.getByText('2 selected')).toBeVisible()
+    await bulk.getByRole('button', { name: 'Resolve', exact: true }).click()
+
+    await expect(page.getByText('2 threats resolved')).toBeVisible()
+    const updates = calls.filter((c) => c.method === 'PATCH' && c.path.endsWith('/status'))
+    expect(updates.map((c) => c.path).sort()).toEqual([
+      '/admin/threats/threat1/status',
+      '/admin/threats/threat2/status',
+    ])
+    expect(updates.every((c) => c.body.status === 'resolved')).toBe(true)
+  })
+
+  test('blocks the owner, project and organization of a threat, then resolves it', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+
+    await page.getByRole('row', { name: /bank-login/ }).getByRole('button', { name: 'Block and resolve' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Block and resolve' })
+    await expect(dialog.getByRole('checkbox', { name: 'Owner account' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Project' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Organization' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'This site only' })).not.toBeChecked()
+    await dialog.getByRole('button', { name: 'Block and resolve' }).click()
+
+    await expect(page.getByText('1 threat blocked and resolved')).toBeVisible()
+    const owner = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/users/status')
+    expect(owner?.body).toMatchObject({ userId: OWNER, status: false })
+    const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
+    expect(org?.body).toMatchObject({ teamId: ORG, status: false })
+    const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
+    expect(blocks.map((c) => c.body)).toEqual([
+      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects' }),
+    ])
+    const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
+    expect(resolve?.body).toMatchObject({ status: 'resolved' })
+  })
+
+  test('opens the same menu from a right-click as from the row button', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+
+    const row = page.getByRole('row', { name: /wallet-login/ })
+    await row.getByRole('button', { name: 'threat actions' }).click()
+    const button = await page.getByRole('menuitem').allTextContents()
+    await page.keyboard.press('Escape')
+    await row.getByRole('cell').nth(1).click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
+    expect(await page.getByRole('menuitem').allTextContents()).toEqual(button)
+  })
+
+  test('shows a 404 to an account that is not staff', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls, { staff: false })
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('heading', { name: /not found/i })).toBeVisible()
+    await expect(page.getByText('Operations')).toHaveCount(0)
+    expect(calls.some((c) => c.path.startsWith('/admin/'))).toBe(false)
   })
 })

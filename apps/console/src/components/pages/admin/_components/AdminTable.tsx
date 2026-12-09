@@ -1,9 +1,10 @@
-import { useState, type ComponentType, type ReactNode } from 'react'
+import { useRef, useState, type ComponentType, type ReactNode } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { AppwriteException } from '@appwrite.io/console'
 import { CircleAlert, Inbox } from 'lucide-react'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -19,6 +20,7 @@ import {
   type AdminPaging,
 } from '@/lib/react-query/hooks/admin'
 import { cn } from '@/lib/utils'
+import { AdminContextMenu, AdminRowMenu, type AdminMenu } from './RowMenu'
 
 export type AdminColumn<T> = {
   key: string
@@ -26,6 +28,35 @@ export type AdminColumn<T> = {
   cell: (row: T) => ReactNode
   className?: string
 }
+
+/**
+ * Rows picked for a bulk action. While any are picked, `bar` takes the
+ * pagination's place under the list, so nothing moves.
+ */
+export type AdminSelection<T> = {
+  ids: string[]
+  onChange: (ids: string[]) => void
+  bar: (rows: T[]) => ReactNode
+}
+
+/**
+ * Picked rows of one page: cleared when `resetKey` (filters and page)
+ * changes, so a bulk action never reaches rows that are out of sight.
+ */
+export function useAdminSelection(resetKey: unknown) {
+  const key = JSON.stringify(resetKey ?? null)
+  const [state, setState] = useState<{ key: string; ids: string[] }>({ key, ids: [] })
+  const ids = state.key === key ? state.ids : []
+  if (state.key !== key) setState({ key, ids: [] })
+  return [ids, (next: string[]) => setState({ key, ids: next })] as const
+}
+
+/**
+ * The actions column stays at the end of a wide list, so its buttons are in
+ * reach without scrolling sideways.
+ */
+const STICKY_END_CLASSNAME =
+  'sticky end-0 bg-background shadow-[inset_1px_0_0_var(--border)]'
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100]
 const SKELETON_ROWS = 8
@@ -75,8 +106,12 @@ export function SkeletonRows({ columns, rows = SKELETON_ROWS }: { columns: numbe
       {Array.from({ length: rows }, (_, index) => (
         <TableRow key={index} className="hover:bg-transparent">
           {Array.from({ length: columns }, (_, column) => (
-            <TableCell key={column} className="px-4 py-3.5">
-              <Skeleton className="h-4 w-[70%] max-w-[160px]" />
+            <TableCell key={column} className="px-4 py-3">
+              {/* Two lines, the height of a name over an ID. */}
+              <div className="space-y-1.5 py-0.5">
+                <Skeleton className="h-3.5 w-[70%] max-w-[160px]" />
+                <Skeleton className="h-3 w-[45%] max-w-[110px]" />
+              </div>
             </TableCell>
           ))}
         </TableRow>
@@ -123,26 +158,57 @@ export function AdminTable<T extends { $id: string }>({
   columns,
   onRowClick,
   rowActions,
+  rowMenu,
   emptyTitle,
   emptyDescription,
   emptyIcon = Inbox,
   itemLabel = 'rows',
   selectedId,
+  selection,
+  rowActionsClassName = 'w-[56px]',
 }: {
   query: UseQueryResult<AdminPage<T>>
   paging: AdminPaging
   onPagingChange: (paging: AdminPaging) => void
   columns: AdminColumn<T>[]
   onRowClick?: (row: T) => void
+  /** Quick buttons before the row's ⋯ menu. */
   rowActions?: (row: T) => ReactNode
+  /** The row's menu: the ⋯ button, and a right-click anywhere on the row. */
+  rowMenu?: (row: T) => AdminMenu | null
   emptyTitle: string
   emptyDescription?: string
   emptyIcon?: ComponentType<{ className?: string }>
   itemLabel?: string
   selectedId?: string
+  selection?: AdminSelection<T>
+  /** Width of the actions column, for rows with several buttons. */
+  rowActionsClassName?: string
 }) {
   const rows = query.data?.items ?? []
   const total = query.data?.total ?? 0
+  const picked = new Set(selection?.ids ?? [])
+  const pickedRows = rows.filter((row) => picked.has(row.$id))
+  const lastPicked = useRef<number | null>(null)
+
+  /** Shift-click picks every row between the last one and this one. */
+  const pick = (index: number, range: boolean) => {
+    if (!selection) return
+    const row = rows[index]
+    if (!row) return
+    const on = !picked.has(row.$id)
+    const from = range && lastPicked.current !== null ? Math.min(lastPicked.current, index) : index
+    const to = range && lastPicked.current !== null ? Math.max(lastPicked.current, index) : index
+    const next = new Set(picked)
+    for (const item of rows.slice(from, to + 1)) {
+      if (on) next.add(item.$id)
+      else next.delete(item.$id)
+    }
+    lastPicked.current = index
+    selection.onChange(rows.filter((item) => next.has(item.$id)).map((item) => item.$id))
+  }
+  const allPicked = rows.length > 0 && pickedRows.length === rows.length
+  const hasActions = !!rowActions || !!rowMenu
 
   if (query.isError) return <AdminError error={query.error} />
 
@@ -152,15 +218,29 @@ export function AdminTable<T extends { $id: string }>({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* One scroll area for both axes: a second, sideways-only one inside
+          it would catch trackpad swipes that start slightly diagonal. */}
       <div
         className={cn(
           'min-h-0 flex-1 overflow-auto transition-opacity',
           query.isPlaceholderData && 'opacity-60',
         )}
       >
-        <Table>
+        <Table withScrollContainer={false}>
           <TableHeader>
             <TableRow className="border-0 hover:bg-transparent">
+              {selection ? (
+                <TableHead className={cn(HEAD_CLASSNAME, 'w-[44px] pe-0')}>
+                  <Checkbox
+                    aria-label="Select every row on this page"
+                    checked={allPicked ? true : pickedRows.length > 0 ? 'indeterminate' : false}
+                    disabled={rows.length === 0}
+                    onCheckedChange={() =>
+                      selection.onChange(allPicked ? [] : rows.map((row) => row.$id))
+                    }
+                  />
+                </TableHead>
+              ) : null}
               {columns.map((column) => (
                 <TableHead
                   key={column.key}
@@ -169,21 +249,53 @@ export function AdminTable<T extends { $id: string }>({
                   {column.header}
                 </TableHead>
               ))}
-              {rowActions ? (
-                <TableHead className={cn(HEAD_CLASSNAME, 'w-[56px]')} />
+              {hasActions ? (
+                <TableHead
+                  className={cn(
+                    HEAD_CLASSNAME,
+                    STICKY_END_CLASSNAME,
+                    'z-20 shadow-[inset_1px_0_0_var(--border),inset_0_-1px_0_var(--border)]',
+                    rowActionsClassName,
+                  )}
+                />
               ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {query.isPending
-              ? <SkeletonRows columns={columns.length + (rowActions ? 1 : 0)} />
-              : rows.map((row) => (
+              ? <SkeletonRows columns={columns.length + (hasActions ? 1 : 0) + (selection ? 1 : 0)} />
+              : rows.map((row, index) => {
+                const menu = rowMenu?.(row) ?? null
+                return (
+                <AdminContextMenu key={row.$id} menu={menu}>
                   <TableRow
-                    key={row.$id}
-                    data-state={row.$id === selectedId ? 'selected' : undefined}
+                    data-state={
+                      row.$id === selectedId || picked.has(row.$id) ? 'selected' : undefined
+                    }
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
                     className={cn('group/row', onRowClick && 'cursor-pointer')}
                   >
+                    {selection ? (
+                      <TableCell
+                        className="w-[44px] px-4 py-3 pe-0 align-middle"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          pick(index, event.shiftKey)
+                        }}
+                      >
+                        <Checkbox
+                          aria-label="Select row"
+                          checked={picked.has(row.$id)}
+                          onClick={(event) => {
+                            // Picked here rather than by the checkbox, so
+                            // Shift picks a range.
+                            event.preventDefault()
+                            event.stopPropagation()
+                            pick(index, event.shiftKey)
+                          }}
+                        />
+                      </TableCell>
+                    ) : null}
                     {columns.map((column) => (
                       <TableCell
                         key={column.key}
@@ -195,31 +307,49 @@ export function AdminTable<T extends { $id: string }>({
                         {column.cell(row)}
                       </TableCell>
                     ))}
-                    {rowActions ? (
+                    {hasActions ? (
                       <TableCell
-                        className="px-4 py-3 text-end"
+                        className={cn(
+                          'px-4 py-3 text-end',
+                          STICKY_END_CLASSNAME,
+                          // Takes the row's hover and selected shade.
+                          "before:pointer-events-none before:absolute before:inset-0 before:content-[''] group-hover/row:before:bg-muted/50 group-data-[state=selected]/row:before:bg-muted",
+                        )}
                         onClick={(event) => event.stopPropagation()}
                       >
-                        {rowActions(row)}
+                        <div className="relative flex items-center justify-end gap-0.5">
+                          {rowActions?.(row)}
+                          {menu ? <AdminRowMenu menu={menu} /> : null}
+                        </div>
                       </TableCell>
                     ) : null}
                   </TableRow>
-                ))}
+                </AdminContextMenu>
+                )
+              })}
           </TableBody>
         </Table>
       </div>
+      {/* The bar keeps its place while the first page loads; its controls
+          appear once the count is known instead of moving when it arrives. */}
       <div className="h-[54px] shrink-0 border-t border-border bg-background px-4">
-        <Pagination
-          currentPage={paging.page}
-          totalItems={total}
-          pageSize={paging.limit}
-          pageSizeOptions={PAGE_SIZE_OPTIONS}
-          onPageChange={(page) => onPagingChange({ ...paging, page })}
-          onPageSizeChange={(limit) => onPagingChange({ page: 1, limit })}
-          itemLabel={itemLabel}
-          className="mt-0 h-full min-h-0 border-0 py-0"
-          scrollToTopOnPageChange={false}
-        />
+        {selection && pickedRows.length > 0 ? (
+          <div role="toolbar" aria-label="Bulk actions" className="h-full">
+            {selection.bar(pickedRows)}
+          </div>
+        ) : query.data ? (
+          <Pagination
+            currentPage={paging.page}
+            totalItems={total}
+            pageSize={paging.limit}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            onPageChange={(page) => onPagingChange({ ...paging, page })}
+            onPageSizeChange={(limit) => onPagingChange({ page: 1, limit })}
+            itemLabel={itemLabel}
+            className="mt-0 h-full min-h-0 border-0 py-0"
+            scrollToTopOnPageChange={false}
+          />
+        ) : null}
       </div>
     </div>
   )

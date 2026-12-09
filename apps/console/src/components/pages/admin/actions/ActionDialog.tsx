@@ -46,14 +46,15 @@ export function ActionDialog({
   pending?: boolean
   disabled?: boolean
   onConfirm: () => void
-  /** The URL search that reopens this action as filled in. */
-  share: AdminSearch
+  /** The URL search that reopens this action as filled in; without it, no Copy link. */
+  share?: AdminSearch
   onClose: () => void
 }) {
   const pathname = useLocation({ select: (location) => location.pathname })
   const [copied, setCopied] = useState(false)
 
   const copyLink = () => {
+    if (!share) return
     void navigator.clipboard.writeText(adminShareUrl(pathname, share))
     setCopied(true)
     toast.success('Link copied')
@@ -67,7 +68,8 @@ export function ActionDialog({
         if (!open && !pending) onClose()
       }}
     >
-      <DialogContent className="sm:max-w-lg p-0">
+      {/* Above the threat panel, which actions can open over. */}
+      <DialogContent className="sm:max-w-lg p-0 z-[130]" overlayClassName="z-[130]">
         <DialogHeader className="px-6 pt-6 pb-4 text-left">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
@@ -89,17 +91,19 @@ export function ActionDialog({
             </form>
           </>
         ) : null}
-        <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 gap-1.5 text-[13px] sm:me-auto"
-            onClick={copyLink}
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-            Copy link
-          </Button>
+        <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+          {share ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1.5 text-[13px] sm:me-auto"
+              onClick={copyLink}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+              Copy link
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"

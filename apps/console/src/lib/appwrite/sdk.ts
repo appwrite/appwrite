@@ -710,6 +710,35 @@ function memberSdkFor(
   return projectSdk
 }
 
+const consoleAsSdks = new Map<string, ReturnType<typeof createConsoleSdkRaw>>()
+
+/**
+ * A console handle whose requests act as console user `userId`, through the
+ * impersonation header. The Users API keeps a user's memberships and sessions
+ * from impersonators; read as the user, they are the user's own. Kept apart
+ * from the main console client, so starting or ending the operator's own
+ * impersonation does not move it to another user.
+ */
+function consoleSdkAs(endpoint: string, userId: string) {
+  const key = [endpoint, userId].join('|')
+  let consoleSdk = consoleAsSdks.get(key)
+  if (!consoleSdk) {
+    const client = new Client()
+    installSetProjectWithHeader(client)
+    client
+      .setEndpoint(endpoint)
+      .setProject(CONSOLE_SDK_PROJECT_ID)
+      .setLocale(getActiveLanguage())
+    applyImpersonateUserIdToClient(client, userId)
+    consoleSdk = wrapServiceObject(
+      createConsoleSdkRaw(client) as Record<string, unknown>,
+      'forConsoleAs',
+    ) as ReturnType<typeof createConsoleSdkRaw>
+    consoleAsSdks.set(key, consoleSdk)
+  }
+  return consoleSdk
+}
+
 // Export SDK instances
 export const sdk = {
   // Console SDK - for managing console-level resources (wrapped for slow-call reporting)
@@ -741,6 +770,15 @@ export const sdk = {
    */
   forAdmin(): Admin {
     return adminServiceFor(getApiEndpoint(ADMIN_API_REGION))
+  },
+
+  /**
+   * Console SDK that acts as console user `userId`, for operators with the
+   * `impersonator` flag. The Admin panel reads a user's organizations and
+   * sessions with it. Audit logs name the operator as the impersonator.
+   */
+  forConsoleAs(userId: string) {
+    return consoleSdkAs(getApiEndpoint(), userId)
   },
 
   /**

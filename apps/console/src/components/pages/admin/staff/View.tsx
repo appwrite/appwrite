@@ -1,20 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
-import { Info, MoreHorizontal, UsersRound } from 'lucide-react'
+import { Info, KeyRound, ShieldAlert, ShieldCheck, Trash2, UserCog, UsersRound } from 'lucide-react'
 import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { adminStaffQueryOptions } from '@/lib/react-query/hooks/admin'
 import { AdminTable, useAdminPaging, type AdminColumn } from '../_components/AdminTable'
 import { StatusBadge, When } from '../_components/Cells'
+import { useEntityMenu } from '../_components/EntityMenu'
 import { SectionPane } from '../_components/EntityShell'
 import { IdFilter } from '../_components/Filters'
 import { PaneToolbar } from '../_components/Pane'
@@ -27,6 +20,7 @@ import { useAdminSearch } from '../_components/use-admin-search'
 export function View() {
   const navigate = useNavigate()
   const { search, setSearch, openAction } = useAdminSearch()
+  const entityMenu = useEntityMenu()
   const term = search.q ?? ''
   const [paging, setPaging] = useAdminPaging(term)
   const query = useQuery(adminStaffQueryOptions(term, paging))
@@ -52,16 +46,27 @@ export function View() {
     {
       key: 'access',
       header: 'Access',
-      cell: () => <Badge variant="outline">Impersonation</Badge>,
+      cell: () => (
+        <Badge variant="outline">
+          <UserCog />
+          Impersonation
+        </Badge>
+      ),
     },
     {
       key: 'mfa',
       header: 'MFA',
       cell: (u) =>
         u.mfa ? (
-          <span className="text-[13px] text-foreground">On</span>
+          <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground">
+            <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
+            On
+          </span>
         ) : (
-          <span className="text-[13px] text-amber-600 dark:text-amber-400">Off</span>
+          <span className="inline-flex items-center gap-1.5 text-[13px] text-amber-600 dark:text-amber-400">
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Off
+          </span>
         ),
     },
     {
@@ -106,44 +111,25 @@ export function View() {
         onRowClick={(u) =>
           void navigate({ to: '/admin/users/$userId', params: { userId: u.$id } })
         }
-        rowActions={(u) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Staff actions">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem
-                onSelect={() =>
-                  void navigate({ to: '/admin/users/$userId', params: { userId: u.$id } })
-                }
-              >
-                Open user
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => openAction('admin', { userId: u.$id, value: 'true' })}
-              >
-                Grant Admin API access
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => openAction('admin', { userId: u.$id, value: 'false' })}
-              >
-                Revoke Admin API access
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() =>
-                  openAction('impersonator', { userId: u.$id, value: 'false' })
-                }
-              >
-                Remove from staff
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        rowMenu={(u) => {
+          const menu = entityMenu(
+            { kind: 'user', id: u.$id, name: u.name || undefined },
+            {
+              actions: [
+                { label: 'Grant Admin API access', icon: KeyRound, onSelect: () => openAction('admin', { userId: u.$id, value: 'true' }) },
+                { label: 'Revoke Admin API access', icon: KeyRound, onSelect: () => openAction('admin', { userId: u.$id, value: 'false' }) },
+              ],
+              values: [{ label: 'email', value: u.email }],
+            },
+          )
+          return {
+            ...menu,
+            last: [
+              { label: 'Remove from staff', icon: Trash2, onSelect: () => openAction('impersonator', { userId: u.$id, value: 'false' }) },
+              ...(menu.last ?? []),
+            ],
+          }
+        }}
       />
     </SectionPane>
   )

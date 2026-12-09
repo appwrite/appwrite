@@ -5,13 +5,10 @@ import type { Models } from '@appwrite.io/console'
 import {
   Activity,
   Boxes,
-  CreditCard,
   DatabaseZap,
   Eye,
   Globe,
   Layers,
-  MoreHorizontal,
-  Receipt,
   RefreshCcw,
   ShieldAlert,
   ShieldBan,
@@ -22,14 +19,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { recordAdminEntity } from '@/lib/admin/entities'
+import { ORGANIZATION_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
   adminOrganizationActorsQueryOptions,
@@ -44,23 +34,14 @@ import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { AdminError, AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { CreditsTable, InvoicesTable, PaymentsTable } from '../../_components/BillingTables'
 import { EntityLink, Facts, IdCell, Money, Panel, PlanBadge, Stacked, StatusBadge, When } from '../../_components/Cells'
+import { useEntityMenu } from '../../_components/EntityMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
 import { ThreatsTable } from '../../_components/ThreatsTable'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
-const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: Layers, group: 'Organization' },
-  { id: 'projects', label: 'Projects', icon: Boxes, group: 'Organization' },
-  { id: 'members', label: 'Members', icon: Users, group: 'Organization' },
-  { id: 'domains', label: 'Domains', icon: Globe, group: 'Organization' },
-  { id: 'usage', label: 'Usage', icon: Activity, group: 'Billing' },
-  { id: 'credits', label: 'Credits', icon: Wallet, group: 'Billing' },
-  { id: 'invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
-  { id: 'payments', label: 'Payments', icon: CreditCard, group: 'Billing' },
-  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
-] as const
+const SECTIONS = ORGANIZATION_SECTIONS
 
 /** Organization statuses that accept writes; anything else can be unblocked. */
 const ACTIVE_STATUSES = new Set(['active', 'draft'])
@@ -161,7 +142,7 @@ export function View({ organizationId }: { organizationId: string }) {
             }
           >
             {org ? (
-              <Overview organization={org} owner={owner} />
+              <Overview organization={org} owner={owner} ownerPending={actors.isPending} />
             ) : (
               <p className="p-4 text-[13px] text-muted-foreground">Loading</p>
             )}
@@ -202,9 +183,11 @@ export function View({ organizationId }: { organizationId: string }) {
 function Overview({
   organization: org,
   owner,
+  ownerPending,
 }: {
   organization: Models.Organization
   owner: Models.Membership | undefined
+  ownerPending: boolean
 }) {
   return (
     <div className="space-y-4 p-4">
@@ -215,6 +198,7 @@ function Overview({
             { label: 'Status', value: <StatusBadge status={org.status} /> },
             {
               label: 'Owner',
+              loading: ownerPending,
               value: owner ? (
                 <EntityLink entity={{ kind: 'user', id: owner.userId, name: owner.userName || owner.userEmail || undefined }} />
               ) : null,
@@ -295,6 +279,7 @@ function useSectionSearch() {
 function Projects({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
   const { openAction } = useAdminSearch()
+  const entityMenu = useEntityMenu()
   const { draft, setDraft, term } = useSectionSearch()
   const [paging, setPaging] = useAdminPaging(term)
   const query = useQuery(adminOrganizationProjectsQueryOptions(organizationId, term, paging))
@@ -341,33 +326,20 @@ function Projects({ organizationId }: { organizationId: string }) {
             search: { organizationId },
           })
         }
-        rowActions={(p) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Project actions">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onSelect={() => openAction('threat', { projectId: p.$id })}>
-                Record threat
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openAction('cache', { projectId: p.$id, value: 'project' })}>
-                Purge cache
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => openAction('aggregate', { projectId: p.$id })}>
-                Recalculate usage
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => openAction('block', { projectId: p.$id, resourceType: 'projects' })}
-              >
-                Block project
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        rowMenu={(p) =>
+          entityMenu(
+            { kind: 'project', id: p.$id, name: p.name, organizationId },
+            {
+              actions: [
+                { label: 'Record threat', icon: ShieldAlert, onSelect: () => openAction('threat', { projectId: p.$id }) },
+                { label: 'Purge cache', icon: DatabaseZap, onSelect: () => openAction('cache', { projectId: p.$id, value: 'project' }) },
+                { label: 'Recalculate usage', icon: RefreshCcw, onSelect: () => openAction('aggregate', { projectId: p.$id }) },
+              ],
+              values: [{ label: 'region', value: p.region }],
+              json: () => p,
+            },
+          )
+        }
       />
     </SectionPane>
   )
@@ -375,6 +347,7 @@ function Projects({ organizationId }: { organizationId: string }) {
 
 function Members({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
+  const entityMenu = useEntityMenu()
   const { draft, setDraft, term } = useSectionSearch()
   const [paging, setPaging] = useAdminPaging(term)
   const query = useQuery(adminOrganizationMembershipsQueryOptions(organizationId, term, paging))
@@ -418,37 +391,17 @@ function Members({ organizationId }: { organizationId: string }) {
         onRowClick={(m) =>
           void navigate({ to: '/admin/users/$userId', params: { userId: m.userId } })
         }
-        rowActions={(m) => (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Member actions">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem
-                onSelect={() =>
-                  void navigate({ to: '/admin/users/$userId', params: { userId: m.userId } })
-                }
-              >
-                Open user
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() =>
-                  void navigate({
-                    to: '/admin/users/$userId',
-                    params: { userId: m.userId },
-                    search: { action: 'block' },
-                  })
-                }
-              >
-                Block user
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        rowMenu={(m) =>
+          entityMenu(
+            { kind: 'user', id: m.userId, name: m.userName || undefined },
+            {
+              values: [
+                { label: 'email', value: m.userEmail },
+                { label: 'membership ID', value: m.$id },
+              ],
+            },
+          )
+        }
       />
     </SectionPane>
   )
@@ -482,6 +435,10 @@ function Domains({ organizationId }: { organizationId: string }) {
         emptyIcon={Globe}
         columns={columns}
         emptyTitle={term ? 'No domains match' : 'No domains'}
+        rowMenu={(d) => ({
+          noun: 'domain',
+          copy: { id: d.$id, values: [{ label: 'domain', value: d.domain }], json: () => d },
+        })}
       />
     </SectionPane>
   )

@@ -9,7 +9,6 @@ import {
   KeyRound,
   ShieldBan,
   ShieldCheck,
-  UserRound,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,25 +20,33 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { recordAdminEntity } from '@/lib/admin/entities'
+import { USER_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import {
-  adminUserMembershipsQueryOptions,
+  adminUserOrganizationsQueryOptions,
   adminUserQueryOptions,
   adminUserSessionsQueryOptions,
+  type AdminUserOrganization,
 } from '@/lib/react-query/hooks/admin'
-import { AdminEmpty, AdminError, HEAD_CLASSNAME, SkeletonRows } from '../../_components/AdminTable'
+import {
+  AdminEmpty,
+  AdminError,
+  AdminTable,
+  HEAD_CLASSNAME,
+  SkeletonRows,
+  useAdminPaging,
+  type AdminColumn,
+} from '../../_components/AdminTable'
+import { cn } from '@/lib/utils'
 import { EntityLink, Facts, Panel, StatusBadge, When } from '../../_components/Cells'
+import { useEntityMenu } from '../../_components/EntityMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
+import { AdminContextMenu, AdminRowMenu, type AdminMenu } from '../../_components/RowMenu'
 import { PANE_BUTTON_CLASSNAME } from '../../_components/Pane'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
 type OperatorUser = Models.User & { impersonator?: boolean }
 
-const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: UserRound, group: 'User' },
-  { id: 'organizations', label: 'Organizations', icon: Building2, group: 'User' },
-  { id: 'sessions', label: 'Sessions', icon: KeyRound, group: 'Security' },
-] as const
+const SECTIONS = USER_SECTIONS
 
 
 /** A console user: profile, organizations, sessions, staff flags and blocks. */
@@ -47,7 +54,7 @@ export function View({ userId }: { userId: string }) {
   const navigate = useNavigate()
   const { search } = useAdminSearch()
   const user = useQuery(adminUserQueryOptions(userId))
-  const memberships = useQuery(adminUserMembershipsQueryOptions(userId))
+  const organizations = useQuery(adminUserOrganizationsQueryOptions(userId))
   const data = user.data as OperatorUser | undefined
   const section = SECTIONS.some((s) => s.id === search.section) ? search.section! : 'overview'
   const blocked = data?.status === false
@@ -90,7 +97,7 @@ export function View({ userId }: { userId: string }) {
       }
       sections={SECTIONS.map((s) => ({
         ...s,
-        count: s.id === 'organizations' ? memberships.data?.total : undefined,
+        count: s.id === 'organizations' ? organizations.data?.total : undefined,
       }))}
       section={section}
       actions={actions}
@@ -101,7 +108,7 @@ export function View({ userId }: { userId: string }) {
         </SectionPane>
       ) : section === 'organizations' ? (
         <SectionPane title="Organizations">
-          <Memberships query={memberships} />
+          <Organizations userId={userId} />
         </SectionPane>
       ) : section === 'sessions' ? (
         <SectionPane title="Sessions">
@@ -232,59 +239,47 @@ function StaffRow({
   )
 }
 
-function Memberships({
-  query,
-}: {
-  query: ReturnType<typeof useQuery<Models.MembershipList>>
-}) {
+/** The user's organizations and roles, read as the user. */
+function Organizations({ userId }: { userId: string }) {
   const navigate = useNavigate()
-  if (query.isError) return <AdminError error={query.error} />
-  if (query.data?.memberships.length === 0) {
-    return (
-      <AdminEmpty
-        icon={Building2}
-        title="No organizations"
-        description="This user is not a member of any organization."
-      />
-    )
-  }
+  const entityMenu = useEntityMenu()
+  const [paging, setPaging] = useAdminPaging(userId)
+  const query = useQuery(adminUserOrganizationsQueryOptions(userId, paging))
+  const open = (organizationId: string) =>
+    void navigate({
+      to: '/admin/organizations/$organizationId',
+      params: { organizationId },
+    })
+
+  const columns: AdminColumn<AdminUserOrganization>[] = [
+    {
+      key: 'organization',
+      header: 'Organization',
+      cell: (o) => <EntityLink entity={{ kind: 'organization', id: o.$id, name: o.name || undefined }} />,
+    },
+    {
+      key: 'roles',
+      header: 'Roles',
+      cell: (o) => <span className="capitalize">{o.roles.join(', ') || '—'}</span>,
+    },
+    { key: 'members', header: 'Members', cell: (o) => <span className="tabular-nums">{o.members}</span> },
+    { key: 'status', header: 'Status', cell: (o) => <StatusBadge status={o.confirm ? 'active' : 'pending'} /> },
+    { key: 'joined', header: 'Joined', cell: (o) => <When date={o.joined} /> },
+  ]
+
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="border-0 hover:bg-transparent">
-          <TableHead className={HEAD_CLASSNAME}>Organization</TableHead>
-          <TableHead className={HEAD_CLASSNAME}>Roles</TableHead>
-          <TableHead className={HEAD_CLASSNAME}>Status</TableHead>
-          <TableHead className={HEAD_CLASSNAME}>Joined</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {!query.data ? <SkeletonRows columns={4} /> : null}
-        {query.data?.memberships.map((m) => (
-          <TableRow
-            key={m.$id}
-            className="cursor-pointer"
-            onClick={() =>
-              void navigate({
-                to: '/admin/organizations/$organizationId',
-                params: { organizationId: m.teamId },
-              })
-            }
-          >
-            <TableCell className="px-4 py-3">
-              <EntityLink entity={{ kind: 'organization', id: m.teamId, name: m.teamName || undefined }} />
-            </TableCell>
-            <TableCell className="px-4 py-3 text-[13px] capitalize">{m.roles.join(', ') || '—'}</TableCell>
-            <TableCell className="px-4 py-3">
-              <StatusBadge status={m.confirm ? 'active' : 'pending'} />
-            </TableCell>
-            <TableCell className="px-4 py-3">
-              <When date={m.joined || m.invited} />
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <AdminTable
+      query={query}
+      paging={paging}
+      onPagingChange={setPaging}
+      columns={columns}
+      itemLabel="organizations"
+      emptyIcon={Building2}
+      emptyTitle="No organizations"
+      emptyDescription="This user is not a member of any organization."
+      onRowClick={(o) => open(o.$id)}
+      rowMenu={(o) => entityMenu({ kind: 'organization', id: o.$id, name: o.name || undefined })}
+    />
   )
 }
 
@@ -301,19 +296,30 @@ function Sessions({ userId }: { userId: string }) {
     )
   }
   return (
-    <Table>
+    <Table withScrollContainer={false}>
       <TableHeader>
         <TableRow className="border-0 hover:bg-transparent">
           <TableHead className={HEAD_CLASSNAME}>Client</TableHead>
           <TableHead className={HEAD_CLASSNAME}>Location</TableHead>
           <TableHead className={HEAD_CLASSNAME}>Sign-in</TableHead>
           <TableHead className={HEAD_CLASSNAME}>Created</TableHead>
+          <TableHead className={cn(HEAD_CLASSNAME, 'w-[64px]')} />
         </TableRow>
       </TableHeader>
       <TableBody>
-        {!sessions.data ? <SkeletonRows columns={4} /> : null}
-        {sessions.data?.sessions.map((s) => (
-          <TableRow key={s.$id}>
+        {!sessions.data ? <SkeletonRows columns={5} /> : null}
+        {sessions.data?.sessions.map((s) => {
+          const menu: AdminMenu = {
+            noun: 'session',
+            copy: {
+              id: s.$id,
+              values: [{ label: 'IP address', value: s.ip }],
+              json: () => s,
+            },
+          }
+          return (
+          <AdminContextMenu key={s.$id} menu={menu}>
+          <TableRow>
             <TableCell className="px-4 py-3 text-[13px]">
               {[s.clientName, s.osName].filter(Boolean).join(' on ') || '—'}
             </TableCell>
@@ -325,8 +331,13 @@ function Sessions({ userId }: { userId: string }) {
             <TableCell className="px-4 py-3">
               <When date={s.$createdAt} />
             </TableCell>
+            <TableCell className="px-4 py-3 text-end">
+              <AdminRowMenu menu={menu} />
+            </TableCell>
           </TableRow>
-        ))}
+          </AdminContextMenu>
+          )
+        })}
       </TableBody>
     </Table>
   )

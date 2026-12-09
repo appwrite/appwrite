@@ -219,15 +219,28 @@ function NotFoundContent({
   )
 }
 
+/**
+ * A path no route matches, standing in for a section the visitor may not
+ * know exists (Admin, for anyone who is not staff).
+ */
+const UNMATCHED_PATH = '/404'
+
 /** Content-only 404 for routes that already provide header/footer (e.g. /docs layout). */
 export function NotFoundView() {
+  return <NotFoundBody unmatched={false} />
+}
+
+function NotFoundBody({ unmatched }: { unmatched: boolean }) {
   const t = useT()
   const router = useRouter()
   const canGoBack = useCanGoBack()
   const location = useLocation()
   const { features } = useConsoleProfile()
 
-  const homeHref = getHomeHref(location.pathname, features.marketing)
+  const homeHref = getHomeHref(
+    unmatched ? UNMATCHED_PATH : location.pathname,
+    features.marketing,
+  )
   const docsHref = getMarketingPageUrl('/docs', features.marketing)
   const docsExternal = !features.marketing
 
@@ -269,21 +282,33 @@ export function NotFoundView() {
 
 /** Full-page 404 with layout shell for unmatched routes and leaf routes without a parent shell. */
 export function NotFound() {
+  return <NotFoundPage unmatched={false} />
+}
+
+/**
+ * The 404 of a path no route matches, whatever the URL: for a section that
+ * must look as if it did not exist (Admin, to anyone who is not staff).
+ */
+export function UnmatchedNotFound() {
+  return <NotFoundPage unmatched />
+}
+
+function NotFoundPage({ unmatched }: { unmatched: boolean }) {
   const location = useLocation()
   const matches = useMatches()
   const { features } = useConsoleProfile()
 
   // Parent layout already provides header/footer (docs, project, account, org overview, app detail).
-  if (shouldRenderContentOnly(location.pathname, matches)) {
-    return <NotFoundView />
+  if (!unmatched && shouldRenderContentOnly(location.pathname, matches)) {
+    return <NotFoundBody unmatched={false} />
   }
 
   const useMarketingLayout = shouldUseMarketingShell(
-    location.pathname,
+    unmatched ? UNMATCHED_PATH : location.pathname,
     features.marketing,
   )
 
-  const view = <NotFoundView />
+  const view = <NotFoundBody unmatched={unmatched} />
 
   if (useMarketingLayout) {
     return <MarketingPageShell>{view}</MarketingPageShell>

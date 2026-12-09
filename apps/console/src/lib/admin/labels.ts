@@ -32,6 +32,14 @@ export const THREAT_RESOURCE_TYPES = options(Object.values(ThreatResourceType), 
 
 export const THREAT_STATUSES = options(Object.values(ThreatStatus))
 
+/** How a threat was found: the threat's `type`. */
+export const THREAT_DETECTIONS = [
+  { value: 'scan', label: 'URL scan' },
+  { value: 'analysis', label: 'File analysis' },
+  { value: 'hash', label: 'Known file hash' },
+  { value: 'manual', label: 'Recorded by staff' },
+] as const
+
 export const CREDIT_STATUSES = options(Object.values(CreditStatus))
 
 export const PLAN_EFFECTIVE = options(Object.values(PlanEffective), {

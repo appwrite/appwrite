@@ -1,23 +1,29 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Query } from '@appwrite.io/console'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import {
   CreditCard,
   DatabaseZap,
-  Gauge,
+  LayoutDashboard,
+  Link2,
   Receipt,
   ShieldAlert,
   ShieldBan,
   UsersRound,
   Wallet,
 } from 'lucide-react'
-import { adminQueueCountQueryOptions } from '@/lib/react-query/hooks/admin'
+import {
+  adminCountQueryOptions,
+  adminQueueCountQueryOptions,
+  adminSince,
+} from '@/lib/react-query/hooks/admin'
 import { CountChip, NavGroup, NavItem, PaneTitleRow } from './Pane'
 
 const GROUPS = [
   {
     label: 'Trust and safety',
     items: [
-      { to: '/admin', label: 'Overview', icon: Gauge },
       { to: '/admin/threats', label: 'Threats', icon: ShieldAlert },
       { to: '/admin/blocks', label: 'Blocks', icon: ShieldBan },
     ],
@@ -34,18 +40,32 @@ const GROUPS = [
     label: 'Platform',
     items: [
       { to: '/admin/cache', label: 'Cache', icon: DatabaseZap },
+      { to: '/admin/links', label: 'Links', icon: Link2 },
       { to: '/admin/staff', label: 'Staff', icon: UsersRound },
     ],
   },
 ] as const
 
-/** Operations column: the queues and staff, beside the open one. */
+/**
+ * Operations column: the dashboard, then the queues and the platform pages.
+ * Failed payments of the last week count on Payments.
+ */
 export function OperationsNav() {
   const navigate = useNavigate()
   const pathname = useLocation({ select: (location) => location.pathname })
   const openThreats = useQuery(
     adminQueueCountQueryOptions('threats', { status: 'open' }),
   )
+  const failedPayments = useQuery(
+    adminCountQueryOptions('payments', [
+      Query.equal('status', ['failed']),
+      Query.greaterThanEqual('$createdAt', adminSince(7)),
+    ]),
+  )
+  const chips: Record<string, ReactNode> = {
+    '/admin/threats': <CountChip value={openThreats.data} tone="emphasis" />,
+    '/admin/payments': <CountChip value={failedPayments.data} />,
+  }
 
   return (
     <>
@@ -54,6 +74,13 @@ export function OperationsNav() {
         className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3"
         aria-label="Operations"
       >
+        {/* The dashboard covers every group, so it sits above them. */}
+        <NavItem
+          icon={LayoutDashboard}
+          label="Dashboard"
+          active={pathname === '/admin' || pathname === '/admin/'}
+          onClick={() => void navigate({ to: '/admin' })}
+        />
         {GROUPS.map((group) => (
           <NavGroup key={group.label} label={group.label}>
             {group.items.map((item) => (
@@ -61,17 +88,9 @@ export function OperationsNav() {
                 key={item.to}
                 icon={item.icon}
                 label={item.label}
-                active={
-                  item.to === '/admin'
-                    ? pathname === '/admin' || pathname === '/admin/'
-                    : pathname.startsWith(item.to)
-                }
+                active={pathname.startsWith(item.to)}
                 onClick={() => void navigate({ to: item.to })}
-                trailing={
-                  item.to === '/admin/threats' ? (
-                    <CountChip value={openThreats.data} />
-                  ) : undefined
-                }
+                trailing={chips[item.to]}
               />
             ))}
           </NavGroup>

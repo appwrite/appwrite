@@ -9,6 +9,7 @@ import {
   PanelLeftClose,
   Pin,
   PinOff,
+  Trash2,
   UserRound,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -35,6 +36,7 @@ import { cn } from '@/lib/utils'
 import { getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { useAdminColumns } from './Columns'
+import { useEntityMenu } from './EntityMenu'
 import {
   GROUP_LABEL_CLASSNAME,
   NavGroup,
@@ -42,6 +44,7 @@ import {
   PaneSearch,
   PaneTitleRow,
 } from './Pane'
+import { AdminContextMenu, type AdminMenu } from './RowMenu'
 
 export const ENTITY_ICONS: Record<AdminEntityKind, typeof UserRound> = {
   user: UserRound,
@@ -242,9 +245,15 @@ export function AdminRail() {
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       <PaneTitleRow title="Explorer">
-        {pending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-        ) : null}
+        {/* Always in place, shown while searching, so the button beside it
+            does not move. */}
+        <Loader2
+          className={cn(
+            'h-3.5 w-3.5 text-muted-foreground',
+            pending ? 'animate-spin' : 'invisible',
+          )}
+          aria-hidden={!pending}
+        />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -363,6 +372,7 @@ function SearchResults({
   isPending: boolean
   term: string
 }) {
+  const entityMenu = useEntityMenu()
   if (isPending) {
     return (
       <p className="px-2 py-3 text-[12px] text-muted-foreground">Searching</p>
@@ -389,6 +399,7 @@ function SearchResults({
                 {header}
               </p>
             ) : null}
+            <AdminContextMenu menu={entityMenu(item.entity)}>
             <button
               type="button"
               role="option"
@@ -412,6 +423,7 @@ function SearchResults({
                 </span>
               </span>
             </button>
+            </AdminContextMenu>
           </div>
         )
       })}
@@ -433,7 +445,20 @@ function EntityRow({
   onTogglePin: (entity: AdminEntity) => void
 }) {
   const Icon = ENTITY_ICONS[entity.kind]
+  const entityMenu = useEntityMenu()
+  const { removeRecent } = useAdminEntities()
+  const base = entityMenu(entity)
+  const menu: AdminMenu = pinned
+    ? base
+    : {
+        ...base,
+        last: [
+          { label: 'Remove from recent', icon: Trash2, onSelect: () => removeRecent(entity) },
+          ...(base.last ?? []),
+        ],
+      }
   return (
+    <AdminContextMenu menu={menu}>
     <div
       className={cn(
         'group flex h-9 w-full min-w-0 items-center gap-1',
@@ -462,5 +487,6 @@ function EntityRow({
         {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
       </button>
     </div>
+    </AdminContextMenu>
   )
 }

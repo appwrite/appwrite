@@ -477,6 +477,8 @@ export function adminProjectNamesQueryOptions(
 
 export type AdminThreatFilters = {
   status?: string
+  /** How it was found: scan, analysis, hash or manual. */
+  type?: string
   resourceType?: string
   projectId?: string
   teamId?: string
@@ -586,22 +588,174 @@ export function adminPaymentsQueryOptions(filters: AdminPaymentFilters, paging: 
   )
 }
 
-/** Total of a queue for a tile or a badge, without its rows. */
+/** Lists the dashboard counts and samples. */
+export type AdminCountSource =
+  | 'users'
+  | 'organizations'
+  | 'threats'
+  | 'blocks'
+  | 'credits'
+  | 'invoices'
+  | 'payments'
+
+/**
+ * Start of a window of `days` before now, on the hour, so a query key built
+ * from it stays the same for an hour instead of changing every render.
+ */
+export function adminSince(days: number) {
+  const hour = 60 * 60 * 1000
+  return new Date(
+    Math.floor(Date.now() / hour) * hour - days * 24 * hour,
+  ).toISOString()
+}
+
+async function countOf(source: AdminCountSource, queries: string[]) {
+  const q = [...queries, Query.limit(1)]
+  const admin = sdk.forAdmin()
+  switch (source) {
+    case 'users':
+      return (await sdk.forConsole.users.list({ queries: q })).total
+    case 'organizations':
+      return (await admin.listOrganizations({ queries: q })).total
+    case 'threats':
+      return (await admin.listThreats({ queries: q })).total
+    case 'blocks':
+      return (await admin.listBlocks({ queries: q })).total
+    case 'credits':
+      return (await admin.listCredits({ queries: q })).total
+    case 'invoices':
+      return (await admin.listInvoices({ queries: q })).total
+    case 'payments':
+      return (await admin.listPayments({ queries: q })).total
+  }
+}
+
+/** Total of a list for a dashboard figure or a badge, without its rows. */
+export function adminCountQueryOptions(
+  source: AdminCountSource,
+  queries: string[] = [],
+) {
+  return queryOptions({
+    queryKey: ['admin', 'count', source, queries],
+    queryFn: () => countOf(source, queries),
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+/** Records created on one local day. */
+export type AdminDailyCount = { day: string; count: number }
+
+/**
+ * Records created on each of the last `days` local days, today last: one
+ * count per day, so no day is held back by the list's count limit.
+ */
+export function adminDailyCountsQueryOptions(
+  source: 'users' | 'organizations',
+  days = 14,
+) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const bounds = Array.from({ length: days + 1 }, (_, index) => {
+    const day = new Date(today)
+    day.setDate(today.getDate() - days + 1 + index)
+    return day.toISOString()
+  })
+  return queryOptions({
+    queryKey: ['admin', 'daily', source, bounds[0], days],
+    queryFn: (): Promise<AdminDailyCount[]> =>
+      Promise.all(
+        bounds.slice(0, -1).map(async (from, index) => ({
+          day: from,
+          count: await countOf(source, [
+            Query.greaterThanEqual('$createdAt', from),
+            Query.lessThan('$createdAt', bounds[index + 1]),
+          ]),
+        })),
+      ),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
+}
+
+/** Total of a queue for a badge, filtered on equal values. */
 export function adminQueueCountQueryOptions(
   queue: 'threats' | 'blocks' | 'credits' | 'invoices',
   filters: Record<string, string | undefined>,
 ) {
+  return adminCountQueryOptions(queue, equalFilters(filters))
+}
+
+const RECENT_LIMIT = 5
+
+/** The newest console users, for the dashboard. */
+export function adminRecentUsersQueryOptions() {
   return queryOptions({
-    queryKey: ['admin', 'count', queue, filters],
-    queryFn: async () => {
-      const queries = [...equalFilters(filters), Query.limit(1)]
-      const admin = sdk.forAdmin()
-      if (queue === 'threats') return (await admin.listThreats({ queries })).total
-      if (queue === 'blocks') return (await admin.listBlocks({ queries })).total
-      if (queue === 'credits') return (await admin.listCredits({ queries })).total
-      return (await admin.listInvoices({ queries })).total
-    },
-    staleTime: 30 * 1000,
+    queryKey: ['admin', 'recent', 'users'],
+    queryFn: async () =>
+      (
+        await sdk.forConsole.users.list({
+          queries: [Query.orderDesc('$createdAt'), Query.limit(RECENT_LIMIT)],
+          total: false,
+        })
+      ).users,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+/** The newest organizations, for the dashboard. */
+export function adminRecentOrganizationsQueryOptions() {
+  return queryOptions({
+    queryKey: ['admin', 'recent', 'organizations'],
+    queryFn: async () =>
+      (
+        await sdk.forAdmin().listOrganizations({
+          queries: [Query.orderDesc('$createdAt'), Query.limit(RECENT_LIMIT)],
+          total: false,
+        })
+      ).teams,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+/** The latest failed payments, for the dashboard. */
+export function adminRecentFailedPaymentsQueryOptions() {
+  return queryOptions({
+    queryKey: ['admin', 'recent', 'payments', 'failed'],
+    queryFn: async () =>
+      (
+        await sdk.forAdmin().listPayments({
+          queries: [
+            Query.equal('status', ['failed']),
+            Query.orderDesc('$createdAt'),
+            Query.limit(RECENT_LIMIT),
+          ],
+          total: false,
+        })
+      ).payments,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+/** The latest open threats, for the dashboard. */
+export function adminRecentOpenThreatsQueryOptions() {
+  return queryOptions({
+    queryKey: ['admin', 'recent', 'threats', 'open'],
+    queryFn: async () =>
+      (
+        await sdk.forAdmin().listThreats({
+          queries: [
+            Query.equal('status', ['open']),
+            Query.orderDesc('$createdAt'),
+            Query.limit(RECENT_LIMIT),
+          ],
+          total: false,
+        })
+      ).threats,
+    staleTime: 60 * 1000,
     retry: false,
   })
 }
@@ -618,24 +772,60 @@ export function adminUserQueryOptions(userId: string) {
   })
 }
 
-export function adminUserMembershipsQueryOptions(userId: string) {
+/** An organization a console user belongs to, with their roles in it. */
+export type AdminUserOrganization = {
+  $id: string
+  name: string
+  members: number
+  roles: string[]
+  confirm: boolean
+  joined: string
+}
+
+/**
+ * The organizations a console user belongs to, read as that user: the Users
+ * API keeps memberships from impersonators. One more call per organization
+ * reads the user's roles in it.
+ */
+export function adminUserOrganizationsQueryOptions(
+  userId: string,
+  paging: AdminPaging = FIRST_PAGE,
+) {
   return queryOptions({
-    queryKey: ['admin', 'user', userId, 'memberships'],
-    queryFn: () =>
-      sdk.forConsole.users.listMemberships({
-        userId,
-        queries: [Query.limit(100)],
-      }),
+    ...adminList(['user', userId, 'organizations'], paging, async (queries) => {
+      const consoleAs = sdk.forConsoleAs(userId)
+      const { teams, total } = await consoleAs.teams.list({ queries })
+      const items = await Promise.all(
+        teams.map(async (team): Promise<AdminUserOrganization> => {
+          const membership = await consoleAs.teams
+            .listMemberships({
+              teamId: team.$id,
+              queries: [Query.equal('userId', [userId]), Query.limit(1)],
+              total: false,
+            })
+            .then((r) => r.memberships[0])
+            .catch(() => undefined)
+          return {
+            $id: team.$id,
+            name: team.name,
+            members: team.total,
+            roles: membership?.roles ?? [],
+            confirm: membership?.confirm ?? true,
+            joined: membership?.joined || team.$createdAt,
+          }
+        }),
+      )
+      return { items, total }
+    }),
     enabled: !!userId,
-    staleTime: 15 * 1000,
-    retry: false,
   })
 }
 
 export function adminUserSessionsQueryOptions(userId: string) {
   return queryOptions({
     queryKey: ['admin', 'user', userId, 'sessions'],
-    queryFn: () => sdk.forConsole.users.listSessions({ userId }),
+    // Read as the user: the Users API keeps sessions from impersonators.
+    queryFn: () => sdk.forConsoleAs(userId).account.listSessions(),
     enabled: !!userId,
     staleTime: 15 * 1000,
     retry: false,

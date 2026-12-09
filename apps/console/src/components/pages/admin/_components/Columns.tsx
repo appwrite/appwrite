@@ -122,15 +122,12 @@ const RAIL_HANDLE_CLASS = verticalPanelResizeHandleClass(
 const RAIL_TRANSITION_MS = 220
 
 /**
- * The explorer rail: slides to width 0 in the Operations view so the section
- * column and the pane stay where they are, and collapses to icons.
+ * The explorer rail, in every view: resizable, and collapses to icons.
  */
 export function RailLayout({
-  visible,
   sidebar,
   children,
 }: {
-  visible: boolean
   sidebar: ReactNode
   children: ReactNode
 }) {
@@ -140,7 +137,6 @@ export function RailLayout({
   const [transitionsReady, setTransitionsReady] = useState(false)
   const dragWidthRef = useRef<number | null>(null)
   const displayedOpenWidthPx = dragWidthPx ?? openWidthPx
-  const railWidthPx = visible ? displayedOpenWidthPx : 0
   const reduceMotion =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -184,19 +180,14 @@ export function RailLayout({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1">
       <div
-        className={cn(
-          'relative h-full min-h-0 shrink-0',
-          !visible && 'pointer-events-none',
-        )}
+        className="relative h-full min-h-0 shrink-0"
         style={{
-          width: railWidthPx,
+          width: displayedOpenWidthPx,
           transition:
             transitionsReady && dragWidthPx == null && !reduceMotion
               ? `width ${RAIL_TRANSITION_MS}ms cubic-bezier(0.2, 0, 0, 1)`
               : 'none',
         }}
-        aria-hidden={!visible}
-        inert={!visible ? true : undefined}
       >
         <div className="h-full min-h-0 overflow-hidden">
           <div
@@ -206,7 +197,7 @@ export function RailLayout({
             {sidebar}
           </div>
         </div>
-        {visible && !collapsed ? (
+        {!collapsed ? (
           <button
             type="button"
             className={cn(RAIL_HANDLE_CLASS, 'cursor-col-resize touch-none')}

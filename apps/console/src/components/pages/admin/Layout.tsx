@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Outlet, useLocation, useNavigate } from '@tanstack/react-router'
+import {
+  Outlet,
+  useLocation,
+  useNavigate,
+  useRouterState,
+} from '@tanstack/react-router'
+import { AppwriteException } from '@appwrite.io/console'
+import { UnmatchedNotFound } from '@/components/error/NotFound'
 import { EyeOff, ShieldCheck, UserPlus } from 'lucide-react'
 import { RequireAuth } from '@/components/global/auth/RequireAuth'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
@@ -15,16 +22,18 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { useConsoleImpersonationRevision } from '@/hooks/use-console-impersonation-revision'
 import { useKeyboardShortcut } from '@/hooks/use-keyboard-shortcuts'
 import { performExitConsoleImpersonation } from '@/lib/console-impersonation-exit'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { adminStaffQueryOptions } from '@/lib/react-query/hooks/admin'
+import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/auth'
 import { cn } from '@/lib/utils'
 import { AdminActionHost } from './actions/ActionHost'
 import { RailLayout, SplitLayout } from './_components/Columns'
 import { OperationsNav } from './_components/OperationsNav'
 import { AdminRail, focusAdminSearch } from './_components/Rail'
-import { ThreatSheet } from './_components/ThreatsTable'
+import { ThreatQueueProvider, ThreatSheet } from './_components/ThreatsTable'
 import { useAdminSearch } from './_components/use-admin-search'
 
 type AdminView = 'explorer' | 'operations'
@@ -49,6 +58,19 @@ function viewOf(pathname: string): AdminView {
  * from its URL (`?action=`), so other systems can link straight to one.
  */
 export function AdminLayout() {
+  const revision = useConsoleImpersonationRevision()
+  const account = useQuery(consoleAccountQueryOptions({ revision }))
+
+  // To anyone who is not staff, signed in or not, Admin is a path that does
+  // not exist: no sign-in prompt, no "operators only" page.
+  if (account.isPending) return null
+  if (
+    (account.isError && !needsMoreFactors(account.error)) ||
+    (account.data && !isOperatorAccount(account.data as OperatorAccount))
+  ) {
+    return <UnmatchedNotFound />
+  }
+
   return (
     <RequireAuth>
       {({ account }) => <AdminGate account={account as OperatorAccount} />}
@@ -56,15 +78,17 @@ export function AdminLayout() {
   )
 }
 
+/** Signed in, with a second factor still to give: let sign-in finish first. */
+function needsMoreFactors(error: unknown) {
+  return (
+    error instanceof AppwriteException &&
+    error.type === 'user_more_factors_required'
+  )
+}
+
 function AdminGate({ account }: { account: OperatorAccount | undefined }) {
   if (!isOperatorAccount(account)) {
-    return (
-      <AdminMessage
-        icon={ShieldCheck}
-        title="Admin is for Appwrite operators"
-        description="This account does not have operator access."
-      />
-    )
+    return <UnmatchedNotFound />
   }
 
   if (account?.impersonatorUserId) {
@@ -77,7 +101,14 @@ function AdminGate({ account }: { account: OperatorAccount | undefined }) {
 function AdminWorkspace() {
   const navigate = useNavigate()
   const location = useLocation()
-  const view = viewOf(location.pathname)
+  // The toggle answers at once; the columns follow the page on screen, so
+  // the old page never shows inside the other view's columns while the new
+  // one loads.
+  const toggled = viewOf(location.pathname)
+  const shown = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
+  const view = viewOf(shown)
   const href = location.href
   // Where each view was left, so the toggle goes back to it.
   const last = useRef<Record<AdminView, string>>({
@@ -85,21 +116,18 @@ function AdminWorkspace() {
     operations: '/admin',
   })
   useEffect(() => {
-    last.current[view] = href
-  }, [view, href])
+    last.current[toggled] = href
+  }, [toggled, href])
 
   const setView = useCallback(
     (next: AdminView) => {
-      if (next === view) return
+      if (next === toggled) return
       void navigate({ href: last.current[next] })
     },
-    [navigate, view],
+    [navigate, toggled],
   )
 
-  useKeyboardShortcut('/', () => {
-    if (view !== 'explorer') setView('explorer')
-    focusAdminSearch()
-  })
+  useKeyboardShortcut('/', focusAdminSearch)
 
   return (
     <ConsoleLayout
@@ -109,30 +137,34 @@ function AdminWorkspace() {
       containerClassName="org-layout-container"
       header={{ headerTitleSuffix: 'Admin' }}
     >
-      <TooltipProvider delayDuration={0}>
-        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-          <AdminHeader view={view} onViewChange={setView} />
-          <div className="min-h-0 flex-1 px-3 pb-2 pt-2">
-            <div
-              className={cn(
-                RESOURCE_CARD_BASE_CLASSNAME,
-                'relative flex h-full min-h-0 min-w-0',
-              )}
-            >
-              <RailLayout visible={view === 'explorer'} sidebar={<AdminRail />}>
-                {view === 'operations' ? (
-                  <SplitLayout sidebar={<OperationsNav />}>
-                    <Outlet />
-                  </SplitLayout>
-                ) : (
-                  <Outlet />
+      <ThreatQueueProvider>
+        <TooltipProvider delayDuration={0}>
+          <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+            <AdminHeader view={toggled} onViewChange={setView} />
+            <div className="min-h-0 flex-1 px-3 pb-2 pt-2">
+              <div
+                className={cn(
+                  RESOURCE_CARD_BASE_CLASSNAME,
+                  'relative flex h-full min-h-0 min-w-0',
                 )}
-              </RailLayout>
+              >
+                {/* The explorer column stays in both views, so switching views
+                    only changes the column beside it: nothing slides or moves. */}
+                <RailLayout sidebar={<AdminRail />}>
+                  {view === 'operations' ? (
+                    <SplitLayout sidebar={<OperationsNav />}>
+                      <Outlet />
+                    </SplitLayout>
+                  ) : (
+                    <Outlet />
+                  )}
+                </RailLayout>
+              </div>
             </div>
           </div>
-        </div>
-      </TooltipProvider>
-      <ThreatSheet />
+        </TooltipProvider>
+        <ThreatSheet />
+      </ThreatQueueProvider>
       <AdminActionHost />
     </ConsoleLayout>
   )
@@ -207,7 +239,9 @@ function StaffStack() {
       <button
         type="button"
         onClick={() => void navigate({ to: '/admin/staff' })}
-        className="flex h-8 cursor-pointer items-center -space-x-2 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        // Fixed width: avatars and the +N chip fill it as they load, and the
+        // button beside it stays put.
+        className="flex h-8 w-20 cursor-pointer items-center justify-end -space-x-2 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="Staff"
       >
         {staff.isPending

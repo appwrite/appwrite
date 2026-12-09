@@ -72,6 +72,7 @@ export function PaneSearch({
   onChange,
   placeholder,
   className,
+  inputClassName,
   inputRef,
   onKeyDown,
   autoFocus,
@@ -81,6 +82,8 @@ export function PaneSearch({
   onChange: (value: string) => void
   placeholder: string
   className?: string
+  /** For a box joined to the control before it. */
+  inputClassName?: string
   inputRef?: React.Ref<HTMLInputElement>
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>
   autoFocus?: boolean
@@ -100,7 +103,10 @@ export function PaneSearch({
         autoFocus={autoFocus}
         spellCheck={false}
         autoComplete="off"
-        className="h-8 border-border bg-accent/50 ps-8 pe-8 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
+        className={cn(
+          'h-8 border-border bg-accent/50 ps-8 pe-8 text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0',
+          inputClassName,
+        )}
       />
       {value ? (
         <button
@@ -174,11 +180,29 @@ export function NavGroup({
   )
 }
 
-/** Small count chip at the end of a nav item. */
-export function CountChip({ value }: { value: number | undefined }) {
+/**
+ * Small count chip at the end of a nav item; `destructive` for counts that
+ * need someone, such as open threats.
+ */
+export function CountChip({
+  value,
+  tone,
+}: {
+  value: number | undefined
+  /** `emphasis`: work waiting on staff, in the brand tint the Console's
+   *  toolbar counts use for the same (`ToolbarCountBadge`). */
+  tone?: 'emphasis'
+}) {
   if (!value) return null
   return (
-    <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+    <span
+      className={cn(
+        'shrink-0 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums',
+        tone === 'emphasis'
+          ? 'bg-primary/15 font-semibold text-primary'
+          : 'bg-muted font-medium text-muted-foreground',
+      )}
+    >
       {value >= 5000 ? '5000+' : value}
     </span>
   )

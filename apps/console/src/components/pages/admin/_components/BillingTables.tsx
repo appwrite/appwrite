@@ -1,14 +1,19 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CreditStatus, type Models } from '@appwrite.io/console'
-import { CreditCard, MoreHorizontal, Receipt, Wallet } from 'lucide-react'
-import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
+import { useNavigate } from '@tanstack/react-router'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+  Building2,
+  CircleAlert,
+  CircleCheck,
+  CircleOff,
+  CreditCard,
+  Download,
+  Receipt,
+  Undo2,
+  Wallet,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { adminEntityPath } from '@/lib/admin/entities'
 import { sdk } from '@/lib/appwrite/sdk'
 import { toResourceUrl } from '@/lib/appwrite/admin-resource-url'
 import {
@@ -23,7 +28,9 @@ import {
 import { toastActionError } from '../actions/ActionDialog'
 import { AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
 import {
+  BalanceCell,
   EntityLink,
+  ExpiryCell,
   IdCell,
   Money,
   Stacked,
@@ -31,6 +38,7 @@ import {
   useAdminNames,
   When,
 } from './Cells'
+import type { AdminMenuItem } from './RowMenu'
 import { useAdminSearch } from './use-admin-search'
 
 function organizationColumn<T extends { teamId: string }>(
@@ -42,24 +50,41 @@ function organizationColumn<T extends { teamId: string }>(
     cell: (row) => (
       <EntityLink
         entity={{ kind: 'organization', id: row.teamId, name: name(row.teamId) }}
+        withIcon
       />
     ),
   }
 }
 
-function RowMenu({ label, children }: { label: string; children: React.ReactNode }) {
+const UNPAID = new Set(['pending', 'failed', 'due', 'overdue'])
+
+/** An unpaid invoice past its due date is overdue, and says so. */
+function DueCell({ invoice }: { invoice: Models.Invoice }) {
+  const overdue =
+    UNPAID.has(invoice.status) &&
+    !!invoice.dueAt &&
+    new Date(invoice.dueAt).getTime() < Date.now()
+  if (!overdue) return <When date={invoice.dueAt} />
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={label}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {children}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <span className="inline-flex items-center gap-1.5 text-red-600 dark:text-red-400">
+      <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+      <When date={invoice.dueAt} />
+    </span>
   )
+}
+
+/** The organization a billing row belongs to, opened on its section. */
+function organizationTab(
+  navigate: ReturnType<typeof useNavigate>,
+  teamId: string,
+  section: string,
+): AdminMenuItem {
+  return {
+    label: 'Organization',
+    icon: Building2,
+    onSelect: () =>
+      void navigate({ href: adminEntityPath({ kind: 'organization', id: teamId }, { section }) }),
+  }
 }
 
 function ErrorLine({ message }: { message: string | undefined }) {
@@ -90,6 +115,7 @@ export function CreditsTable({
 }) {
   const [paging, setPaging] = useAdminPaging(filters)
   const query = useQuery(adminCreditsQueryOptions(filters, paging))
+  const navigate = useNavigate()
   const names = useAdminNames({
     organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
   })
@@ -106,8 +132,11 @@ export function CreditsTable({
 
   const columns: AdminColumn<Models.Credit>[] = [
     ...(hideOrganization ? [] : [organizationColumn<Models.Credit>(names.organization)]),
-    { key: 'balance', header: 'Balance', cell: (c) => <Money amount={c.credits} /> },
-    { key: 'granted', header: 'Granted', cell: (c) => <Money amount={c.total} /> },
+    {
+      key: 'balance',
+      header: 'Balance',
+      cell: (c) => <BalanceCell balance={c.credits} total={c.total} />,
+    },
     {
       key: 'source',
       header: 'Source',
@@ -119,7 +148,7 @@ export function CreditsTable({
         ),
     },
     { key: 'status', header: 'Status', cell: (c) => <StatusBadge status={c.status} /> },
-    { key: 'expires', header: 'Expires', cell: (c) => <When date={c.expiration} /> },
+    { key: 'expires', header: 'Expires', cell: (c) => <ExpiryCell date={c.expiration} /> },
     { key: 'created', header: 'Added', cell: (c) => <When date={c.$createdAt} /> },
   ]
 
@@ -133,27 +162,33 @@ export function CreditsTable({
       columns={columns}
       emptyTitle="No credits"
       emptyDescription="Credits granted to organizations appear here."
-      rowActions={(c) =>
-        c.status === 'expired' ? null : (
-          <RowMenu label="Credit actions">
-            <DropdownMenuItem
-              disabled={status.isPending}
-              variant={c.status === CreditStatus.Active ? 'destructive' : 'default'}
-              onSelect={() =>
-                status.mutate({
-                  creditId: c.$id,
-                  status:
-                    c.status === CreditStatus.Active
-                      ? CreditStatus.Disabled
-                      : CreditStatus.Active,
-                })
-              }
-            >
-              {c.status === CreditStatus.Active ? 'Disable credit' : 'Enable credit'}
-            </DropdownMenuItem>
-          </RowMenu>
-        )
-      }
+      rowMenu={(c) => ({
+        noun: 'credit',
+        tabs: [organizationTab(navigate, c.teamId, 'credits')],
+        actions:
+          c.status === 'expired'
+            ? []
+            : [
+                c.status === CreditStatus.Active
+                  ? {
+                      label: 'Disable',
+                      icon: CircleOff,
+                      disabled: status.isPending,
+                      onSelect: () => status.mutate({ creditId: c.$id, status: CreditStatus.Disabled }),
+                    }
+                  : {
+                      label: 'Enable',
+                      icon: CircleCheck,
+                      disabled: status.isPending,
+                      onSelect: () => status.mutate({ creditId: c.$id, status: CreditStatus.Active }),
+                    },
+              ],
+        copy: {
+          id: c.$id,
+          values: [{ label: 'organization ID', value: c.teamId }],
+          json: () => c,
+        },
+      })}
     />
   )
 }
@@ -177,6 +212,7 @@ export function InvoicesTable({
 }) {
   const [paging, setPaging] = useAdminPaging(filters)
   const query = useQuery(adminInvoicesQueryOptions(filters, paging))
+  const navigate = useNavigate()
   const names = useAdminNames({
     organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
   })
@@ -201,7 +237,7 @@ export function InvoicesTable({
         </div>
       ),
     },
-    { key: 'due', header: 'Due', cell: (i) => <When date={i.dueAt} /> },
+    { key: 'due', header: 'Due', cell: (i) => <DueCell invoice={i} /> },
   ]
 
   return (
@@ -214,19 +250,17 @@ export function InvoicesTable({
       columns={columns}
       emptyTitle="No invoices"
       emptyDescription="Nothing matches these filters."
-      rowActions={(i) => (
-        <RowMenu label="Invoice actions">
-          <DropdownMenuItem onSelect={() => void openInvoicePdf(i.$id)}>
-            Download PDF
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            variant="destructive"
-            onSelect={() => openAction('refund', { invoiceId: i.$id })}
-          >
-            Refund invoice
-          </DropdownMenuItem>
-        </RowMenu>
-      )}
+      rowMenu={(i) => ({
+        noun: 'invoice',
+        tabs: [organizationTab(navigate, i.teamId, 'invoices')],
+        actions: [{ label: 'Download PDF', icon: Download, onSelect: () => void openInvoicePdf(i.$id) }],
+        copy: {
+          id: i.$id,
+          values: [{ label: 'organization ID', value: i.teamId }],
+          json: () => i,
+        },
+        last: [{ label: 'Refund', icon: Undo2, onSelect: () => openAction('refund', { invoiceId: i.$id }) }],
+      })}
     />
   )
 }
@@ -241,6 +275,7 @@ export function PaymentsTable({
 }) {
   const [paging, setPaging] = useAdminPaging(filters)
   const query = useQuery(adminPaymentsQueryOptions(filters, paging))
+  const navigate = useNavigate()
   const names = useAdminNames({
     organizations: hideOrganization ? [] : (query.data?.items ?? []).map((row) => row.teamId),
   })
@@ -282,21 +317,24 @@ export function PaymentsTable({
       columns={columns}
       emptyTitle="No payments"
       emptyDescription="Nothing matches these filters."
-      rowActions={(p) =>
-        p.invoiceId ? (
-          <RowMenu label="Payment actions">
-            <DropdownMenuItem onSelect={() => void openInvoicePdf(p.invoiceId)}>
-              Download invoice
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => openAction('refund', { invoiceId: p.invoiceId })}
-            >
-              Refund invoice
-            </DropdownMenuItem>
-          </RowMenu>
-        ) : null
-      }
+      rowMenu={(p) => ({
+        noun: 'payment',
+        tabs: [organizationTab(navigate, p.teamId, 'payments')],
+        actions: p.invoiceId
+          ? [{ label: 'Download invoice', icon: Download, onSelect: () => void openInvoicePdf(p.invoiceId) }]
+          : [],
+        copy: {
+          id: p.$id,
+          values: [
+            { label: 'invoice ID', value: p.invoiceId },
+            { label: 'organization ID', value: p.teamId },
+          ],
+          json: () => p,
+        },
+        last: p.invoiceId
+          ? [{ label: 'Refund invoice', icon: Undo2, onSelect: () => openAction('refund', { invoiceId: p.invoiceId }) }]
+          : [],
+      })}
     />
   )
 }

@@ -7,8 +7,6 @@ import {
   ChevronRight,
   DatabaseZap,
   Eye,
-  Layers,
-  MoreHorizontal,
   RefreshCcw,
   ShieldAlert,
   ShieldBan,
@@ -16,13 +14,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -31,7 +22,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { recordAdminEntity } from '@/lib/admin/entities'
+import { PROJECT_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import {
   isResourceKind,
   RESOURCE_KINDS,
@@ -49,19 +40,15 @@ import {
 import { cn } from '@/lib/utils'
 import { AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { BlocksTable } from '../../_components/BlocksTable'
-import { EntityLink, Facts, Panel, Stacked, StatusBadge, useAdminNames, When } from '../../_components/Cells'
+import { EntityLink, Facts, Panel, RESOURCE_ICONS, Stacked, StatusBadge, useAdminNames, When } from '../../_components/Cells'
+import type { AdminMenu, AdminMenuItem } from '../../_components/RowMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
 import { ThreatsTable } from '../../_components/ThreatsTable'
 import { useAdminSearch } from '../../_components/use-admin-search'
 
-const SECTIONS = [
-  { id: 'overview', label: 'Overview', icon: Layers, group: 'Project' },
-  { id: 'resources', label: 'Resources', icon: Boxes, group: 'Project' },
-  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
-  { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
-] as const
+const SECTIONS = PROJECT_SECTIONS
 
 const CACHEABLE = new Set<string>(Object.values(ProjectResourceType))
 
@@ -180,7 +167,7 @@ export function View({ projectId }: { projectId: string }) {
             ) : undefined
           }
         >
-          {p ? <Overview project={p} owner={owner} /> : <p className="p-4 text-[13px] text-muted-foreground">Loading</p>}
+          {p ? <Overview project={p} owner={owner} ownerPending={actors.isPending} /> : <p className="p-4 text-[13px] text-muted-foreground">Loading</p>}
         </SectionPane>
       )}
     </EntityShell>
@@ -223,9 +210,11 @@ function OrganizationPrompt({ onSubmit }: { onSubmit: (organizationId: string) =
 function Overview({
   project: p,
   owner,
+  ownerPending,
 }: {
   project: Models.Project
   owner: Models.Membership | undefined
+  ownerPending: boolean
 }) {
   const names = useAdminNames({
     organizations: [p.teamId],
@@ -247,6 +236,7 @@ function Overview({
             },
             {
               label: 'Owner',
+              loading: ownerPending,
               value: owner ? (
                 <EntityLink entity={{ kind: 'user', id: owner.userId, name: owner.userName || owner.userEmail || undefined }} />
               ) : null,
@@ -444,59 +434,76 @@ function Resources({
               ? (r) => setSearch({ parentId: r.$id }, { replace: false })
               : undefined
           }
-          rowActions={(r) => <ResourceMenu kind={shown} row={r} />}
+          rowMenu={(r) =>
+            resourceMenu(shown, r, {
+              openAction,
+              openChild:
+                !parentId && config.child
+                  ? () => setSearch({ parentId: r.$id }, { replace: false })
+                  : undefined,
+            })
+          }
         />
       )}
     </SectionPane>
   )
 }
 
-function ResourceMenu({ kind, row }: { kind: ResourceKind; row: ResourceRow }) {
-  const { openAction } = useAdminSearch()
+/** A resource row's menu: its child list, then what staff can do to it. */
+function resourceMenu(
+  kind: ResourceKind,
+  row: ResourceRow,
+  {
+    openAction,
+    openChild,
+  }: {
+    openAction: ReturnType<typeof useAdminSearch>['openAction']
+    openChild?: () => void
+  },
+): AdminMenu {
   const config = RESOURCE_KINDS[kind]
-  const cacheable = CACHEABLE.has(kind)
-  if (!config.blockType && !config.threatType && !cacheable) return null
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`${config.noun} actions`}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {config.threatType ? (
-          <DropdownMenuItem
-            onSelect={() => openAction('threat', { resourceType: config.threatType, resourceId: row.$id })}
-          >
-            Record threat
-          </DropdownMenuItem>
-        ) : null}
-        {cacheable ? (
-          <DropdownMenuItem
-            onSelect={() =>
-              openAction('cache', { value: 'project-resource', resourceType: kind, resourceId: row.$id })
-            }
-          >
-            Purge cache
-          </DropdownMenuItem>
-        ) : null}
-        {config.blockType ? (
-          <>
-            <DropdownMenuItem
-              onSelect={() => openAction('unblock', { resourceType: config.blockType, resourceId: row.$id })}
-            >
-              Remove blocks
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              onSelect={() => openAction('block', { resourceType: config.blockType, resourceId: row.$id })}
-            >
-              Block {config.noun}
-            </DropdownMenuItem>
-          </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+  const child = config.child
+  const actions: AdminMenuItem[] = []
+  if (config.threatType) {
+    const resourceType = config.threatType
+    actions.push({
+      label: 'Record threat',
+      icon: ShieldAlert,
+      onSelect: () => openAction('threat', { resourceType, resourceId: row.$id }),
+    })
+  }
+  if (CACHEABLE.has(kind)) {
+    actions.push({
+      label: 'Purge cache',
+      icon: DatabaseZap,
+      onSelect: () =>
+        openAction('cache', { value: 'project-resource', resourceType: kind, resourceId: row.$id }),
+    })
+  }
+  const blockType = config.blockType
+  if (blockType) {
+    actions.push({
+      label: 'Remove blocks',
+      icon: ShieldCheck,
+      onSelect: () => openAction('unblock', { resourceType: blockType, resourceId: row.$id }),
+    })
+  }
+  return {
+    noun: config.noun,
+    tabs:
+      child && openChild
+        ? [{ label: RESOURCE_KINDS[child].label, icon: RESOURCE_ICONS[child] ?? Boxes, onSelect: openChild }]
+        : undefined,
+    actions,
+    copy: { id: row.$id, name: row.name || undefined },
+    last: blockType
+      ? [
+          {
+            label: `Block ${config.noun}`,
+            icon: ShieldBan,
+            onSelect: () => openAction('block', { resourceType: blockType, resourceId: row.$id }),
+          },
+        ]
+      : undefined,
+  }
 }
