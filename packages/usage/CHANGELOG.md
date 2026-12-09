@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `migrate()` no longer rebuilds a skip index over the whole table when it
+  drops another index that duplicates it. An extra index with the same column
+  and type as a defined one (such as an old `index-resource` beside
+  `index-resourceType`) is dropped, and the defined index is materialized only
+  when it was missing; a live, correct defined index is left as it is. Before,
+  the drop always came with a table-wide `MATERIALIZE INDEX`.
+
 ## 0.18.0 — insertedAt
 
 ### Added
