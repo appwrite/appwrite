@@ -2358,4 +2358,20 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'ブランチの作成に予想以上の時間がかかっています',
   '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
     '{names} は{minutes}分以内に一覧に表示されませんでした。作成がまだ完了する可能性も、失敗した可能性もあります。後でもう一度確認するか、ブランチを作成し直してください。',
+  'MySQL needs a running database to create a branch. Resume the database first.':
+    'MySQL でブランチを作成するには、データベースが稼働している必要があります。先にデータベースを再開してください。',
+  'Branches are unavailable while the database is paused':
+    'データベースの一時停止中はブランチを利用できません',
+  'You can still list, create and delete branches, but you cannot connect to them or wake them until the database is resumed. Resume it in Settings.':
+    'ブランチの一覧表示、作成、削除は引き続きできますが、データベースを再開するまでブランチへの接続や起動はできません。設定で再開してください。',
+  'You can still list and delete branches, but you cannot connect to them or wake them until the database is resumed. MySQL also needs a running database to create a branch. Resume it in Settings.':
+    'ブランチの一覧表示と削除は引き続きできますが、データベースを再開するまでブランチへの接続や起動はできません。また、MySQL でブランチを作成するにはデータベースが稼働している必要があります。設定で再開してください。',
+  'Branches are unavailable while the database is suspended':
+    'データベースの利用停止中はブランチを利用できません',
+  'Branches cannot be connected to or woken until the suspension is lifted.':
+    '利用停止が解除されるまで、ブランチへの接続や起動はできません。',
+  'This database is paused. You cannot connect to the new branch until the database is resumed.':
+    'このデータベースは一時停止中です。データベースを再開するまで、新しいブランチには接続できません。',
+  'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':
+    'このデータベースは利用停止中です。利用停止が解除されるまで、新しいブランチには接続できません。',
 }

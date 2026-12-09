@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
-import { AlertCircle, Clock, GitBranch, Plus, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  CirclePause,
+  Clock,
+  GitBranch,
+  Plus,
+  Trash2,
+} from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,6 +33,7 @@ import { EmptyState } from '@/components/global/shared/EmptyState'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useDatabaseBranchParent } from '@/hooks/use-database-branch-parent'
 import { useT } from '@/lib/i18n/translate'
 import { SPREADSHEET_SCROLL_LAYER_CLASS } from '@/lib/layout/spreadsheet-sticky'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -51,6 +59,7 @@ import {
   type DatabaseBranchPricing,
   type PendingDatabaseBranch,
 } from '@/lib/databases/database-branches'
+import { DatabaseBranchParentState } from '@/lib/databases/database-branch-parent'
 import type { NativeDedicatedEngine } from '@/lib/databases/native-dedicated-engine'
 import {
   MYSQL_DATABASE_SPECS_SOURCE,
@@ -280,6 +289,7 @@ export function DatabaseBranches({
   const deleteBranch = useDeleteDatabaseBranch(projectId, databaseId, engine)
   const [branchToDelete, setBranchToDelete] =
     useState<Models.DedicatedDatabaseBranch | null>(null)
+  const parent = useDatabaseBranchParent(projectId, engine, database)
 
   useEffect(() => {
     const deadline = pendingDatabaseBranchesDeadline(pending)
@@ -403,12 +413,29 @@ export function DatabaseBranches({
       </div>
     ) : null
 
+  const parentNotice = parent.notice ? (
+    <div className="shrink-0 px-4 pt-4 sm:px-6">
+      <Alert>
+        {parent.state === DatabaseBranchParentState.Paused ? (
+          <CirclePause className="h-4 w-4" />
+        ) : (
+          <AlertCircle className="h-4 w-4" />
+        )}
+        <AlertTitle>{parent.notice.title}</AlertTitle>
+        <AlertDescription>
+          <p className="text-[13px]">{parent.notice.description}</p>
+        </AlertDescription>
+      </Alert>
+    </div>
+  ) : null
+
   const createDialog = (
     <CreateDatabaseBranchDialog
       open={createOpen}
       onOpenChange={onCreateOpenChange}
       onCreate={(input) => void handleCreate(input)}
       isCreating={createBranch.isPending}
+      notice={parent.createNotice}
     />
   )
 
@@ -416,6 +443,7 @@ export function DatabaseBranches({
     return (
       <>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {parentNotice}
           {overdueNotice}
           <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
             <div className="w-full max-w-sm">
@@ -440,6 +468,7 @@ export function DatabaseBranches({
     return (
       <>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {parentNotice}
           {overdueNotice}
           <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
             <div className="w-full max-w-sm">
@@ -455,10 +484,16 @@ export function DatabaseBranches({
                 className="w-full"
                 action={
                   canWrite ? (
-                    <Button size="sm" onClick={() => onCreateOpenChange(true)}>
-                      <Plus className="me-1.5 h-3.5 w-3.5" />
-                      {t('Create branch')}
-                    </Button>
+                    <span title={parent.createDisabledReason}>
+                      <Button
+                        size="sm"
+                        onClick={() => onCreateOpenChange(true)}
+                        disabled={parent.createDisabledReason !== undefined}
+                      >
+                        <Plus className="me-1.5 h-3.5 w-3.5" />
+                        {t('Create branch')}
+                      </Button>
+                    </span>
                   ) : undefined
                 }
               />
@@ -473,6 +508,7 @@ export function DatabaseBranches({
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {parentNotice}
         {overdueNotice}
         {errorMessage ? (
           <div className="shrink-0 px-4 pt-4 sm:px-6">

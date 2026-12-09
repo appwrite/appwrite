@@ -4,6 +4,7 @@ import { DatabaseBranches } from '@/components/pages/projects/$projectId/databas
 import { useDatabaseAdminOperationsAccess } from '@/components/pages/projects/$projectId/databases/_components/DatabaseOperationsLockContext'
 import { usePostgresDatabaseHeaderSlot } from '@/components/pages/projects/$projectId/databases/postgres/_components/PostgresDatabaseHeaderSlotContext'
 import { prefetchPostgresShellData } from '@/components/pages/projects/$projectId/databases/postgres/postgres-tab-route-loader'
+import { useDatabaseBranchParent } from '@/hooks/use-database-branch-parent'
 import { useT } from '@/lib/i18n/translate'
 import { POSTGRES_DATABASE_TAB_LABELS } from '@/lib/postgres-database-routes'
 import { usePostgresDatabase } from '@/lib/react-query/hooks'
@@ -61,18 +62,23 @@ function PostgresBranchesPage() {
     ENGINE,
   )
   const [createOpen, setCreateOpen] = useState(false)
+  const { createDisabledReason } = useDatabaseBranchParent(
+    projectId,
+    ENGINE,
+    database,
+  )
 
   const headerSlot = useMemo(
     () => ({
       createLabel: t('Create branch'),
       onCreate: () => setCreateOpen(true),
-      createDisabled: !canWrite,
-      createDisabledTooltip: writeTooltip,
+      createDisabled: !canWrite || createDisabledReason !== undefined,
+      createDisabledTooltip: canWrite ? createDisabledReason : writeTooltip,
       showRefresh: true,
       onRefresh: () => void refetch(),
       isRefreshing: isFetching,
     }),
-    [canWrite, isFetching, refetch, t, writeTooltip],
+    [canWrite, createDisabledReason, isFetching, refetch, t, writeTooltip],
   )
 
   usePostgresDatabaseHeaderSlot(headerSlot)

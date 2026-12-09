@@ -9,7 +9,8 @@ import { expect, test } from './fixtures'
  * project or across the organization, creating a branch with or without an
  * expiry, waiting for a new branch to be listed and to finish creating,
  * deleting one
- * only after a confirmation, and a list that fails to load.
+ * only after a confirmation, a list that fails to load, and what still works
+ * while the database is paused or suspended.
  *
  * The API is mocked at the network layer so the real pages run, and the
  * assertions are made on what the page shows and the requests it sends.
@@ -180,6 +181,7 @@ type MockState = {
   /** Branches listed as creating for this many more list calls, then running. */
   creatingFor: Record<string, number>
   usagePerProject: boolean
+  blocks: Models.Block[]
   created: { databaseId: string; body: Record<string, unknown> }[]
   deleted: { databaseId: string; branchId: string }[]
   listFails: boolean
@@ -211,6 +213,7 @@ function createState(): MockState {
     hiddenFor: {},
     creatingFor: {},
     usagePerProject: true,
+    blocks: [],
     created: [],
     deleted: [],
     listFails: false,
@@ -293,7 +296,7 @@ async function mockAppwriteApi(page: Page, state: MockState) {
       apiPath === `/projects/${PROJECT.$id}` ||
       apiPath === `/projects/${PROJECT.$id}/console-access`
     )
-      return json(200, PROJECT)
+      return json(200, { ...PROJECT, blocks: state.blocks })
     if (apiPath.endsWith('/stages')) return json(200, { total: 0, stages: [] })
     if (apiPath === '/console/databases')
       return json(200, { total: 0, databases: [] })
@@ -385,6 +388,10 @@ async function mockAppwriteApi(page: Page, state: MockState) {
       version: '1.0',
     })
   })
+}
+
+function pauseDatabase(state: MockState, engine: NativeDedicatedEngine) {
+  for (const database of state.databases[engine]) database.status = 'paused'
 }
 
 function branchesPath(engine: 'postgres' | 'mysql', databaseId: string) {
@@ -636,5 +643,119 @@ test.describe('dedicated database branches (mocked API)', () => {
       page.getByRole('row').filter({ hasText: 'feature-checkout' }),
     ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('Could not load branches')).toHaveCount(0)
+  })
+
+  test('keeps listing and deleting the branches of a paused MySQL database, but not creating them', async ({
+    page,
+  }) => {
+    const state = createState()
+    pauseDatabase(state, 'mysql')
+    state.branches[LEGACY].push({
+      branchId: 'f3a4b5c6',
+      branchName: 'reporting',
+      status: 'sleeping',
+      expiresAt: null,
+    })
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('mysql', LEGACY), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const notice = page.getByRole('alert').filter({
+      hasText: 'Branches are unavailable while the database is paused',
+    })
+    await expect(notice).toBeVisible({ timeout: 30_000 })
+    await expect(notice).toContainText(
+      'You can still list and delete branches, but you cannot connect to them or wake them until the database is resumed.',
+    )
+    await expect(notice).toContainText(
+      'MySQL also needs a running database to create a branch.',
+    )
+    await expect(
+      page.getByRole('button', { name: 'Create branch' }).first(),
+    ).toBeDisabled()
+
+    const row = page.getByRole('row').filter({ hasText: 'reporting' })
+    await row.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+    await page
+      .getByRole('dialog', { name: 'Delete branch' })
+      .getByRole('button', { name: 'Delete' })
+      .click()
+    await expect
+      .poll(() => state.deleted)
+      .toEqual([{ databaseId: LEGACY, branchId: 'f3a4b5c6' }])
+    expect(state.created).toEqual([])
+  })
+
+  test('lets a paused PostgreSQL database be branched without promising a connection', async ({
+    page,
+  }) => {
+    const state = createState()
+    pauseDatabase(state, 'postgresql')
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const notice = page.getByRole('alert').filter({
+      hasText: 'Branches are unavailable while the database is paused',
+    })
+    await expect(notice).toContainText(
+      'You can still list, create and delete branches, but you cannot connect to them or wake them until the database is resumed.',
+      { timeout: 30_000 },
+    )
+    await expect(
+      page.getByRole('row').filter({ hasText: 'feature-checkout' }),
+    ).toBeVisible()
+
+    await page.getByRole('button', { name: 'Create branch' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Create branch' })
+    await expect(dialog).toContainText(
+      'This database is paused. You cannot connect to the new branch until the database is resumed.',
+    )
+    await dialog.getByLabel('Branch name').fill('paused-copy')
+    await dialog.getByRole('button', { name: 'Create branch' }).click()
+    await expect.poll(() => state.created).toHaveLength(1)
+    expect(state.created[0]).toEqual({
+      databaseId: ORDERS,
+      body: { branchId: 'paused-copy' },
+    })
+  })
+
+  test('says the branches of a suspended database cannot be woken', async ({
+    page,
+  }) => {
+    const state = createState()
+    state.blocks = [
+      {
+        $createdAt: NOW,
+        resourceType: 'databases',
+        resourceId: ORDERS,
+        mode: 'full',
+        expiredAt: null,
+      },
+    ]
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const notice = page.getByRole('alert').filter({
+      hasText: 'Branches are unavailable while the database is suspended',
+    })
+    await expect(notice).toContainText(
+      'Branches cannot be connected to or woken until the suspension is lifted.',
+      { timeout: 30_000 },
+    )
+    await expect(
+      page.getByRole('row').filter({ hasText: 'feature-checkout' }),
+    ).toBeVisible()
+    await expect(
+      page.getByText('Branches are unavailable while the database is paused'),
+    ).toHaveCount(0)
   })
 })

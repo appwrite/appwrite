@@ -26,6 +26,7 @@ type CreateDatabaseBranchDialogProps = {
   onOpenChange: (open: boolean) => void
   onCreate: (input: CreateDatabaseBranchInput) => void
   isCreating: boolean
+  notice?: string | null
 }
 
 export function CreateDatabaseBranchDialog({
@@ -33,6 +34,7 @@ export function CreateDatabaseBranchDialog({
   onOpenChange,
   onCreate,
   isCreating,
+  notice,
 }: CreateDatabaseBranchDialogProps) {
   const t = useT()
   const [name, setName] = useState('')
@@ -71,6 +73,9 @@ export function CreateDatabaseBranchDialog({
               'A branch is a full copy of this database. It sleeps when idle and wakes when you connect.',
             )}
           </DialogDescription>
+          {notice ? (
+            <p className="text-[13px] mt-2 text-muted-foreground">{notice}</p>
+          ) : null}
         </DialogHeader>
         <div className="border-t border-border" />
         <div className="space-y-4 px-6 py-4">

@@ -2422,4 +2422,20 @@ export const heDatabasesDictionary: Record<string, string> = {
     'יצירת ה-Branch נמשכת יותר מהצפוי',
   '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
     '{names} לא הופיע ברשימה תוך {minutes} דקות. ייתכן שהיצירה עוד תסתיים, או שהיא נכשלה. בדקו שוב מאוחר יותר, או צרו את ה-Branch מחדש.',
+  'MySQL needs a running database to create a branch. Resume the database first.':
+    'MySQL צריך מסד נתונים פועל כדי ליצור Branch. חדשו קודם את מסד הנתונים.',
+  'Branches are unavailable while the database is paused':
+    'ה-Branches אינם זמינים בזמן שמסד הנתונים מושהה',
+  'You can still list, create and delete branches, but you cannot connect to them or wake them until the database is resumed. Resume it in Settings.':
+    'עדיין אפשר להציג, ליצור ולמחוק Branches, אבל אי אפשר להתחבר אליהם או להעיר אותם עד שמסד הנתונים יחודש. חדשו אותו בהגדרות.',
+  'You can still list and delete branches, but you cannot connect to them or wake them until the database is resumed. MySQL also needs a running database to create a branch. Resume it in Settings.':
+    'עדיין אפשר להציג ולמחוק Branches, אבל אי אפשר להתחבר אליהם או להעיר אותם עד שמסד הנתונים יחודש. MySQL גם צריך מסד נתונים פועל כדי ליצור Branch. חדשו אותו בהגדרות.',
+  'Branches are unavailable while the database is suspended':
+    'ה-Branches אינם זמינים בזמן שמסד הנתונים מושעה',
+  'Branches cannot be connected to or woken until the suspension is lifted.':
+    'אי אפשר להתחבר ל-Branches או להעיר אותם עד שההשעיה תוסר.',
+  'This database is paused. You cannot connect to the new branch until the database is resumed.':
+    'מסד נתונים זה מושהה. אי אפשר להתחבר ל-Branch החדש עד שמסד הנתונים יחודש.',
+  'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':
+    'מסד נתונים זה מושעה. אי אפשר להתחבר ל-Branch החדש עד שההשעיה תוסר.',
 }
