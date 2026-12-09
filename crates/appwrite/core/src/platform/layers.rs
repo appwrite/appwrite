@@ -14,6 +14,7 @@ use tower::{Layer, Service};
 use utopia_http::{Request, Response};
 use utopia_pools::Timings;
 
+use super::hooks::init::router;
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
 use crate::fallback::Fallback;
@@ -224,8 +225,9 @@ pub(super) fn shadow_refusal(state: &State) -> Response {
     response
 }
 
-/// Answers `OPTIONS` with the CORS preflight alone; any other request goes
-/// to the inner service.
+/// Answers `OPTIONS` with the CORS preflight alone; any other request, and
+/// a preflight the router must see first (another host than the platform's),
+/// goes to the inner service.
 ///
 /// PHP: `Http::options()` (`app/controllers/general.php`), which runs
 /// instead of the route and its hooks.
@@ -267,11 +269,20 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        if request.method() == Method::OPTIONS {
+        // Another host than the platform's goes through the router first
+        // ([`super::lifecycle::run`]), as PHP's `Http::options()` runs it.
+        if request.method() == Method::OPTIONS && !routed(&self.state, &request) {
             return Either::Left(ready(Ok(preflight::preflight(&self.state, &request))));
         }
         Either::Right(self.inner.call(request))
     }
+}
+
+/// Whether `general.php`'s router runs for `request`: its host is not one of the platform's, or it
+/// overrides its host.
+fn routed(state: &State, request: &Request) -> bool {
+    let hostname = super::context::trusted_hostname(request, &state.config.trusted_proxies);
+    !router::is_platform(state, &hostname) || router::overrides_host(request)
 }
 
 /// Schedules the shutdown hooks a successful `api` request prepared
@@ -661,6 +672,86 @@ mod tests {
         let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });
 
         assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+    }
+
+    /// A PHP API on a local port that keeps the request it is sent, whole, and answers with a
+    /// redirect that sets a cookie, as a redirect or function domain may.
+    fn php_recording() -> (String, Arc<std::sync::Mutex<Vec<u8>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = kept.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut received = Vec::new();
+                let mut buffer = [0u8; 65536];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 {
+                        break;
+                    }
+                    received.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&received).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_owned())
+                            })
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if received.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                *recorded.lock().unwrap() = received;
+                let answer = "HTTP/1.1 301 Moved Permanently\r\nlocation: https://example.com/\r\nset-cookie: a=b; path=/\r\ncontent-type: text/html\r\ncontent-length: 3\r\nconnection: close\r\n\r\nphp";
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (endpoint, kept)
+    }
+
+    /// A request the router declines (a function, site or redirect domain) reaches PHP as it
+    /// arrived, whatever its method and even on a path no route has: its host, target, headers
+    /// and body; PHP's status, headers and body are the answer.
+    #[utopia_async::test]
+    async fn php_serves_a_declined_custom_domain_request_whole() {
+        let (endpoint, kept) = php_recording();
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "domainDeployment" });
+        let body = bytes::Bytes::from(vec![b'x'; 1024 * 1024]);
+        let headers = [
+            ("host", "fn.example.com"),
+            ("content-type", "application/octet-stream"),
+            ("cookie", "session=1"),
+            ("x-custom", "kept"),
+            ("x-forwarded-proto", "https"),
+        ];
+        let request = Request::new("POST", "/hook/run?a=1&b=2", headers, body.clone());
+        let response = service.call(request).await.unwrap();
+
+        assert_eq!(response.status_code(), 301);
+        assert_eq!(response.header_line("location").as_deref(), Some("https://example.com/"));
+        assert!(!Fallback::declined(&response));
+        let received = kept.lock().unwrap().clone();
+        let end = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+        assert!(head.starts_with("post /hook/run?a=1&b=2 http/1.1"), "{head}");
+        for line in [
+            "host: fn.example.com",
+            "cookie: session=1",
+            "x-custom: kept",
+            "x-forwarded-proto: https",
+            "x-appwrite-fallback: 1",
+        ] {
+            assert!(head.contains(line), "{line} in {head}");
+        }
+        assert_eq!(&received[end + 4..], &body[..]);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
     }
 
     fn active(telemetry: &MemoryTelemetry) -> f64 {
