@@ -552,7 +552,7 @@ pub(crate) fn event(context: &mut Context, parents: &Parents, database_id: &str,
     context.event_param("tableId", collection_id);
     context.event_param("documentId", document_id);
     context.event_param("rowId", document_id);
-    context.events.database = Some(database_context(parents));
+    context.events.database = Some(Box::new(database_context(parents)));
 }
 
 /// The realtime and event contexts of a collection of `parents`' database.

@@ -83,7 +83,7 @@ pub(in crate::platform) struct Job {
     /// Payload keys left out of realtime messages.
     sensitive: Vec<String>,
     /// The database contexts of an event about a database's documents.
-    database: Option<event::DatabaseContext>,
+    database: Option<Box<event::DatabaseContext>>,
     created_users: Vec<(String, Bytes)>,
     /// An API key's disabled metrics: suffixes of the metric keys left out.
     disabled_metrics: Vec<String>,
