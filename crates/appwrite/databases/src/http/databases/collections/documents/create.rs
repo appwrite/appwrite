@@ -48,6 +48,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\Create::action()` for one document: `data` created as `documentId` (`rowId`), with
 /// `permissions`, or all of them for the caller when none are given.
 pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> {
+    write::transaction_param(context)?;
     let db = context.db()?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;

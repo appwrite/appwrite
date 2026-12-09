@@ -385,3 +385,27 @@ async fn a_permission_update_purges_the_cached_lists_of_a_secured_collection() {
     assert_eq!(lists(&cache.take_purged(), "books"), 0);
     remove_databases("permission-purge");
 }
+
+/// `Http/Init/TransactionParam.php`: a `transactionId` sent in a write's query string alone is
+/// refused, so the write is never applied where the caller meant to stage it.
+#[utopia_async::test]
+async fn a_transaction_in_the_query_string_is_refused() {
+    let stack = stack("transaction-query").await;
+    let refused =
+        keyed(&stack, "PATCH", &format!("{BOOKS}/b1?transactionId=t1"), json!({"data": {"title": "x"}})).await;
+    assert_eq!(
+        refused.error(),
+        (
+            400,
+            "general_argument_invalid",
+            400,
+            "Param \"transactionId\" must be sent in the request body for PATCH requests. It was sent in the query string, where it would be ignored and the operation applied immediately instead of being staged."
+        )
+    );
+    let deleted = keyed(&stack, "DELETE", &format!("{BOOKS}/b2?transactionId=t1"), json!({})).await;
+    assert_eq!(deleted.kind(), "general_argument_invalid", "{}", deleted.raw);
+    let key = write_key();
+    let kept = stack.get(&format!("{BOOKS}/b1"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(kept.body["title"], "Dune");
+    remove_databases("transaction-query");
+}

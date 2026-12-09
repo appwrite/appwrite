@@ -45,6 +45,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\Delete::action()`: the document `documentId` (`rowId`) deleted, each of its
 /// relationships' `onDelete` applied.
 pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> {
+    write::transaction_param(context)?;
     let db = context.db()?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;

@@ -107,6 +107,23 @@ impl Validator for CustomId {
     }
 }
 
+/// `Http\Init\TransactionParam`: a write reads its params from the body alone, so a
+/// `transactionId` in its query string, without one in its body, would apply the write at once
+/// where the caller meant to stage it. It is refused before anything else of the request is read.
+pub(crate) fn transaction_param(context: &Context) -> Result<()> {
+    let request = &context.request;
+    if request.query("transactionId").is_none() || request.payload("transactionId").is_some() {
+        return Ok(());
+    }
+    Err(Error::with_message(
+        ErrorType::GeneralArgumentInvalid,
+        format!(
+            "Param \"transactionId\" must be sent in the request body for {} requests. It was sent in the query string, where it would be ignored and the operation applied immediately instead of being staged.",
+            request.method()
+        ),
+    ))
+}
+
 /// `normalizeData()`: the `data` param as the array a document is built from. A JSON object
 /// arrives as an array, a non-empty object nested in it too, an empty one as `stdClass`; a
 /// string is decoded the same way, `[]` when it holds no object or array.

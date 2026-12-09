@@ -43,6 +43,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\Update::action()`: the document `documentId` (`rowId`) updated with `data` and,
 /// when given, `permissions`.
 pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> {
+    write::transaction_param(context)?;
     let db = context.db()?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;
