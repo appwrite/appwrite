@@ -123,7 +123,7 @@ class Jobs extends Action
     /**
      * Secret values to mask in each deployment's build logs, keyed by deployment lock.
      *
-     * @var array<string, array{refreshed: float, expires: float, values: list<string>}>
+     * @var array<string, array{refreshed: float, expires: float, values: list<string>, hidden: bool, noticed: bool}>
      */
     private array $secrets = [];
 
@@ -364,6 +364,8 @@ class Jobs extends Action
         string $deploymentId,
     ): void {
         $key = Deployments::lock($project->getSequence(), $deploymentId);
+        $fingerprint = $event->data['meta']['secrets'] ?? '';
+        $fingerprint = \is_string($fingerprint) ? $fingerprint : '';
         $entry = ++$this->entries;
         $this->logs[$key][$entry] = [
             'id' => $event->id,
@@ -384,7 +386,7 @@ class Jobs extends Action
                     return; // appended along with another callback's lines
                 }
 
-                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId): void {
+                $locks($key, self::LOCK_TTL, function () use ($key, $project, $dbForProject, $dbForPlatform, $queueForRealtime, $vcsFactory, $cache, $platform, $deploymentId, $fingerprint): void {
                     $pending = $this->logs[$key] ?? [];
 
                     $chunks = [];
@@ -405,7 +407,7 @@ class Jobs extends Action
                         $deployment = $dbForProject->getDocument('deployments', $deploymentId);
                         if (!$deployment->isEmpty() && $deployment->getAttribute('status') !== 'canceled') {
                             // Mask secrets before anything is stored or broadcast
-                            $chunk = $chunks === [] ? '' : Redaction::redact(\implode("\n", $chunks), $this->secrets($key, $dbForProject, $dbForPlatform, $project, $deployment));
+                            $chunk = $chunks === [] ? '' : $this->redact($key, \implode("\n", $chunks), $dbForProject, $dbForPlatform, $project, $deployment, $fingerprint);
                             $deployment = $this->onLog($dbForProject, $dbForPlatform, $project, $deployment, $chunk, \array_keys($events), $vcsFactory, $platform, $cache);
                             $this->broadcast($queueForRealtime, $project, $deployment, $deploymentId);
                         }
@@ -430,16 +432,39 @@ class Jobs extends Action
     }
 
     /**
+     * The chunk with every secret of the build masked. When a secret changed
+     * between submission and the first read here, its submitted value, which
+     * the build may print, is unknown: the build's output is then withheld and
+     * one notice is stored in its place.
+     */
+    private function redact(string $key, string $chunk, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): string
+    {
+        $entry = $this->secrets($key, $dbForProject, $dbForPlatform, $project, $deployment, $fingerprint);
+        if ($entry['hidden']) {
+            if ($entry['noticed']) {
+                return '';
+            }
+            $this->secrets[$key]['noticed'] = true;
+
+            return Redaction::HIDDEN;
+        }
+
+        return Redaction::redact($chunk, $entry['values']);
+    }
+
+    /**
      * The secret variable values of the deployment's function or site. A build
      * streams many log batches, so they are read once per SECRETS_REFRESH rather
      * than per batch. A reread adds to the values already seen and never drops
      * one: the build keeps the values it started with, so one rotated or deleted
      * mid-build must stay masked. They are kept for the build timeout plus
      * SECRETS_TTL from first use, so they outlive any build, however quiet.
+     * The first read is compared with the fingerprint the build was submitted
+     * with; a difference hides the build's output (see redact()).
      *
-     * @return list<string>
+     * @return array{refreshed: float, expires: float, values: list<string>, hidden: bool, noticed: bool}
      */
-    private function secrets(string $key, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment): array
+    private function secrets(string $key, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): array
     {
         $now = \microtime(true);
         foreach ($this->secrets as $cached => $entry) {
@@ -448,9 +473,13 @@ class Jobs extends Action
             }
         }
 
-        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'values' => []];
+        $first = !isset($this->secrets[$key]);
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'values' => [], 'hidden' => false, 'noticed' => false];
         if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
             $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', ''));
+            if ($first && $fingerprint !== '' && Redaction::fingerprint($resource) !== $fingerprint) {
+                $entry['hidden'] = true;
+            }
             if (!$resource->isEmpty()) {
                 $entry['values'] = \array_values(\array_unique([...$entry['values'], ...Redaction::secrets($resource)]));
             }
@@ -458,7 +487,7 @@ class Jobs extends Action
         }
         $this->secrets[$key] = $entry;
 
-        return $entry['values'];
+        return $entry;
     }
 
     /**

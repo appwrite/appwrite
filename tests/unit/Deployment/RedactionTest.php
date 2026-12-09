@@ -29,6 +29,21 @@ final class RedactionTest extends TestCase
         $this->assertSame(['sk_live_project', 'hunter2'], Redaction::secrets($resource));
     }
 
+    public function testFingerprintChangesWhenASecretIsRotatedOrDeleted(): void
+    {
+        $resource = static fn (array $vars): Document => new Document(['$collection' => 'functions', 'vars' => $vars]);
+        $secret = new Document(['$id' => 'stripe', '$updatedAt' => '2026-12-09T10:00:00.000+00:00', 'key' => 'STRIPE_KEY', 'value' => 'sk_live_old', 'secret' => true]);
+        $plain = new Document(['$id' => 'url', '$updatedAt' => '2026-12-09T10:00:00.000+00:00', 'key' => 'PUBLIC_URL', 'value' => 'https://example.com', 'secret' => false]);
+
+        $submitted = Redaction::fingerprint($resource([$secret, $plain]));
+
+        $this->assertSame($submitted, Redaction::fingerprint($resource([$plain, $secret])), 'Order does not matter');
+        $this->assertSame($submitted, Redaction::fingerprint($resource([$secret, new Document([...$plain->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00'])])), 'A plain variable does not count');
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource([new Document([...$secret->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00', 'value' => 'sk_live_new']), $plain])), 'A rotated secret changes it');
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource([$plain])), 'A deleted secret changes it');
+        $this->assertStringNotContainsString('sk_live_old', $submitted);
+    }
+
     public function testSecretsOfResourceWithoutVariables(): void
     {
         $this->assertSame([], Redaction::secrets(new Document(['$collection' => 'functions'])));

@@ -19,6 +19,29 @@ final class Redaction
     /** The characters of a JWT: base64url segments joined by dots. */
     private const string JWT_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.';
 
+    /** Logs stored instead of a build's output once its secrets cannot all be known. */
+    public const string HIDDEN = 'Build logs are hidden: a secret variable was changed or deleted after this build started, so its value could not be masked.';
+
+    /**
+     * Identifies the secret variables a build receives without carrying their
+     * values: their IDs and when each last changed. The build is submitted with
+     * it, and redaction compares it with the variables it reads later; a
+     * difference means a secret was rotated or deleted in between, and the old
+     * value, which the build may still print, is no longer known.
+     */
+    public static function fingerprint(Document $resource): string
+    {
+        $secrets = [];
+        foreach ([...$resource->getAttribute('varsProject', []), ...$resource->getAttribute('vars', [])] as $variable) {
+            if ($variable instanceof Document && $variable->getAttribute('secret', false) === true) {
+                $secrets[] = $variable->getId() . '@' . (string) $variable->getUpdatedAt();
+            }
+        }
+        \sort($secrets);
+
+        return \hash('sha256', \implode("\n", $secrets));
+    }
+
     /**
      * The values of a function's or site's secret variables, its own and the
      * project's, as the build receives them.
