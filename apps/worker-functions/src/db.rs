@@ -8,7 +8,7 @@ use std::sync::Arc;
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce, Tag};
 use base64::Engine as _;
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{Bson, Document, doc};
 use mysql_async::prelude::*;
 use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
 use serde::Deserialize;
@@ -1034,10 +1034,18 @@ impl Databases {
         let target = self.resolve_project_shard(project).map_err(environment::Failure::Query)?;
         let table = target.table("deployments");
         let stored: Option<String> = match target.backend {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let row = mongo::by_id(db, &table, deployment_id, target.tenant)
+                    .await
+                    .map_err(|e| environment::Failure::Query(format!("select deployment environment: {e}")))?;
+                mongo_environment(row.as_ref().and_then(|row| row.get("environment")))?
+            }
+            Backend::Mysql(pool) => {
                 let mut connection =
                     pool.get_conn().await.map_err(|e| environment::Failure::Query(format!("project db conn: {e}")))?;
-                let row: Result<Option<MysqlRow>, mysql_async::Error> = if let Some(tenant) = target.tenant {
+                let row: Result<Option<MysqlRow>, mysql_async::Error> = if let Some(tenant) =
+                    target.numeric_tenant::<i64>().map_err(environment::Failure::Query)?
+                {
                     connection
                         .exec_first(
                             format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
@@ -1054,10 +1062,10 @@ impl Databases {
                 };
                 mysql_environment(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await.map_err(environment::Failure::Query)?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
-                let row = if let Some(tenant) = target.tenant {
+                let row = if let Some(tenant) = target.numeric_tenant::<i32>().map_err(environment::Failure::Query)? {
                     client
                         .query_opt(
                             &format!(
@@ -1119,6 +1127,14 @@ fn postgres_environment(
         Ok(stored) => Ok(stored),
         Err(error) if is_undefined_column(error.code()) => Ok(None),
         Err(error) => Err(environment::Failure::Query(format!("select deployment environment: {}", pg_err(&error)))),
+    }
+}
+
+fn mongo_environment(stored: Option<&Bson>) -> Result<Option<String>, environment::Failure> {
+    match stored {
+        None | Some(Bson::Null) => Ok(None),
+        Some(Bson::String(stored)) => Ok(Some(stored.clone())),
+        Some(_) => Err(environment::Failure::Unreadable("deployment environment is not a string".to_owned())),
     }
 }
 
@@ -1331,6 +1347,22 @@ mod tests {
             assert!(!is_undefined_column(Some(&code)), "{code:?} must be an error");
         }
         assert!(!is_undefined_column(None), "a connection failure has no SQLSTATE and must be an error");
+    }
+
+    #[test]
+    fn a_missing_mongo_field_reads_as_no_environment() {
+        assert_eq!(mongo_environment(None), Ok(None));
+        assert_eq!(mongo_environment(Some(&Bson::Null)), Ok(None));
+        assert_eq!(mongo_environment(Some(&Bson::String("stored".to_owned()))), Ok(Some("stored".to_owned())));
+    }
+
+    #[test]
+    fn a_non_string_mongo_environment_is_unreadable() {
+        let result = mongo_environment(Some(&Bson::Int32(1)));
+        assert!(
+            matches!(result, Err(environment::Failure::Unreadable(_))),
+            "a non-string Mongo environment must be refused, got {result:?}"
+        );
     }
 
     #[test]
