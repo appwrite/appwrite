@@ -130,7 +130,7 @@ export function CreateSandbox({
           <DialogTitle>{t('Create sandbox')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t(
-              'A live workspace you can open a terminal in, run commands in and manage files in. It is deleted after it has been idle for 15 minutes.',
+              'A live workspace you can open a terminal in, run commands in and manage files in. It stops after it has been idle for 15 minutes and keeps its files.',
             )}
           </DialogDescription>
         </DialogHeader>
@@ -196,7 +196,7 @@ export function CreateSandbox({
               />
               <p className="text-[12px] text-muted-foreground">
                 {t(
-                  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are never stored or shown again.',
+                  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.',
                 )}
               </p>
               {error && <p className="text-[12px] text-destructive">{error}</p>}
