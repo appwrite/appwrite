@@ -302,7 +302,7 @@ class Ceremony
             try {
                 AkpKey::create($data);
             } catch (\InvalidArgumentException $exception) {
-                throw new Exception('Invalid ML-DSA public key.', previous: $exception);
+                throw new Exception('Invalid ML-DSA public key.', $exception->getCode(), previous: $exception);
             }
         } elseif (\in_array($key->type(), [7, '7', 'AKP'], true)) {
             throw new Exception('Invalid algorithm for an AKP public key.');
