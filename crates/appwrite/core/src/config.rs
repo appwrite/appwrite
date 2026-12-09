@@ -261,6 +261,9 @@ pub struct Config {
     pub storage_cache: PathBuf,
     pub port: u16,
     pub db_pool_size: usize,
+    /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
+    /// default: at 16 to 64 commands in flight, more connections cost more CPU per command than
+    /// they save in latency.
     pub redis_connections: usize,
     pub statement_timeout: Duration,
     /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
@@ -417,7 +420,6 @@ impl Config {
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
         let databases = databases(main, projects.as_deref());
 
-        let cpus = cpus();
         Self {
             development: env_or("_APP_ENV", "production") == "development",
             version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
@@ -470,7 +472,7 @@ impl Config {
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
-            redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
+            redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
