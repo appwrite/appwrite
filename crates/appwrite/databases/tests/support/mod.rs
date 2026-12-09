@@ -1112,3 +1112,11 @@ impl Stack {
             .collect()
     }
 }
+
+/// Sets the permissions of collection `id` of database `legacy`.
+pub async fn grant(seeded: &Seeded, id: &str, permissions: &[&str]) {
+    let catalog = format!("database_{}", seeded.legacy);
+    let mut collection = seeded.db.get_document(&catalog, id, Vec::new(), false).await.unwrap();
+    collection.put("$permissions", strings(permissions));
+    seeded.db.update_document(&catalog, id, collection).await.unwrap();
+}
