@@ -245,17 +245,27 @@ const DATA_ONLY = message(
   108,
 )
 
-/** A data-only push that only tells the app to act, with nothing to show. */
-const SYNC = message(
-  7,
-  'push',
-  'sent',
-  {
-    data: { type: 'sync', orderId: 'A-1042', version: '3', force: 'true' },
-    priority: 'high',
-  },
-  40,
-)
+/**
+ * A data-only push that only tells the app to act, with nothing to show.
+ * Sent an hour before the shipped one, inside retention, with no usage
+ * recorded for it.
+ */
+const SYNC_AT = new Date(Date.parse(SENT_AT) - 3_600_000).toISOString()
+const SYNC = {
+  ...message(
+    7,
+    'push',
+    'sent',
+    {
+      data: { type: 'sync', orderId: 'A-1042', version: '3', force: 'true' },
+      priority: 'high',
+    },
+    40,
+  ),
+  $createdAt: SYNC_AT,
+  $updatedAt: SYNC_AT,
+  deliveredAt: SYNC_AT,
+}
 
 /** Newest first, as the messages list orders them. */
 const MESSAGES = [
@@ -358,8 +368,32 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
+/** The push provider metrics the Messages list asks for, by provider service. */
+const PUSH_PROVIDER_METRICS = ['fcm', 'apns', 'appwrite'].flatMap((service) => [
+  `messages.push.${service}.sent`,
+  `messages.push.${service}.failed`,
+])
+
+/** Message IDs each Messages-list push deliveries request asked for. */
+type PushDeliveryRequests = string[][]
+
+/** The values of one `equal` query among a request's `queries`. */
+function equalValues(url: URL, attribute: string): string[] | undefined {
+  for (const query of listParam(url, 'queries')) {
+    const parsed = JSON.parse(query) as {
+      method: string
+      attribute: string
+      values: string[]
+    }
+    if (parsed.method === 'equal' && parsed.attribute === attribute)
+      return parsed.values
+  }
+  return undefined
+}
+
 /** Every `/v1` call, on any region host, is answered here; the app itself is served live. */
-async function mockAppwriteApi(page: Page) {
+async function mockAppwriteApi(page: Page): Promise<PushDeliveryRequests> {
+  const pushDeliveryRequests: PushDeliveryRequests = []
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
   await page.route('**/*', async (route) => {
@@ -414,6 +448,31 @@ async function mockAppwriteApi(page: Page) {
 
     if (apiPath === '/usage/events') {
       const metrics = listParam(url, 'metrics')
+      // The Messages list: every sent push on the page, split by message.
+      if (
+        metrics.length > 0 &&
+        metrics.every((metric) => PUSH_PROVIDER_METRICS.includes(metric)) &&
+        listParam(url, 'dimensions').join() === 'resourceId' &&
+        !url.searchParams.get('interval')
+      ) {
+        const messageIds = equalValues(url, 'resourceId') ?? []
+        expect(equalValues(url, 'resourceType')).toEqual(['message'])
+        pushDeliveryRequests.push(messageIds)
+        return json(200, {
+          interval: '',
+          metrics: metrics.map((metric) => ({
+            metric,
+            points: messageIds.includes(SHIPPED.$id)
+              ? [
+                  {
+                    value: SHIPPED_TOTALS[metric] ?? 0,
+                    resourceId: SHIPPED.$id,
+                  },
+                ].filter((point) => point.value > 0)
+              : [],
+          })),
+        })
+      }
       const dimensions = listParam(url, 'dimensions')
       const interval = url.searchParams.get('interval')
       const startAt = url.searchParams.get('startAt') ?? NOW
@@ -519,6 +578,8 @@ async function mockAppwriteApi(page: Page) {
       version: '1.0',
     })
   })
+
+  return pushDeliveryRequests
 }
 
 /** Pins the console profile, so the spec never relies on the endpoint's. */
@@ -545,10 +606,12 @@ function card(page: Page, title: string, chrome = 'rounded-xl') {
 }
 
 test.describe('messaging overview (mocked API)', () => {
+  let pushDeliveryRequests: PushDeliveryRequests
+
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await useProfile(page)
-    await mockAppwriteApi(page)
+    pushDeliveryRequests = await mockAppwriteApi(page)
   })
 
   test('opens Messaging on the overview', async ({ page }) => {
@@ -619,6 +682,53 @@ test.describe('messaging overview (mocked API)', () => {
     ).toBeVisible()
     await expect(dataOnly.getByText('type, orderId, version, +1')).toBeVisible()
     await expect(page.getByText('No content')).toHaveCount(0)
+
+    // A sent push lists the providers it went through, with what each sent
+    // and missed, by provider logo and name rather than by platform.
+    const row = (text: string) =>
+      page.getByRole('row').filter({ hasText: text })
+    const hoverCard = page.locator('[data-slot="hover-card-content"]')
+    await row('Your order has shipped')
+      .getByText('push', { exact: true })
+      .hover()
+    await expect(hoverCard.getByText('Firebase Cloud Messaging')).toBeVisible()
+    await expect(hoverCard.getByText('Apple Push Notifications')).toBeVisible()
+    for (const count of ['884', '25', '322', '6']) {
+      await expect(hoverCard.getByText(count, { exact: true })).toBeVisible()
+    }
+    await attachScreenshot(page, 'messaging-messages-push-deliveries')
+
+    // A sent push with nothing recorded says so.
+    await page.mouse.move(0, 0)
+    await expect(hoverCard).toHaveCount(0)
+    await row('type, orderId, version, +1')
+      .getByText('push', { exact: true })
+      .hover()
+    await expect(
+      hoverCard.getByText('No deliveries recorded for this message'),
+    ).toBeVisible()
+
+    // Other channels and drafts have no card.
+    const trigger = '[data-slot="hover-card-trigger"]'
+    for (const text of [
+      'Your October invoice',
+      'Your sign-in code is 481 902',
+      'Weekend sale starts now',
+    ]) {
+      await expect(row(text).locator(trigger)).toHaveCount(0)
+    }
+
+    // One request for the whole page, for its sent pushes only.
+    expect(pushDeliveryRequests).toHaveLength(1)
+    const sentPushes = MESSAGES.filter(
+      (entry) => entry.providerType === 'push' && entry.status === 'sent',
+    ).map((entry) => entry.$id)
+    expect(pushDeliveryRequests[0]).toEqual(
+      expect.arrayContaining([SHIPPED.$id, SYNC.$id]),
+    )
+    expect(pushDeliveryRequests[0].every((id) => sentPushes.includes(id))).toBe(
+      true,
+    )
     await attachScreenshot(page, 'messaging-messages')
   })
 
