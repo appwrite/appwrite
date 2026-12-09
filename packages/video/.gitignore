@@ -3,3 +3,4 @@
 .phpunit.cache
 .idea
 .DS_Store
+composer.lock

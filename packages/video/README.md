@@ -1,5 +1,8 @@
 # Utopia Video
 
+> [!IMPORTANT]
+> This repository is a read-only mirror of [`packages/video`](https://github.com/appwrite/appwrite/tree/main/packages/video) in [appwrite/appwrite](https://github.com/appwrite/appwrite). Development happens there — please open issues and pull requests against appwrite/appwrite.
+
 [![Tests](https://github.com/utopia-php/video/actions/workflows/tests.yml/badge.svg)](https://github.com/utopia-php/video/actions/workflows/tests.yml)
 [![Total Downloads](https://img.shields.io/packagist/dt/utopia-php/video.svg)](https://packagist.org/packages/utopia-php/video)
 [![Discord](https://img.shields.io/badge/discord-join-5865F2)](https://appwrite.io/discord)
