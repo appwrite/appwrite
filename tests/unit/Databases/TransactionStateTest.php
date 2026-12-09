@@ -616,13 +616,30 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(5, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $increment)->getAttribute('total'));
     }
 
+    public function testJoinedReadAndCountDoNotDoubleCountARecreatedRow(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'delete', 'ada', []);
+        $this->stage($transaction, 'upsert', 'ada', ['name' => 'Ada Reborn']);
+        $this->stage($transaction, 'delete', 'bob', []);
+        $this->stage($transaction, 'bulkUpsert', null, [['$id' => 'bob', 'name' => 'Bob Reborn']]);
+
+        $rows = $this->state->listDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers());
+
+        $this->assertSame([['ada', 'Ada Reborn', null], ['bob', 'Bob Reborn', null]], $this->project($rows));
+        $this->assertSame(\count($rows), $this->state->countDocuments(new Document(), self::CUSTOMERS, $transaction->getId(), $this->ordersOfCustomers()));
+    }
+
     public function testFreshStagedUpsertSetsDocumentId(): void
     {
         $transaction = $this->shop();
         $this->stage($transaction, 'upsert', 'fresh', ['name' => 'Fresh']);
+        $this->stage($transaction, 'upsert', 'explicit', ['$id' => 'different', 'name' => 'Explicit']);
 
         $this->assertSame('fresh', $this->state->getDocument(new Document(), self::CUSTOMERS, 'fresh', $transaction->getId())->getId());
         $this->assertSame('fresh', $this->state->stagedView(new Document(), $transaction)(self::CUSTOMERS, 'fresh')?->getId());
+        $this->assertSame('explicit', $this->state->getDocument(new Document(), self::CUSTOMERS, 'explicit', $transaction->getId())->getId());
+        $this->assertSame('explicit', $this->state->stagedView(new Document(), $transaction)(self::CUSTOMERS, 'explicit')?->getId());
     }
 
     public function testStagedUpdateAfterDeleteIsIgnored(): void

@@ -272,6 +272,7 @@ class TransactionState
             if (!$docState['exists']) {
                 $adjustedCount -= $committedRows[$docId] ?? 0;
             } elseif ($docState['action'] === 'create') {
+                $adjustedCount -= $committedRows[$docId] ?? 0;
                 if ($this->documentMatchesFilters($docState['document'], $filters)) {
                     $adjustedCount++;
                 }
@@ -788,7 +789,7 @@ class TransactionState
                     break;
 
                 case 'upsert':
-                    $docId = $documentId ?? ($data['$id'] ?? null);
+                    $docId = ($documentId !== null && $documentId !== '') ? $documentId : ($data['$id'] ?? null);
                     if (!$docId) {
                         break;
                     }
@@ -929,9 +930,7 @@ class TransactionState
      */
     private function replayUpsert(array &$state, string $collectionId, string $docId, array $data): void
     {
-        if (!isset($data['$id'])) {
-            $data['$id'] = $docId;
-        }
+        $data['$id'] = $docId;
 
         if (isset($state[$collectionId][$docId])) {
             if (!$state[$collectionId][$docId]['exists']) {
