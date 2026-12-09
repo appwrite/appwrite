@@ -139,10 +139,7 @@ export function databaseBranchHoursAllowanceApplies(
   plan: Models.BillingPlan | null | undefined,
   scope: BillingUsageScope,
 ): boolean {
-  return (
-    scope === BillingUsageScope.Organization ||
-    databaseBranchHoursAllowanceScope(plan) === BillingUsageScope.Project
-  )
+  return databaseBranchHoursAllowanceScope(plan) === scope
 }
 
 export function getDatabaseBranchHoursUsage(

@@ -251,6 +251,15 @@ describe('databaseBranchHoursAllowanceApplies', () => {
     ).toBe(false)
   })
 
+  test('does not apply to the organization total of a per-project plan', () => {
+    expect(
+      databaseBranchHoursAllowanceApplies(
+        { ...pro, usagePerProject: true } as Models.BillingPlan,
+        BillingUsageScope.Organization,
+      ),
+    ).toBe(false)
+  })
+
   test('applies to each project of a per-project plan', () => {
     expect(
       databaseBranchHoursAllowanceApplies(
