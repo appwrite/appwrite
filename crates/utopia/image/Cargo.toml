@@ -20,7 +20,9 @@ libwebp = ["dep:webp"]
 libheif = ["dep:libheif-rs"]
 
 [dependencies]
+crc32fast.workspace = true
 fast_image_resize.workspace = true
+flate2.workspace = true
 gif.workspace = true
 image.workspace = true
 image-webp.workspace = true
@@ -33,6 +35,9 @@ skrifa = "0.50.0"
 thiserror.workspace = true
 webp = { workspace = true, optional = true }
 zeno = "0.3"
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [package.metadata.utopia]
 category = "utilities"

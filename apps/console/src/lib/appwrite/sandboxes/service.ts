@@ -15,6 +15,7 @@ import type {
   SandboxImage,
   SandboxList,
   SandboxOutput,
+  SandboxPortList,
   SandboxProcess,
   SandboxProcessList,
 } from './models'
@@ -264,6 +265,20 @@ export class Sandboxes {
       this.uri(`${this.process(params.sandboxId, params.processId)}/size`),
       this.json(),
       { cols: params.cols, rows: params.rows },
+    )
+  }
+
+  /**
+   * Ports processes in the sandbox listen on, each with its preview URL.
+   * Read on demand, so a server started a moment ago is listed. 409 while
+   * another command runs in the sandbox.
+   */
+  listPorts(params: { sandboxId: string }): Promise<SandboxPortList> {
+    return this.client.call(
+      'GET',
+      this.uri(`${this.sandbox(params.sandboxId)}/ports`),
+      this.headers(),
+      {},
     )
   }
 

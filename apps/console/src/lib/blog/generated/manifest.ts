@@ -6906,13 +6906,14 @@ export const BLOG_POSTS: BlogPostMeta[] = [
   {
     "slug": "best-pagination-technique",
     "href": "/blog/post/best-pagination-technique",
-    "title": "Best database pagination technique",
-    "description": "Learn how to fix database-related performance problems using offset and cursor pagination.",
+    "title": "How does pagination work in databases? Offset vs cursor pagination",
+    "description": "Pagination returns a large result one page at a time. Learn how offset and cursor pagination work in a database, with SQL examples and a benchmark on 1 million rows.",
     "date": "2024-08-05",
-    "lastUpdated": "2026-06-29",
-    "timeToRead": 8,
+    "lastUpdated": "2026-12-09",
+    "timeToRead": 10,
     "author": "matej-baco",
     "category": "tutorials",
+    "metaTitle": "How does pagination work in databases? Offset vs cursor",
     "cover": "/images/blog/best-pagination-technique/cover.avif",
     "hasCover": true
   },
