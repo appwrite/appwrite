@@ -67,7 +67,7 @@ use std::future::Future;
 
 pub use adapter::{Adapter, Channel, Stack};
 pub use group::Group;
-pub use pool::{Connection, Liveness, Pool};
+pub use pool::{Connection, Extra, Liveness, Pool};
 pub use timings::{CallTimings, PoolTimings, Timings};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
@@ -240,6 +240,22 @@ mod tests {
         assert_eq!(pool.count(), 1);
         let connection = pool.pop().await.unwrap();
         assert_eq!(connection.resource(), "x");
+    }
+
+    #[test]
+    fn extras_are_bounded_across_clones_until_dropped() {
+        let pool = pool(4, 0.0);
+        let clone = pool.clone();
+        let first = pool.extra(2).unwrap();
+        let second = clone.extra(2).unwrap();
+        assert!(pool.extra(2).is_none());
+        assert!(pool.extra(0).is_none());
+        drop(first);
+        let third = clone.extra(2).unwrap();
+        assert!(pool.extra(2).is_none());
+        drop((second, third));
+        assert!(pool.extra(1).is_some());
+        assert_eq!(pool.count(), 4);
     }
 
     #[test]

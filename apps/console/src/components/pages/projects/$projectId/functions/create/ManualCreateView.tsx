@@ -1,7 +1,7 @@
 /**
  * Manual Create View
  *
- * Create a function and upload a .tar.gz file as the first deployment.
+ * Create a function and upload a .tar or .tar.gz file as the first deployment.
  * No Git connection.
  */
 
@@ -84,7 +84,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
     const selected = files?.[0]
     if (!selected) return
     if (!isDeploymentArchive(selected)) {
-      toast.error(t('Only .tar.gz files are supported'))
+      toast.error(t('Only .tar and .tar.gz files are supported'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -155,7 +155,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
       return
     }
     if (!file) {
-      toast.error(t('Please upload a .tar.gz file'))
+      toast.error(t('Please upload a .tar or .tar.gz file'))
       return
     }
 
@@ -408,7 +408,10 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-manual-spec-upgrade" />{' '}
+                  <UpgradePlanLink
+                    orgId={project?.teamId}
+                    analytics="function-create-manual-spec-upgrade"
+                  />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}
@@ -433,7 +436,9 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
             {t('Upload code')}
           </h3>
           <p className="text-[12px] text-muted-foreground mt-1">
-            {t('Upload a .tar.gz archive containing your function code')}
+            {t(
+              'Upload a .tar or .tar.gz archive containing your function code',
+            )}
           </p>
         </div>
         <div className="border-t border-border" />

@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
-use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::pool::{Lane, Pool, Pooled};
 use utopia_database::adapter::sql::Engine;
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
@@ -60,9 +60,14 @@ pub struct Connections {
 
 impl Connections {
     /// A database adapter drawing connections from this pool, under
-    /// `hostname`: the hostname is part of the cache keys.
-    fn adapter(&self, hostname: &str) -> Arc<dyn Adapter> {
+    /// `hostname`: the hostname is part of the cache keys. With `lane`, its long reads hold
+    /// the lane's share of the pool at most ([`Lane`]).
+    fn adapter(&self, hostname: &str, lane: Option<&Lane>) -> Arc<dyn Adapter> {
         let adapter = Pool::new(self.pool.clone());
+        let adapter = match lane {
+            Some(lane) => adapter.with_lane(lane.clone()),
+            None => adapter,
+        };
         adapter.set_hostname(hostname);
         Arc::new(adapter)
     }
@@ -83,6 +88,8 @@ pub struct Databases {
     hostname: String,
     /// Shadow mode: every database refuses writes.
     guard: Option<Arc<WriteGuard>>,
+    /// Shadow mode: the lane of each pool, by name ([`crate::shadow::lane`]).
+    lanes: HashMap<String, Lane>,
     /// The hostname of a pool's adapter, where it is not the pool's name
     /// ([`Databases::with_hostnames`]).
     hostnames: HashMap<String, String>,
@@ -92,6 +99,12 @@ pub struct Databases {
     platform_hooks: Vec<Hook>,
     /// The edition's hooks on every project database ([`Databases::with_project_hooks`]).
     project_hooks: Vec<Hook>,
+    /// The edition's hooks on the databases of one tenant, by tenant
+    /// ([`Databases::with_tenant_hooks`]).
+    tenant_hooks: HashMap<i64, Vec<Hook>>,
+    /// The platform database's cache writer timeout, where the edition sets one
+    /// ([`Databases::with_platform_cache_writer_timeout`]).
+    platform_cache_writer_timeout: Option<i64>,
 }
 
 impl Databases {
@@ -117,10 +130,13 @@ impl Databases {
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
             guard: None,
+            lanes: HashMap::new(),
             hostnames: HashMap::new(),
             engines: HashMap::new(),
             platform_hooks: Vec::new(),
             project_hooks: Vec::new(),
+            tenant_hooks: HashMap::new(),
+            platform_cache_writer_timeout: None,
         }
     }
 
@@ -151,6 +167,15 @@ impl Databases {
         self
     }
 
+    /// Databases whose every platform database treats a cache writer that has not finished
+    /// after `seconds` as abandoned (`setCacheWriterTimeout()` in an edition's
+    /// `Factory::platform()`). Without it the platform database keeps the library's default,
+    /// [`utopia_database::cache::Scope::WRITER_TIMEOUT`], as CE's PHP does.
+    pub fn with_platform_cache_writer_timeout(mut self, seconds: Option<i64>) -> Self {
+        self.platform_cache_writer_timeout = seconds;
+        self
+    }
+
     /// Databases whose every project database has `hooks` after its own: the hooks an edition
     /// adds to `dbForProject` and to each database a project keeps its collections in (Cloud's
     /// per-tenant query rewrites, for one). The console project's database is the platform's,
@@ -160,11 +185,29 @@ impl Databases {
         self
     }
 
+    /// Databases whose project databases on shared tables also have `hooks[tenant]` when their
+    /// tenant (the project's sequence) is `tenant`, after the project hooks: an edition's
+    /// rewrites of one tenant's reads, as Cloud's `Database::applyOverrides()` makes them when
+    /// `getTenant()` is that tenant. A database without a tenant (a project on tables of its
+    /// own, a dedicated database) gets none, as `getTenant()` is null there.
+    pub fn with_tenant_hooks(mut self, hooks: HashMap<i64, Vec<Hook>>) -> Self {
+        self.tenant_hooks = hooks;
+        self
+    }
+
     /// The databases of a shadow process: each refuses every write
-    /// ([`WriteGuard`]), and no statement runs past [`crate::shadow::statement_timeout`].
+    /// ([`WriteGuard`]), no statement runs past [`crate::shadow::statement_timeout`], and the
+    /// long reads of each pool hold its lane's share of it at most ([`crate::shadow::lane`]).
     pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
-        if shadow.is_some() {
+        if let Some(shadow) = &shadow {
             self.timeout = shadow_timeout(self.timeout, crate::shadow::statement_timeout());
+            self.lanes = self
+                .pools
+                .iter()
+                .map(|(name, connections)| {
+                    (name.clone(), crate::shadow::lane(shadow.clone(), name, connections.pool.size()))
+                })
+                .collect();
         }
         self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
         self
@@ -189,7 +232,8 @@ impl Databases {
         let connections =
             self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
         let hostname = self.hostnames.get(name).map_or(name, String::as_str);
-        let database = self.database_on(connections.adapter(hostname), authorization, project, buffer)?;
+        let adapter = connections.adapter(hostname, self.lanes.get(name));
+        let database = self.database_on(adapter, authorization, project, buffer)?;
         database.set_database(SCHEMA);
         // One request holds at most half the pool, its own connection included.
         database.set_fan_out((connections.pool.size() / 2).saturating_sub(1));
@@ -238,10 +282,19 @@ impl Databases {
         Ok(database)
     }
 
-    /// `database` with the edition's project hooks ([`Databases::with_project_hooks`]).
+    /// `database` with the edition's project hooks ([`Databases::with_project_hooks`]), then
+    /// the hooks of its tenant ([`Databases::with_tenant_hooks`]).
     fn project_hooks(&self, database: Database) -> Result<Database> {
         for hook in &self.project_hooks {
             database.add_hook(hook.clone())?;
+        }
+        if !self.tenant_hooks.is_empty()
+            && database.shared_tables()
+            && let Value::Int(tenant) = database.tenant()
+        {
+            for hook in self.tenant_hooks.get(&tenant).into_iter().flatten() {
+                database.add_hook(hook.clone())?;
+            }
         }
         Ok(database)
     }
@@ -256,6 +309,9 @@ impl Databases {
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
         let database = self.database("console", authorization, Project::CONSOLE, None)?;
         database.set_namespace(&self.platform_namespace);
+        if let Some(seconds) = self.platform_cache_writer_timeout {
+            database.set_cache_writer_timeout(seconds);
+        }
         let database = self.hooks(database)?;
         for hook in &self.platform_hooks {
             database.add_hook(hook.clone())?;
@@ -431,25 +487,30 @@ mod tests {
 
     /// [`databases`] over `cache`, the platform database under `platform_namespace`.
     async fn databases_with(cache: Arc<Cache>, platform_namespace: &str, timeout: std::time::Duration) -> Databases {
-        use utopia_database::adapter::sql::{Engine, Sql};
         let mut pools = HashMap::new();
         for name in ["console", "database_db_main"] {
-            let pool = utopia_pools::Pool::new(
-                utopia_pools::Channel::new(),
-                name,
-                1,
-                || async {
-                    Ok::<_, utopia_database::Error>(Pooled::new(
-                        Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await?,
-                    ))
-                },
-                1.0,
-            )
-            .unwrap();
-            Pool::new(pool.clone()).warm().await.unwrap();
-            pools.insert(name.to_owned(), Connections { pool });
+            pools.insert(name.to_owned(), sqlite_pool(name).await);
         }
         Databases::new(pools, cache, platform_namespace, filters::FILTERS_PHP, Vec::new(), timeout)
+    }
+
+    /// A pool of one in-memory SQLite connection named `name`.
+    async fn sqlite_pool(name: &str) -> Connections {
+        use utopia_database::adapter::sql::{Engine, Sql};
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            || async {
+                Ok::<_, utopia_database::Error>(Pooled::new(
+                    Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await?,
+                ))
+            },
+            1.0,
+        )
+        .unwrap();
+        Pool::new(pool.clone()).warm().await.unwrap();
+        Connections { pool }
     }
 
     /// A shadow process's statements stop half a second after the API stops waiting for the
@@ -471,6 +532,24 @@ mod tests {
             let cap = (crate::shadow::statement_timeout()).as_millis() as i64;
             assert_eq!(timeout(&shadow), cap);
             assert!(cap < 15_000);
+        });
+    }
+
+    /// A shadow process's databases give every pool a lane of half its connections; a live
+    /// process's give none.
+    #[test]
+    fn a_shadow_process_gives_each_pool_a_lane() {
+        filters::tests::serial(async {
+            let live = databases().await.with_shadow(None);
+            assert!(live.lanes.is_empty());
+            let shadow = databases().await.with_shadow(Some(Arc::new(Shadow::default())));
+            let mut lanes: Vec<_> = shadow.lanes.iter().map(|(name, lane)| (name.as_str(), lane.size())).collect();
+            lanes.sort();
+            assert_eq!(lanes, [("console", 1), ("database_db_main", 1)]);
+            // Reads still run through the lane: a free slot is taken and given back.
+            let platform = shadow.platform(Databases::unchecked()).unwrap();
+            platform.find("projects", vec![], utopia_database::PermissionType::Read).await.ok();
+            assert!(shadow.lanes.values().all(|lane| lane.free() == lane.size()));
         });
     }
 
@@ -599,6 +678,35 @@ mod tests {
                 .unwrap();
 
             assert_eq!(*purges.0.lock().unwrap(), ["projects/p1", "keys/k1", "teams/t1"]);
+        });
+    }
+
+    /// An edition's platform cache writer timeout is the platform database's alone: project
+    /// databases, and the platform database of an edition that sets none, keep the default.
+    #[test]
+    fn the_editions_cache_writer_timeout_is_the_platform_databases_alone() {
+        filters::tests::serial(async {
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+
+            let ce = databases().await;
+            assert_eq!(
+                ce.platform(Databases::unchecked()).unwrap().cache_writer_timeout(),
+                utopia_database::cache::Scope::WRITER_TIMEOUT
+            );
+
+            let databases = databases().await.with_platform_cache_writer_timeout(Some(60));
+            assert_eq!(databases.platform(Databases::unchecked()).unwrap().cache_writer_timeout(), 60);
+            assert_eq!(
+                databases.project(&Project::empty(), Databases::unchecked()).unwrap().cache_writer_timeout(),
+                60
+            );
+            assert_eq!(
+                databases.project(&project, Databases::unchecked()).unwrap().cache_writer_timeout(),
+                utopia_database::cache::Scope::WRITER_TIMEOUT
+            );
         });
     }
 
@@ -734,6 +842,77 @@ mod tests {
             let lookup = vec![Query::starts_with("wamid", "model-call:"), Query::limit(2)];
             let found = db.find("messages", lookup, PermissionType::Read).await.unwrap();
             assert_eq!(ids(found), ["late", "early"]);
+            let sql = statements.take_finds();
+            assert!(sql[0].ends_with("ORDER BY `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
+        });
+    }
+
+    /// An edition's tenant hooks are on the databases of that tenant alone: its project
+    /// database and each database it keeps its collections in on shared tables. Another
+    /// tenant on the same tables, and a dedicated database (no tenant, as PHP's `getTenant()`
+    /// is null there), read as the caller wrote it.
+    #[test]
+    fn the_editions_tenant_hooks_rewrite_only_that_tenants_reads() {
+        filters::tests::serial(async {
+            use utopia_database::adapter::sql::Sql;
+            use utopia_database::{Document, PermissionType, Query};
+            let statements = Arc::new(Statements::default());
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let mut databases = databases_with(cache, "_console", std::time::Duration::ZERO)
+                .await
+                .with_project_hooks(vec![Hook::transform(statements.clone())])
+                .with_tenant_hooks(HashMap::from([(7, vec![Hook::queries(Arc::new(OrderModelCalls))])]));
+            // Each tenant on shared tables of its own pool: SQLite refuses a second tenant's
+            // collection on tables another tenant created.
+            databases.pools.insert("database_db_other".to_owned(), sqlite_pool("database_db_other").await);
+            databases.shared_tables = vec!["database_db_main".to_owned(), "database_db_other".to_owned()];
+            let project = |id: &str, sequence: &str, database: &str| {
+                let mut project = Project::empty();
+                project.id = id.to_owned();
+                project.sequence = sequence.to_owned();
+                project.database = database.to_owned();
+                project
+            };
+            let (hooked, other) = (project("p1", "7", "database_db_main"), project("p2", "8", "database_db_other"));
+            let ids = |documents: Vec<Document>| documents.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>();
+            let lookup = || vec![Query::starts_with("wamid", "model-call:"), Query::limit(1)];
+
+            let db = databases.project(&hooked, Databases::unchecked()).unwrap();
+            assert!(db.shared_tables());
+            seed_messages(&db).await;
+            let tenant =
+                databases.tenant("", &hooked, Databases::unchecked()).unwrap().expect("on the project's server");
+            statements.take_finds();
+            for db in [&db, &tenant] {
+                let found = db.find("messages", lookup(), PermissionType::Read).await.unwrap();
+                assert_eq!(ids(found), ["early"], "the earliest timestamp");
+                let sql = statements.take_finds();
+                assert_eq!(sql.len(), 1, "{sql:?}");
+                assert!(sql[0].contains("WHERE `wamid` LIKE ? ESCAPE"), "{}", sql[0]);
+                assert!(sql[0].contains("`table_main`._tenant IN (?)"), "{}", sql[0]);
+                assert!(sql[0].ends_with("ORDER BY `timestamp` ASC, `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
+            }
+
+            let db = databases.project(&other, Databases::unchecked()).unwrap();
+            assert!(db.shared_tables());
+            seed_messages(&db).await;
+            statements.take_finds();
+            let found = db.find("messages", lookup(), PermissionType::Read).await.unwrap();
+            assert_eq!(ids(found), ["late"], "another tenant: the lowest _id");
+            let sql = statements.take_finds();
+            assert_eq!(sql.len(), 1, "{sql:?}");
+            assert!(sql[0].ends_with("ORDER BY `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
+
+            let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory());
+            let adapter: Arc<dyn Adapter> = Arc::new(adapter.await.unwrap());
+            let dedicated = databases
+                .dedicated(adapter, Engine::Sqlite, "default", "dedicated", &hooked, Databases::unchecked())
+                .unwrap();
+            seed_messages(&dedicated).await;
+            statements.take_finds();
+            let found = dedicated.find("messages", lookup(), PermissionType::Read).await.unwrap();
+            assert_eq!(ids(found), ["late"], "a dedicated database has no tenant");
             let sql = statements.take_finds();
             assert!(sql[0].ends_with("ORDER BY `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
         });

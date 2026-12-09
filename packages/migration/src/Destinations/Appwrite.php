@@ -3489,6 +3489,7 @@ class Appwrite extends Destination
                 $data['critical'] ?? null,
                 null,
                 $this->optionalString($data, 'channelId'),
+                \is_bool($data['mutableContent'] ?? null) ? $data['mutableContent'] : null,
             ),
             default => throw new \Exception('Unknown provider type: ' . $resource->getProviderType()),
         };

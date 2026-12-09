@@ -703,10 +703,7 @@ abstract class Store
             $parts = [];
             foreach ($query->getValues() as $attribute) {
                 [$column, $type] = $this->column((string) $attribute);
-                $exists = $method === QueryMethod::Exists;
-                $parts[] = \str_starts_with($type, 'Array(')
-                    ? ($exists ? "notEmpty({$column})" : "empty({$column})")
-                    : $column . ($exists ? " != ''" : " = ''");
+                $parts[] = $this->emptySql($column, $type, $method === QueryMethod::NotExists);
             }
             if ($parts === []) {
                 throw new \InvalidArgumentException("Empty {$this->noun()} exists query");
@@ -716,6 +713,9 @@ abstract class Store
         }
 
         [$column, $type] = $this->column($query->getAttribute());
+        if ($method === QueryMethod::IsNull || $method === QueryMethod::IsNotNull) {
+            return $this->emptySql($column, $type, $method === QueryMethod::IsNull);
+        }
         if (\str_starts_with($type, 'Array(')) {
             return $this->arraySql($query, $column, \substr($type, 6, -1), $params);
         }
@@ -746,9 +746,22 @@ abstract class Store
             QueryMethod::EndsWith => "endsWith({$column}, {$parameters[0]})",
             QueryMethod::NotEndsWith => "NOT endsWith({$column}, {$parameters[0]})",
             QueryMethod::Regex => "match({$column}, {$parameters[0]})",
-            QueryMethod::IsNull => "{$column} = ''",
-            QueryMethod::IsNotNull => "{$column} != ''",
             default => throw new \InvalidArgumentException("Unsupported {$this->noun()} query method: {$method->value}"),
+        };
+    }
+
+    /**
+     * A filter on a column holding no value, or with $empty false one holding a value: NULL in a
+     * Nullable column, '' in a string or date one, no element in an array. Any other column
+     * always holds a value.
+     */
+    private function emptySql(string $column, string $type, bool $empty): string
+    {
+        return match (true) {
+            \str_starts_with($type, 'Array(') => $empty ? "empty({$column})" : "notEmpty({$column})",
+            $this->nullable($column) => $column . ($empty ? ' IS NULL' : ' IS NOT NULL'),
+            \in_array($type, ['String', 'DateTime'], true) => $column . ($empty ? " = ''" : " != ''"),
+            default => $empty ? '0' : '1',
         };
     }
 
@@ -813,7 +826,9 @@ abstract class Store
             if ($before) {
                 $ascending = !$ascending;
             }
-            $parts[] = $column . ($ascending ? ' ASC' : ' DESC');
+            // NULL sorts last either way; a page read backwards, reversed afterwards, reads it first.
+            $nulls = $this->nullable($column) ? ($before ? ' NULLS FIRST' : ' NULLS LAST') : '';
+            $parts[] = $column . ($ascending ? ' ASC' : ' DESC') . $nulls;
         }
 
         return 'ORDER BY ' . \implode(', ', $parts);
@@ -848,22 +863,46 @@ abstract class Store
                 '$sequence' => $document->getSequence(),
                 default => $document->getAttribute($attribute),
             };
-            if ($value === null) {
+            $nullable = $this->nullable($column);
+            if ($value === null && !$nullable) {
                 throw new OrderException(
                     message: "Order attribute '{$attribute}' is empty",
                     attribute: $attribute,
                 );
             }
 
-            $parameter = $this->parameter($type, $value, $params);
             $ascending = $query->getMethod() === QueryMethod::OrderAsc;
             $operator = ($ascending === $after) ? '>' : '<';
-            $conditions = [...$equal, "{$column} {$operator} {$parameter}"];
-            $branches[] = '(' . \implode(' AND ', $conditions) . ')';
-            $equal[] = "{$column} = {$parameter}";
+            // NULL sorts after every value (orderSql), so the rows after a value include those
+            // without one, and the rows after NULL differ from it on a later column only.
+            if ($value === null) {
+                $beyond = $after ? null : "{$column} IS NOT NULL";
+                $same = "{$column} IS NULL";
+            } else {
+                $parameter = $this->parameter($type, $value, $params);
+                $beyond = $nullable && $after
+                    ? "({$column} {$operator} {$parameter} OR {$column} IS NULL)"
+                    : "{$column} {$operator} {$parameter}";
+                $same = "{$column} = {$parameter}";
+            }
+            if ($beyond !== null) {
+                $branches[] = '(' . \implode(' AND ', [...$equal, $beyond]) . ')';
+            }
+            $equal[] = $same;
         }
 
         return '(' . \implode(' OR ', $branches) . ')';
+    }
+
+    /**
+     * Whether a store column holds NULL, `Nullable(…)` or `LowCardinality(Nullable(…))`: its
+     * filters on NULL compile to `IS NULL`, and it sorts NULL last.
+     */
+    private function nullable(string $column): bool
+    {
+        $type = $this->schema()[$column] ?? '';
+
+        return \str_starts_with($type, 'Nullable(') || \str_starts_with($type, 'LowCardinality(Nullable(');
     }
 
     /** @return array{0: string, 1: string} */

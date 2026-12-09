@@ -635,3 +635,119 @@ async fn an_edition_may_open_a_database_on_a_server_of_its_own() {
     assert_eq!(rows.status, 200, "{}", rows.raw);
     remove_databases("supplied");
 }
+
+/// Holds a page of `table` back until its total is counted, for at most `wait`: the page sees
+/// the count only when the two are read at once.
+struct Overlap {
+    table: String,
+    wait: std::time::Duration,
+    counted: utopia_async::sync::Notify,
+    overlapped: std::sync::Mutex<Vec<bool>>,
+}
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Overlap {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        use utopia_database::event::Domain;
+        match event {
+            Domain::DocumentCounted { collection, .. } if *collection == self.table => self.counted.notify_one(),
+            Domain::DocumentFound { collection, .. } if *collection == self.table => {
+                let counted = utopia_async::timeout(self.wait, self.counted.notified()).await;
+                self.overlapped.lock().unwrap().push(counted.is_ok());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// An edition that opens each database as server-ce does, watched by [`Overlap`].
+struct Watched(std::sync::Arc<Overlap>);
+
+impl appwrite_core::platform::Hooks for Watched {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+            let opened = context.state.databases.tenant(&dsn, &context.project, context.authorization.clone())?;
+            if let Some(db) = &opened {
+                db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))?;
+            }
+            Ok(opened)
+        })
+    }
+}
+
+/// A list's page and total are read at once when the pool has a connection for each, so a slow
+/// total adds nothing to a slow page; a shadow process, whose pool is short already, a pool with
+/// one connection to spare, and a list without its total read the page alone.
+#[utopia_async::test]
+async fn a_list_counts_its_total_while_it_reads_the_page() {
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for (size, shadow, overlaps) in [(2, false, true), (2, true, false), (1, false, false)] {
+        let test = format!("overlap-{size}-{shadow}");
+        let pools = support::pools_of(&test, size).await;
+        let seeded = support::seed(&pools).await;
+        let overlap = std::sync::Arc::new(Overlap {
+            table: seeded.books.clone(),
+            wait: std::time::Duration::from_secs(2),
+            counted: Default::default(),
+            overlapped: Default::default(),
+        });
+        let redis = support::fake_redis(support::Commands::default());
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let shadowed = shadow.then(|| std::sync::Arc::new(appwrite_core::shadow::Shadow::default()));
+        let hooks = std::sync::Arc::new(Watched(overlap.clone()));
+        let platform = support::platform_with(&pools, cache, redis, shadowed, "self-hosted", hooks)
+            .await
+            .module(&appwrite_databases::Databases);
+
+        let answer = support::get(&platform, BOOKS, &keyed).await;
+        assert_eq!(answer.status, 200, "{}", answer.raw);
+        assert!(answer.raw.starts_with(r#"{"total":2,"documents":[{"title":"Dune","#), "{}", answer.raw);
+        assert_eq!(*overlap.overlapped.lock().unwrap(), [overlaps], "size {size}, shadow {shadow}");
+
+        if overlaps {
+            overlap.overlapped.lock().unwrap().clear();
+            let answer = support::get(&platform, &format!("{BOOKS}?total=false"), &keyed).await;
+            assert_eq!(answer.body["total"], 0, "{}", answer.raw);
+            assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
+            assert_eq!(*overlap.overlapped.lock().unwrap(), [false], "a list without its total counts nothing");
+        }
+        remove_databases(&test);
+    }
+}
+
+/// `queries` as any PHP array: keys out of order, with gaps or not numbers make a map, not a
+/// list, and every query in it still applies, in the order PHP's `foreach` reads them.
+#[utopia_async::test]
+async fn queries_keyed_as_a_map_shape_the_list() {
+    let stack = stack("mapped").await;
+    let equal = urlencode(&Query::equal("title", ["Emma"]).to_json().unwrap());
+    let limit = urlencode(&Query::limit(1).to_json().unwrap());
+    for keys in [["1", "0"], ["1", "2"], ["filter", "page"], ["0", "x"]] {
+        let target = format!("{BOOKS}?queries[{}]={equal}&queries[{}]={limit}", keys[0], keys[1]);
+        let answer = keyed(&stack, &target).await;
+        assert_eq!(answer.status, 200, "{keys:?}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{keys:?}");
+        assert_eq!(answer.body["total"], 1, "{keys:?}");
+    }
+
+    let order = |direction: &str| urlencode(&format!(r#"{{"method":"{direction}","attribute":"pages"}}"#));
+    let target = format!("{BOOKS}?queries[9]={}&queries[3]={}", order("orderDesc"), order("orderAsc"));
+    assert_eq!(ids(&keyed(&stack, &target).await, "documents"), ["b2", "b1"], "the first key read first");
+
+    let key = key(&["rows.read"]);
+    let nobody = urlencode(&Query::equal("name", ["Nobody"]).to_json().unwrap());
+    let answer = stack.get(&format!("{PEOPLE}?queries[1]={nobody}"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["total"], 0, "{}", answer.raw);
+
+    let answer = keyed(&stack, &format!("{BOOKS}?queries=nope")).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("mapped");
+}

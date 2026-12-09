@@ -7,7 +7,9 @@ Deployable applications that live in this repository but are not part of the PHP
 | [console](console) | The Appwrite Console and appwrite.io, Bun + TanStack Start | `appwrite/new` |
 | [utopia/docs](utopia/docs) | API documentation of the Rust Utopia crates, Bun + TanStack Start | local tool |
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
+| [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
+| [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app
 
@@ -21,7 +23,7 @@ Deployable applications that live in this repository but are not part of the PHP
 
 ## CI
 
-The `changes` job in [.github/scripts/changes.sh](../.github/scripts/changes.sh) decides which suites a run needs. A pull request that only touches `apps/console` skips the server build and E2E suite, and a server-only pull request skips the console checks and E2E.
+The `changes` job in [.github/scripts/changes.mjs](../.github/scripts/changes.mjs) decides which suites a run needs. A pull request that only touches `apps/console` skips the server build and E2E suite, and a server-only pull request skips the console checks and E2E.
 
 | Workflow                                                              | Runs                                                                                      |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |

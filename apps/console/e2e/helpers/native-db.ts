@@ -20,6 +20,7 @@ import {
   openCreateDatabaseWizard,
   selectFirstEnabledSpecification,
   selectWizardDatabaseType,
+  turnOffDedicatedOptions,
   uniqueSuffix,
   type WizardDatabaseType,
 } from './wizard'
@@ -181,6 +182,7 @@ export async function createNativeDatabaseViaWizard(
   await selectWizardDatabaseType(page, config.wizardType)
   await fillWizardDatabaseName(page, databaseName)
   await selectFirstEnabledSpecification(page)
+  await turnOffDedicatedOptions(page)
 
   const createButton = page.getByRole('button', { name: 'Create database' })
   await expect(createButton).toBeEnabled({ timeout: 30_000 })

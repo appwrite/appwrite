@@ -1262,16 +1262,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Select branch': 'ブランチを選択',
   'Activate deployment after build': 'ビルド後にデプロイを有効化',
   'Deployment docs': 'デプロイドキュメント',
-  'Only .tar.gz files are allowed.': '.tar.gz ファイルのみ許可されています。',
+  'Only .tar and .tar.gz files are allowed.':
+    '.tar と .tar.gz ファイルのみ許可されています。',
   'Deployment created successfully': 'デプロイを作成しました',
-  'Please select a .tar.gz file.': '.tar.gz ファイルを選択してください。',
+  'Please select a .tar or .tar.gz file.':
+    '.tar または .tar.gz ファイルを選択してください。',
   'Create manual deployment': '手動デプロイの作成',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'コードの .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
-  'Upload a .tar.gz archive of your code.':
-    'コードの .tar.gz アーカイブをアップロードしてください。',
-  'Drop a .tar.gz file here or click to browse':
-    '.tar.gz ファイルをここにドロップするか、クリックして参照',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    '.tar または .tar.gz ファイルをここにドロップするか、クリックして参照',
   'Uploading…': 'アップロード中…',
   'Control how long inactive deployments are kept before they are automatically deleted. Active deployments are always retained.':
     '非アクティブなデプロイが自動削除されるまでの保持期間を制御します。アクティブなデプロイは常に保持されます。',
@@ -4996,15 +4998,35 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Events per session': 'セッションあたりのイベント数',
   'No events with an appVersion prop in this range':
     'この期間に appVersion プロパティを持つイベントはありません',
-  'App versions in the order each was first seen in the retained data':
-    '保持されているデータで初めて確認された順に並べたアプリのバージョン',
-  'Compare with the version first seen before it':
-    'その前に初めて確認されたバージョンと比較',
-  'No version was first seen before it in the retained data':
-    '保持されているデータには、これより前に初めて確認されたバージョンはありません',
   'Order unknown: some versions have no first-seen date':
     '順序不明: 初回確認日のないバージョンがあります',
-  'Unclear which version came before: several were first seen in the same second':
-    '直前のバージョンを特定できません: 複数のバージョンが同じ秒に初めて確認されました',
-  'No matching data in this range': 'この期間に該当するデータはありません',
+  'Newest first. Red cells are worse than the release before.':
+    '新しい順です。赤いセルは直前のリリースより悪化しています。',
+  'Version adoption': 'バージョンの普及',
+  'share of daily active users': '1 日ごとのアクティブユーザーに占める割合',
+  'share of daily active users since {date}':
+    '{date} 以降の 1 日ごとのアクティブユーザーに占める割合',
+  'share of hourly active users': '1 時間ごとのアクティブユーザーに占める割合',
+  'Older versions': '以前のバージョン',
+  'No active users': 'アクティブユーザーはいません',
+  Stage: 'ステージ',
+  Adopted: '普及済み',
+  'Rolling out': '展開中',
+  Superseded: '置き換え済み',
+  'Low adoption': '普及率が低い',
+  'Show only this version': 'このバージョンのみ表示',
+  '{shown} of {total} releases': '{total} 件中 {shown} 件のリリース',
+  'Show this version in Overview': 'このバージョンを概要で表示',
+  '{version} reached {share} of active users in {duration}.':
+    '{version} は {duration} でアクティブユーザーの {share} に到達しました。',
+  '{version} is on {share} of active users.':
+    '{version} はアクティブユーザーの {share} が使用しています。',
+  '{metric} went from {before} to {after} compared with {version}.':
+    '{metric} は {version} と比べて {before} から {after} に変化しました。',
+  '{count} hours': '{count} 時間',
+  '{count} days': '{count} 日',
+  '{count} releases': '{count} 件のリリース',
+  'Release {version}': 'リリース {version}',
+  'Show releases': 'リリースを表示',
+  'Hide releases': 'リリースを非表示',
 }

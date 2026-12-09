@@ -58,6 +58,8 @@ services:
     networks:
       - appwrite
       - browser
+      # Build containers fetch deployment sources and post job callbacks here
+      - builds
     labels:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
@@ -300,7 +302,7 @@ services:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-console
-    image: appwrite/new:1.2.181-self-hosted
+    image: appwrite/new:1.2.401-self-hosted
     restart: unless-stopped
     networks:
       - appwrite
@@ -356,6 +358,13 @@ services:
       - _APP_OPTIONS_ABUSE
       - _APP_OPTIONS_ROUTER_PROTECTION
       - _APP_CONSOLE_HOSTNAMES
+      - _APP_CONSOLE_DOMAIN
+      - _APP_CONSOLE_URL
+      - _APP_CONSOLE_SCHEMA
+      - _APP_CONSOLE_TRUSTED_PROJECTS
+      - _APP_DOMAIN
+      - _APP_MIGRATION_HOST
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REALTIME_TAIL_RATE
       - _APP_REALTIME_BOOT_TIMEOUT
       - _APP_LIMIT_REALTIME_SUBSCRIPTIONS
@@ -1450,10 +1459,12 @@ services:
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
 
+  # Self-hosted stays on the PHP functions worker until the Rust worker (apps/worker-functions) supports MongoDB and shared tables.
   appwrite-worker-functions:
     profiles:
       - separate
     entrypoint: worker-functions
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
@@ -2139,14 +2150,17 @@ services:
     user: root
     networks:
       - appwrite
+      - builds
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - ORCHESTRATOR_BACKEND=docker
       # The jobs plane and the serving planes read the network under different
-      # names; both name the network the workload containers join.
-      - ORCHESTRATOR_NETWORK=appwrite
-      - DOCKER_NETWORK=appwrite
+      # names; both name the network the workload containers join. Builds run
+      # customer code, so they join the builds network, away from the
+      # databases, Redis and the executor.
+      - ORCHESTRATOR_NETWORK=builds
+      - DOCKER_NETWORK=builds
       # The key appwrite authenticates with; v5 refuses to start without one.
       - API_KEY=${_APP_JOBS_SECRET}
       - ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}
@@ -2318,6 +2332,11 @@ networks:
     name: runtimes
   browser:
     name: browser
+  # Build containers run customer code: only the API and the orchestrator join
+  # it from the stack. A git provider or S3 endpoint hosted alongside the stack
+  # that builds must reach has to join it too.
+  builds:
+    name: builds
 volumes:
   appwrite-mariadb: null
   appwrite-mongodb: null

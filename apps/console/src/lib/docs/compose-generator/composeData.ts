@@ -106,6 +106,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     networks:
       - appwrite
       - browser
+      # Build containers fetch deployment sources and post job callbacks here
+      - builds
     labels:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
@@ -394,6 +396,13 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPTIONS_ABUSE
       - _APP_OPTIONS_ROUTER_PROTECTION
       - _APP_CONSOLE_HOSTNAMES
+      - _APP_CONSOLE_DOMAIN
+      - _APP_CONSOLE_URL
+      - _APP_CONSOLE_SCHEMA
+      - _APP_CONSOLE_TRUSTED_PROJECTS
+      - _APP_DOMAIN
+      - _APP_MIGRATION_HOST
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REALTIME_TAIL_RATE
       - _APP_REALTIME_BOOT_TIMEOUT
       - _APP_LIMIT_REALTIME_SUBSCRIPTIONS
@@ -2798,14 +2807,17 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     user: root
     networks:
       - appwrite
+      - builds
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - ORCHESTRATOR_BACKEND=docker
       # The jobs plane and the serving planes read the network under different
-      # names; both name the network the workload containers join.
-      - ORCHESTRATOR_NETWORK=appwrite
-      - DOCKER_NETWORK=appwrite
+      # names; both name the network the workload containers join. Builds run
+      # customer code, so they join the builds network, away from the
+      # databases, Redis and the executor.
+      - ORCHESTRATOR_NETWORK=builds
+      - DOCKER_NETWORK=builds
       # The key appwrite authenticates with; v5 refuses to start without one.
       - API_KEY=\${_APP_JOBS_SECRET}
       - ALLOWED_VOLUMES=\${_APP_BUILDS_VOLUME:-appwrite-builds}
@@ -2993,7 +3005,12 @@ export const COMPOSE_NETWORKS = `networks:
   runtimes:
     name: runtimes
   browser:
-    name: browser`
+    name: browser
+  # Build containers run customer code: only the API and the orchestrator join
+  # it from the stack. A git provider or S3 endpoint hosted alongside the stack
+  # that builds must reach has to join it too.
+  builds:
+    name: builds`
 
 export const COMPOSE_VOLUMES: Array<{ name: string; block: string }> = [
   { name: 'appwrite-mariadb', block: '  appwrite-mariadb: null' },
