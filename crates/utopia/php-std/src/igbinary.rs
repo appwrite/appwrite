@@ -77,8 +77,11 @@ const REF: u8 = 0x25;
 const STRING64: u8 = 0x26;
 
 /// Nesting deeper than this is refused when reading (PHP recurses without a
-/// limit and exhausts its stack eventually).
-pub const MAX_DEPTH: usize = 4096;
+/// limit and exhausts its stack eventually). Twice `json_decode()`'s default
+/// depth (512), so a document PHP decoded from JSON fits with room for what
+/// wraps it; a value this deep takes about 1 MiB of stack to read in a
+/// release build, and as much again to walk, well within a worker's 8 MiB.
+pub const MAX_DEPTH: usize = 1024;
 
 /// What a value counts towards [`expansion_budget`] for itself, besides the
 /// bytes of its strings (roughly what one takes in memory).
@@ -994,8 +997,15 @@ mod tests {
             b
         };
         let stack = 256 << 20;
-        assert!(read_on(stack, shape(2000, 2000)).is_ok());
-        assert!(matches!(read_on(stack, shape(2100, 2100)), Err(Error::Unsupported(_))));
+        let plain = |levels: usize| {
+            let mut b = HEADER.to_vec();
+            nested(&mut b, levels, &[NULL]);
+            b
+        };
+        assert!(read_on(stack, plain(MAX_DEPTH)).is_ok());
+        assert!(matches!(read_on(stack, plain(MAX_DEPTH + 1)), Err(Error::Unsupported(_))));
+        assert!(read_on(stack, shape(500, 500)).is_ok());
+        assert!(matches!(read_on(stack, shape(520, 520)), Err(Error::Unsupported(_))));
         // Each copy deeper than the last: refused before it is read twice.
         let mut b = HEADER.to_vec();
         let copies = 8u32;
@@ -1011,9 +1021,9 @@ mod tests {
                 ref32(&mut r, first_slot);
                 r
             };
-            nested(&mut b, 1000, &inner);
+            nested(&mut b, 300, &inner);
             if i > 0 {
-                first_slot += 1000;
+                first_slot += 300;
             }
         }
         assert!(matches!(read_on(stack, b), Err(Error::Unsupported(_))));
@@ -1035,7 +1045,7 @@ mod tests {
 
     #[test]
     fn reserved_room_is_bounded_by_the_input() {
-        let b = Bytes::from(overcounted(2000));
+        let b = Bytes::from(overcounted(1000));
         let (read, reservable) = std::thread::Builder::new()
             .stack_size(256 << 20)
             .spawn(move || {
