@@ -706,19 +706,19 @@ export function ConditionsBuilder({
                       </div>
 
                       {isDynamicKeyAttribute(condition.attribute) ? (
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="min-w-0 flex-1">
-                            <ConditionKeyInput
-                              attribute={condition.attribute}
-                              value={condition.key ?? ''}
-                              disabled={disabled}
-                              onChange={(nextKey) =>
-                                updateAt(index, { key: nextKey })
-                              }
-                            />
-                          </div>
+                        // The key (e.g. a header name) gets its own row: beside a
+                        // multi-value list it was squeezed and misaligned.
+                        <div className="flex min-w-0 flex-col gap-2">
+                          <ConditionKeyInput
+                            attribute={condition.attribute}
+                            value={condition.key ?? ''}
+                            disabled={disabled}
+                            onChange={(nextKey) =>
+                              updateAt(index, { key: nextKey })
+                            }
+                          />
                           {isNoValueOperator(condition.operator) ? null : (
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0">
                               <ConditionValues
                                 attribute={condition.attribute}
                                 operator={condition.operator}
