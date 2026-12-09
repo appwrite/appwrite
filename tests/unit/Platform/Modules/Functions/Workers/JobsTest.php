@@ -30,6 +30,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Lock\Distributed;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
 use Utopia\Span\Storage\Memory as SpanMemory;
@@ -54,6 +55,12 @@ final class JobsTest extends TestCase
 
     private const string POINTER_SWITCHED = 'pointer switched';
 
+    private const string TRANSACTION_OPENED = 'transaction opened';
+
+    private const string LEASE_RENEWED = 'lease renewed';
+
+    private const int RUNTIME_DELETION_TIMEOUT = 30;
+
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
     private Span $span;
@@ -63,6 +70,10 @@ final class JobsTest extends TestCase
 
     /** @var list<string> */
     private array $steps = [];
+
+    private bool $transaction = false;
+
+    private int $ttl = 0;
 
     protected function setUp(): void
     {
@@ -175,6 +186,7 @@ final class JobsTest extends TestCase
             ->method('deleteRuntime')
             ->with(self::PROJECT, self::DEPLOYMENT)
             ->willReturnCallback(function (): bool {
+                $this->assertFalse($this->transaction, 'Executor calls must not hold the activation transaction open');
                 $this->steps[] = self::RUNTIME_DELETED;
 
                 return true;
@@ -183,12 +195,52 @@ final class JobsTest extends TestCase
         $this->finish($dbForProject, $executor);
 
         $this->assertSame(
-            [self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::POINTER_SWITCHED],
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED],
             $this->steps,
             'Production must never serve the preview branch\'s credentials, nor a runtime started with them',
         );
+        $this->assertGreaterThan(2 * self::RUNTIME_DELETION_TIMEOUT, $this->ttl, 'A renewed lease must outlast both runtime deletions');
         $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment']);
         $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testAutoActivationWhoseLeaseLapsedWhileClearingIsRequeuedWithoutGoingLive(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createStub(Executor::class);
+        $executor->method('deleteRuntime')->willReturnCallback(function (): bool {
+            $this->steps[] = self::RUNTIME_DELETED;
+
+            return true;
+        });
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
+
+        $this->finish($dbForProject, $executor, renewals: [true, false], publisherForJobs: $publisherForJobs);
+
+        $this->assertSame(
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::LEASE_RENEWED],
+            $this->steps,
+            'Another holder may own the deployment once the lease lapses, so activation must not commit',
+        );
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback finds nothing left to clear');
+        $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status']);
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
+    }
+
+    public function testAutoActivationWhoseLeaseLapsedBeforeClearingDoesNotTouchTheRuntime(): void
+    {
+        $dbForProject = $this->builtFunction(self::PREVIEW);
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->never())->method('deleteRuntime');
+        $publisherForJobs = $this->createMock(JobsPublisher::class);
+        $publisherForJobs->expects($this->once())->method('enqueue')->willReturn(true);
+
+        $this->finish($dbForProject, $executor, renewals: [false], publisherForJobs: $publisherForJobs);
+
+        $this->assertSame([self::LEASE_RENEWED], $this->steps);
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
     public function testAutoActivatedBuildWithoutAnEnvironmentGoesLiveWithItsRuntimeUntouched(): void
@@ -199,7 +251,7 @@ final class JobsTest extends TestCase
 
         $this->finish($dbForProject, $executor);
 
-        $this->assertSame([self::POINTER_SWITCHED], $this->steps);
+        $this->assertSame([self::LEASE_RENEWED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED], $this->steps);
         $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
@@ -216,7 +268,7 @@ final class JobsTest extends TestCase
             $this->assertSame('executor unavailable', $error->getMessage());
         }
 
-        $this->assertSame([], $this->steps);
+        $this->assertSame([self::LEASE_RENEWED], $this->steps, 'The failure surfaces before the activation transaction opens');
         $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'A retry must still see the environment, or it skips dropping the runtime');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
@@ -261,7 +313,16 @@ final class JobsTest extends TestCase
         ];
 
         $dbForProject = $this->createStub(Database::class);
-        $dbForProject->method('withTransaction')->willReturnCallback(fn (callable $callback): mixed => $callback());
+        $dbForProject->method('withTransaction')->willReturnCallback(function (callable $callback): mixed {
+            $this->steps[] = self::TRANSACTION_OPENED;
+            $this->transaction = true;
+
+            try {
+                return $callback();
+            } finally {
+                $this->transaction = false;
+            }
+        });
         $dbForProject->method('getDocument')->willReturnCallback(
             fn (string $collection, string $id): Document => new Document($this->documents[$collection][$id] ?? [])
         );
@@ -291,7 +352,10 @@ final class JobsTest extends TestCase
         return $dbForProject;
     }
 
-    private function finish(Database $dbForProject, Executor $executor): void
+    /**
+     * @param list<bool> $renewals Whether each lease renewal finds the lease still held
+     */
+    private function finish(Database $dbForProject, Executor $executor, array $renewals = [true, true], ?JobsPublisher $publisherForJobs = null): void
     {
         $deviceForBuilds = $this->createStub(Device::class);
         $deviceForBuilds->method('getType')->willReturn(DeviceType::S3);
@@ -305,10 +369,39 @@ final class JobsTest extends TestCase
             dbForProject: $dbForProject,
             dbForPlatform: $this->createStub(Database::class),
             deviceForBuilds: $deviceForBuilds,
-            locks: fn (string $key, int $ttl, callable $apply): mixed => $apply(),
+            locks: $this->leased($renewals),
             realtime: $this->createStub(Realtime::class),
             executor: $executor,
+            publisherForJobs: $publisherForJobs,
         );
+    }
+
+    /**
+     * A distributed lock over Redis that hands its lease to the callback, as
+     * the worker's locks resource does.
+     *
+     * @param list<bool> $renewals
+     */
+    private function leased(array $renewals): callable
+    {
+        $redis = $this->createStub(\Redis::class);
+        $redis->method('set')->willReturn(true);
+        $redis->method('eval')->willReturnCallback(function (string $script) use (&$renewals): int {
+            if (!\str_contains($script, 'expire')) {
+                return 1;
+            }
+
+            $this->steps[] = self::LEASE_RENEWED;
+
+            return \array_shift($renewals) === false ? 0 : 1;
+        });
+
+        return function (string $key, int $ttl, callable $apply) use ($redis): mixed {
+            $this->ttl = $ttl;
+            $lease = new Distributed($redis, $key, ttl: $ttl);
+
+            return $lease->withLock(fn (): mixed => $apply($lease));
+        };
     }
 
     /**
@@ -369,6 +462,7 @@ final class JobsTest extends TestCase
         callable $locks,
         Realtime $realtime,
         ?Executor $executor = null,
+        ?JobsPublisher $publisherForJobs = null,
     ): void {
         $device = $this->createStub(Device::class);
 
@@ -381,7 +475,7 @@ final class JobsTest extends TestCase
             queueForEvents: $this->createStub(Event::class),
             queueForWebhooks: $this->createStub(Webhook::class),
             publisherForFunctions: $this->createStub(FunctionPublisher::class),
-            publisherForJobs: $this->createStub(JobsPublisher::class),
+            publisherForJobs: $publisherForJobs ?? $this->createStub(JobsPublisher::class),
             publisherForScreenshots: $this->createStub(ScreenshotPublisher::class),
             publisherForUsage: $this->createStub(UsagePublisher::class),
             usage: $this->createStub(UsageContext::class),

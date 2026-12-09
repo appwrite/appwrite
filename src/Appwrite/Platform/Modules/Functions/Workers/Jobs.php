@@ -35,6 +35,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Action;
 use Utopia\Psr7\Stream;
@@ -75,7 +76,7 @@ use Utopia\System\System;
 class Jobs extends Action
 {
     private const DEDUPE_TTL = 3600;
-    private const LOCK_TTL = 30;
+    private const LOCK_TTL = 90;
     private const LOCK_TIMEOUT = 10.0;
 
     private const string INTERNAL_ERROR_MESSAGE = 'Internal server error. Please try again.';
@@ -114,6 +115,14 @@ class Jobs extends Action
      * @var array<string, Channel>
      */
     private array $gates = [];
+
+    /**
+     * Leases of the deployment locks this process holds, keyed by lock. Only the
+     * holder of a lock writes its entry, so coroutines never share one.
+     *
+     * @var array<string, Distributed>
+     */
+    private array $leases = [];
 
     protected Executor $executor;
 
@@ -307,8 +316,10 @@ class Jobs extends Action
             }
         };
 
+        $name = Deployments::lock($project->getSequence(), $deploymentId);
+
         try {
-            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
+            $locks($name, self::LOCK_TTL, fn (?Distributed $lease = null) => $this->hold($name, $lease, $apply), self::LOCK_TIMEOUT);
         } catch (Contention) {
             $this->requeue($publisherForJobs, $event);
             return;
@@ -421,12 +432,44 @@ class Jobs extends Action
     }
 
     /**
+     * Run a callback under the deployment lock with its lease reachable from
+     * finalize(), which renews it around the executor calls of activation.
+     */
+    private function hold(string $name, ?Distributed $lease, callable $apply): void
+    {
+        if ($lease === null) {
+            $apply();
+
+            return;
+        }
+
+        $this->leases[$name] = $lease;
+
+        try {
+            $apply();
+        } finally {
+            $this->forget($name, $lease);
+        }
+    }
+
+    /**
+     * A lapsed lease can be taken over by another coroutine of this process,
+     * whose entry must survive this one finishing.
+     */
+    private function forget(string $name, Distributed $lease): void
+    {
+        if (($this->leases[$name] ?? null) === $lease) {
+            unset($this->leases[$name]);
+        }
+    }
+
+    /**
      * Put a callback that lost the race for the deployment lock back on the
      * queue. Throwing would reject it, and a rejection on the Redis broker is
      * final: nothing retries it, and the jobs-service does not resend because
      * the ingest endpoint already answered. Contention is raised before the
-     * callback runs, so nothing has been applied; the dedupe marker covers the
-     * rest.
+     * callback runs, or when its lease lapses before the outcome is committed,
+     * so no outcome has been applied; the dedupe marker covers the rest.
      */
     private function requeue(JobsPublisher $publisherForJobs, JobsMessage $event): void
     {
@@ -947,6 +990,10 @@ class Jobs extends Action
 
         $collection = $deployment->getAttribute('resourceType', 'functions');
         $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId'));
+        if ($success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty()) {
+            $this->clear($dbForProject, $project, $deployment);
+        }
+
         $applied = 0;
         $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, &$applied): Document {
             $applied = 0;
@@ -1080,12 +1127,36 @@ class Jobs extends Action
     }
 
     /**
+     * Drop the preview environment and the runtime started with it, outside
+     * the activation transaction. The lease is renewed first so the executor
+     * calls get a full TTL, and again after so activation never commits under
+     * a lapsed one.
+     */
+    private function clear(Database $dbForProject, Document $project, Document $deployment): void
+    {
+        $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
+
+        $this->renew($lease);
+        Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+        $this->renew($lease);
+    }
+
+    private function renew(?Distributed $lease): void
+    {
+        if ($lease !== null && ! $lease->refresh()) {
+            throw new Contention('Deployment lease lost while clearing its environment: ' . $lease->token());
+        }
+    }
+
+    /**
      * Point the resource at this deployment (auto-activate). Mirrors the
      * essential activation from the Builds worker.
      */
     protected function activate(Database $dbForProject, Database $dbForPlatform, Document $project, Document $resource, Document $deployment, Bus $bus): void
     {
-        Environment::clear($dbForProject, $this->executor, $project->getId(), $deployment);
+        if (! \in_array($deployment->getAttribute(Environment::ATTRIBUTE), [null, '', []], true)) {
+            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its environment is cleared.");
+        }
 
         // Template deployments reuse providerBranch for their resolved ref (tags
         // included), which must not repoint a rule pinned to a real branch.
