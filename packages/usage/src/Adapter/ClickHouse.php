@@ -1762,9 +1762,11 @@ class ClickHouse extends SQL
     /**
      * Adds the skip indexes a table lacks, and realigns a defined name whose
      * expression or type differs, or another name duplicating a defined index:
-     * the index is dropped and the defined one materialized. Parts written
-     * before an added index stay unindexed until merged, which is also where
-     * an interrupted realignment leaves them.
+     * the index is dropped and the defined one materialized. A duplicate of a
+     * defined index that is already live is only dropped: the live index is
+     * left as it is, never rebuilt over the whole table. Parts written before an added index stay
+     * unindexed until merged, which is also where an interrupted realignment
+     * leaves them.
      *
      * @param array<array<string, mixed>> $indexes
      */
@@ -1806,7 +1808,9 @@ class ClickHouse extends SQL
             foreach ($defined as $definedName => $definition) {
                 if ($this->hasIndexShape($liveIndex, $definition['attributes'], $definition['type'])) {
                     $drops[] = $liveName;
-                    $materializes[] = $definedName;
+                    if (!isset($live[$definedName])) {
+                        $materializes[] = $definedName;
+                    }
                     break;
                 }
             }
