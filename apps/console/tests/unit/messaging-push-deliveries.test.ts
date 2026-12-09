@@ -153,6 +153,23 @@ describe('getPushDeliveriesStart', () => {
     ).toBe('2026-12-09T06:59:00.000Z')
   })
 
+  test('a schedule later than the send comes from creation instead', () => {
+    // A draft kept a suggested time, then was sent right away.
+    expect(
+      getPushDeliveriesStart(
+        [
+          {
+            $id: 'a',
+            $createdAt: '2026-12-09T08:00:00.000Z',
+            scheduledAt: '2026-12-10T09:00:00.000Z',
+            deliveredAt: '2026-12-09T08:00:05.000Z',
+          },
+        ],
+        floor,
+      ).toISOString(),
+    ).toBe('2026-12-09T07:59:00.000Z')
+  })
+
   test('never before the retention floor', () => {
     expect(
       getPushDeliveriesStart(

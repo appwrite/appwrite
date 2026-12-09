@@ -594,19 +594,30 @@ type PushDeliveriesMessage = Pick<
 >
 
 /**
- * Where a page's push deliveries start: a minute before the earliest send,
- * which begins at `scheduledAt` for a scheduled message and at `$createdAt`
- * otherwise, and never before the retention floor.
+ * When a message started sending: its schedule if it ran on it, otherwise its
+ * creation. A sent draft can keep a suggested time later than its real send,
+ * so a schedule after `deliveredAt` doesn't count.
+ */
+function getSendStart(message: PushDeliveriesMessage): number {
+  const scheduled = message.scheduledAt
+    ? Date.parse(message.scheduledAt)
+    : Number.NaN
+  const delivered = message.deliveredAt
+    ? Date.parse(message.deliveredAt)
+    : Number.NaN
+  return scheduled <= delivered ? scheduled : Date.parse(message.$createdAt)
+}
+
+/**
+ * Where a page's push deliveries start: a minute before the earliest send
+ * start, and never before the retention floor.
  */
 export function getPushDeliveriesStart(
   messages: readonly PushDeliveriesMessage[],
   retentionFloor: Date | null,
 ): Date {
   const earliest = Math.min(
-    ...messages.map(
-      (message) =>
-        Date.parse(message.scheduledAt || message.$createdAt) - 60_000,
-    ),
+    ...messages.map((message) => getSendStart(message) - 60_000),
   )
   return new Date(Math.max(earliest, retentionFloor?.getTime() ?? earliest))
 }
