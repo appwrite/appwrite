@@ -88,8 +88,10 @@ where
                 response.flush();
                 return Ok(response);
             }
-            let _permit = compressions().acquire().await;
+            // The job holds the permit: a request cancelled while it runs still counts.
+            let permit = compressions().acquire().await;
             let flushed = utopia_async::spawn_blocking(move || {
+                let _permit = permit;
                 response.flush();
                 response
             });
@@ -105,6 +107,8 @@ where
 #[cfg(test)]
 mod tests {
     use std::convert::Infallible;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use http_body_util::BodyExt;
     use tower::{Layer, Service};
@@ -165,5 +169,33 @@ mod tests {
                 assert_eq!(!expected.0[0].1.is_empty(), !matches!(accept, "identity" | ""), "{accept:?}");
             }
         }
+    }
+
+    /// How many turns another task on the runtime gets while the layer sends a `size`-byte body.
+    async fn turns_while_sending(size: usize) -> usize {
+        let turns = Arc::new(AtomicUsize::new(0));
+        let counting = turns.clone();
+        let other = utopia_async::spawn(async move {
+            loop {
+                counting.fetch_add(1, Ordering::SeqCst);
+                utopia_async::yield_now().await;
+            }
+        });
+        let body = bytes::Bytes::from("appwrite ".repeat(size / 9));
+        let mut service = CompressionLayer::new(Compression::default()).layer(Text(body));
+        let request = Request::new("GET", "/", vec![("accept-encoding", "gzip")], bytes::Bytes::new());
+        let before = turns.load(Ordering::SeqCst);
+        let _ = service.call(request).await.unwrap();
+        let during = turns.load(Ordering::SeqCst) - before;
+        other.abort();
+        during
+    }
+
+    /// On a single-threaded runtime, other tasks run while a large body is compressed: it is
+    /// compressed off the runtime's thread. A small one is compressed in place.
+    #[utopia_async::test]
+    async fn other_tasks_run_while_a_large_body_is_compressed() {
+        assert!(turns_while_sending(BLOCKING_COMPRESSION_SIZE * 4).await > 0);
+        assert_eq!(turns_while_sending(4 * 1024).await, 0);
     }
 }
