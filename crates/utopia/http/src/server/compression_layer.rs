@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Instant;
 
@@ -8,12 +8,30 @@ use tower::{Layer, Service};
 
 use crate::{Compression, Request, Response};
 
+/// The staged body size, in bytes, above which [`CompressionLayer`] compresses on the blocking
+/// pool: gzip takes about 2 ms for 64 KiB, Brotli at quality 4 about half a millisecond, and
+/// the trip to the pool a few microseconds.
+const BLOCKING_COMPRESSION_SIZE: usize = 64 * 1024;
+
+/// Large bodies compressed on the blocking pool at once: one per CPU, so bodies finishing
+/// together wait for a CPU (without holding a runtime thread) rather than each taking a thread
+/// of their own and competing with the runtime's.
+fn compressions() -> &'static utopia_async::sync::Semaphore {
+    static COMPRESSIONS: OnceLock<utopia_async::sync::Semaphore> = OnceLock::new();
+    COMPRESSIONS.get_or_init(|| {
+        utopia_async::sync::Semaphore::new(std::thread::available_parallelism().map_or(1, |cpus| cpus.get()))
+    })
+}
+
 /// A [`tower::Layer`] that sends the inner service's [`Response`] the way
 /// [`Response::send`] does: compressed when the request's `Accept-Encoding`
 /// and the [`Compression`] settings allow it, with `X-Debug-Speed` measured
 /// from the request's arrival at this layer, and its staged body flushed.
 ///
-/// A response the inner service already sent is left as it is.
+/// A response the inner service already sent is left as it is. A body larger than
+/// `BLOCKING_COMPRESSION_SIZE` (64 KiB) is compressed on the blocking pool, one per CPU at a
+/// time, so the time it takes (tens of milliseconds a megabyte) does not hold up the other
+/// requests on the runtime thread; the bytes are the same.
 ///
 /// PHP: `Http::run()` handing the request's `Accept-Encoding` and the
 /// application's compression settings to the response before `send()`.
@@ -66,8 +84,86 @@ where
             let mut response = response.await?;
             response.set_started(started);
             response.set_compression(&accept, &settings);
-            response.flush();
-            Ok(response)
+            if !response.compresses_staged_over(BLOCKING_COMPRESSION_SIZE) {
+                response.flush();
+                return Ok(response);
+            }
+            let _permit = compressions().acquire().await;
+            let flushed = utopia_async::spawn_blocking(move || {
+                response.flush();
+                response
+            });
+            match flushed.await {
+                Ok(response) => Ok(response),
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(error) => panic!("{error}"),
+            }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::convert::Infallible;
+
+    use http_body_util::BodyExt;
+    use tower::{Layer, Service};
+
+    use super::{BLOCKING_COMPRESSION_SIZE, CompressionLayer};
+    use crate::{Compression, Request, Response, StatusCode};
+
+    /// Answers with `body` as text.
+    #[derive(Clone)]
+    struct Text(bytes::Bytes);
+
+    impl Service<Request> for Text {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = std::future::Ready<Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _: Request) -> Self::Future {
+            std::future::ready(Ok(Response::text_bytes(StatusCode::OK, self.0.clone())))
+        }
+    }
+
+    /// The headers a client relies on, and the body.
+    async fn sent(response: Response) -> (Vec<(String, String)>, bytes::Bytes) {
+        let response = response.into_http();
+        let headers = ["content-encoding", "content-length", "vary", "x-utopia-compression"]
+            .iter()
+            .map(|name| {
+                let value = response.headers().get(*name).map(|v| v.to_str().unwrap().to_owned());
+                ((*name).to_owned(), value.unwrap_or_default())
+            })
+            .collect();
+        (headers, response.into_body().collect().await.unwrap().to_bytes())
+    }
+
+    /// A body compressed on the blocking pool is the one `send()` writes in place, with the
+    /// same headers, for bodies on either side of the size that moves it there.
+    #[utopia_async::test(threads = 2)]
+    async fn a_large_body_is_compressed_as_send_compresses_it() {
+        let settings = Compression::default();
+        for size in [4 * 1024, BLOCKING_COMPRESSION_SIZE + 1, 1024 * 1024] {
+            let body: String = (0..size).map(|i| char::from(b'a' + ((i * 7 + i / 13) % 26) as u8)).collect();
+            let body = bytes::Bytes::from(body);
+            for accept in ["gzip, deflate, br, zstd", "br", "deflate", "zstd", "identity", ""] {
+                let mut inline = Response::text_bytes(StatusCode::OK, body.clone());
+                inline.set_compression(accept, &settings);
+                inline.flush();
+
+                let mut service = CompressionLayer::new(settings.clone()).layer(Text(body.clone()));
+                let request = Request::new("GET", "/", vec![("accept-encoding", accept)], bytes::Bytes::new());
+                let layered = service.call(request).await.unwrap();
+
+                let (expected, layered) = (sent(inline).await, sent(layered).await);
+                assert_eq!(expected, layered, "{size} bytes, {accept:?}");
+                assert_eq!(!expected.0[0].1.is_empty(), !matches!(accept, "identity" | ""), "{accept:?}");
+            }
+        }
     }
 }
