@@ -18,6 +18,19 @@ export function frameworkParam(value: string): string {
   return value === NO_FRAMEWORK ? '' : value
 }
 
+/**
+ * A field still holding the previous framework's default follows the new
+ * framework; anything the owner typed is kept.
+ */
+export function nextFrameworkDefault(
+  value: string,
+  previousDefault: string | undefined,
+  nextDefault: string | undefined,
+): string {
+  if (value.trim() && value !== previousDefault) return value
+  return nextDefault ?? ''
+}
+
 export function FrameworkSelect({
   frameworks,
   value,

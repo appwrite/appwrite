@@ -58,7 +58,11 @@ import {
   useFunctionSpecifications,
   useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
-import { FrameworkSelect, NO_FRAMEWORK } from './_components/FrameworkSelect'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
 import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
@@ -186,15 +190,26 @@ export function RepositoryConfigView({
   const chooseFramework = (key: string) => {
     setFramework(key)
     const chosen = frameworks.find((f) => f.key === key)
-    if (!chosen) return
-    if (!chosen.runtimes.includes(runtime)) {
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
       const allowed = allRuntimes.find((r) =>
         chosen.runtimes.includes(r.$id || r.key),
       )
       setRuntime(allowed ? allowed.$id || allowed.key : '')
     }
-    if (!entrypoint.trim()) setEntrypoint(chosen.entrypoint)
-    if (!commands.trim()) setCommands(chosen.installCommand)
   }
   // Detection can finish after a framework was picked: read the current one there.
   const selectedFrameworkRef = useRef(selectedFramework)

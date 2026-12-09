@@ -61,6 +61,14 @@ const EXPRESS = {
   installCommand: 'npm install',
 }
 
+const FLASK = {
+  key: 'flask',
+  name: 'Flask',
+  runtimes: ['python-3.12'],
+  entrypoint: 'app.py',
+  installCommand: 'pip install -r requirements.txt',
+}
+
 function runtime(id: string, key: string, name: string, version: string) {
   return {
     $id: id,
@@ -474,6 +482,32 @@ test.describe('function framework picker (mocked API)', () => {
 
     await expect(page.locator('#entrypoint')).toHaveValue('src/app.js')
     await expect(page.locator('#commands')).toHaveValue('npm install')
+  })
+
+  test('swaps the defaults when another framework is picked', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, { frameworks: [EXPRESS, FLASK] })
+    await openManualCreate(page)
+    await pickFramework(page, 'Express')
+    await pickFramework(page, 'Flask')
+
+    await expect(page.locator('#entrypoint')).toHaveValue('app.py')
+    await expect(page.locator('#commands')).toHaveValue(
+      'pip install -r requirements.txt',
+    )
+    await expect(runtimeSelect(page)).toContainText('Python')
+  })
+
+  test('clears the defaults when None is picked again', async ({ page }) => {
+    await mockAppwriteApi(page)
+    await openManualCreate(page)
+    await pickFramework(page, 'Express')
+    await page.locator('#commands').fill('npm ci')
+    await pickFramework(page, 'None (Appwrite function)')
+
+    await expect(page.locator('#entrypoint')).toHaveValue('')
+    await expect(page.locator('#commands')).toHaveValue('npm ci')
   })
 
   test('sends the framework on create', async ({ page }) => {

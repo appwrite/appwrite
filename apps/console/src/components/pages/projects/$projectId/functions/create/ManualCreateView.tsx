@@ -32,7 +32,11 @@ import {
   useFunctionSpecifications,
   useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
-import { FrameworkSelect, NO_FRAMEWORK } from './_components/FrameworkSelect'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import {
   getFirstEnabledSpecification,
@@ -135,15 +139,26 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   const chooseFramework = (key: string) => {
     setFramework(key)
     const chosen = frameworks.find((f) => f.key === key)
-    if (!chosen) return
-    if (!chosen.runtimes.includes(runtime)) {
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
       const allowed = allRuntimes.find((r) =>
         chosen.runtimes.includes(r.$id || r.key),
       )
       setRuntime(allowed ? allowed.$id || allowed.key : '')
     }
-    if (!entrypoint.trim()) setEntrypoint(chosen.entrypoint)
-    if (!commands.trim()) setCommands(chosen.installCommand)
   }
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
