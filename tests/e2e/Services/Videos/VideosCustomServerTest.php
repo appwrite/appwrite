@@ -1379,6 +1379,58 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * loudnorm works at 192 kHz and hands that on, so without a resample after
+     * it AAC writes 96 kHz audio. A rendition's audio is served at 48 kHz.
+     */
+    public function testRenditionAudioIs48kHz(): void
+    {
+        $videoId = $this->createReadyVideo()['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+
+        $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $master['headers']['status-code']);
+
+        $uri = '';
+        foreach (\explode("\n", (string) $master['body']) as $line) {
+            if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                $uri = $this->attributeValue($line, 'URI');
+                break;
+            }
+        }
+        $this->assertNotSame('', $uri, 'The master names no audio playlist');
+
+        $playlist = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($uri), $this->headers());
+        $this->assertEquals(200, $playlist['headers']['status-code'], 'Audio playlist unreachable: ' . $uri);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'Audio playlist has no segment: ' . $uri);
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code'], 'Audio segment unreachable: ' . $segmentUri);
+
+        // The segment goes in on stdin, so ffprobe reads it wherever this test runs.
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))
+                ->argument('exec')
+                ->flag('-i')
+                ->argument('appwrite')
+                ->argument('ffprobe')
+                ->argument('-v')->argument('error')
+                ->argument('-select_streams')->argument('a:0')
+                ->argument('-show_entries')->argument('stream=sample_rate')
+                ->argument('-of')->argument('default=noprint_wrappers=1:nokey=1')
+                ->argument('pipe:0'),
+            (string) $segment['body'],
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "ffprobe failed with code $code: $stderr");
+        // MPEG-TS lists the stream under its program as well, so the rate comes twice.
+        $this->assertSame('48000', \explode("\n", \trim($stdout))[0], 'Rendition audio sample rate');
+    }
+
+    /**
      * A source ffprobe cannot read fails the encode: the rendition settles on
      * `error` with both timestamps set, and the scratch directory is removed.
      */
