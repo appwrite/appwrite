@@ -54,7 +54,8 @@ final class RepositoryPullRequestCleanupTest extends TestCase
                 return true;
             }));
 
-        (new RepositoryPullRequestCleanup())->remove($dbForPlatform, $authorization, 'gitlab', '5', 5);
+        $cleanup = new RepositoryPullRequestCleanup();
+        $cleanup->untrack($dbForPlatform, $authorization, $cleanup->repositories($dbForPlatform, $authorization, 'gitlab', '5'), 5);
     }
 
     public function testRemoveReindexesRemainingPullRequestIds(): void
@@ -83,6 +84,7 @@ final class RepositoryPullRequestCleanupTest extends TestCase
                 return true;
             }));
 
-        (new RepositoryPullRequestCleanup())->remove($dbForPlatform, $authorization, 'gitlab', '5', 1);
+        $cleanup = new RepositoryPullRequestCleanup();
+        $cleanup->untrack($dbForPlatform, $authorization, $cleanup->repositories($dbForPlatform, $authorization, 'gitlab', '5'), 1);
     }
 }

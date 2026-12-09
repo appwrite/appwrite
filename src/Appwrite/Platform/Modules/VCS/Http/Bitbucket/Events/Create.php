@@ -283,13 +283,17 @@ class Create extends Action
         } elseif ($action === 'closed') {
             $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
             $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
+            $providerBranch = $parsedPayload['branch'] ?? '';
             $external = $parsedPayload['external'] ?? true;
 
-            if (!$external) {
-                return;
+            $cleanup = new RepositoryPullRequestCleanup();
+            $repositories = $cleanup->repositories($dbForPlatform, $authorization, 'bitbucket', $providerRepositoryId);
+
+            if ($external) {
+                $cleanup->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
             }
 
-            (new RepositoryPullRequestCleanup())->remove($dbForPlatform, $authorization, 'bitbucket', $providerRepositoryId, $providerPullRequestId);
+            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

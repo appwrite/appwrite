@@ -13,6 +13,7 @@ use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
 use Appwrite\Vcs\RepositoryPath;
+use Appwrite\Vcs\RepositoryPullRequestCleanup;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -283,30 +284,21 @@ class Create extends Action
         } elseif ($action === 'closed') {
             $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
             $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
+            $providerBranch = $parsedPayload['branch'] ?? '';
             $external = $parsedPayload['external'] ?? true;
-
-            if (!$external) {
-                return;
-            }
 
             $repositories = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
                 Query::equal('providerRepositoryId', [$providerRepositoryId]),
                 Query::orderDesc('$createdAt'),
                 Query::limit(100),
             ]));
+            $repositories = \array_values(\array_filter($repositories, fn (Document $repository) => $this->resolveGiteaInstallation($repository, $dbForPlatform, $authorization) !== null));
 
-            foreach ($repositories as $repository) {
-                if ($this->resolveGiteaInstallation($repository, $dbForPlatform, $authorization) === null) {
-                    continue;
-                }
-
-                $providerPullRequestIds = $repository->getAttribute('providerPullRequestIds', []);
-
-                if (\in_array($providerPullRequestId, $providerPullRequestIds)) {
-                    $providerPullRequestIds = \array_values(\array_diff($providerPullRequestIds, [$providerPullRequestId]));
-                    $authorization->skip(fn () => $dbForPlatform->updateDocument('repositories', $repository->getId(), new Document(['providerPullRequestIds' => $providerPullRequestIds])));
-                }
+            if ($external) {
+                (new RepositoryPullRequestCleanup())->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
             }
+
+            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

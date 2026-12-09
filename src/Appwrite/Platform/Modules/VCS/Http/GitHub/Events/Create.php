@@ -13,6 +13,7 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\RepositoryPullRequestCleanup;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -470,21 +471,16 @@ class Create extends Action
             $providerRepositoryId = $parsedPayload["repositoryId"] ?? '';
             $providerInstallationId = $parsedPayload["installationId"] ?? '';
             $providerPullRequestId = $parsedPayload["pullRequestNumber"] ?? '';
+            $providerBranch = $parsedPayload["branch"] ?? '';
             $external = $parsedPayload["external"] ?? true;
 
+            $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+
             if ($external) {
-                $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
-
-                foreach ($repositories as $repository) {
-                    $providerPullRequestIds = $repository->getAttribute('providerPullRequestIds', []);
-
-                    if (\in_array($providerPullRequestId, $providerPullRequestIds)) {
-                        $providerPullRequestIds = \array_values(\array_diff($providerPullRequestIds, [$providerPullRequestId]));
-                        $repository = $repository->setAttribute('providerPullRequestIds', $providerPullRequestIds);
-                        $repository = $authorization->skip(fn () => $dbForPlatform->updateDocument('repositories', $repository->getId(), new Document(['providerPullRequestIds' => $providerPullRequestIds])));
-                    }
-                }
+                (new RepositoryPullRequestCleanup())->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
             }
+
+            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

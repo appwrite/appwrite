@@ -726,6 +726,30 @@ trait Deployment
         return null;
     }
 
+    protected function afterPullRequestClosed(Document $project, Document $repository, string $providerBranch, Database $dbForPlatform, callable $getProjectDB, Authorization $authorization): void
+    {
+    }
+
+    /**
+     * @param array<Document> $repositories
+     */
+    protected function closePullRequest(array $repositories, string $providerBranch, Database $dbForPlatform, callable $getProjectDB, Authorization $authorization): void
+    {
+        foreach ($repositories as $repository) {
+            $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $repository->getAttribute('projectId', '')));
+
+            if ($project->isEmpty()) {
+                continue;
+            }
+
+            try {
+                $this->afterPullRequestClosed($project, $repository, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
+            } catch (\Throwable $error) {
+                Console::warning("Failed to handle the closed pull request of branch '{$providerBranch}' for repository {$repository->getId()}: {$error->getMessage()}");
+            }
+        }
+    }
+
     /**
      * Reports a push the resource's triggers skipped as a neutral check, keyed
      * like the build's, so the commit says why nothing was deployed.
