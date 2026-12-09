@@ -1,15 +1,9 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useState,
-  type ComponentType,
-  type ReactNode,
-} from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMatches, useRouterState } from '@tanstack/react-router'
 import { InitOrgPromoBanner } from '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { StandaloneCommandCenterScope } from '@/components/global/providers/StandaloneCommandCenterScope'
+import { DocsLeftNav } from '@/components/pages/docs/DocsLeftNav'
 import {
   DocsSearchProvider,
   useDocsSearchContext,
@@ -19,26 +13,6 @@ import { MarketingSiteLayoutProvider } from '@/lib/marketing/marketing-site-layo
 import { resolveMarketingRouteShellOptions } from '@/lib/marketing/marketing-route-shell'
 import { isApiReferenceExplorerPath } from '@/lib/docs/references/is-api-reference-explorer-path'
 import { setMarketingDocumentScroll } from '@/lib/layout/marketing-document-scroll'
-
-type DocsLeftNavProps = {
-  mobileOpen?: boolean
-  onMobileClose?: () => void
-}
-
-let resolvedDocsLeftNav: ComponentType<DocsLeftNavProps> | null = null
-
-export async function preloadDocsLeftNav(): Promise<void> {
-  if (resolvedDocsLeftNav) return
-  const mod = await import('@/components/pages/docs/DocsLeftNav')
-  resolvedDocsLeftNav = mod.DocsLeftNav
-}
-
-const DocsLeftNavLazy = lazy(() =>
-  import('@/components/pages/docs/DocsLeftNav').then((m) => {
-    resolvedDocsLeftNav = m.DocsLeftNav
-    return { default: m.DocsLeftNav }
-  }),
-)
 
 type MarketingSiteLayoutProps = {
   children: ReactNode
@@ -105,23 +79,11 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
                 mobileOpen: sidebarOpen,
                 onMobileClose: () => setSidebarOpen(false),
                 onMenuClick: () => setSidebarOpen(true),
-                content: resolvedDocsLeftNav ? (
-                  (() => {
-                    const LoadedDocsLeftNav = resolvedDocsLeftNav
-                    return (
-                      <LoadedDocsLeftNav
-                        mobileOpen={sidebarOpen}
-                        onMobileClose={() => setSidebarOpen(false)}
-                      />
-                    )
-                  })()
-                ) : (
-                  <Suspense fallback={null}>
-                    <DocsLeftNavLazy
-                      mobileOpen={sidebarOpen}
-                      onMobileClose={() => setSidebarOpen(false)}
-                    />
-                  </Suspense>
+                content: (
+                  <DocsLeftNav
+                    mobileOpen={sidebarOpen}
+                    onMobileClose={() => setSidebarOpen(false)}
+                  />
                 ),
               }
             : undefined
