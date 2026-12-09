@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use utopia_system::{Arch, System};
 
 /// `APP_VERSION_STABLE` in `app/init/constants.php`.
-pub const APP_VERSION_STABLE: &str = "2.7.5";
+pub const APP_VERSION_STABLE: &str = "2.8.0";
 /// `APP_COMPUTE_SPECIFICATION_DEFAULT`.
 pub const DEFAULT_SPECIFICATION: &str = "s-1vcpu-512mb";
 /// `APP_COMPUTE_CPUS_DEFAULT`.

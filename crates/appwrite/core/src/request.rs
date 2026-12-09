@@ -173,10 +173,13 @@ fn v17(model: &str, params: &mut Map<String, Value>) -> Result<(), Error> {
     // `isset($content['queries'])`
     let Some(queries) = params.get("queries").filter(|q| !q.is_null()) else { return Ok(()) };
     let mut parsed = Vec::new();
-    // `foreach` over anything but an array warns and runs no iteration.
-    let items: &[Value] = match queries {
-        Value::Array(items) => items,
-        _ => &[],
+    // A list arrives as a JSON array and an array with other keys (`queries[1]=…`) as a JSON
+    // object, whose values `foreach` reads in their order. Any other value is left for the
+    // route's validator to refuse.
+    let items: Vec<&Value> = match queries {
+        Value::Array(items) => items.iter().collect(),
+        Value::Object(items) => items.values().collect(),
+        _ => return Ok(()),
     };
     for item in items {
         let query = v17_query(item).map_err(|message| Error::with_message(ErrorType::GeneralQueryInvalid, message))?;
@@ -581,8 +584,13 @@ fn v19(model: &str, params: &mut Map<String, Value>) {
 /// `V19::convertQueryAttribute()`: each query decoded, its attribute
 /// renamed, and encoded again (an undecodable one becomes `null`).
 fn v19_attribute(params: &mut Map<String, Value>, old: &str, new: &str) {
-    let Some(Value::Array(queries)) = params.get_mut("queries") else { return };
-    for query in queries.iter_mut() {
+    // Rewritten in place: a JSON object (`queries[1]=…`) keeps its keys.
+    let queries: Vec<&mut Value> = match params.get_mut("queries") {
+        Some(Value::Array(items)) => items.iter_mut().collect(),
+        Some(Value::Object(items)) => items.values_mut().collect(),
+        _ => return,
+    };
+    for query in queries {
         let text = php_string(query).unwrap_or_default();
         let mut decoded = php_std::json::decode(
             text.as_bytes(),
@@ -616,7 +624,12 @@ async fn v20(model: &str, params: &mut Map<String, Value>, related: Option<Relat
         return Ok(());
     }
     let queries = params.entry("queries").or_insert_with(|| Value::Array(Vec::new()));
-    let Value::Array(items) = queries else { return Ok(()) };
+    // A JSON object (`queries[1]=…`) is read in its order, as `parseQueries()` reads it.
+    let mut items: Vec<Value> = match queries {
+        Value::Array(items) => std::mem::take(items),
+        Value::Object(items) => std::mem::take(items).into_iter().map(|(_, q)| q).collect(),
+        _ => return Ok(()),
+    };
     // `array_filter()`: empty objects, blank strings and empty values out.
     items.retain(|q| match q {
         Value::Object(map) => !map.is_empty(),
@@ -1103,6 +1116,67 @@ mod tests {
         let mut invalid = params(json!({"queries": ["{"]}));
         let error = apply(Version(1, 7, 0), "databases.listDocuments", &mut invalid, None).await.unwrap_err();
         assert_eq!(error.kind, ErrorType::GeneralQueryInvalid);
+    }
+
+    /// `queries[3]=…&queries[a]=…` arrives as a JSON object: each filter reads its values in their
+    /// order, as PHP's `V17`, `V19` and `V20` do (their output, run in PHP, is asserted here).
+    #[utopia_async::test]
+    async fn keyed_queries_keep_every_filter() {
+        let keyed = json!({"queries": {"3": "equal(\"name\", [\"x\"])", "a": "limit(1)", "1": "orderDesc(\"name\")"}});
+        let converted = json!([
+            "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+            "{\"method\":\"limit\",\"values\":[1]}",
+            "{\"method\":\"orderDesc\",\"attribute\":\"name\"}"
+        ]);
+        for model in ["users.list", "storage.listFiles", "teams.list", "databases.listCollections"] {
+            for format in [Version(1, 4, 0), Version(1, 3, 0), Version(0, 15, 0)] {
+                let got = filtered(format, model, keyed.clone()).await;
+                assert_eq!(got["queries"], converted, "{model} {format:?}");
+            }
+        }
+        // `listDocuments` then goes through V20, which encodes each query again and adds its select.
+        let got = filtered(Version(1, 4, 0), "databases.listDocuments", keyed.clone()).await;
+        assert_eq!(
+            got["queries"],
+            json!([
+                "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+                "{\"method\":\"limit\",\"values\":[1]}",
+                "{\"method\":\"orderDesc\",\"attribute\":\"name\",\"values\":[]}",
+                "{\"method\":\"select\",\"values\":[\"*\"]}"
+            ])
+        );
+
+        // V20 alone (1.5 to 1.7): a keyed array is filtered and read in order.
+        let got = filtered(
+            Version(1, 7, 0),
+            "databases.listDocuments",
+            json!({"queries": {"2": "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}", "k": "", "0": "{\"method\":\"limit\",\"values\":[1]}"}}),
+        )
+        .await;
+        assert_eq!(
+            got["queries"],
+            json!([
+                "{\"method\":\"equal\",\"attribute\":\"name\",\"values\":[\"x\"]}",
+                "{\"method\":\"limit\",\"values\":[1]}",
+                "{\"method\":\"select\",\"values\":[\"*\"]}"
+            ])
+        );
+
+        // V19 renames in place, keeping the keys.
+        let got = filtered(
+            Version(1, 6, 0),
+            "functions.list",
+            json!({"queries": {"2": "{\"method\":\"equal\",\"attribute\":\"deployment\",\"values\":[\"x\"]}", "0": "{\"method\":\"limit\",\"values\":[1]}"}}),
+        )
+        .await;
+        assert_eq!(
+            got["queries"],
+            json!({"2": "{\"method\":\"equal\",\"attribute\":\"deploymentId\",\"values\":[\"x\"]}", "0": "{\"method\":\"limit\",\"values\":[1]}"})
+        );
+
+        // A scalar is left for the route's validator to refuse, not emptied.
+        let got = filtered(Version(1, 4, 0), "users.list", json!({"queries": "limit(1)"})).await;
+        assert_eq!(got["queries"], "limit(1)");
     }
 
     #[utopia_async::test]

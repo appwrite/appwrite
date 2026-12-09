@@ -649,7 +649,7 @@ export function ConsoleSidebar({
           </span>
         )}
         {showLabel && isNew && (
-          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+          <span className="shrink-0 rounded bg-[var(--brand-cta)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-cta)]">
             {sidebarCopy.badges.new}
           </span>
         )}

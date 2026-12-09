@@ -214,6 +214,12 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
         key.put("scopes", utopia_database::value::list([Value::from("users.read")]));
         key.put("sdks", utopia_database::value::list(Vec::<Value>::new()));
         platform.create_document("keys", key).await.unwrap();
+        // The project's custom domain, `<id>.example`.
+        let mut rule = Document::default();
+        rule.put("domain", Value::from(format!("{id}.example").as_str()));
+        rule.put("projectId", Value::from(id));
+        rule.put("projectInternalId", project.sequence().cloned().unwrap_or_default());
+        platform.create_document("rules", rule).await.unwrap();
     }
     pools
 }
@@ -306,6 +312,40 @@ async fn a_project_served_in_place_of_the_named_one_keeps_the_mode_and_its_keys(
     assert_eq!(list_in(&edition, "active", "", &ephemeral_key("env")).await.0, 401);
 
     remove_files("served");
+}
+
+/// The custom domain a request comes from is an origin of the project it acts in, as PHP's `rule`
+/// resource reads it: the served project's, not the named one's.
+#[utopia_async::test]
+async fn a_custom_domain_of_the_served_project_is_an_allowed_origin() {
+    let pools = pools("served-rule").await;
+    let edition = platform(&pools, Arc::new(Environments)).await;
+    let origin = |platform: &Platform, environment: &'static str, origin: &'static str| {
+        let platform = platform.clone();
+        async move {
+            let headers = [("x-environment", environment), ("origin", origin)];
+            let (status, kind, _, headers) = call(&platform, &headers).await;
+            (status, kind, headers.get("access-control-allow-origin").cloned().unwrap_or_default())
+        }
+    };
+
+    // Served `env`, the request comes from `env`'s domain and not from `active`'s: the guest
+    // passes the origin check and is refused only for the scope it lacks.
+    let (status, kind, allowed) = origin(&edition, "env", "https://env.example").await;
+    assert_eq!((status, kind.as_str(), allowed.as_str()), (401, "general_unauthorized_scope", "https://env.example"));
+    let (status, kind, _) = origin(&edition, "env", "https://active.example").await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+
+    // Named alone, `active` is served: its own domain is its origin, `env`'s is not.
+    let (status, kind, _) = origin(&edition, "", "https://env.example").await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    let (status, kind, allowed) = origin(&edition, "", "https://active.example").await;
+    assert_eq!(
+        (status, kind.as_str(), allowed.as_str()),
+        (401, "general_unauthorized_scope", "https://active.example")
+    );
+
+    remove_files("served-rule");
 }
 
 #[utopia_async::test]

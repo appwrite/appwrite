@@ -4,7 +4,7 @@ use md5::{Digest, Md5};
 
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
-use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, Validity, served_document};
+use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -45,15 +45,49 @@ impl Cached {
     }
 }
 
-/// A document's cache slot read while its collection's definition loads:
-/// the slot and field it was read for, and what the cache answered. A read
+/// A cache slot read before the read that serves it: a document's while
+/// its collection's definition loads, or a collection definition's. The
+/// slot and field it was read for, and what the cache answered. A read
 /// serves it only in place of loading that same slot and field itself.
 pub(crate) struct Prefetched {
     document_key: String,
     field: String,
-    entry: Result<Option<php_std::Value>>,
+    entry: Entry,
     /// When the slot's load started.
     at: std::time::Instant,
+}
+
+/// What the cache answered for a prefetched slot.
+enum Entry {
+    /// A document slot's entry, as loaded.
+    Document(Result<Option<php_std::Value>>),
+    /// A definition slot's entry, as a read may serve it.
+    Definition(Result<Option<CachedDefinition>>),
+}
+
+impl Prefetched {
+    /// The slot's key.
+    pub(crate) fn document_key(&self) -> &str {
+        &self.document_key
+    }
+
+    /// The field read.
+    pub(crate) fn field(&self) -> &str {
+        &self.field
+    }
+
+    /// The definition a read serves from the slot as it is: one stored,
+    /// neither the absence marker nor empty.
+    pub(crate) fn stored_definition(&self) -> Option<&CachedDefinition> {
+        match &self.entry {
+            Entry::Definition(Ok(Some(d)))
+                if d.document.get_str(CACHE_EMPTY_MARKER).is_none() && !d.document.is_empty() =>
+            {
+                Some(d)
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Database {
@@ -103,7 +137,8 @@ impl Database {
                     cache.load(&document_key, TTL, &field),
                 )
                 .await;
-                (definition?, Some(Prefetched { document_key, field, entry: entry.map_err(Error::from), at }))
+                let entry = Entry::Document(entry.map_err(Error::from));
+                (definition?, Some(Prefetched { document_key, field, entry, at }))
             } else {
                 (self.silent(self.get_collection(collection)).await?, None)
             };
@@ -137,6 +172,48 @@ impl Database {
                 .is_some()
         });
         (!blocked).then(|| (document_key, md5_hex(hash_key)))
+    }
+
+    /// The slot of collection `id`'s definition, loaded as a read of the
+    /// definition would load it, when that read serves it from the cache:
+    /// a cache that keeps versions, outside a transaction and with no
+    /// pending invalidation of the metadata's slots.
+    pub(crate) async fn prefetch_definition(&self, id: &str) -> Result<Option<Prefetched>> {
+        if empty(id) || !self.cache().supports_versioning() || self.inner.adapter.in_transaction() {
+            return Ok(None);
+        }
+        let (collection_key, document_key, hash_key) = self.cache_keys(METADATA, Some(id), &[]).await?;
+        let blocked = self.context().is_some_and(|c| {
+            super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
+                .is_some()
+        });
+        if blocked {
+            return Ok(None);
+        }
+        let field = md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        let at = std::time::Instant::now();
+        let entry = match self.cache().load(&document_key, TTL, &field).await {
+            Ok(entry) => Ok(self.served_definition(&document_key, &field, entry)),
+            Err(e) => Err(Error::from(e)),
+        };
+        Ok(Some(Prefetched { document_key, field, entry: Entry::Definition(entry), at }))
+    }
+
+    /// [`Database::get_document_with_epoch`] of collection `id`'s
+    /// definition, serving its `prefetched` slot.
+    pub(crate) fn read_definition<'a>(
+        &'a self,
+        id: &'a str,
+        prefetched: Option<Prefetched>,
+    ) -> BoxFuture<'a, Result<(Document, Option<String>)>> {
+        Box::pin(async move {
+            if empty(id) || (self.has_decorators() && !self.are_events_silenced()) {
+                return self.get_document_with_epoch(METADATA, id, Vec::new(), false).await;
+            }
+            let definition = collection_definition();
+            let queries = self.rewrite_queries(Event::DocumentRead, &definition, Vec::new()).await?;
+            Box::pin(self.read(&definition, id, queries, false, prefetched)).await
+        })
     }
 
     /// [`Database::get_document`] under a definition the caller already
@@ -252,20 +329,25 @@ impl Database {
         let mut cache_failed = false;
         // When the slot's load started: a fill that ended since may hold what it missed.
         let mut loaded_at = std::time::Instant::now();
+        let prefetched = prefetched.filter(|p| p.document_key == document_key && p.field == field);
         let loaded = if cacheable && definition {
-            self.load_cached_definition(&document_key, &field).await.map(|entry| {
+            match prefetched {
+                Some(Prefetched { entry: Entry::Definition(entry), .. }) => entry,
+                _ => self.load_cached_definition(&document_key, &field).await,
+            }
+            .map(|entry| {
                 entry.map(|e| {
                     collection_epoch = e.collection_epoch;
                     Cached::Definition(e.document)
                 })
             })
         } else if let Some(epoch) = &epoch {
-            match prefetched.filter(|p| p.document_key == document_key && p.field == field) {
-                Some(p) => {
-                    loaded_at = p.at;
-                    p.entry.map(|entry| served_document(entry, &field, epoch))
+            match prefetched {
+                Some(Prefetched { entry: Entry::Document(entry), at, .. }) => {
+                    loaded_at = at;
+                    entry.map(|entry| served_document(entry, &field, epoch))
                 }
-                None => self.load_cached_document(&document_key, &field, epoch).await,
+                _ => self.load_cached_document(&document_key, &field, epoch).await,
             }
             .map(|copy| copy.map(Cached::Document))
         } else {
