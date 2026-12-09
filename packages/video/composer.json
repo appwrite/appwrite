@@ -24,36 +24,33 @@
     ],
     "autoload": {
         "psr-4": {
-            "Utopia\\Video\\": "src/Video"
+            "Utopia\\Video\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Utopia\\Tests\\": "tests/Video"
+            "Utopia\\Video\\Tests\\": "tests/"
         }
     },
     "scripts": {
-        "test": "phpunit --configuration phpunit.xml",
-        "test:unit": "phpunit --configuration phpunit.xml --testsuite unit",
-        "test:e2e": "phpunit --configuration phpunit.xml --testsuite e2e",
-        "samples": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Tests\\\\Samples::build();\"",
-        "samples:rebuild": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Tests\\\\Samples::build(true);\""
+        "test": "phpunit --testsuite unit",
+        "test:e2e": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpunit --testsuite e2e"
+        ],
+        "samples": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Video\\\\Tests\\\\Samples::build();\"",
+        "samples:rebuild": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Video\\\\Tests\\\\Samples::build(true);\""
     },
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.5",
         "ext-dom": "*",
         "ext-json": "*",
-        "utopia-php/console": "0.1.* || ^0.2"
+        "utopia-php/console": "^0.3.1"
     },
     "require-dev": {
-        "swoole/ide-helper": "6.2.5"
+        "swoole/ide-helper": "6.*"
     },
     "suggest": {
         "ext-swoole": "Needed to run the library inside Swoole coroutines."
-    },
-    "config": {
-        "platform": {
-            "php": "8.2"
-        }
     }
 }

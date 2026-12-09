@@ -14,8 +14,8 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
 
 FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS ffmpeg
 
-# Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
-# Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
+# The FFmpeg line packages/video is written against (docs/design.md).
+# Alpine's apk ffmpeg is an older line.
 # GnuTLS gives ffmpeg its https protocol: the videos worker reads S3 sources over
 # a presigned URL, and without a TLS library ffmpeg has no https at all.
 # Cloned from the GitHub mirror at the release tag, like every other pinned source

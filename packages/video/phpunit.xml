@@ -5,11 +5,10 @@
     library does rather than a row of dots. Method names are written to suit it.
 -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         backupGlobals="false"
-         backupStaticProperties="false"
+         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/12.5/phpunit.xsd"
          bootstrap="vendor/autoload.php"
          colors="true"
+         cacheDirectory=".phpunit.cache"
          displayDetailsOnTestsThatTriggerDeprecations="true"
          displayDetailsOnTestsThatTriggerErrors="true"
          displayDetailsOnTestsThatTriggerNotices="true"
@@ -17,16 +16,19 @@
          failOnDeprecation="true"
          failOnNotice="true"
          failOnWarning="true"
-         processIsolation="false"
-         stopOnFailure="false"
-         testdox="true"
->
+         testdox="true">
     <testsuites>
         <testsuite name="unit">
-            <directory>./tests/Video/Unit</directory>
+            <directory>tests</directory>
+            <exclude>tests/E2E</exclude>
         </testsuite>
         <testsuite name="e2e">
-            <directory>./tests/Video/E2E</directory>
+            <directory>tests/E2E</directory>
         </testsuite>
     </testsuites>
+    <source>
+        <include>
+            <directory>src</directory>
+        </include>
+    </source>
 </phpunit>

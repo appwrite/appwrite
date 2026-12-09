@@ -3,5 +3,3 @@ parameters:
     paths:
         - src
         - tests
-    excludePaths:
-        - vendor

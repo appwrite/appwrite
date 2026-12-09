@@ -445,6 +445,7 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Videos/",
         "src/Appwrite/Video/",
+        "packages/video/src/",
         "src/Appwrite/Storage/",
         "src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Download/",
         "src/Appwrite/Event/Publisher/Video.php",
