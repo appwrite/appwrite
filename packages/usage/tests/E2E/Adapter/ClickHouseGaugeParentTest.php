@@ -12,14 +12,16 @@ use Utopia\Usage\Usage;
  */
 class ClickHouseGaugeParentTest extends ClickHouseTestCase
 {
-    public function testAGaugeStoresItsParentAndOneWithoutItStoresNull(): void
+    public function testInOneBatchAGaugeStoresItsParentAndOneWithoutItStoresNull(): void
     {
         $adapter = $this->freshAdapter('utopia_usage_gauge_parent_new');
         $usage = new Usage($adapter);
         $usage->migrate();
 
-        $this->gauge($usage, '9', ['parentInternalId' => '7']);
-        $this->gauge($usage, '7', []);
+        $this->assertTrue($usage->addBatch([
+            ['tenant' => '9', 'metric' => 'storage', 'value' => 1, 'time' => '2026-11-03 10:00:00', 'tags' => ['parentInternalId' => '7']],
+            ['tenant' => '7', 'metric' => 'storage', 'value' => 1, 'time' => '2026-11-03 10:00:00', 'tags' => []],
+        ], Usage::TYPE_GAUGE));
 
         $this->assertSame([
             ['tenant' => '7', 'parentInternalId' => null],
@@ -59,6 +61,21 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         $this->assertSame([], $usage->inspect());
         $this->gauge($usage, '9', ['parentInternalId' => '7']);
         $this->assertSame([['tenant' => '9', 'parentInternalId' => '7']], $this->parents($adapter));
+    }
+
+    public function testAGaugeBatchWithoutAParentStillWritesToATableWithoutTheColumn(): void
+    {
+        $adapter = $this->freshAdapter('utopia_usage_gauge_parent_old_table');
+        $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
+        $usage = new Usage($adapter);
+        $usage->migrate();
+        $this->queryRaw($adapter, "ALTER TABLE `{$this->databaseName($adapter)}`.`{$gauges}` DROP INDEX `index-parentInternalId`, DROP COLUMN `parentInternalId`");
+
+        $this->gauge($usage, '7', []);
+        $this->gauge($usage, '8', ['ordinal' => '1']);
+
+        $count = json_decode($this->queryRaw($adapter, "SELECT count() AS total FROM `{$this->databaseName($adapter)}`.`{$gauges}` FORMAT JSON"), true);
+        $this->assertSame('2', (string) ($count['data'][0]['total'] ?? ''), 'A release that knows the column must keep writing to a table that does not have it yet');
     }
 
     public function testTheEventsTableHasNoParentColumn(): void

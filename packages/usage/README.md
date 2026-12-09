@@ -144,10 +144,11 @@ column (see `Metric::EVENT_COLUMNS` and `Metric::GAUGE_COLUMNS`). Unknown
 keys throw at write time — there is no JSON catch-all. To add a new
 dimension, widen the schema and bump the library version.
 
-Every insert names every dimension column of its table, so a table created by
-an earlier version refuses the whole insert until it has the new column. Run
-`migrate()` (or `setup()`) against existing tables before deploying a version
-that adds one.
+An insert names the dimension columns of its table, so a table that lacks
+one refuses the whole insert. The exception is a gauge column a batch leaves
+unset: `parentInternalId` is named only when a row in the batch sets it, so
+a version that knows it keeps writing to an older gauges table. Run
+`migrate()` (or `setup()`) before anything writes `parentInternalId`.
 
 ### Gauges (Point-in-Time)
 
