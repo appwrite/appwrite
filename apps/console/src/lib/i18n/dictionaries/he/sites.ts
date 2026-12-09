@@ -743,4 +743,8 @@ export const heSitesDictionary: Record<string, string> = {
   'Failed to update preview database': 'עדכון מסד הנתונים לתצוגות מקדימות נכשל',
   'Pull requests from forks do not get a preview branch.':
     'בקשות משיכה ממאגרי Fork לא מקבלות Branch לתצוגה מקדימה.',
+  'Production deployments are not changed and get no injected variables.':
+    'פריסות בסביבת הייצור לא משתנות ולא מקבלות משתנים מוזרקים.',
+  'The first deployment from a new git branch may build before its database branch is ready, so build-time migrations should retry or run at start-up. Later pushes reuse the branch.':
+    'הפריסה הראשונה מ-Branch חדש ב-Git עשויה להיבנות לפני שה-Branch של מסד הנתונים מוכן, ולכן מיגרציות שרצות בזמן הבנייה צריכות לנסות שוב או לרוץ בעליית האפליקציה. דחיפות מאוחרות יותר משתמשות באותו Branch.',
 }

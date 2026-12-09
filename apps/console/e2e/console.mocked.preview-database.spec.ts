@@ -378,6 +378,16 @@ test.describe('preview database setting (mocked API)', () => {
       ).toBeVisible()
       await expect(
         page.getByText(
+          'Production deployments are not changed and get no injected variables.',
+        ),
+      ).toBeVisible()
+      await expect(
+        page.getByText(
+          'The first deployment from a new git branch may build before its database branch is ready, so build-time migrations should retry or run at start-up. Later pushes reuse the branch.',
+        ),
+      ).toBeVisible()
+      await expect(
+        page.getByText(
           'The branch is deleted when its pull request closes, or after 7 days without a push.',
         ),
       ).toBeVisible()

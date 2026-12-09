@@ -706,4 +706,8 @@ export const jaSitesDictionary: Record<string, string> = {
     'プレビュー用データベースを更新できませんでした',
   'Pull requests from forks do not get a preview branch.':
     'フォークからのプルリクエストにはプレビュー用ブランチは作成されません。',
+  'Production deployments are not changed and get no injected variables.':
+    '本番デプロイは変更されず、変数も注入されません。',
+  'The first deployment from a new git branch may build before its database branch is ready, so build-time migrations should retry or run at start-up. Later pushes reuse the branch.':
+    '新しい Git ブランチからの最初のデプロイは、データベースブランチの準備が整う前にビルドされることがあります。そのため、ビルド時のマイグレーションは再試行するか、起動時に実行するようにしてください。以降のプッシュでは同じブランチが再利用されます。',
 }

@@ -90,7 +90,17 @@ export function PreviewDatabaseCard({
           </li>
           <li>
             {t(
+              'Production deployments are not changed and get no injected variables.',
+            )}
+          </li>
+          <li>
+            {t(
               'In preview deployments, DATABASE_URL and the APPWRITE_DATABASE_* variables are overridden to connect to the branch.',
+            )}
+          </li>
+          <li>
+            {t(
+              'The first deployment from a new git branch may build before its database branch is ready, so build-time migrations should retry or run at start-up. Later pushes reuse the branch.',
             )}
           </li>
           <li>
