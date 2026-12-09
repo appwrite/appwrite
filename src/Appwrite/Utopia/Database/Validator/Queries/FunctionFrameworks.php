@@ -12,8 +12,7 @@ use Utopia\Database\Validator\Query\Order;
 use Utopia\Query\Schema\ColumnType;
 
 /**
- * The queries a list of function frameworks takes. Frameworks are configuration, not a
- * collection of a database, so what can be queried is declared here.
+ * Frameworks are config, not a collection, so their queryable attributes are declared here.
  */
 class FunctionFrameworks extends Queries
 {
@@ -41,9 +40,6 @@ class FunctionFrameworks extends Queries
     }
 
     /**
-     * What a framework can be queried by besides its `$id`, which is its key: also the
-     * attributes of the collection the frameworks are listed from.
-     *
      * @return list<Attribute>
      */
     public static function attributes(): array

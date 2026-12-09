@@ -108,10 +108,8 @@ class XList extends Base
     }
 
     /**
-     * The frameworks as documents of a database that lives in memory for this request.
-     * Frameworks are configuration, not rows, and this way queries filter, order and page
-     * them with the code that does it for every list read from a database. In configured
-     * order, with only the runtimes this server enables.
+     * Frameworks are config, not rows: an in-memory database lets queries filter,
+     * order and page them like any other list.
      */
     private function database(): Database
     {
@@ -144,7 +142,6 @@ class XList extends Base
                     fn (string $runtime): bool => \in_array($runtime, $allowList, true)
                 ));
 
-                // A framework none of whose runtimes are enabled can't be picked.
                 if (empty($runtimes)) {
                     continue;
                 }

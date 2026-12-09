@@ -224,7 +224,13 @@ class Update extends Base
         $logging ??= $function->getAttribute('logging', true);
         $entrypoint ??= $function->getAttribute('entrypoint', '');
         $commands ??= $function->getAttribute('commands', '');
-        $framework ??= $function->getAttribute('framework', '');
+        if ($framework === null) {
+            $framework = $function->getAttribute('framework', '');
+            // A framework since removed from the config must not block other updates.
+            if (!isset(Config::getParam('functionFrameworks')[$framework])) {
+                $framework = '';
+            }
+        }
 
         if ($framework !== '') {
             $configFramework = Config::getParam('functionFrameworks')[$framework] ?? null;
