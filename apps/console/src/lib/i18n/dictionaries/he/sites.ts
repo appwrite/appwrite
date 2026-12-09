@@ -742,5 +742,5 @@ export const heSitesDictionary: Record<string, string> = {
   'Preview database turned off': 'מסד הנתונים לתצוגות מקדימות כובה',
   'Failed to update preview database': 'עדכון מסד הנתונים לתצוגות מקדימות נכשל',
   'Pull requests from forks do not get a preview branch.':
-    'pull requests ממאגרי Fork לא מקבלים Branch לתצוגה מקדימה.',
+    'בקשות משיכה ממאגרי Fork לא מקבלות Branch לתצוגה מקדימה.',
 }
