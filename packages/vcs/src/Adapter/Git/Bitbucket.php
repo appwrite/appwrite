@@ -1213,6 +1213,10 @@ class Bitbucket extends Git
             'base' => [
                 'ref' => $destination['branch']['name'] ?? '',
             ],
+            // A pull request from another repository is a fork; unknown without both uuids
+            'external' => isset($source['repository']['uuid'], $destination['repository']['uuid'])
+                ? $source['repository']['uuid'] !== $destination['repository']['uuid']
+                : null,
         ];
     }
 

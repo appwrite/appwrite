@@ -142,6 +142,50 @@ final class GitDeploymentsTest extends TestCase
         $this->assertSame([], $checks, 'Pull request 0 must not pass as a push and mark the branch head as waiting for authorization');
     }
 
+    public function testAPullRequestTheDeliveryCallsExternalIsNotHeldWhenTheProviderReportsItInternal(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            // A forged delivery names a real same-repository pull request at its head but claims a fork
+            [, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123', 'repo' => ['full_name' => 'owner/repository']], '5', [
+                'base' => ['ref' => 'main', 'repo' => ['full_name' => 'owner/repository']],
+            ]);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertNotContains(['head123', 'action_required'], $checks, 'A forged fork claim must not block the pull request');
+    }
+
+    public function testAPullRequestTheProviderReportsAsAForkAwaitsAuthorization(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123', 'repo' => ['full_name' => 'fork/repository']], '5', [
+                'base' => ['ref' => 'main', 'repo' => ['full_name' => 'owner/repository']],
+            ]);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([5], $comments);
+        $this->assertSame([['head123', 'action_required']], $checks);
+    }
+
+    public function testAnUnreachableProviderFailsTheDeliverySoItIsRetried(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            $this->expectException(Exception::class);
+            $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123'], '5', [], new \Exception('Failed to get pull request: HTTP 503', 503));
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+    }
+
     public function testADeliveryNamingAPullRequestTheProviderDoesNotHaveIsRefused(): void
     {
         $previousPools = Config::getParam('pools-database', []);
@@ -446,10 +490,11 @@ final class GitDeploymentsTest extends TestCase
      * pull request's head as the provider reports it, null when the provider has no such pull
      * request. Returns the pull requests commented on and the checks written, as [sha, state].
      *
-     * @param array{ref: string, sha: string}|null $head
+     * @param array<string, mixed>|null $head
+     * @param array<string, mixed> $pullRequest Further fields of the pull request as the provider reports it
      * @return array{0: list<int>, 1: list<array{0: string, 1: string}>}
      */
-    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head, string $providerPullRequestId = '5'): array
+    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head, string $providerPullRequestId = '5', array $pullRequest = [], ?\Throwable $lookupError = null): array
     {
         $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'database' => 'db_main', 'region' => 'default']);
         $function = new Document([
@@ -488,12 +533,15 @@ final class GitDeploymentsTest extends TestCase
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
         $git->method('getLatestCommit')->willReturn(['commitHash' => $providerCommitHash]);
-        $git->method('getPullRequest')->willReturnCallback(static function (string $owner, string $repository, int $number) use ($head): array {
+        $git->method('getPullRequest')->willReturnCallback(static function (string $owner, string $repository, int $number) use ($head, $pullRequest, $lookupError): array {
+            if ($lookupError !== null) {
+                throw $lookupError;
+            }
             if ($head === null || $owner !== 'owner' || $repository !== 'repository' || $number !== 5) {
                 throw new \Exception('Failed to get pull request: HTTP 404', 404);
             }
 
-            return ['number' => $number, 'head' => $head];
+            return ['number' => $number, 'head' => $head, ...$pullRequest];
         });
         $git->method('createComment')->willReturnCallback(static function (string $owner, string $repository, int $number) use (&$comments): string {
             $comments[] = $number;

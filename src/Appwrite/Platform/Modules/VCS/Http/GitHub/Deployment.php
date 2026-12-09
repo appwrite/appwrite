@@ -224,6 +224,12 @@ trait Deployment
                     try {
                         $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
                     } catch (\Throwable $e) {
+                        // An unreachable or failing provider is retried: the error reaches the
+                        // webhook response so the provider redelivers. Only a pull request it
+                        // reports missing or unreadable refuses the delivery.
+                        if (DeliveredCommit::isTransient($e)) {
+                            throw $e;
+                        }
                         Console::warning("Failed to read pull request '{$providerPullRequestId}' of '{$owner}/{$repositoryName}': " . $e->getMessage());
                         $trusted = false;
                     }
@@ -234,6 +240,11 @@ trait Deployment
                         Console::warning("Skipping repository '{$repositoryId}': commit '{$providerCommitHash}' on branch '{$providerBranch}' is not the head of pull request '{$providerPullRequestId}'");
                         continue;
                     }
+
+                    // Whether the pull request comes from a fork is the provider's word too: a
+                    // forged delivery could otherwise hold a same-repository pull request for
+                    // authorization and block its merge.
+                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? $external;
                 }
 
                 $isAuthorized = !$external;

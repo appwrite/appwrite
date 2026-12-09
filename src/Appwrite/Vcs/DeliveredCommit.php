@@ -2,6 +2,7 @@
 
 namespace Appwrite\Vcs;
 
+use Psr\Http\Client\ClientExceptionInterface;
 use Utopia\VCS\Adapter\Git;
 use Utopia\VCS\Exception\RepositoryNotFound;
 
@@ -22,7 +23,7 @@ class DeliveredCommit
     /** @var array<string, string|null> Branch heads already looked up, by owner/repository/branch */
     private array $heads = [];
 
-    /** @var array<string, array{ref: string, sha: string}> Pull request heads already looked up, by owner/repository#number */
+    /** @var array<string, array{ref: string, sha: string, external: ?bool}> Pull request heads already looked up, by owner/repository#number */
     private array $pullRequestHeads = [];
 
     public function __construct(
@@ -57,7 +58,11 @@ class DeliveredCommit
             if (!\array_key_exists($key, $this->pullRequestHeads)) {
                 $pullRequest = $this->vcs->getPullRequest($owner, $repositoryName, (int) $pullRequestId);
                 $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
-                $this->pullRequestHeads[$key] = ['ref' => \strval($head['ref'] ?? ''), 'sha' => \strval($head['sha'] ?? '')];
+                $this->pullRequestHeads[$key] = [
+                    'ref' => \strval($head['ref'] ?? ''),
+                    'sha' => \strval($head['sha'] ?? ''),
+                    'external' => self::external($pullRequest),
+                ];
             }
 
             $head = $this->pullRequestHeads[$key];
@@ -75,6 +80,50 @@ class DeliveredCommit
         }
 
         return $this->heads[$key] === $commitHash;
+    }
+
+    /**
+     * Whether the provider reports the pull request as coming from another repository (a fork),
+     * once isTrusted() has read it; null when the provider does not say. A delivery signed with
+     * the instance-wide secret can claim any source repository, so this replaces its claim.
+     */
+    public function isExternal(string $owner, string $repositoryName, string $pullRequestId): ?bool
+    {
+        return $this->pullRequestHeads["{$owner}/{$repositoryName}#{$pullRequestId}"]['external'] ?? null;
+    }
+
+    /**
+     * Whether a failed provider lookup may succeed if the delivery is retried: the provider was
+     * unreachable, timed out, rate limited or failed. A pull request it reports missing or
+     * unreadable, or an API it does not offer, refuses the delivery instead.
+     */
+    public static function isTransient(\Throwable $error): bool
+    {
+        $code = (int) $error->getCode();
+
+        return $code === 408
+            || $code === 429
+            || $code >= 500
+            || ($code === 0 && $error->getPrevious() instanceof ClientExceptionInterface);
+    }
+
+    /**
+     * @param array<mixed> $pullRequest
+     */
+    private static function external(array $pullRequest): ?bool
+    {
+        if (\is_bool($pullRequest['external'] ?? null)) {
+            return $pullRequest['external'];
+        }
+
+        // Gitea, Forgejo and GitHub name the head and base repositories
+        $head = $pullRequest['head']['repo']['full_name'] ?? null;
+        $base = $pullRequest['base']['repo']['full_name'] ?? null;
+        if (\is_string($head) && $head !== '' && \is_string($base) && $base !== '') {
+            return \strtolower($head) !== \strtolower($base);
+        }
+
+        return null;
     }
 
     /**

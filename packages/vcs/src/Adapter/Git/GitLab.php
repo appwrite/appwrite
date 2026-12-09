@@ -752,6 +752,10 @@ class GitLab extends Git
             'base'    => [
                 'ref' => $mr['target_branch'] ?? '',
             ],
+            // A merge request from another project is a fork; unknown without both IDs
+            'external' => isset($mr['source_project_id'], $mr['target_project_id'])
+                ? $mr['source_project_id'] !== $mr['target_project_id']
+                : null,
         ];
     }
 
