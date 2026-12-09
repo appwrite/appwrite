@@ -19,7 +19,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | `packages/` | Utopia PHP libraries, autoloaded by the server          | Read-only mirrors at `utopia-php/<name>` |
 | `apps/`     | Standalone applications                                 | Their own images                         |
 
-`apps/console` is not `packages/console`: the latter is the `utopia-php/console` CLI library. Apps have no split mirror, no Composer autoload, and are excluded from the server's Docker build context.
+`apps/console` is not `packages/console`: the latter is the `utopia-php/console` CLI library. Apps have no split mirror, no Composer autoload, and are excluded from the server's Docker build context. The Rust workers are members of the root Cargo workspace, so that context keeps them.
 
 ## CI
 

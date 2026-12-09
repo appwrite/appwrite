@@ -5,8 +5,8 @@ The `v1-mails` queue's worker in Rust: renders email templates and delivers mail
 ## Build and test
 
 ```sh
-cargo build --manifest-path apps/worker-mails/Cargo.toml
-cargo test --manifest-path apps/worker-mails/Cargo.toml
+cargo build -p worker-mails
+cargo test -p worker-mails
 ```
 
 ## Configuration

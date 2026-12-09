@@ -61,6 +61,8 @@ FROM extension-toolchain AS extension-build
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
+# The workers under apps/ are members of the workspace, which Cargo loads whole.
+COPY apps ./apps
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""

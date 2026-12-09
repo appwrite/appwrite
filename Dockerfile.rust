@@ -10,23 +10,40 @@
 # Matches rust-toolchain.toml and the workspace rust-version.
 ARG RUST_VERSION=1.100
 
-FROM rust:${RUST_VERSION}-slim-bookworm AS builder
-
-WORKDIR /usr/src/appwrite
+# cargo-chef builds the dependencies in a layer of their own, which changes only with the
+# manifests and Cargo.lock: a change to the source rebuilds the workspace's crates alone.
+FROM rust:${RUST_VERSION}-slim-bookworm AS chef
 
 # OpenSSL headers for utopia-auth's RSA keys; the runtime image ships libssl3.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends pkg-config libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock rustfmt.toml ./
-COPY .cargo ./.cargo
-COPY crates ./crates
+RUN cargo install cargo-chef --locked --version 0.1.78
 
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/usr/src/appwrite/target \
-    cargo build --release --locked -p appwrite-server \
+WORKDIR /usr/src/appwrite
+
+# The whole Rust workspace: crates/ and the workers under apps/.
+FROM chef AS planner
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps ./apps
+
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS builder
+
+# Before the dependencies: .cargo/config.toml holds the options rusqlite builds SQLite with.
+COPY .cargo ./.cargo
+COPY --from=planner /usr/src/appwrite/recipe.json recipe.json
+RUN cargo chef cook --release --locked -p appwrite-server --recipe-path recipe.json
+
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
+COPY crates ./crates
+COPY apps ./apps
+
+RUN cargo build --release --locked -p appwrite-server \
     && cp target/release/appwrite-rust /usr/local/bin/appwrite-rust
 
 FROM gcr.io/distroless/cc-debian12:nonroot AS production

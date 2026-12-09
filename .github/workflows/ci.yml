@@ -99,7 +99,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates; then
+            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-webhooks; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -695,19 +695,7 @@ jobs:
               cargo fmt --all --check &&
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
-                awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
-              cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
-              cargo fmt --all --check --manifest-path apps/worker-functions/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-functions/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-functions/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
-              cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
-              cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
+                awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi
               ;;
             tests)
               cargo test --locked --workspace --exclude utopia-extension --all-features &&
