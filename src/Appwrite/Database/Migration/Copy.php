@@ -6,25 +6,12 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 
-/**
- * Copies every row of one source collection into its destination, a page at a time.
- *
- * A row the destination already holds is left as it is, so a copy interrupted part way
- * is finished by running it again. Rows are written verbatim: a column the source holds
- * as null stays null rather than taking the column's default. `$sequence` is kept only
- * where the {@see Scope} says the destination preserves it; elsewhere the destination
- * assigns its own and the internal ids that point at it are corrected afterwards.
- */
 final readonly class Copy
 {
     private const string SUBQUERY = 'subQuery';
 
     private const int BUDGET = 8 * 1024 * 1024;
 
-    /**
-     * @param int $page rows read from the source at once
-     * @param int $budget estimated bytes one destination insert may carry
-     */
     public function __construct(
         private int $page = 1000,
         private int $budget = self::BUDGET,
@@ -34,9 +21,6 @@ final readonly class Copy
         }
     }
 
-    /**
-     * @return int rows written, not counting those the destination already held
-     */
     public function run(Database $source, Verbatim $destination, string $collection, Scope $scope): int
     {
         try {
@@ -68,12 +52,9 @@ final readonly class Copy
     }
 
     /**
-     * Runs $callback with the filters that fill an attribute by querying another
-     * collection, such as a device's `sessions`, turned off and every other filter,
-     * encryption among them, left on. Nothing stores those attributes, and decoding a
-     * row an ignored-duplicates insert wrote would run them against a `$sequence` the
-     * insert never read back. `skipFilters()` given no names turns every filter off, so a
-     * collection without one runs $callback as it is.
+     * Decoding a row an ignored-duplicates insert wrote would run subquery filters against a
+     * `$sequence` the insert never read back. `skipFilters()` given no names turns every
+     * filter, encryption included, off, so a collection without subqueries must not call it.
      *
      * @template T
      * @param callable(): T $callback
@@ -95,9 +76,6 @@ final readonly class Copy
     }
 
     /**
-     * Split rows, in order, into runs whose estimated size fits $budget. A row larger
-     * than the budget on its own still goes, alone.
-     *
      * @param array<Document> $rows
      * @return list<list<Document>>
      */
