@@ -13,9 +13,9 @@ function normalizeResourceType(value: string | undefined): string {
 
 /**
  * Best-effort deep link for a console notification. A monitor alert opens the
- * alert itself; a budget alert, which belongs to an organization and no
- * project, opens the organization's billing. Returns null when the
- * notification has no project context.
+ * alert itself; a notification about an organization and no project, such as
+ * a budget or billing alert, opens the organization's billing. Returns null
+ * when the notification has neither.
  */
 export function getNotificationNavigateTarget(
   notification: Models.Notification,
@@ -37,7 +37,7 @@ export function getNotificationNavigateTarget(
     }
   }
 
-  if (alertId && teamId) {
+  if (teamId && !projectId) {
     return {
       to: '/organizations/$orgId/settings/billing',
       params: { orgId: teamId },
