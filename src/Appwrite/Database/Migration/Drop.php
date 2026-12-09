@@ -3,19 +3,19 @@
 namespace Appwrite\Database\Migration;
 
 use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Storage;
 
 /**
- * Drops a project's legacy dedicated `_{sequence}` namespace once its data lives on the
- * shared tables: every table its `_metadata` lists, then `_metadata` itself, which goes
- * last so an interrupted drop resumes from the list it still holds.
+ * `_metadata` goes last, so an interrupted drop resumes from the list it still holds.
  */
 final readonly class Drop
 {
     /**
      * @return int the tables this run dropped, `_metadata` included
      *
-     * @throws \InvalidArgumentException when $source is a shared-tables handle
+     * @throws \InvalidArgumentException when $source is, or reads, a shared-tables namespace
      */
     public function run(Database $source): int
     {
@@ -27,9 +27,19 @@ final readonly class Drop
             return 0;
         }
 
+        $metadata = $this->metadata($source);
+        $tables = \array_values(\array_diff(\array_unique(\array_map(
+            static fn (Document $row): string => $row->getId(),
+            $metadata,
+        )), [Database::METADATA]));
+
+        if ($this->tenanted($source, $metadata, $tables)) {
+            throw new \InvalidArgumentException("Refusing to drop namespace {$source->getNamespace()}: it holds rows that carry a tenant, so it is a shared-tables namespace");
+        }
+
         $dropped = 0;
 
-        foreach ($this->tables($source) as $table) {
+        foreach ($tables as $table) {
             if (self::table($source, $table)) {
                 $dropped++;
             }
@@ -45,10 +55,8 @@ final readonly class Drop
     }
 
     /**
-     * Drops the physical table and its permissions table, whichever of them is still
-     * there: an interrupted drop can leave a `_metadata` row without its table, or a
-     * permissions table without its main table. Relationship bookkeeping is skipped,
-     * since the tables it would update are dropped too.
+     * Drops the physical table, or its permissions table when an interrupted drop left
+     * only that. Relationship bookkeeping is skipped, since its tables go too.
      *
      * @return bool whether the main table existed and was dropped
      */
@@ -71,19 +79,49 @@ final readonly class Drop
     }
 
     /**
-     * @return list<string>
+     * @return list<Document>
      */
-    private function tables(Database $source): array
+    private function metadata(Database $source): array
     {
-        $tables = $source->getAuthorization()->skip(static function () use ($source): array {
-            $tables = [];
-            foreach ($source->cursor(Database::METADATA) as $metadata) {
-                $tables[] = $metadata->getId();
+        return $source->getAuthorization()->skip(static function () use ($source): array {
+            $rows = [];
+            foreach ($source->cursor(Database::METADATA) as $row) {
+                $rows[] = $row;
             }
 
-            return $tables;
+            return $rows;
         });
+    }
 
-        return \array_values(\array_diff(\array_unique($tables), [Database::METADATA]));
+    /**
+     * A legacy namespace has no tenant column, so any tenant read back proves the handle
+     * reaches a shared one, whose global tables hold every tenant's rows.
+     *
+     * @param list<Document> $metadata
+     * @param list<string> $tables
+     */
+    private function tenanted(Database $source, array $metadata, array $tables): bool
+    {
+        foreach ($metadata as $row) {
+            if ($row->getTenant() !== null) {
+                return true;
+            }
+        }
+
+        return $source->getAuthorization()->skip(static fn (): bool => $source->skipFilters(static function () use ($source, $tables): bool {
+            foreach ($tables as $table) {
+                if (!$source->collectionExists($table)) {
+                    continue;
+                }
+
+                $first = $source->find($table, [Query::limit(1)])[0] ?? null;
+
+                if ($first !== null && $first->getTenant() !== null) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
     }
 }

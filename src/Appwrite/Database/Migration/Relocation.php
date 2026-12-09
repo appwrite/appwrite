@@ -8,21 +8,10 @@ use Appwrite\Execution\Store;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Query;
 use Utopia\DSN\DSN;
 
-/**
- * Moves a project off its legacy dedicated `_{sequence}` tables onto the shared tables,
- * offline, and finishes a move an earlier run left half done.
- *
- * Until the flip the dedicated tables stay the project's only copy: every run purges what
- * an earlier one wrote to the shared tables and copies again, so a crash anywhere before
- * the flip is a clean restart. The flip moves the project's DSN only once the copy
- * verifies. After it the dedicated tables are only a leftover: the platform rows that
- * named their sequences are repointed and the tables dropped, product hosts first and the
- * main host's `_metadata` last, so a surviving `_{sequence}__metadata` marks a move whose
- * drop has yet to finish.
- */
 final class Relocation
 {
     private const string CONSOLE = 'console';
@@ -37,10 +26,6 @@ final class Relocation
 
     private const string NAMESPACE = 'namespace';
 
-    /**
-     * The scheme a legacy DSN that is only a host name is read with, as everything that
-     * routes a project by its DSN reads it.
-     */
     private const string LEGACY = 'mysql';
 
     private const array PRODUCTS = [DATABASE_TYPE_DOCUMENTSDB, DATABASE_TYPE_VECTORSDB];
@@ -72,7 +57,7 @@ final class Relocation
     private readonly Purge $purge;
 
     /**
-     * @var array<string, true> hosts whose shared namespace this process brought up
+     * @var array<string, true> hosts whose shared namespace this process bootstrapped
      */
     private array $ready = [];
 
@@ -92,33 +77,25 @@ final class Relocation
         $this->purge = new Purge($this->system);
     }
 
-    /**
-     * Whether the project still routes to dedicated tables: its DSN names any scheme but
-     * the shared one, a bare host name included.
-     */
     public static function dedicated(Document $project): bool
     {
         $dsn = (string) $project->getAttribute(self::DATABASE, '');
 
         return $project->getId() !== self::CONSOLE
             && $dsn !== ''
-            && self::dsn($dsn)->getScheme() !== Factory::SCHEME;
+            && !self::shared($dsn);
     }
 
-    /**
-     * The project's dedicated tables on the host its DSN names.
-     */
     public function source(Document $project): Database
     {
         return $this->handles->source($project, self::dsn((string) $project->getAttribute(self::DATABASE, ''))->getHost());
     }
 
     /**
-     * Relocate a dedicated project and drop its dedicated tables; for a project already on
-     * the shared tables, finish dropping any it left behind. Flipping sets the project's
-     * new DSN on $project as well as on its platform row.
+     * Flipping sets the project's new DSN on $project as well as on its platform row.
      *
-     * @throws Unverified when the copy does not match the dedicated tables; the project is not flipped
+     * @throws Unverified when the copy or the platform pointers do not match; nothing is dropped
+     * @throws \RuntimeException when the project's legacy namespace is the shared namespace itself
      */
     public function move(Document $project): void
     {
@@ -134,6 +111,8 @@ final class Relocation
 
         if (self::dedicated($project)) {
             $this->relocate($project);
+        } else {
+            $this->settle($project);
         }
 
         $this->retire($project);
@@ -141,6 +120,8 @@ final class Relocation
 
     private function relocate(Document $project): void
     {
+        $this->guard($project);
+
         $host = self::dsn((string) $project->getAttribute(self::DATABASE, ''))->getHost();
         $source = $this->handles->source($project, $host);
 
@@ -154,83 +135,144 @@ final class Relocation
     }
 
     /**
-     * Copy the project onto the shared tables of its main host and of every product host
-     * its documentsdb and vectorsdb databases live on, then verify the copy.
-     *
      * @throws Unverified
      */
     private function carry(Document $project, string $host, Database $source): void
     {
-        $namespace = Factory::projectNamespace();
-        $tenant = (string) $project->getSequence();
         $structure = new Structure();
 
-        $destination = $this->handles->destination($project, $host, $namespace);
-        $this->purge->run($destination, $tenant);
+        $destination = $this->handles->destination($project, $host, Factory::projectNamespace());
+        $this->purge->run($destination, (string) $project->getSequence());
 
         $main = new ProjectScope($source, $destination, $this->system);
         $pairs = $this->build($source, $destination, $main, $structure);
         $rows = $this->fill($source, $destination, $main, $pairs);
 
-        /** @var array<string, array{source: Database, destination: Verbatim, scope: ProjectScope, pairs: list<array{source: string, destination: string}>}> $products */
-        $products = [];
-
-        foreach ($this->products($source, $host, legacy: true) as $product) {
-            $this->prepare($product, audit: false);
-
-            $productSource = $this->handles->source($project, $product);
-            $productDestination = $this->handles->destination($project, $product, $namespace);
-            $this->purge->run($productDestination, $tenant);
-
-            if (!$this->holds($productSource)) {
-                continue;
-            }
-
-            $scope = new ProjectScope($productSource, $productDestination, $this->system, $main->resolver());
-            $productPairs = $this->build($productSource, $productDestination, $scope, $structure);
-            $rows += $this->fill($productSource, $productDestination, $scope, $productPairs);
-
-            $products[$product] = [
-                'source' => $productSource,
-                'destination' => $productDestination,
-                'scope' => $scope,
-                'pairs' => $productPairs,
-            ];
-        }
+        $hosts = $this->hosts($this->rows($source, self::DATABASES), $host, legacy: true);
+        $products = $this->products($project, $hosts, $main->resolver(), $structure, purge: true);
 
         $this->sweep->run($destination, $this->swept($pairs));
 
-        $issues = $this->verifier->verify($source, $destination, $pairs, $main, true);
-        $discrepancies = $main->discrepancies();
+        $issues = [
+            ...$this->verifier->verify($source, $destination, $pairs, $main, true),
+            ...$products['issues'],
+        ];
 
-        foreach ($products as $product => $moved) {
-            foreach ($this->verifier->verify($moved['source'], $moved['destination'], $moved['pairs'], $moved['scope'], false) as $issue) {
-                $issues[] = "{$product}: {$issue}";
-            }
-
-            foreach ($moved['scope']->discrepancies() as $discrepancy) {
-                $discrepancies[] = "{$product}: {$discrepancy}";
-            }
-        }
-
-        foreach ([...$discrepancies, ...$structure->discrepancies()] as $discrepancy) {
-            Console::warning("Project {$project->getId()}: {$discrepancy}");
-        }
+        $this->warn($project, [...$main->discrepancies(), ...$products['discrepancies'], ...$structure->discrepancies()]);
 
         if ($issues !== []) {
             throw new Unverified($project->getId(), $issues);
         }
 
-        $this->rewrite($destination);
+        $this->rewrite($destination, [$host, ...$hosts]);
+
+        $rows += $products['rows'];
 
         Console::info("Project {$project->getId()}: copied {$rows} row(s) onto the shared tables and verified them");
     }
 
     /**
-     * Create the destination tables of every collection the scope carries, then link the
-     * relationships between them, which names the junctions.
+     * A project already on the shared tables may keep documentsdb and vectorsdb databases
+     * on dedicated tables: the product hosts once had their own shared-tables switch.
      *
-     * @return list<array{source: string, destination: string}> the pairs to copy, junctions last
+     * @throws Unverified
+     */
+    private function settle(Document $project): void
+    {
+        $dsn = self::dsn((string) $project->getAttribute(self::DATABASE, ''));
+        $host = $dsn->getHost();
+        $destination = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''));
+
+        $hosts = $this->hosts($this->rows($destination, self::DATABASES), $host, legacy: true);
+
+        if ($hosts === []) {
+            return;
+        }
+
+        $this->guard($project);
+
+        $parents = new Resolver($destination, $destination, static fn (string $collection, Document $row): Document => $row, true);
+        $structure = new Structure();
+        $products = $this->products($project, $hosts, $parents, $structure, purge: false);
+
+        $this->warn($project, [...$products['discrepancies'], ...$structure->discrepancies()]);
+
+        if ($products['issues'] !== []) {
+            throw new Unverified($project->getId(), $products['issues']);
+        }
+
+        $this->rewrite($destination, $hosts);
+        $this->forget($destination);
+
+        Console::info("Project {$project->getId()}: copied {$products['rows']} product database row(s) onto the shared tables and verified them");
+    }
+
+    /**
+     * @param list<string> $hosts
+     * @param bool $purge whether everything the tenant holds on the product hosts is an earlier
+     *        attempt's copy; otherwise only the tables this copy writes are cleared, since the
+     *        tenant may already keep live databases there
+     * @return array{rows: int, issues: list<string>, discrepancies: list<string>}
+     */
+    private function products(Document $project, array $hosts, Resolver $parents, Structure $structure, bool $purge): array
+    {
+        $rows = 0;
+        $issues = [];
+        $discrepancies = [];
+
+        foreach ($hosts as $host) {
+            $this->prepare($host, audit: false);
+
+            $source = $this->handles->source($project, $host);
+            $destination = $this->handles->destination($project, $host, Factory::projectNamespace());
+
+            if ($purge) {
+                $this->purge->run($destination, (string) $project->getSequence());
+            }
+
+            if (!$this->holds($source)) {
+                continue;
+            }
+
+            if (!$purge) {
+                $this->clear(new ProjectScope($source, $destination, $this->system, $parents), $destination);
+            }
+
+            $scope = new ProjectScope($source, $destination, $this->system, $parents);
+            $pairs = $this->build($source, $destination, $scope, $structure);
+            $rows += $this->fill($source, $destination, $scope, $pairs);
+
+            foreach ($this->verifier->verify($source, $destination, $pairs, $scope, false) as $issue) {
+                $issues[] = "{$host}: {$issue}";
+            }
+
+            foreach ($scope->discrepancies() as $discrepancy) {
+                $discrepancies[] = "{$host}: {$discrepancy}";
+            }
+        }
+
+        return ['rows' => $rows, 'issues' => $issues, 'discrepancies' => $discrepancies];
+    }
+
+    private function clear(ProjectScope $scope, Verbatim $destination): void
+    {
+        $pairs = \array_reverse($scope->pairs([CollectionKind::Collection, CollectionKind::Junction]));
+
+        $destination->getAuthorization()->skip(static function () use ($pairs, $destination): void {
+            foreach ($pairs as $pair) {
+                Drop::table($destination, $pair['destination']);
+
+                if (!$destination->getDocument(Database::METADATA, $pair['destination'])->isEmpty()) {
+                    $destination->deleteDocument(Database::METADATA, $pair['destination']);
+                }
+
+                $destination->purgeCachedCollection($pair['destination']);
+            }
+        });
+    }
+
+    /**
+     * @return list<array{source: string, destination: string}> junctions last
      */
     private function build(Database $source, Verbatim $destination, ProjectScope $scope, Structure $structure): array
     {
@@ -253,7 +295,6 @@ final class Relocation
 
     /**
      * @param list<array{source: string, destination: string}> $pairs
-     * @return int rows written
      */
     private function fill(Database $source, Verbatim $destination, ProjectScope $scope, array $pairs): int
     {
@@ -268,7 +309,7 @@ final class Relocation
 
     /**
      * @param list<array{source: string, destination: string}> $pairs
-     * @return list<string> the destination collections whose references the sweep resolves
+     * @return list<string>
      */
     private function swept(array $pairs): array
     {
@@ -284,15 +325,14 @@ final class Relocation
     }
 
     /**
-     * Point the project's databases that still name a dedicated DSN at the shared tables
-     * of the same host, as a database created there is given.
+     * @param list<string> $hosts only databases whose legacy DSN names one of these hosts
      */
-    private function rewrite(Verbatim $destination): void
+    private function rewrite(Verbatim $destination, array $hosts): void
     {
         foreach ($this->rows($destination, self::DATABASES) as $row) {
             $value = (string) $row->getAttribute(self::DATABASE, '');
 
-            if ($value === '' || self::dsn($value)->getScheme() === Factory::SCHEME) {
+            if ($value === '' || self::shared($value) || !\in_array(self::dsn($value)->getHost(), $hosts, true)) {
                 continue;
             }
 
@@ -333,44 +373,77 @@ final class Relocation
     }
 
     /**
-     * Repoint what still names the sequences of the project's dedicated tables, then drop
-     * them, when the host its DSN names still holds them.
+     * Product hosts go first and the main `_metadata` last, so a surviving main
+     * `_{sequence}__metadata` marks a drop that has yet to finish.
+     *
+     * @throws Unverified when a platform pointer still names a dedicated sequence
      */
     private function retire(Document $project): void
     {
         $dsn = self::dsn((string) $project->getAttribute(self::DATABASE, ''));
         $host = $dsn->getHost();
         $source = $this->handles->source($project, $host);
+        $destination = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''));
+        $databases = $this->rows($destination, self::DATABASES);
 
-        if (!$this->holds($source)) {
+        if ($this->live($project, [$dsn->getParam(self::NAMESPACE, ''), ...$this->namespaces($databases)])) {
+            Console::warning("Project {$project->getId()}: namespace " . self::legacy($project) . ' is a shared-tables namespace, not a legacy one, so nothing was dropped');
+
             return;
         }
 
-        $destination = $this->handles->destination($project, $host, $dsn->getParam(self::NAMESPACE, ''));
+        $main = $this->holds($source);
 
-        $this->repoint->run($this->dbForPlatform, $destination, $project);
+        if ($main) {
+            $this->repoint->run($this->dbForPlatform, $destination, $project);
 
-        if ($this->executions !== null && $this->executions->isEnabled()) {
-            $this->executionRepoint->run($this->executions, $source, $destination, $project);
+            $issues = $this->repoint->verify($this->dbForPlatform, $destination, $project);
+
+            if ($issues !== []) {
+                throw new Unverified($project->getId(), $issues);
+            }
+
+            if ($this->executions !== null && $this->executions->isEnabled()) {
+                $this->executionRepoint->run($this->executions, $source, $destination, $project);
+            }
+
+            $this->forget($destination);
         }
 
-        $this->forget($destination);
-
+        $legacy = $this->hosts($databases, $host, legacy: true);
         $dropped = 0;
 
-        foreach ($this->products($destination, $host, legacy: false) as $product) {
+        foreach (\array_diff($this->hosts($databases, $host, legacy: false), $legacy) as $product) {
             $dropped += $this->drop->run($this->handles->source($project, $product));
         }
 
-        $dropped += $this->drop->run($source);
+        if ($main) {
+            $dropped += $this->drop->run($source);
+        }
 
-        Console::info("Project {$project->getId()}: dropped {$dropped} dedicated table(s)");
+        if ($dropped > 0) {
+            Console::info("Project {$project->getId()}: dropped {$dropped} dedicated table(s)");
+        }
     }
 
     /**
-     * Drop what the cache holds of the tenant's tables, so nothing read while they were
-     * being written outlives the move.
+     * @throws \RuntimeException
      */
+    private function guard(Document $project): void
+    {
+        if ($this->live($project, [])) {
+            throw new \RuntimeException("Project {$project->getId()} cannot be relocated: its dedicated namespace " . self::legacy($project) . ' is the shared namespace _APP_DATABASE_SHARED_NAMESPACE names. Set _APP_DATABASE_SHARED_NAMESPACE to a namespace no project uses and run migrate again.');
+        }
+    }
+
+    /**
+     * @param list<string> $namespaces
+     */
+    private function live(Document $project, array $namespaces): bool
+    {
+        return \in_array(self::legacy($project), [Factory::projectNamespace(), ...$namespaces], true);
+    }
+
     private function forget(Database $destination): void
     {
         $collections = $destination->getAuthorization()->skip(static function () use ($destination): array {
@@ -390,9 +463,6 @@ final class Relocation
         $destination->purgeCachedCollection(Database::METADATA);
     }
 
-    /**
-     * Bring the host's shared namespace up to the project schema, once per process.
-     */
     private function prepare(string $host, bool $audit): void
     {
         if (isset($this->ready[$host])) {
@@ -404,35 +474,64 @@ final class Relocation
     }
 
     /**
-     * The hosts other than $main the project's documentsdb and vectorsdb databases live
-     * on, read from its `databases` rows on $database; with $legacy only those whose DSN
-     * still names dedicated tables.
+     * The hosts other than $main the documentsdb and vectorsdb databases among $databases
+     * live on; with $legacy only those whose DSN still names dedicated tables.
      *
+     * @param list<Document> $databases
      * @return list<string>
      */
-    private function products(Database $database, string $main, bool $legacy): array
+    private function hosts(array $databases, string $main, bool $legacy): array
     {
         $hosts = [];
 
-        foreach ($this->rows($database, self::DATABASES) as $row) {
+        foreach ($databases as $row) {
             $value = (string) $row->getAttribute(self::DATABASE, '');
 
             if ($value === '' || !\in_array($row->getAttribute(self::TYPE), self::PRODUCTS, true)) {
                 continue;
             }
 
-            $dsn = self::dsn($value);
-
-            if ($legacy && $dsn->getScheme() === Factory::SCHEME) {
+            if ($legacy && self::shared($value)) {
                 continue;
             }
 
-            if ($dsn->getHost() !== $main) {
-                $hosts[$dsn->getHost()] = true;
+            $host = self::dsn($value)->getHost();
+
+            if ($host !== $main) {
+                $hosts[$host] = true;
             }
         }
 
         return \array_map(\strval(...), \array_keys($hosts));
+    }
+
+    /**
+     * @param list<Document> $databases
+     * @return list<string>
+     */
+    private function namespaces(array $databases): array
+    {
+        $namespaces = [];
+
+        foreach ($databases as $row) {
+            $value = (string) $row->getAttribute(self::DATABASE, '');
+
+            if ($value !== '' && self::shared($value)) {
+                $namespaces[] = self::dsn($value)->getParam(self::NAMESPACE, '');
+            }
+        }
+
+        return $namespaces;
+    }
+
+    /**
+     * @param list<string> $discrepancies
+     */
+    private function warn(Document $project, array $discrepancies): void
+    {
+        foreach ($discrepancies as $discrepancy) {
+            Console::warning("Project {$project->getId()}: {$discrepancy}");
+        }
     }
 
     private function holds(Database $source): bool
@@ -460,19 +559,33 @@ final class Relocation
                 $queries[] = Query::cursorAfter($last);
             }
 
-            $page = \array_values($database->getAuthorization()->skip(
-                static fn (): array => Copy::withoutSubqueries(
-                    $database,
-                    $collection,
-                    static fn (): array => $database->find($collection, $queries),
-                ),
-            ));
+            try {
+                $page = \array_values($database->getAuthorization()->skip(
+                    static fn (): array => Copy::withoutSubqueries(
+                        $database,
+                        $collection,
+                        static fn (): array => $database->find($collection, $queries),
+                    ),
+                ));
+            } catch (NotFound) {
+                return [];
+            }
 
             \array_push($rows, ...$page);
             $last = $page === [] ? null : $page[\array_key_last($page)];
         } while (\count($page) === self::PAGE);
 
         return $rows;
+    }
+
+    private static function legacy(Document $project): string
+    {
+        return '_' . $project->getSequence();
+    }
+
+    private static function shared(string $value): bool
+    {
+        return self::dsn($value)->getScheme() === Factory::SCHEME;
     }
 
     private static function dsn(string $value): DSN
