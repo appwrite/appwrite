@@ -928,8 +928,8 @@ mod tests {
         let worker_cache = crate::configure_cache(Cache::from_dyn(backing), &cfg);
         let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
 
-        let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42", None).unwrap();
-        let worker_db = build_database(adapter, worker_cache, "appwrite", "_42", None).unwrap();
+        let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42").unwrap();
+        let worker_db = build_database(adapter, worker_cache, "appwrite", "_42").unwrap();
         api_db.create(None).await.unwrap();
 
         api_db
