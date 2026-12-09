@@ -157,10 +157,6 @@ pub struct DatabaseConfig {
     #[key(env = "_APP_DATABASE_PLATFORM_NAMESPACE", path = "database.platform_namespace")]
     pub platform_namespace: Option<String>,
 
-    /// Comma-separated pool names (`database_<name>`) that use shared tables (`_tenant`).
-    #[key(env = "_APP_DATABASE_SHARED_TABLES", path = "database.shared_tables", default = "")]
-    pub shared_tables: String,
-
     /// Comma-separated `from=to` database shard redirection pairs.
     #[key(env = "_APP_DATABASE_MIGRATION_MAPPING", path = "database.migration_mapping", default = "")]
     pub migration_mapping: String,
@@ -307,17 +303,6 @@ impl Config {
             out.push(NamedDsn { name: "database_db_main".to_owned(), dsn: self.console_db_dsn() });
         }
         out
-    }
-
-    /// Pool names configured for shared tables (`_tenant`).
-    pub fn shared_tables(&self) -> Vec<String> {
-        self.database
-            .shared_tables
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(|s| if s.starts_with("database_") { s.to_owned() } else { format!("database_{s}") })
-            .collect()
     }
 
     /// Database shard migration redirect map (`from -> to`, both `database_`-prefixed).
@@ -550,7 +535,6 @@ mod tests {
             ("_APP_CONNECTIONS_CACHE", "cache=redis-multiplexing://:s%40cret@cache:6379?readTimeout=0.1"),
             ("_APP_CACHE_NAMESPACE", "v2:"),
             ("_APP_CONNECTIONS_DB_PROJECT", "db_a=mysql://u:p@h1:3306/appwrite,db_b=mysql://u:p@h2:3306/appwrite"),
-            ("_APP_DATABASE_SHARED_TABLES", "database_db_a,db_b"),
             ("_APP_DATABASE_MIGRATION_MAPPING", "db_a=db_b"),
             ("_APP_EXECUTIONS_SAMPLE_RATES", "383496=0.1"),
         ])])
@@ -575,7 +559,6 @@ mod tests {
                 NamedDsn { name: "database_db_b".into(), dsn: "mysql://u:p@h2:3306/appwrite".into() },
             ]
         );
-        assert_eq!(config.shared_tables(), vec!["database_db_a", "database_db_b"]);
         assert_eq!(config.migration_mapping().get("database_db_a").map(String::as_str), Some("database_db_b"));
         assert_eq!(config.sample_rates().unwrap().get(&383496), Some(&0.1));
     }
