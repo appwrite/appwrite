@@ -15,6 +15,19 @@
   leave it unset.
 - The Database adapter's collection appends the gauge-only column and index
   after `type`, so a collection created by an earlier release keeps its order.
+- `ClickHouse::switchInsertedAtDefault(string $type)` changes `insertedAt`'s
+  default from `time` to `now64(3)`, so rows record when they reached the
+  table. It is a metadata change and rewrites no part. It refuses while any
+  part does not store the column, on the replica that answers or on any other
+  replica of the cluster, because such a part would take the switch time for
+  every row at its next merge. It returns `false` when the default is already
+  `now64(3)`, and `migrate()` never moves it back.
+- `ClickHouse::getInsertedAtBacklogAllReplicas(string $type)` lists the parts
+  without the column on every replica of the cluster the server's `{cluster}`
+  macro names, by replica and partition, through `clusterAllReplicas`. It
+  returns `null` when the server has no such macro and the table is not
+  replicated, and throws for a replicated table without one rather than
+  checking a single replica.
 
 ### Fixed
 
