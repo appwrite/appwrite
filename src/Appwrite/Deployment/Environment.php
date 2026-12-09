@@ -2,6 +2,7 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
 use Executor\Executor;
 use Utopia\Database\Database;
@@ -15,14 +16,30 @@ final class Environment
      * @param array<string, mixed> $variables
      * @param array<string, mixed> $platform
      * @return array<string, mixed>
+     * @throws Exception When the deployment stores an environment that cannot be read.
      */
     public static function merge(array $variables, Document $deployment, array $platform = []): array
     {
-        $environment = $deployment->getAttribute(self::ATTRIBUTE, []);
+        return \array_merge($variables, self::read($deployment), $platform);
+    }
+
+    /**
+     * @return array<string, string>
+     * @throws Exception When the deployment stores an environment that cannot be read.
+     */
+    public static function read(Document $deployment): array
+    {
+        $environment = $deployment->getAttribute(self::ATTRIBUTE);
+
+        if (self::isAbsent($environment)) {
+            return [];
+        }
 
         if (!\is_array($environment)) {
-            return \array_merge($variables, $platform);
+            throw new Exception(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE);
         }
+
+        $variables = [];
 
         foreach ($environment as $key => $value) {
             $key = (string) $key;
@@ -34,14 +51,20 @@ final class Environment
             $variables[$key] = (string) $value;
         }
 
-        return \array_merge($variables, $platform);
+        return $variables;
     }
 
     public static function clear(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
-        $environment = $deployment->getAttribute(self::ATTRIBUTE, []);
+        $environment = $deployment->getAttribute(self::ATTRIBUTE);
 
-        if (empty($environment)) {
+        if (self::isAbsent($environment) || $environment === []) {
+            return;
+        }
+
+        if (!\is_array($environment)) {
+            self::store($dbForProject, $deployment, []);
+
             return;
         }
 
@@ -55,6 +78,11 @@ final class Environment
 
             throw $error;
         }
+    }
+
+    private static function isAbsent(mixed $environment): bool
+    {
+        return $environment === null || $environment === '';
     }
 
     private static function store(Database $dbForProject, Document $deployment, mixed $environment): void

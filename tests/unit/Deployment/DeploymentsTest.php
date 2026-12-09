@@ -139,7 +139,7 @@ final class DeploymentsTest extends TestCase
         $this->assertSame(['users.read'], Deployments::scopes($site));
     }
 
-    private function buildPayload(array $vars, string $projectId = 'project1', array $environment = []): array
+    private function buildPayload(array $vars, string $projectId = 'project1', mixed $environment = []): array
     {
         // Presigned-URL and ephemeral-key signing both run before the
         // variables are assembled, and refuse an empty key.
@@ -186,6 +186,26 @@ final class DeploymentsTest extends TestCase
 
         $this->assertArrayNotHasKey("BAD\tKEY", $payload['environment']);
         $this->assertSame('value', $payload['environment']['GOOD_KEY']);
+    }
+
+    public function testBuildIsRefusedWhenTheEnvironmentCannotBeRead(): void
+    {
+        try {
+            $this->buildPayload(['DATABASE_URL' => 'postgres://production'], environment: false);
+            $this->fail('A build must not run on the user variables when its environment cannot be read');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE, $error->getType());
+            $this->assertStringNotContainsString('postgres://production', $error->getMessage());
+        }
+    }
+
+    public function testBuildWithoutAnEnvironmentUsesTheUserVariables(): void
+    {
+        foreach ([null, '', []] as $environment) {
+            $payload = $this->buildPayload(['DATABASE_URL' => 'user'], environment: $environment);
+
+            $this->assertSame('user', $payload['environment']['DATABASE_URL']);
+        }
     }
 
     public function testPayloadRefusesVariableKeyTheClusterWouldRefuse(): void

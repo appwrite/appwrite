@@ -2,6 +2,22 @@ use serde_json::{Map, Value};
 
 use crate::events::FunctionRecord;
 
+pub const UNREADABLE: &str = "The deployment's environment could not be read, so it was not started on the project's variables in its place. Please try again later.";
+
+pub const UNREADABLE_CODE: i64 = 500;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Failure {
+    Query(String),
+    Unreadable(String),
+}
+
+pub fn refuse(execution: &mut Map<String, Value>) {
+    execution.insert("status".into(), Value::String("failed".to_owned()));
+    execution.insert("responseStatusCode".into(), Value::from(UNREADABLE_CODE));
+    execution.insert("errors".into(), Value::String(format!("{UNREADABLE}\nError Code: {UNREADABLE_CODE}")));
+}
+
 pub fn is_name(key: &str) -> bool {
     if key == "." || key.starts_with("..") {
         return false;
@@ -143,6 +159,25 @@ mod tests {
         assert_eq!(variables["DATABASE_URL"], json!("branch"));
         assert_eq!(variables["APPWRITE_FUNCTION_JWT"], json!("caller"));
         assert_eq!(variables["APPWRITE_FUNCTION_ID"], json!("function"));
+    }
+
+    #[test]
+    fn a_refused_execution_fails_with_the_unreadable_error() {
+        let mut execution = Map::new();
+        execution.insert("status".into(), json!("processing"));
+        execution.insert("logs".into(), json!(""));
+
+        refuse(&mut execution);
+
+        assert_eq!(
+            Value::Object(execution),
+            json!({
+                "status": "failed",
+                "responseStatusCode": 500,
+                "errors": format!("{UNREADABLE}\nError Code: 500"),
+                "logs": "",
+            })
+        );
     }
 
     #[test]

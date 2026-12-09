@@ -725,8 +725,11 @@ async fn execute(
         None => data.unwrap_or(""),
     };
 
-    let environment =
-        state.db.get_deployment_environment(project, &deployment.id).await.map_err(|e| (QueueFailure::Retry, e))?;
+    let environment = match state.db.get_deployment_environment(project, &deployment.id).await {
+        Ok(environment) => Ok(environment),
+        Err(environment::Failure::Unreadable(error)) => Err(error),
+        Err(environment::Failure::Query(error)) => return Err((QueueFailure::Retry, error)),
+    };
     let mut platform_variables = Map::new();
     if function.version == "v2" {
         platform_variables.insert("APPWRITE_FUNCTION_TRIGGER".into(), Value::String(trigger.to_owned()));
@@ -775,62 +778,68 @@ async fn execute(
         .insert("APPWRITE_VCS_COMMIT_AUTHOR_URL".into(), Value::String(deployment.provider_commit_author_url.clone()));
     platform_variables
         .insert("APPWRITE_VCS_ROOT_DIRECTORY".into(), Value::String(deployment.provider_root_directory.clone()));
-    let variables = environment::merge(function, &environment, platform_variables);
+    let variables = environment.map(|environment| environment::merge(function, &environment, platform_variables));
 
     let cmd = start_command(&deployment.start_command, runtime.start_command);
     let runtime_entrypoint =
         if function.version == "v2" { String::new() } else { format!("nohup helpers/start.sh \"{cmd}\"") };
 
-    // --- Point of no return: Executor call begins ---
     let duration_start = microtime_now();
     let mut exec_error: Option<(String, i64)> = None;
 
-    match state
-        .executor
-        .create_execution(ExecutionRequest {
-            project_id: project.id.clone(),
-            deployment_id: deployment.id.clone(),
-            body: (!body.is_empty()).then(|| body.to_owned()),
-            variables,
-            timeout: function.timeout,
-            image: runtime.image.clone(),
-            source: deployment.build_path.clone(),
-            entrypoint: deployment.entrypoint.clone(),
-            version: function.version.clone(),
-            path: path.to_owned(),
-            method: method.to_owned(),
-            headers,
-            cpus: spec.cpus,
-            memory: spec.memory,
-            logging: function.logging,
-            runtime_entrypoint,
-        })
-        .await
-    {
-        Ok(mut resp) => {
-            let status = if resp.status_code >= 500 { "failed" } else { "completed" };
-            resp.headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
-            let resp_headers_filtered = filter_allowlisted_headers(&resp.headers, ALLOWLIST_HEADERS_RESPONSE);
-            let logs = truncate_output("Logs", &resp.logs);
-            let errors = truncate_output("Errors", &resp.errors);
-            let elapsed = (microtime_now() - duration_start).max(0.0);
+    match variables {
+        Err(error) => {
+            span.set("execution.environment.error", error);
+            environment::refuse(&mut execution);
+            exec_error = Some((environment::UNREADABLE.to_owned(), environment::UNREADABLE_CODE));
+        }
+        Ok(variables) => match state
+            .executor
+            .create_execution(ExecutionRequest {
+                project_id: project.id.clone(),
+                deployment_id: deployment.id.clone(),
+                body: (!body.is_empty()).then(|| body.to_owned()),
+                variables,
+                timeout: function.timeout,
+                image: runtime.image.clone(),
+                source: deployment.build_path.clone(),
+                entrypoint: deployment.entrypoint.clone(),
+                version: function.version.clone(),
+                path: path.to_owned(),
+                method: method.to_owned(),
+                headers,
+                cpus: spec.cpus,
+                memory: spec.memory,
+                logging: function.logging,
+                runtime_entrypoint,
+            })
+            .await
+        {
+            Ok(mut resp) => {
+                let status = if resp.status_code >= 500 { "failed" } else { "completed" };
+                resp.headers.insert("x-appwrite-execution-id".into(), Value::String(execution_id.clone()));
+                let resp_headers_filtered = filter_allowlisted_headers(&resp.headers, ALLOWLIST_HEADERS_RESPONSE);
+                let logs = truncate_output("Logs", &resp.logs);
+                let errors = truncate_output("Errors", &resp.errors);
+                let elapsed = (microtime_now() - duration_start).max(0.0);
 
-            execution.insert("status".into(), Value::String(status.to_owned()));
-            execution.insert("responseStatusCode".into(), Value::from(resp.status_code));
-            execution.insert("responseHeaders".into(), Value::Array(resp_headers_filtered));
-            execution.insert("logs".into(), Value::String(logs));
-            execution.insert("errors".into(), Value::String(errors));
-            execution.insert("duration".into(), Value::from(elapsed));
-        }
-        Err(err) => {
-            let (err_msg, err_code) = err.execution_error();
-            let elapsed = (microtime_now() - duration_start).max(0.0);
-            execution.insert("duration".into(), Value::from(elapsed));
-            execution.insert("status".into(), Value::String("failed".to_owned()));
-            execution.insert("responseStatusCode".into(), Value::from(500));
-            execution.insert("errors".into(), Value::String(format!("{err_msg}\nError Code: {err_code}")));
-            exec_error = Some((err_msg, err_code));
-        }
+                execution.insert("status".into(), Value::String(status.to_owned()));
+                execution.insert("responseStatusCode".into(), Value::from(resp.status_code));
+                execution.insert("responseHeaders".into(), Value::Array(resp_headers_filtered));
+                execution.insert("logs".into(), Value::String(logs));
+                execution.insert("errors".into(), Value::String(errors));
+                execution.insert("duration".into(), Value::from(elapsed));
+            }
+            Err(err) => {
+                let (err_msg, err_code) = err.execution_error();
+                let elapsed = (microtime_now() - duration_start).max(0.0);
+                execution.insert("duration".into(), Value::from(elapsed));
+                execution.insert("status".into(), Value::String("failed".to_owned()));
+                execution.insert("responseStatusCode".into(), Value::from(500));
+                execution.insert("errors".into(), Value::String(format!("{err_msg}\nError Code: {err_code}")));
+                exec_error = Some((err_msg, err_code));
+            }
+        },
     }
 
     execution.insert("$updatedAt".into(), Value::String(datetime::now()));

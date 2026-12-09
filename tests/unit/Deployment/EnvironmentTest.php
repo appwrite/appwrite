@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Tests\Unit\Deployment;
 
 use Appwrite\Deployment\Environment;
+use Appwrite\Extend\Exception;
 use Executor\Exception as ExecutorException;
 use Executor\Executor;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -148,6 +150,89 @@ final class EnvironmentTest extends TestCase
     {
         $this->assertSame(['KEPT' => 'user'], Environment::merge(['KEPT' => 'user'], new Document()));
         $this->assertSame(['KEPT' => 'user'], Environment::merge(['KEPT' => 'user'], new Document(['environment' => null])));
+    }
+
+    #[DataProvider('absent')]
+    public function testADeploymentWithoutAnEnvironmentRunsOnTheUserVariables(mixed $environment): void
+    {
+        $deployment = new Document(['environment' => $environment]);
+
+        $this->assertSame([], Environment::read($deployment));
+        $this->assertSame(
+            ['KEPT' => 'user', 'APPWRITE_FUNCTION_TRIGGER' => 'http'],
+            Environment::merge(['KEPT' => 'user'], $deployment, ['APPWRITE_FUNCTION_TRIGGER' => 'http']),
+        );
+    }
+
+    #[DataProvider('unreadable')]
+    public function testAnUnreadableEnvironmentIsRefusedRatherThanReadAsEmpty(mixed $environment): void
+    {
+        $deployment = new Document(['environment' => $environment]);
+
+        $this->assertRefused(fn () => Environment::read($deployment));
+        $this->assertRefused(fn () => Environment::merge(['DATABASE_URL' => 'postgres://production'], $deployment, ['APPWRITE_FUNCTION_TRIGGER' => 'http']));
+    }
+
+    public function testReadReturnsTheValidEntriesAsStrings(): void
+    {
+        $this->assertSame(
+            ['DATABASE_URL' => 'postgres://preview', 'PORT' => '5432'],
+            Environment::read(new Document(['environment' => ['DATABASE_URL' => 'postgres://preview', 'PORT' => 5432, '1BAD' => 'dropped', 'LIST' => []]])),
+        );
+    }
+
+    #[DataProvider('absent')]
+    public function testClearLeavesAnAbsentEnvironmentUntouched(mixed $environment): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
+
+        Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([], $this->calls);
+    }
+
+    #[DataProvider('unreadable')]
+    public function testClearDropsAnUnreadableEnvironmentSoTheLiveDeploymentRuns(mixed $environment): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
+
+        Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([[]], $this->calls, 'No runtime can hold an environment that was never readable, so only the value is cleared');
+        $this->assertSame([], Environment::read($deployment));
+    }
+
+    /**
+     * @return \Iterator<string, array{mixed}>
+     */
+    public static function absent(): \Iterator
+    {
+        yield 'never stored' => [null];
+        yield 'empty string' => [''];
+        yield 'cleared' => [[]];
+    }
+
+    /**
+     * @return \Iterator<string, array{mixed}>
+     */
+    public static function unreadable(): \Iterator
+    {
+        yield 'decryption failed' => [false];
+        yield 'json scalar' => [5432];
+        yield 'json boolean' => [true];
+        yield 'json string' => ['ciphertext'];
+        yield 'json document' => [new Document(['$id' => 'forged'])];
+    }
+
+    private function assertRefused(callable $read): void
+    {
+        try {
+            $read();
+            $this->fail('An environment that cannot be read must not fall back to the user variables');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE, $error->getType());
+            $this->assertSame(500, $error->getCode());
+        }
     }
 
     private function assertFailure(callable $clear): void

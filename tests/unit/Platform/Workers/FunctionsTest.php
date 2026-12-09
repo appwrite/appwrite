@@ -4,17 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
+use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Workers\Functions;
 use Executor\Executor;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Cache;
+use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -229,6 +232,63 @@ final class FunctionsTest extends TestCase
         );
     }
 
+    #[DataProvider('unreadableEnvironmentProvider')]
+    public function testAnExecutionWhoseEnvironmentCannotBeReadFailsWithoutRunning(mixed $environment): void
+    {
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->never())->method('createExecution');
+
+        $completed = $this->execute($environment, $executor);
+
+        $this->assertSame('execution-id', $completed['$id']);
+        $this->assertSame('failed', $completed['status']);
+        $this->assertSame(500, $completed['responseStatusCode']);
+        $this->assertSame(
+            Config::getParam('errors')[Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE]['description'] . "\nError Code: 500",
+            $completed['errors'],
+        );
+    }
+
+    #[DataProvider('readableEnvironmentProvider')]
+    public function testAnExecutionRunsOnItsReadableEnvironment(mixed $environment, string $expected): void
+    {
+        $variables = [];
+        $executor = $this->createMock(Executor::class);
+        $executor->expects($this->once())->method('createExecution')->willReturnCallback(
+            function (string $projectId, string $deploymentId, ?string $body, array $passed) use (&$variables): array {
+                $variables = $passed;
+
+                return ['statusCode' => 200, 'headers' => [], 'logs' => '', 'errors' => '', 'body' => '', 'duration' => 0.1];
+            }
+        );
+
+        $completed = $this->execute($environment, $executor);
+
+        $this->assertSame('completed', $completed['status']);
+        $this->assertSame($expected, $variables['DATABASE_URL']);
+        $this->assertSame('function-id', $variables['APPWRITE_FUNCTION_ID']);
+    }
+
+    /**
+     * @return \Iterator<string, array{mixed}>
+     */
+    public static function unreadableEnvironmentProvider(): \Iterator
+    {
+        yield 'decryption failed' => [false];
+        yield 'json scalar' => [5432];
+        yield 'json string' => ['ciphertext'];
+    }
+
+    /**
+     * @return \Iterator<string, array{mixed, string}>
+     */
+    public static function readableEnvironmentProvider(): \Iterator
+    {
+        yield 'never stored' => [null, 'postgres://production'];
+        yield 'cleared' => [[], 'postgres://production'];
+        yield 'preview' => [['DATABASE_URL' => 'postgres://preview'], 'postgres://preview'];
+    }
+
     /**
      * @return \Iterator<string, array{string}>
      */
@@ -259,6 +319,62 @@ final class FunctionsTest extends TestCase
     private function worker(): TestFunctions
     {
         return new TestFunctions();
+    }
+
+    /**
+     * @return array<string, mixed> The execution the worker completed.
+     */
+    private function execute(mixed $environment, Executor $executor): array
+    {
+        $previousKey = \getenv('_APP_OPENSSL_KEY_V1');
+        \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
+
+        $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('getDocument')->willReturn(new Document([
+            '$id' => 'deployment-id',
+            '$sequence' => '1',
+            'resourceId' => 'function-id',
+            'status' => 'ready',
+            'environment' => $environment,
+        ]));
+
+        $completed = [];
+        $bus = $this->createMock(Bus::class);
+        $bus->expects($this->once())->method('dispatch')->willReturnCallback(function (object $event) use (&$completed): void {
+            $this->assertInstanceOf(ExecutionCompleted::class, $event);
+            $completed = $event->execution;
+        });
+
+        try {
+            (new \ReflectionMethod(Functions::class, 'execute'))->invokeArgs($this->worker(), [
+                'dbForProject' => $dbForProject,
+                'queueForWebhooks' => $this->createStub(Webhook::class),
+                'publisherForFunctions' => $this->createStub(FunctionPublisher::class),
+                'queueForRealtime' => $this->createStub(Realtime::class),
+                'queueForEvents' => $this->createStub(Event::class),
+                'bus' => $bus,
+                'project' => new Document(['$id' => 'project-id', '$sequence' => '1', 'region' => 'default']),
+                'function' => new Document([
+                    '$id' => 'function-id',
+                    '$sequence' => '2',
+                    'deploymentId' => 'deployment-id',
+                    'runtime' => \array_key_first(Config::getParam('runtimes-v2')),
+                    'version' => 'v2',
+                    'vars' => [new Document(['key' => 'DATABASE_URL', 'value' => 'postgres://production'])],
+                ]),
+                'executor' => $executor,
+                'trigger' => 'http',
+                'path' => '/',
+                'method' => 'POST',
+                'headers' => [],
+                'platform' => ['apiHostname' => 'localhost'],
+                'executionId' => 'execution-id',
+            ]);
+        } finally {
+            \putenv($previousKey === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $previousKey);
+        }
+
+        return $completed;
     }
 }
 

@@ -71,6 +71,11 @@ use Utopia\VCS\Adapter\Git;
  */
 readonly class Deployments
 {
+    private const array EXPLAINED_REFUSALS = [
+        Exception::VARIABLE_INVALID_KEY,
+        Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE,
+    ];
+
     public function __construct(
         private Jobs $jobs,
         protected Database $dbForProject,
@@ -382,10 +387,7 @@ readonly class Deployments
         try {
             $this->jobs->create(...static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source));
         } catch (\Throwable $error) {
-            // A refused variable key is the owner's to fix, so the build log
-            // carries the actual reason; anything else stays a generic
-            // internal error.
-            $buildLogs = $error instanceof Exception && $error->getType() === Exception::VARIABLE_INVALID_KEY
+            $buildLogs = $error instanceof Exception && \in_array($error->getType(), self::EXPLAINED_REFUSALS, true)
                 ? "\n" . $error->getMessage() . "\n"
                 : "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n";
 

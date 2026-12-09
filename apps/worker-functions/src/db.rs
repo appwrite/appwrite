@@ -921,15 +921,16 @@ impl Databases {
         &self,
         project: &ProjectContext,
         deployment_id: &str,
-    ) -> Result<Vec<(String, String)>, String> {
+    ) -> Result<Vec<(String, String)>, environment::Failure> {
         if deployment_id.is_empty() {
             return Ok(Vec::new());
         }
-        let target = self.resolve_project_shard(project)?;
+        let target = self.resolve_project_shard(project).map_err(environment::Failure::Query)?;
         let table = target.table("deployments");
         let stored: Option<String> = match target.backend {
             SqlBackend::Mysql(pool) => {
-                let mut connection = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
+                let mut connection =
+                    pool.get_conn().await.map_err(|e| environment::Failure::Query(format!("project db conn: {e}")))?;
                 let row: Result<Option<MysqlRow>, mysql_async::Error> = if let Some(tenant) = target.tenant {
                     connection
                         .exec_first(
@@ -948,7 +949,7 @@ impl Databases {
                 mysql_environment(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
             }
             SqlBackend::Postgres { cfg, client } => {
-                let guard = pg_guard(cfg, client).await?;
+                let guard = pg_guard(cfg, client).await.map_err(environment::Failure::Query)?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let row = if let Some(tenant) = target.tenant {
                     client
@@ -995,19 +996,23 @@ impl Databases {
 
 const MYSQL_UNKNOWN_COLUMN: u16 = 1054;
 
-fn mysql_environment(result: Result<Option<String>, mysql_async::Error>) -> Result<Option<String>, String> {
+fn mysql_environment(
+    result: Result<Option<String>, mysql_async::Error>,
+) -> Result<Option<String>, environment::Failure> {
     match result {
         Ok(stored) => Ok(stored),
         Err(mysql_async::Error::Server(error)) if error.code == MYSQL_UNKNOWN_COLUMN => Ok(None),
-        Err(error) => Err(format!("select deployment environment: {error}")),
+        Err(error) => Err(environment::Failure::Query(format!("select deployment environment: {error}"))),
     }
 }
 
-fn postgres_environment(result: Result<Option<String>, tokio_postgres::Error>) -> Result<Option<String>, String> {
+fn postgres_environment(
+    result: Result<Option<String>, tokio_postgres::Error>,
+) -> Result<Option<String>, environment::Failure> {
     match result {
         Ok(stored) => Ok(stored),
         Err(error) if is_undefined_column(error.code()) => Ok(None),
-        Err(error) => Err(format!("select deployment environment: {}", pg_err(&error))),
+        Err(error) => Err(environment::Failure::Query(format!("select deployment environment: {}", pg_err(&error)))),
     }
 }
 
@@ -1018,12 +1023,13 @@ fn is_undefined_column(code: Option<&SqlState>) -> bool {
 fn decode_environment(
     stored: Option<String>,
     decrypt: impl Fn(&str) -> Option<String>,
-) -> Result<Vec<(String, String)>, String> {
+) -> Result<Vec<(String, String)>, environment::Failure> {
     let Some(stored) = stored.filter(|stored| !stored.is_empty()) else {
         return Ok(Vec::new());
     };
-    let plain = decrypt(&stored).ok_or_else(|| "deployment environment could not be decrypted".to_owned())?;
-    environment::parse(&plain)
+    let plain = decrypt(&stored)
+        .ok_or_else(|| environment::Failure::Unreadable("deployment environment could not be decrypted".to_owned()))?;
+    environment::parse(&plain).map_err(environment::Failure::Unreadable)
 }
 
 struct ProjectTarget<'a> {
@@ -1195,7 +1201,10 @@ mod tests {
             mysql_async::Error::Io(mysql_async::IoError::Io(std::io::Error::other("reset"))),
         ] {
             let result = mysql_environment(Err(error));
-            assert!(result.is_err(), "{result:?} must not fall back to the production variables");
+            assert!(
+                matches!(result, Err(environment::Failure::Query(_))),
+                "{result:?} must be retried, not fall back to the production variables"
+            );
         }
     }
 
@@ -1224,13 +1233,21 @@ mod tests {
     #[test]
     fn an_undecryptable_environment_is_an_error() {
         let result = decode_environment(Some("ciphertext".to_owned()), |_| None);
-        assert!(result.is_err(), "a value the keys cannot open must not fall back to the production variables");
+        assert!(
+            matches!(result, Err(environment::Failure::Unreadable(_))),
+            "a value the keys cannot open must fail the execution, not fall back to the production variables"
+        );
     }
 
     #[test]
     fn an_unparseable_environment_is_an_error() {
-        let result = decode_environment(Some("ciphertext".to_owned()), |_| Some("{not json".to_owned()));
-        assert!(result.is_err(), "a corrupt value must not fall back to the production variables");
+        for plain in ["{not json", "\"text\"", "5"] {
+            let result = decode_environment(Some("ciphertext".to_owned()), |_| Some(plain.to_owned()));
+            assert!(
+                matches!(result, Err(environment::Failure::Unreadable(_))),
+                "{plain} must fail the execution, not fall back to the production variables"
+            );
+        }
     }
 
     #[test]
