@@ -67,6 +67,7 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-screenshots
           - worker-webhooks
         platform:
           - arch: amd64

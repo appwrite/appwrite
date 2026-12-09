@@ -62,7 +62,7 @@
   },
   "dependencies": {
     "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@9afed01caab4acd719adf2c03dd04eea69c95bbb",
-    "@appwrite.io/specs": "github:appwrite/specs#753c42642c9386bf802a59fbc6f7baa54e7b5e3d",
+    "@appwrite.io/specs": "github:appwrite/specs#3d0b7f4294022cfa5f8adbfc049ee605972feeca",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",

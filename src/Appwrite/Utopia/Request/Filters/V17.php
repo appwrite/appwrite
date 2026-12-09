@@ -59,7 +59,7 @@ class V17 extends Filter
 
     private function convertOldQueries(array $content): array
     {
-        if (!isset($content['queries'])) {
+        if (!isset($content['queries']) || !\is_array($content['queries'])) {
             return $content;
         }
 
