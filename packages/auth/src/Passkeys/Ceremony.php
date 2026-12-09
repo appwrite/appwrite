@@ -58,6 +58,12 @@ class Ceremony
             throw new \InvalidArgumentException('At least one algorithm is required.');
         }
 
+        foreach ($algorithms as $algorithm) {
+            if (!$algorithm->isSupported()) {
+                throw new \InvalidArgumentException($algorithm->name . ' is unavailable on this platform.');
+            }
+        }
+
         $attestation = new AttestationStatementSupportManager();
 
         $this->serializer = new WebauthnSerializerFactory($attestation)->create();
@@ -68,7 +74,7 @@ class Ceremony
         // Verify every supported algorithm so dropping one from the offered list doesn't lock out existing passkeys
         $this->steps->setAlgorithmManager(Manager::create()->add(...\array_map(
             fn (Algorithm $algorithm): Signature => $algorithm->getSignature(),
-            Algorithm::cases(),
+            \array_filter(Algorithm::cases(), fn (Algorithm $algorithm): bool => $algorithm->isSupported()),
         )));
     }
 
