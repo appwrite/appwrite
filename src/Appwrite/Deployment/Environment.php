@@ -12,6 +12,8 @@ final class Environment
 {
     public const string ATTRIBUTE = 'environment';
 
+    public const string PENDING = 'runtimeDropPending';
+
     /**
      * @param array<string, mixed> $variables
      * @param array<string, mixed> $platform
@@ -55,20 +57,34 @@ final class Environment
     }
 
     /**
-     * Drop the deployment's runtime before it goes live, clearing its
-     * environment first when it stores one.
+     * Drop the deployment's runtime before it goes live when it may hold
+     * preview state, clearing its environment first when it stores one. A
+     * deployment that never carried an environment is left untouched.
      *
      * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
      */
     public static function promote(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
-        if (self::isEmpty($deployment->getAttribute(self::ATTRIBUTE))) {
-            $executor->deleteRuntime($projectId, $deployment->getId());
+        if (! self::isStale($deployment)) {
+            return;
+        }
+
+        if (! self::isEmpty($deployment->getAttribute(self::ATTRIBUTE))) {
+            self::clear($dbForProject, $executor, $projectId, $deployment);
 
             return;
         }
 
-        self::clear($dbForProject, $executor, $projectId, $deployment);
+        $executor->deleteRuntime($projectId, $deployment->getId());
+        self::store($dbForProject, $deployment, [self::PENDING => false]);
+    }
+
+    /**
+     * Whether promoting the deployment must drop its runtime first.
+     */
+    public static function isStale(Document $deployment): bool
+    {
+        return ! self::isEmpty($deployment->getAttribute(self::ATTRIBUTE)) || self::isPending($deployment);
     }
 
     /**
@@ -82,16 +98,20 @@ final class Environment
             return;
         }
 
+        $pending = self::isPending($deployment);
+
         $executor->deleteRuntime($projectId, $deployment->getId());
-        self::store($dbForProject, $deployment, []);
+        self::store($dbForProject, $deployment, [self::ATTRIBUTE => [], self::PENDING => true]);
 
         try {
             $executor->deleteRuntime($projectId, $deployment->getId());
         } catch (\Throwable $error) {
-            self::restore($dbForProject, $deployment, $environment);
+            self::restore($dbForProject, $deployment, [self::ATTRIBUTE => $environment, self::PENDING => $pending]);
 
             throw $error;
         }
+
+        self::store($dbForProject, $deployment, [self::PENDING => false]);
     }
 
     private static function isAbsent(mixed $environment): bool
@@ -104,20 +124,29 @@ final class Environment
         return self::isAbsent($environment) || $environment === [];
     }
 
-    private static function restore(Database $dbForProject, Document $deployment, mixed $environment): void
+    private static function isPending(Document $deployment): bool
+    {
+        return $deployment->getAttribute(self::PENDING) === true;
+    }
+
+    /**
+     * @param array<string, mixed> $changes
+     */
+    private static function restore(Database $dbForProject, Document $deployment, array $changes): void
     {
         try {
-            self::store($dbForProject, $deployment, $environment);
+            self::store($dbForProject, $deployment, $changes);
         } catch (\Throwable $error) {
             throw new Exception(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, previous: $error);
         }
     }
 
-    private static function store(Database $dbForProject, Document $deployment, mixed $environment): void
+    /**
+     * @param array<string, mixed> $changes
+     */
+    private static function store(Database $dbForProject, Document $deployment, array $changes): void
     {
-        $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
-            self::ATTRIBUTE => $environment,
-        ]));
-        $deployment->setAttribute(self::ATTRIBUTE, $environment);
+        $dbForProject->updateDocument('deployments', $deployment->getId(), new Document($changes));
+        $deployment->setAttributes($changes);
     }
 }

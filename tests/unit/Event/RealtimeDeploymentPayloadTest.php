@@ -22,6 +22,7 @@ final class RealtimeDeploymentPayloadTest extends TestCase
         $payload = $realtime->getRealtimePayload();
 
         $this->assertArrayNotHasKey('environment', $payload, 'The preview database credentials must never reach a realtime subscriber');
+        $this->assertArrayNotHasKey('runtimeDropPending', $payload, 'Internal activation state must never reach a realtime subscriber');
         $this->assertSame('deployment1', $payload['$id']);
         $this->assertSame('building', $payload['status']);
     }
@@ -34,6 +35,7 @@ final class RealtimeDeploymentPayloadTest extends TestCase
             ->getRealtimePayload();
 
         $this->assertArrayNotHasKey('environment', $payload);
+        $this->assertArrayNotHasKey('runtimeDropPending', $payload);
         $this->assertSame('deployment1', $payload['$id']);
     }
 
@@ -44,6 +46,7 @@ final class RealtimeDeploymentPayloadTest extends TestCase
             ->getRealtimePayload();
 
         $this->assertArrayNotHasKey('environment', $payload);
+        $this->assertArrayNotHasKey('runtimeDropPending', $payload);
         $this->assertSame('deployment1', $payload['$id']);
     }
 
@@ -63,6 +66,7 @@ final class RealtimeDeploymentPayloadTest extends TestCase
             '$id' => 'deployment1',
             '$collection' => 'deployments',
             'status' => 'building',
+            'runtimeDropPending' => true,
             'environment' => [
                 'DATABASE_URL' => 'postgres://user:secret@branch.internal:5432/app',
                 'APPWRITE_DATABASE_PASSWORD' => 'secret',

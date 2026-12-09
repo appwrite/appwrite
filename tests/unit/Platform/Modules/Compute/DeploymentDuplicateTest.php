@@ -52,6 +52,7 @@ final class DeploymentDuplicateTest extends TestCase
         $this->assertInstanceOf(Document::class, $this->duplicate);
         $this->assertNotSame('deployment1', $this->duplicate->getId());
         $this->assertSame([], $this->duplicate->getAttribute('environment'), 'A redeploy activates, so it must not carry the preview branch\'s credentials');
+        $this->assertFalse($this->duplicate->getAttribute('runtimeDropPending'), 'A fresh deployment has no runtime of the source to drop');
     }
 
     public function testDuplicatingAFunctionDeploymentDropsItsEnvironment(): void
@@ -77,6 +78,7 @@ final class DeploymentDuplicateTest extends TestCase
 
         $this->assertInstanceOf(Document::class, $this->duplicate);
         $this->assertSame([], $this->duplicate->getAttribute('environment'));
+        $this->assertFalse($this->duplicate->getAttribute('runtimeDropPending'));
     }
 
     private function project(string $resourceType, string $resourceId): Database
@@ -94,6 +96,7 @@ final class DeploymentDuplicateTest extends TestCase
                 'providerRepositoryName' => 'templates',
                 'providerBranch' => 'main',
                 'environment' => ['DATABASE_URL' => 'postgres://preview'],
+                'runtimeDropPending' => true,
             ]),
             default => new Document(['$id' => $id, '$sequence' => '1']),
         });

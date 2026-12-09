@@ -24,6 +24,12 @@ final class EnvironmentTest extends TestCase
 
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
+    private const array CLEARED = ['environment' => [], 'runtimeDropPending' => true];
+
+    private const array RELEASED = ['runtimeDropPending' => false];
+
+    private const array RESTORED = ['environment' => self::PREVIEW, 'runtimeDropPending' => false];
+
     /** @var list<mixed> */
     private array $calls = [];
 
@@ -92,8 +98,9 @@ final class EnvironmentTest extends TestCase
 
         Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls, 'A runtime started before or during the clear must not keep the preview credentials');
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls, 'A runtime started before or during the clear must not keep the preview credentials');
         $this->assertSame([], $deployment->getAttribute('environment'));
+        $this->assertFalse($deployment->getAttribute('runtimeDropPending'), 'A dropped runtime leaves nothing for the next activation to drop');
     }
 
     public function testAFailedFirstDeleteLeavesTheEnvironmentForARetry(): void
@@ -108,7 +115,7 @@ final class EnvironmentTest extends TestCase
         $this->calls = [];
         Environment::clear($database, $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls);
     }
 
     public function testAFailedSecondDeleteRestoresTheEnvironmentForARetry(): void
@@ -117,13 +124,14 @@ final class EnvironmentTest extends TestCase
         $database = $this->database($deployment);
 
         $this->assertFailure(fn () => Environment::clear($database, $this->executor([2]), 'project1', $deployment));
-        $this->assertSame([self::DELETE, [], self::DELETE, self::PREVIEW], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RESTORED], $this->calls);
         $this->assertSame(self::PREVIEW, $deployment->getAttribute('environment'), 'A retry must still see the environment, or it skips dropping the runtime');
+        $this->assertFalse($deployment->getAttribute('runtimeDropPending'));
 
         $this->calls = [];
         Environment::clear($database, $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls);
     }
 
     public function testAFailedRestoreAfterAFailedSecondDeleteReportsTheEnvironmentRemoved(): void
@@ -141,8 +149,9 @@ final class EnvironmentTest extends TestCase
             $this->assertSame(self::RESTORE_FAILURE, $error->getPrevious()->getMessage());
         }
 
-        $this->assertSame([self::DELETE, [], self::DELETE, self::PREVIEW], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RESTORED], $this->calls);
         $this->assertSame([], $deployment->getAttribute('environment'), 'The document must match what was stored: the environment is gone');
+        $this->assertTrue($deployment->getAttribute('runtimeDropPending'), 'The next activation must still drop the runtime that may hold the preview credentials');
     }
 
     public function testInvalidNamesAreDropped(): void
@@ -220,7 +229,7 @@ final class EnvironmentTest extends TestCase
 
         Environment::clear($this->database($deployment), $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls, 'A runtime started while the environment was still readable must not keep the preview credentials');
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls, 'A runtime started while the environment was still readable must not keep the preview credentials');
         $this->assertSame([], Environment::read($deployment));
     }
 
@@ -231,34 +240,37 @@ final class EnvironmentTest extends TestCase
         $database = $this->database($deployment);
 
         $this->assertFailure(fn () => Environment::clear($database, $this->executor([2]), 'project1', $deployment));
-        $this->assertSame([self::DELETE, [], self::DELETE, $environment], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, ['environment' => $environment, 'runtimeDropPending' => false]], $this->calls);
         $this->assertSame($environment, $deployment->getAttribute('environment'), 'A retry must still see the unreadable value, or it skips dropping the runtime');
 
         $this->calls = [];
         Environment::clear($database, $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls);
     }
 
     #[DataProvider('absent')]
-    public function testPromoteDropsTheRuntimeOfADeploymentWithoutAnEnvironment(mixed $environment): void
+    public function testPromoteLeavesADeploymentThatNeverCarriedAnEnvironmentAndItsRuntimeUntouched(mixed $environment): void
     {
         $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment]);
 
-        Environment::promote($this->database($deployment), $this->executor(), 'project1', $deployment);
+        Environment::promote($this->database($deployment), $this->executor([1]), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE], $this->calls, 'A warm runtime may have been started with variables the deployment no longer stores');
-        $this->assertSame($environment, $deployment->getAttribute('environment'));
+        $this->assertSame([], $this->calls, 'Activation must not depend on the executor for a deployment without preview state');
+        $this->assertFalse(Environment::isStale($deployment));
     }
 
     public function testPromoteClearsAStoredEnvironmentBetweenTwoRuntimeDrops(): void
     {
         $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW]);
 
+        $this->assertTrue(Environment::isStale($deployment));
+
         Environment::promote($this->database($deployment), $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE, [], self::DELETE], $this->calls);
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, self::RELEASED], $this->calls);
         $this->assertSame([], $deployment->getAttribute('environment'));
+        $this->assertFalse(Environment::isStale($deployment), 'A later activation of the same deployment must not touch the executor');
     }
 
     public function testPromoteAfterTheEnvironmentWasRemovedStillDropsTheRuntime(): void
@@ -273,19 +285,56 @@ final class EnvironmentTest extends TestCase
             $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, $error->getType());
         }
 
+        $this->assertTrue(Environment::isStale($deployment), 'The emptied environment must not hide the runtime that still needs dropping');
+
         $this->calls = [];
         Environment::promote($database, $this->executor(), 'project1', $deployment);
 
-        $this->assertSame([self::DELETE], $this->calls, 'The retry must drop the runtime that may still hold the preview credentials');
+        $this->assertSame([self::DELETE, self::RELEASED], $this->calls, 'The retry must drop the runtime that may still hold the preview credentials');
+        $this->assertFalse(Environment::isStale($deployment));
     }
 
-    public function testPromoteReportsAFailedRuntimeDropWithoutAnEnvironment(): void
+    #[DataProvider('absent')]
+    public function testPromoteOfAMarkedDeploymentKeepsTheMarkUntilTheRuntimeIsDropped(mixed $environment): void
     {
-        $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => $environment, 'runtimeDropPending' => true]);
+        $database = $this->database($deployment);
 
-        $this->assertFailure(fn () => Environment::promote($this->database($deployment), $this->executor([1]), 'project1', $deployment));
-
+        $this->assertFailure(fn () => Environment::promote($database, $this->executor([1]), 'project1', $deployment));
         $this->assertSame([self::DELETE], $this->calls);
+        $this->assertTrue($deployment->getAttribute('runtimeDropPending'), 'A failed drop must leave the mark for the next activation');
+
+        $this->calls = [];
+        Environment::promote($database, $this->executor(), 'project1', $deployment);
+
+        $this->assertSame([self::DELETE, self::RELEASED], $this->calls);
+        $this->assertFalse($deployment->getAttribute('runtimeDropPending'));
+    }
+
+    public function testAFailedReleaseKeepsTheMarkSoTheNextPromotionDropsTheRuntimeAgain(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => [], 'runtimeDropPending' => true]);
+
+        try {
+            Environment::promote($this->database($deployment, releasable: false), $this->executor(), 'project1', $deployment);
+            $this->fail('A release that fails must propagate');
+        } catch (DatabaseException $error) {
+            $this->assertSame(self::RESTORE_FAILURE, $error->getMessage());
+        }
+
+        $this->assertSame([self::DELETE, self::RELEASED], $this->calls);
+        $this->assertTrue(Environment::isStale($deployment), 'Only a stored release may end the extra drops');
+    }
+
+    public function testAFailedSecondDeleteRestoresTheMarkItFound(): void
+    {
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => self::PREVIEW, 'runtimeDropPending' => true]);
+        $database = $this->database($deployment);
+
+        $this->assertFailure(fn () => Environment::clear($database, $this->executor([2]), 'project1', $deployment));
+
+        $this->assertSame([self::DELETE, self::CLEARED, self::DELETE, ['environment' => self::PREVIEW, 'runtimeDropPending' => true]], $this->calls, 'A restore must put back the mark it found');
+        $this->assertTrue($deployment->getAttribute('runtimeDropPending'));
     }
 
     /**
@@ -353,14 +402,20 @@ final class EnvironmentTest extends TestCase
         return $executor;
     }
 
-    private function database(Document $deployment, bool $restorable = true): Database
+    private function database(Document $deployment, bool $restorable = true, bool $releasable = true): Database
     {
         $database = $this->createStub(Database::class);
-        $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment, $restorable): Document {
-            $this->assertSame(['deployments', 'deployment1', ['environment']], [$collection, $id, \array_keys($update->getArrayCopy())], 'Only the environment may be written');
-            $this->calls[] = $update->getAttribute('environment');
+        $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment, $restorable, $releasable): Document {
+            $changes = $update->getArrayCopy();
+            $this->assertSame(['deployments', 'deployment1'], [$collection, $id]);
+            $this->assertSame([], \array_diff(\array_keys($changes), ['environment', 'runtimeDropPending']), 'Only the environment and its mark may be written');
+            $this->calls[] = $changes;
 
-            if (! $restorable && $update->getAttribute('environment') !== []) {
+            if (! $restorable && \array_key_exists('environment', $changes) && $changes['environment'] !== []) {
+                throw new DatabaseException(self::RESTORE_FAILURE);
+            }
+
+            if (! $releasable && $changes === self::RELEASED) {
                 throw new DatabaseException(self::RESTORE_FAILURE);
             }
 

@@ -105,7 +105,7 @@ class Realtime extends Event
             return [];
         }
 
-        return [Environment::ATTRIBUTE => true];
+        return [Environment::ATTRIBUTE => true, Environment::PENDING => true];
     }
 
     /**

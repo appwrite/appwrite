@@ -1165,20 +1165,25 @@ class Jobs extends Action
     }
 
     /**
-     * Drop the deployment's runtime, and its preview environment when it has
-     * one, outside the activation transaction. The lease is renewed first so
-     * the executor calls get a full TTL, and again after so neither activation
-     * nor the outcome commits under a lapsed one.
+     * Drop the runtime of a deployment that carries preview state, and its
+     * preview environment when it still stores one, outside the activation
+     * transaction. The lease is renewed first so the executor calls get a
+     * full TTL, and again after so neither activation nor the outcome commits
+     * under a lapsed one. A deployment without preview state skips all of it.
      *
      * Returns why activation is skipped, or null once the runtime is dropped.
      * The build still finalizes without going live: a rejected callback is
      * never redelivered on the Redis broker, so throwing would lose its
-     * outcome. Every activation drops the runtime whether or not an
-     * environment is stored, so a requeued callback or a manual activation
-     * never promotes a runtime started with the preview variables.
+     * outcome. The deployment stays marked until its runtime is dropped after
+     * the clear, so a requeued callback or a manual activation never promotes
+     * a runtime started with the preview variables.
      */
     private function promote(Database $dbForProject, Document $project, Document $deployment): ?string
     {
+        if (! Environment::isStale($deployment)) {
+            return null;
+        }
+
         $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
 
         $this->renew($lease);
@@ -1237,8 +1242,8 @@ class Jobs extends Action
      */
     protected function activate(Database $dbForProject, Database $dbForPlatform, Document $project, Document $resource, Document $deployment, Bus $bus): void
     {
-        if (! \in_array($deployment->getAttribute(Environment::ATTRIBUTE), [null, '', []], true)) {
-            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its environment is cleared.");
+        if (Environment::isStale($deployment)) {
+            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its environment is cleared and its runtime dropped.");
         }
 
         // Template deployments reuse providerBranch for their resolved ref (tags

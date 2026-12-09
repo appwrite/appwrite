@@ -204,6 +204,7 @@ pub const DEPLOYMENTS_SELECTABLE: &[&str] = &[
     "adapter",
     "fallbackFile",
     "environment",
+    "runtimeDropPending",
 ];
 
 /// `Queries\Variables`.
