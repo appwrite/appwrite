@@ -19,16 +19,24 @@ pub fn is_name(key: &str) -> bool {
 }
 
 /// The deployment's decrypted `environment` JSON as name and value pairs, dropping names the
-/// cluster would refuse and values that are not scalar, as `Environment::merge()` does.
-pub fn parse(plain: &str) -> Vec<(String, String)> {
-    let Ok(Value::Object(environment)) = serde_json::from_str::<Value>(plain) else {
-        return Vec::new();
+/// cluster would refuse and values that are not scalar, as `Environment::merge()` does. An empty
+/// value, `null` and a list (PHP's encoding of an empty array) hold nothing; anything else that is
+/// not an object is corrupt.
+pub fn parse(plain: &str) -> Result<Vec<(String, String)>, String> {
+    if plain.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let environment = match serde_json::from_str::<Value>(plain) {
+        Ok(Value::Object(environment)) => environment,
+        Ok(Value::Null | Value::Array(_)) => return Ok(Vec::new()),
+        Ok(_) => return Err("deployment environment is not a JSON object".to_owned()),
+        Err(error) => return Err(format!("invalid deployment environment JSON: {error}")),
     };
-    environment
+    Ok(environment
         .into_iter()
         .filter(|(key, _)| is_name(key))
         .filter_map(|(key, value)| scalar(&value).map(|value| (key, value)))
-        .collect()
+        .collect())
 }
 
 /// PHP's `(string)` cast of a scalar.
@@ -98,21 +106,28 @@ mod tests {
         );
         assert_eq!(
             parsed,
-            vec![
+            Ok(vec![
                 ("DATABASE_URL".to_owned(), "postgres://branch".to_owned()),
                 ("PORT".to_owned(), "5432".to_owned()),
                 ("RATIO".to_owned(), "2".to_owned()),
                 ("HALF".to_owned(), "0.5".to_owned()),
                 ("ENABLED".to_owned(), "1".to_owned()),
                 ("DISABLED".to_owned(), String::new()),
-            ]
+            ])
         );
     }
 
     #[test]
-    fn parse_ignores_anything_but_an_object() {
-        for plain in ["", "[]", "[\"A\"]", "\"text\"", "null", "{not json"] {
-            assert!(parse(plain).is_empty(), "{plain} should parse to nothing");
+    fn parse_reads_an_empty_value_null_and_a_list_as_nothing() {
+        for plain in ["", " ", "[]", "[\"A\"]", "null", "{}"] {
+            assert_eq!(parse(plain), Ok(Vec::new()), "{plain} should parse to nothing");
+        }
+    }
+
+    #[test]
+    fn parse_refuses_a_corrupt_value() {
+        for plain in ["\"text\"", "5", "true", "{not json"] {
+            assert!(parse(plain).is_err(), "{plain} must not read as an empty environment");
         }
     }
 

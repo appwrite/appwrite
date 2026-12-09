@@ -14,6 +14,7 @@ use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tokio::sync::Mutex;
+use tokio_postgres::error::SqlState;
 use tokio_postgres::{Client as PgClient, NoTls};
 use utopia_dsn::Dsn;
 
@@ -916,8 +917,9 @@ impl Databases {
         }
     }
 
-    /// The deployment's decrypted `environment`, empty when the column is missing (a project the
-    /// migration has not reached yet), unset, or cannot be decrypted.
+    /// The deployment's decrypted `environment`: empty only when the column is missing (a project
+    /// the migration has not reached yet) or the value is unset. Any other failure is an error, so a
+    /// preview deployment never silently runs against the production variables.
     pub async fn get_deployment_environment(
         &self,
         project: &ProjectContext,
@@ -931,7 +933,7 @@ impl Databases {
         let stored: Option<String> = match target.backend {
             SqlBackend::Mysql(pool) => {
                 let mut connection = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
-                let row: Result<Option<MysqlRow>, _> = if let Some(tenant) = target.tenant {
+                let row: Result<Option<MysqlRow>, mysql_async::Error> = if let Some(tenant) = target.tenant {
                     connection
                         .exec_first(
                             format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
@@ -946,7 +948,7 @@ impl Databases {
                         )
                         .await
                 };
-                row.ok().flatten().map(|row| mysql_str(&row, 0))
+                mysql_environment(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
             }
             SqlBackend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
@@ -968,13 +970,12 @@ impl Databases {
                         )
                         .await
                 };
-                row.ok().flatten().map(|row| row.get(0))
+                postgres_environment(row.map(|row| row.map(|row| row.get(0))))?
             }
         };
-        Ok(stored
-            .and_then(|stored| decrypt_openssl_aes128_gcm(&stored, |version| self.keys.versions.get(version).cloned()))
-            .map(|plain| environment::parse(&plain))
-            .unwrap_or_default())
+        decode_environment(stored, |stored| {
+            decrypt_openssl_aes128_gcm(stored, |version| self.keys.versions.get(version).cloned())
+        })
     }
 
     fn decrypt_or_plain(&self, stored: &str) -> String {
@@ -993,6 +994,40 @@ impl Databases {
             Err(e) => Err(format!("invalid schedule data JSON: {e}")),
         }
     }
+}
+
+/// MySQL `ER_BAD_FIELD_ERROR`.
+const MYSQL_UNKNOWN_COLUMN: u16 = 1054;
+
+fn mysql_environment(result: Result<Option<String>, mysql_async::Error>) -> Result<Option<String>, String> {
+    match result {
+        Ok(stored) => Ok(stored),
+        Err(mysql_async::Error::Server(error)) if error.code == MYSQL_UNKNOWN_COLUMN => Ok(None),
+        Err(error) => Err(format!("select deployment environment: {error}")),
+    }
+}
+
+fn postgres_environment(result: Result<Option<String>, tokio_postgres::Error>) -> Result<Option<String>, String> {
+    match result {
+        Ok(stored) => Ok(stored),
+        Err(error) if is_undefined_column(error.code()) => Ok(None),
+        Err(error) => Err(format!("select deployment environment: {}", pg_err(&error))),
+    }
+}
+
+fn is_undefined_column(code: Option<&SqlState>) -> bool {
+    code == Some(&SqlState::UNDEFINED_COLUMN)
+}
+
+fn decode_environment(
+    stored: Option<String>,
+    decrypt: impl Fn(&str) -> Option<String>,
+) -> Result<Vec<(String, String)>, String> {
+    let Some(stored) = stored.filter(|stored| !stored.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let plain = decrypt(&stored).ok_or_else(|| "deployment environment could not be decrypted".to_owned())?;
+    environment::parse(&plain)
 }
 
 struct ProjectTarget<'a> {
@@ -1142,6 +1177,73 @@ fn mysql_bool_default(row: &MysqlRow, idx: usize, default: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mysql_server_error(code: u16) -> mysql_async::Error {
+        mysql_async::Error::Server(mysql_async::ServerError {
+            code,
+            message: "server error".to_owned(),
+            state: "42S22".to_owned(),
+        })
+    }
+
+    #[test]
+    fn a_missing_mysql_column_reads_as_no_environment() {
+        assert_eq!(mysql_environment(Err(mysql_server_error(MYSQL_UNKNOWN_COLUMN))), Ok(None));
+    }
+
+    #[test]
+    fn any_other_mysql_failure_is_an_error() {
+        for error in [
+            mysql_server_error(1146),
+            mysql_server_error(1205),
+            mysql_async::Error::Io(mysql_async::IoError::Io(std::io::Error::other("reset"))),
+        ] {
+            let result = mysql_environment(Err(error));
+            assert!(result.is_err(), "{result:?} must not fall back to the production variables");
+        }
+    }
+
+    #[test]
+    fn a_mysql_row_passes_through() {
+        assert_eq!(mysql_environment(Ok(Some("stored".to_owned()))), Ok(Some("stored".to_owned())));
+        assert_eq!(mysql_environment(Ok(None)), Ok(None));
+    }
+
+    #[test]
+    fn only_an_undefined_postgres_column_reads_as_no_environment() {
+        assert!(is_undefined_column(Some(&SqlState::from_code("42703"))));
+        for code in [SqlState::UNDEFINED_TABLE, SqlState::T_R_SERIALIZATION_FAILURE, SqlState::ADMIN_SHUTDOWN] {
+            assert!(!is_undefined_column(Some(&code)), "{code:?} must be an error");
+        }
+        assert!(!is_undefined_column(None), "a connection failure has no SQLSTATE and must be an error");
+    }
+
+    #[test]
+    fn an_unset_environment_is_empty() {
+        let never = |_: &str| -> Option<String> { panic!("an unset value must not be decrypted") };
+        assert_eq!(decode_environment(None, never), Ok(Vec::new()));
+        assert_eq!(decode_environment(Some(String::new()), never), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn an_undecryptable_environment_is_an_error() {
+        let result = decode_environment(Some("ciphertext".to_owned()), |_| None);
+        assert!(result.is_err(), "a value the keys cannot open must not fall back to the production variables");
+    }
+
+    #[test]
+    fn an_unparseable_environment_is_an_error() {
+        let result = decode_environment(Some("ciphertext".to_owned()), |_| Some("{not json".to_owned()));
+        assert!(result.is_err(), "a corrupt value must not fall back to the production variables");
+    }
+
+    #[test]
+    fn a_decrypted_environment_is_parsed() {
+        let result = decode_environment(Some("ciphertext".to_owned()), |_| {
+            Some(r#"{"DATABASE_URL":"postgres://branch"}"#.to_owned())
+        });
+        assert_eq!(result, Ok(vec![("DATABASE_URL".to_owned(), "postgres://branch".to_owned())]));
+    }
 
     #[test]
     fn decrypts_php_openssl_aes_128_gcm_envelope() {
