@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    testdox turns every test method name into a sentence and prints it with its
+    result, one line per test, so a run reads as a description of what the
+    library does rather than a row of dots. Method names are written to suit it.
+-->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         backupGlobals="false"
+         backupStaticProperties="false"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+         displayDetailsOnTestsThatTriggerDeprecations="true"
+         displayDetailsOnTestsThatTriggerErrors="true"
+         displayDetailsOnTestsThatTriggerNotices="true"
+         displayDetailsOnTestsThatTriggerWarnings="true"
+         failOnDeprecation="true"
+         failOnNotice="true"
+         failOnWarning="true"
+         processIsolation="false"
+         stopOnFailure="false"
+         testdox="true"
+>
+    <testsuites>
+        <testsuite name="unit">
+            <directory>./tests/Video/Unit</directory>
+        </testsuite>
+        <testsuite name="e2e">
+            <directory>./tests/Video/E2E</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>
