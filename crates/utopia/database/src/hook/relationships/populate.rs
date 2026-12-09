@@ -109,9 +109,10 @@ struct Level {
     explicit: bool,
 }
 
-/// The definitions of the related collections a population has read, by
-/// their ids, `None` for one that does not exist: each is read once per
-/// population.
+/// The definitions of the related collections a population on a pooled
+/// adapter has read, by their ids, `None` for one that does not exist: each
+/// is read once per population. A population that reads one call at a time
+/// reads each again where PHP does, so its statements stay PHP's.
 type Definitions = Vec<(String, Option<Collection>)>;
 
 /// The select queries of `queries`, and the others.
@@ -228,6 +229,9 @@ struct Populate {
     /// Whether the level selected the relationship (`$hasNestedSelects`).
     nested: bool,
     plan: Plan,
+    /// Whether the related documents are found under `related_collection`
+    /// as the plan read it, rather than reading the definition again.
+    reuse_definition: bool,
 }
 
 /// What populating one relationship of a level reads, taken from the
@@ -430,7 +434,7 @@ impl Relationships {
                         }
                         for attribute in attributes(&level.collection)? {
                             let Some(step) =
-                                self.plan_step(&db, &tree, index, level, &attribute, current, &mut definitions).await?
+                                self.plan_step(&db, &tree, index, level, &attribute, current, None).await?
                             else {
                                 continue;
                             };
@@ -537,7 +541,7 @@ impl Relationships {
                 Err(error) => return (steps, Some(error)),
             };
             for attribute in attributes {
-                match self.plan_step(db, tree, index, level, &attribute, current, definitions).await {
+                match self.plan_step(db, tree, index, level, &attribute, current, Some(&mut *definitions)).await {
                     Ok(Some(step)) => steps.push(step),
                     Ok(None) => {}
                     Err(error) => return (steps, Some(error)),
@@ -592,8 +596,8 @@ impl Relationships {
 
     /// The step of `attribute` of the queue's entry `index`, `level`; `None`
     /// for an attribute that is not a relationship, one the level skips, or
-    /// one whose related collection was deleted. The related collection's
-    /// definition is read once per population (`definitions`).
+    /// one whose related collection was deleted. With `definitions`, the
+    /// related collection's definition is read once per population.
     #[allow(clippy::too_many_arguments)]
     async fn plan_step(
         &self,
@@ -603,7 +607,7 @@ impl Relationships {
         level: &Level,
         attribute: &crate::attribute::Attribute,
         current: i64,
-        definitions: &mut Definitions,
+        definitions: Option<&mut Definitions>,
     ) -> Result<Option<Step>> {
         let Some(relationship) = planned(level, attribute) else {
             return Ok(None);
@@ -619,13 +623,17 @@ impl Relationships {
         }
 
         let id = relationship.related_collection.as_str();
-        let related_collection = match definitions.iter().find(|(known, _)| known == id) {
-            Some((_, found)) => found.clone(),
-            None => {
-                let found = db.find_collection(id).await?;
-                definitions.push((id.to_owned(), found.clone()));
-                found
-            }
+        let reuse_definition = definitions.is_some();
+        let related_collection = match definitions {
+            None => db.find_collection(id).await?,
+            Some(definitions) => match definitions.iter().find(|(known, _)| known == id) {
+                Some((_, found)) => found.clone(),
+                None => {
+                    let found = db.find_collection(id).await?;
+                    definitions.push((id.to_owned(), found.clone()));
+                    found
+                }
+            },
         };
         // A relationship whose related collection was deleted
         // keeps its stored value (`relatedCollection()`, 8.3.6).
@@ -643,6 +651,7 @@ impl Relationships {
                 queries: selected.cloned().unwrap_or_default(),
                 nested: selected.is_some(),
                 plan,
+                reuse_definition,
             })),
         }))
     }
@@ -712,17 +721,16 @@ impl Relationships {
     /// The reads of one relationship's plan, each chunk of ids read with at
     /// most `width` others at the same time.
     async fn fetch(&self, db: &Database, key: &str, populate: &Populate, width: usize) -> Result<Fetched> {
-        let related = &populate.related_collection;
         let (_, other_queries) = split_selects(&populate.queries);
         match &populate.plan {
             Plan::Nothing | Plan::Unset => Ok(Fetched::Documents(Vec::new())),
             Plan::ById { ids, .. } => {
-                Ok(Fetched::Documents(self.read_related(db, related, document::ID, ids, &other_queries, width).await?))
+                Ok(Fetched::Documents(self.read_related(db, populate, document::ID, ids, &other_queries, width).await?))
             }
             Plan::BackReferenced { ids } => {
                 let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
                 let (_, other_queries) = Page::from(other_queries);
-                Ok(Fetched::Documents(self.read_related(db, related, &two_way_key, ids, &other_queries, width).await?))
+                Ok(Fetched::Documents(self.read_related(db, populate, &two_way_key, ids, &other_queries, width).await?))
             }
             Plan::Junction { junction, ids } => {
                 let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
@@ -758,7 +766,7 @@ impl Relationships {
                 } else {
                     let (_, other_queries) = Page::from(other_queries);
                     Some(
-                        self.read_related(db, related, document::ID, &unique(related_ids), &other_queries, width)
+                        self.read_related(db, populate, document::ID, &unique(related_ids), &other_queries, width)
                             .await?,
                     )
                 };
@@ -769,11 +777,11 @@ impl Relationships {
 
     /// The related documents of `ids` (`$attribute` among them), read chunk
     /// by chunk with `queries` appended, at most `width` chunks at a time,
-    /// under the definition the plan read.
+    /// from the collection `populate` relates to.
     async fn read_related(
         &self,
         db: &Database,
-        collection: &Collection,
+        populate: &Populate,
         attribute: &str,
         ids: &[String],
         queries: &[Query],
@@ -784,9 +792,14 @@ impl Relationships {
             .map(|chunk| {
                 let mut all = vec![Query::equal(attribute, chunk.to_vec()), Query::limit(i64::MAX)];
                 all.extend(queries.iter().cloned());
-                let read: BoxFuture<'_, Result<Vec<Document>>> =
-                    Box::pin(db.find_in(collection, all, PermissionType::Read));
-                read
+                let collection = &populate.related_collection;
+                if populate.reuse_definition {
+                    let read: BoxFuture<'_, Result<Vec<Document>>> =
+                        Box::pin(db.find_in(collection, all, PermissionType::Read));
+                    read
+                } else {
+                    db.find(collection.id(), all, PermissionType::Read)
+                }
             })
             .collect();
         self.read_chunks(db, reads, width).await
