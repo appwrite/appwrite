@@ -6,6 +6,7 @@ namespace Tests\Unit\Deployment;
 
 use Appwrite\Deployment\Environment;
 use PHPUnit\Framework\TestCase;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 
 final class EnvironmentTest extends TestCase
@@ -58,6 +59,33 @@ final class EnvironmentTest extends TestCase
             ['KEPT' => 'user', 'APPWRITE_FUNCTION_TRIGGER' => 'http'],
             Environment::merge(['KEPT' => 'user'], new Document(['environment' => null]), ['APPWRITE_FUNCTION_TRIGGER' => 'http']),
         );
+    }
+
+    public function testClearEmptiesTheEnvironmentWithASparseUpdate(): void
+    {
+        $dbForProject = $this->createMock(Database::class);
+        $dbForProject->expects($this->once())
+            ->method('updateDocument')
+            ->with('deployments', 'deployment1', $this->callback(function (Document $update): bool {
+                $this->assertSame(['environment' => []], $update->getArrayCopy());
+
+                return true;
+            }))
+            ->willReturn(new Document(['$id' => 'deployment1', 'environment' => []]));
+
+        $deployment = Environment::clear($dbForProject, new Document(['$id' => 'deployment1', 'environment' => ['DATABASE_URL' => 'preview']]));
+
+        $this->assertSame([], $deployment->getAttribute('environment'));
+    }
+
+    public function testClearSkipsADeploymentWithoutAnEnvironment(): void
+    {
+        $dbForProject = $this->createMock(Database::class);
+        $dbForProject->expects($this->never())->method('updateDocument');
+
+        $deployment = new Document(['$id' => 'deployment1', 'environment' => []]);
+
+        $this->assertSame($deployment, Environment::clear($dbForProject, $deployment));
     }
 
     public function testInvalidNamesAreDropped(): void

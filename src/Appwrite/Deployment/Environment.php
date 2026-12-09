@@ -3,6 +3,7 @@
 namespace Appwrite\Deployment;
 
 use Appwrite\Platform\Modules\Compute\Validator\VariableKey;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 
 final class Environment
@@ -33,5 +34,16 @@ final class Environment
         }
 
         return \array_merge($variables, $platform);
+    }
+
+    public static function clear(Database $dbForProject, Document $deployment): Document
+    {
+        if (empty($deployment->getAttribute(self::ATTRIBUTE, []))) {
+            return $deployment;
+        }
+
+        return $dbForProject->updateDocument('deployments', $deployment->getId(), new Document([
+            self::ATTRIBUTE => [],
+        ]));
     }
 }

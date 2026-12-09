@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Functions\Deployment;
 
 use Appwrite\Bus\Events\RuleUpdated;
+use Appwrite\Deployment\Environment;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
@@ -104,6 +105,8 @@ class Update extends Base
         if ($deployment->getAttribute('status') !== 'ready') {
             throw new Exception(Exception::BUILD_NOT_READY);
         }
+
+        $deployment = Environment::clear($dbForProject, $deployment);
 
         $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
             'deploymentInternalId' => $deployment->getSequence(),
