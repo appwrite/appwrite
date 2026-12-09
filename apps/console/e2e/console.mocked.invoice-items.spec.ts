@@ -93,6 +93,7 @@ async function mockBilling(
           name: 'Recorded org',
           billingPlan: 'tier-1',
           billingInvoiceId: invoiceId,
+          billingAggregationId: 'pro-aggregation',
         }
     const responses: Record<string, unknown> = {
       '/account': {
@@ -143,6 +144,21 @@ async function mockBilling(
             storage: 2,
             users: 0, // A zero-cap resource remains visible; it is not an unset limit.
           },
+      // Real Pro organizations carry an aggregation id too; serve it, so a
+      // regression that reads it again is seen.
+      [`/organizations/${orgId}/aggregations/pro-aggregation`]: {
+        $id: 'pro-aggregation',
+        amount: 6543,
+        resources: [],
+        breakdown: [
+          {
+            $id: 'project-a',
+            name: 'Production API',
+            amount: 888,
+            resources: [{ resourceId: 'bandwidth', value: 1, amount: 777 }],
+          },
+        ],
+      },
       [`/organizations/${orgId}/aggregations/free-aggregation`]:
         typeof freeUsage === 'object' ? freeUsage : null,
       [`/organizations/${orgId}/invoices`]: {
@@ -191,9 +207,12 @@ test('keeps project expanders and usage bars while showing only saved charges', 
   page,
 }) => {
   const requested: string[] = []
-  page.on('request', (request) =>
-    requested.push(appwriteApiPath(request.url())),
-  )
+  const projectLists: string[] = []
+  page.on('request', (request) => {
+    requested.push(appwriteApiPath(request.url()))
+    if (appwriteApiPath(request.url()) === '/organization/projects')
+      projectLists.push(decodeURIComponent(request.url()))
+  })
   const summary = await mockBilling(page, invoice)
   await expect(summary.getByText('Historical plan price')).toBeVisible()
   const projectButton = summary.getByRole('button', { name: /Production API/ })
@@ -232,6 +251,11 @@ test('keeps project expanders and usage bars while showing only saved charges', 
   await expect(summary.getByText('$999.00')).toHaveCount(0)
   await expect(summary.getByRole('button', { name: /Staging/ })).toHaveCount(0)
   expect(requested.some((path) => path.includes('/aggregations/'))).toBe(false)
+  // The summary lists the organization's projects once, through the shared
+  // all-projects query, not once per reader.
+  expect(
+    projectLists.filter((url) => url.includes('"values":[1000]')),
+  ).toHaveLength(1)
   await summary.screenshot({
     path: test.info().outputPath('recorded-lines.png'),
   })
