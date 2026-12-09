@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ID } from '@appwrite.io/console'
-import { Copy, Trash2 } from 'lucide-react'
+import { Copy, Play, Square, Trash2 } from 'lucide-react'
 import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,7 @@ import {
   useOrganizationScopes,
   useProject,
   useSandboxes,
+  useUpdateSandboxStatus,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useT } from '@/lib/i18n/translate'
@@ -97,6 +98,8 @@ export function View() {
   const [deleteTarget, setDeleteTarget] = useState<Sandbox | null>(null)
   const createMutation = useCreateSandbox(projectId)
   const deleteMutation = useDeleteSandbox(projectId)
+  const [stopTarget, setStopTarget] = useState<Sandbox | null>(null)
+  const statusMutation = useUpdateSandboxStatus(projectId)
 
   const handleCreate = async (data: CreateSandboxData) => {
     try {
@@ -124,6 +127,21 @@ export function View() {
       await deleteMutation.mutateAsync(deleteTarget.$id)
       toast.success(t('Sandbox deleted'))
       setDeleteTarget(null)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const handleStatus = async (
+    sandbox: Sandbox,
+    status: 'stopped' | 'ready',
+  ) => {
+    try {
+      await statusMutation.mutateAsync({ sandboxId: sandbox.$id, status })
+      toast.success(
+        status === 'stopped' ? t('Sandbox stopped') : t('Sandbox started'),
+      )
+      setStopTarget(null)
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -212,6 +230,28 @@ export function View() {
                                 {t('Copy ID')}
                               </MenuItemContent>
                             </DropdownMenuItem>
+                            {sandbox.status === 'ready' && (
+                              <DropdownMenuItem
+                                disabled={!canWrite}
+                                onClick={() => setStopTarget(sandbox)}
+                              >
+                                <MenuItemContent icon={Square}>
+                                  {t('Stop')}
+                                </MenuItemContent>
+                              </DropdownMenuItem>
+                            )}
+                            {sandbox.status === 'stopped' && (
+                              <DropdownMenuItem
+                                disabled={!canWrite || statusMutation.isPending}
+                                onClick={() =>
+                                  void handleStatus(sandbox, 'ready')
+                                }
+                              >
+                                <MenuItemContent icon={Play}>
+                                  {t('Start')}
+                                </MenuItemContent>
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               disabled={!canWrite}
                               onClick={() => setDeleteTarget(sandbox)}
@@ -282,6 +322,17 @@ export function View() {
         confirmVariant="destructive"
         onConfirm={handleDelete}
         isConfirming={deleteMutation.isPending}
+      />
+      <ConfirmActionDialog
+        open={stopTarget !== null}
+        onOpenChange={(open) => !open && setStopTarget(null)}
+        title={t('Stop sandbox')}
+        description={t(
+          'Its files are saved and its compute is freed. Running processes and open terminals end. Start it again to pick up where you left off.',
+        )}
+        confirmLabel={t('Stop')}
+        onConfirm={() => stopTarget && void handleStatus(stopTarget, 'stopped')}
+        isConfirming={statusMutation.isPending}
       />
     </div>
   )

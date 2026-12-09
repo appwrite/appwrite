@@ -201,11 +201,13 @@ final class VariablesCustomServerTest extends Scope
         $projectId = $this->getProject()['$id'];
         $apiKey = $this->getProject()['apiKey'];
 
-        // 1. Create a project variable
+        // 1. Create a project variable. Not secret: secret values are masked in build logs,
+        // and this test reads the value back from them.
         $variable = $this->createVariable(
             Id::unique(),
             'name',
             'ProjectVarTest',
+            false,
         );
 
         $this->assertSame(201, $variable['headers']['status-code']);

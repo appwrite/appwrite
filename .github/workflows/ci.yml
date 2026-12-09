@@ -668,14 +668,20 @@ jobs:
             kache-extension-${{ matrix.task }}-
             kache-extension-
 
+      - name: Set up cargo-nextest
+        id: nextest
+        if: matrix.task == 'tests'
+        uses: $/.github/actions/nextest
+
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
       # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
       # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's, utopia-feed's and
-      # utopia-schedule's a real Redis server. They run with the workspace's features, so nothing builds twice
-      # (--tests: --ignored would also compile the docs' ignored examples).
+      # utopia-schedule's a real Redis server. nextest runs the tests with the ignored ones, with the
+      # workspace's features so nothing builds twice; it runs no doctests, so cargo test runs those.
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
+          NEXTEST: ${{ steps.nextest.outputs.path || '/dev/null' }}
         run: |
           docker network create crates
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
@@ -686,6 +692,7 @@ jobs:
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
             --volume "$RUNNER_TEMP/kache-bin:/opt/kache:ro" --volume "$HOME/.kache:/kache" \
             --env RUSTC_WRAPPER=/opt/kache/kache --env KACHE_CACHE_DIR=/kache --env KACHE_LOCAL_ONLY=true \
+            --volume "$NEXTEST:/usr/local/bin/cargo-nextest:ro" \
             --env KACHE_DEFERRED_DURABILITY=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
@@ -713,8 +720,9 @@ jobs:
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
               ;;
             tests)
-              cargo test --locked --workspace --exclude utopia-extension --all-features &&
-              cargo test --locked --workspace --exclude utopia-extension --all-features --tests -- --ignored
+              cargo nextest run --locked --workspace --exclude utopia-extension --all-features \
+                --profile ci --run-ignored all &&
+              cargo test --locked --workspace --exclude utopia-extension --all-features --doc
               ;;
             esac
             status=$?
@@ -1068,7 +1076,7 @@ jobs:
         run: >-
           docker compose exec
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
-          appwrite test /usr/src/code/tests/unit
+          appwrite test /usr/src/code/tests/unit --log-junit tests/junit-unit.xml
 
       # Standalone package consumers may lack ML-DSA. The shipped image must provide it.
       - name: Verify ML-DSA in the Appwrite image
@@ -1078,7 +1086,16 @@ jobs:
 
       - name: Run Package Tests
         timeout-minutes: 15
-        run: docker compose exec appwrite test --testsuite packages
+        run: docker compose exec appwrite test --testsuite packages --log-junit tests/junit-packages.xml
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-unit
+          path: tests/junit-*.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       # In the image: booting Appwrite needs the utopia extension (Utopia\Locale\Locale).
       - name: Generate specs
@@ -1127,12 +1144,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Each shard's case files split round-robin into parts (three for the servers, more for the
-  # Mirror's two, fewer for the smaller shards), one job each, so no job runs much over five
-  # minutes of cases. Fuzzing runs with part 1 of the
-  # default shard (postgres).
+  # Each shard's case files split into parts by weight, one job each, so no job runs much over
+  # eight minutes of cases; the three short shards share one job. Fuzzing and coverage run with
+  # part 1 of the default shard (postgres). The mirror-scope shard runs outside CI.
   database-compat:
-    name: Tests / Database / PHP and Rust (${{ matrix.engine }}, ${{ matrix.part }} of ${{ matrix.parts }})
+    name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
     if: needs.changes.outputs.extension == 'true'
     runs-on: >-
@@ -1147,35 +1163,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgres-shared, mariadb, mysql, pool]
-        part: [1, 2, 3]
-        parts: [3]
-        # The other shards, split so that no part runs much over six minutes of cases (the Mirror's
-        # writes go to two servers, so its few files take the longest; postgres, the default shard,
-        # also checks coverage in its first part; mongo holds the three MongoDB suites).
         include:
-          - { engine: postgres, part: 1, parts: 5 }
-          - { engine: postgres, part: 2, parts: 5 }
-          - { engine: postgres, part: 3, parts: 5 }
-          - { engine: postgres, part: 4, parts: 5 }
-          - { engine: postgres, part: 5, parts: 5 }
-          - { engine: mongo, part: 1, parts: 6 }
-          - { engine: mongo, part: 2, parts: 6 }
-          - { engine: mongo, part: 3, parts: 6 }
-          - { engine: mongo, part: 4, parts: 6 }
-          - { engine: mongo, part: 5, parts: 6 }
-          - { engine: mongo, part: 6, parts: 6 }
-          - { engine: unit, part: 1, parts: 1 }
-          - { engine: redis, part: 1, parts: 1 }
-          - { engine: embedded, part: 1, parts: 3 }
-          - { engine: embedded, part: 2, parts: 3 }
-          - { engine: embedded, part: 3, parts: 3 }
-          - { engine: mirror, part: 1, parts: 6 }
-          - { engine: mirror, part: 2, parts: 6 }
-          - { engine: mirror, part: 3, parts: 6 }
-          - { engine: mirror, part: 4, parts: 6 }
-          - { engine: mirror, part: 5, parts: 6 }
-          - { engine: mirror, part: 6, parts: 6 }
+          - { label: 'postgres, 1 of 2', shards: postgres/1of2 }
+          - { label: 'postgres, 2 of 2', shards: postgres/2of2 }
+          - { label: 'postgres-shared, 1 of 2', shards: postgres-shared/1of2 }
+          - { label: 'postgres-shared, 2 of 2', shards: postgres-shared/2of2 }
+          - { label: 'mariadb, 1 of 2', shards: mariadb/1of2 }
+          - { label: 'mariadb, 2 of 2', shards: mariadb/2of2 }
+          - { label: 'mysql, 1 of 2', shards: mysql/1of2 }
+          - { label: 'mysql, 2 of 2', shards: mysql/2of2 }
+          - { label: 'mongo, 1 of 3', shards: mongo/1of3 }
+          - { label: 'mongo, 2 of 3', shards: mongo/2of3 }
+          - { label: 'mongo, 3 of 3', shards: mongo/3of3 }
+          - { label: 'pool, 1 of 3', shards: pool/1of3 }
+          - { label: 'pool, 2 of 3', shards: pool/2of3 }
+          - { label: 'pool, 3 of 3', shards: pool/3of3 }
+          - { label: 'embedded, 1 of 2', shards: embedded/1of2 }
+          - { label: 'embedded, 2 of 2', shards: embedded/2of2 }
+          - { label: 'unit, redis and mirror', shards: unit redis mirror }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1206,12 +1211,11 @@ jobs:
       - name: Compare PHP and Rust
         env:
           COMPAT_SEED: ${{ github.run_number }}
-          ENGINE: ${{ matrix.engine }}
-          PART: ${{ matrix.part }}
-          PARTS: ${{ matrix.parts }}
+          SHARDS: ${{ matrix.shards }}
         run: |
           chmod +x "${RUNNER_TEMP}/compat/compat" "${RUNNER_TEMP}/compat/compat-driver"
-          "${RUNNER_TEMP}/compat/compat" ci "database@${ENGINE}/${PART}of${PARTS}"
+          read -ra shards <<< "${SHARDS}"
+          "${RUNNER_TEMP}/compat/compat" ci "${shards[@]/#/database@}"
 
   # The database crate on its own, beside Build: its filter signatures against the image's
   # utopia-php/database, and its SQL and Redis tests against the compat servers.
@@ -1691,7 +1695,16 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
-          appwrite test /usr/src/code/tests/e2e/General
+          appwrite test /usr/src/code/tests/e2e/General --log-junit tests/junit-general.xml
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-e2e-general
+          path: tests/junit-general.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Check for native crashes
         if: ${{ !cancelled() }}
@@ -1739,7 +1752,16 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
-          appwrite test /usr/src/code/tests/e2e/Security --group=security
+          appwrite test /usr/src/code/tests/e2e/Security --group=security --log-junit tests/junit-security.xml
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-e2e-security
+          path: tests/junit-security.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Check for native crashes
         if: ${{ !cancelled() }}
@@ -1911,6 +1933,15 @@ jobs:
             -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
             appwrite vendor/bin/paratest --processes "$PARATEST_PROCESSES" $FUNCTIONAL_FLAG "$SERVICE_PATH" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$SERVICE/junit.xml"
 
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-e2e-${{ matrix.database }}-${{ matrix.mode }}-${{ matrix.service.name }}
+          path: tests/e2e/Services/${{ matrix.service.name }}/junit.xml
+          retention-days: 14
+          if-no-files-found: ignore
+
       - name: Check for native crashes
         if: ${{ !cancelled() }}
         run: .github/scripts/check-native-crashes.sh "${IMAGE}"
@@ -2043,7 +2074,7 @@ jobs:
         run: >-
           docker compose exec -T
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
-          appwrite test "$TESTS" --group="$GROUP"
+          appwrite test "$TESTS" --group="$GROUP" --log-junit tests/junit-grouped.xml
 
       - name: Run tests with the cache device down
         if: matrix.config.group == 'responseCache'
@@ -2056,15 +2087,25 @@ jobs:
           outage() {
             docker compose exec -T \
               -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-              appwrite test "$TESTS" --group=responseCacheOutage --fail-on-skipped
+              appwrite test "$TESTS" --group=responseCacheOutage --fail-on-skipped \
+              --log-junit "tests/junit-grouped-outage-$1.xml"
           }
 
           docker compose pause minio
-          outage
+          outage paused
           docker compose unpause minio
 
           docker compose stop minio
-          outage
+          outage stopped
+
+      - name: Upload the JUnit report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-e2e-${{ matrix.config.label }}-${{ matrix.mode }}
+          path: tests/junit-grouped*.xml
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Check for native crashes
         if: ${{ !cancelled() }}
