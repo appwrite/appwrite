@@ -1,12 +1,12 @@
 ---
 layout: changelog
 title: Announcing Appwrite 2.8 for self-hosted deployments
-date: 2026-12-08
+date: 2026-12-10
 cover: /images/changelog/2026-12-08.avif
 tags: infrastructure, functions, sites, auth, storage
 ---
 
-Appwrite 2.8 is now available for self-hosting. It starts Appwrite's move to Rust and brings the products we launched at Init 5 to your own server.
+Appwrite 2.8 is now available for self-hosting. It brings the products we launched at Init 5 last week to your own server, and it is the first release to run parts of Appwrite's move to Rust.
 
 This release includes:
 
