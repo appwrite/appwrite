@@ -542,13 +542,23 @@ class ClickHouse extends SQL
 
         $this->requestCount++;
 
-        $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
-
-        try {
-            $response = $this->client->sendRequest($request);
-        } catch (Throwable $e) {
-            $errorMsg = $this->buildErrorMessage("ClickHouse query failed: {$e->getMessage()}", null, $sql);
-            throw new Exception($errorMsg, 0, $e);
+        // A read whose connection fails is sent once more on a new request: a
+        // pooled keep-alive connection the server closed while idle fails the
+        // first use with "Connection reset by peer", and a read changes nothing.
+        // Writes are sent once, because a failed INSERT or ALTER may have run.
+        $attempts = self::isRead($sql) ? 2 : 1;
+        for ($attempt = 1; ; $attempt++) {
+            $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
+            try {
+                $response = $this->client->sendRequest($request);
+                break;
+            } catch (Throwable $e) {
+                if ($attempt < $attempts) {
+                    continue;
+                }
+                $errorMsg = $this->buildErrorMessage("ClickHouse query failed: {$e->getMessage()}", null, $sql);
+                throw new Exception($errorMsg, 0, $e);
+            }
         }
 
         $httpCode = $response->getStatusCode();
@@ -560,6 +570,19 @@ class ClickHouse extends SQL
         }
 
         return $bodyStr;
+    }
+
+    private static function isRead(string $sql): bool
+    {
+        $statement = strtoupper(ltrim($sql, " \t\n\r("));
+
+        foreach (['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'EXISTS', 'EXPLAIN'] as $keyword) {
+            if (str_starts_with($statement, $keyword)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
