@@ -139,14 +139,25 @@ class XList extends Action
             }
 
             $documentId = $cursor->getValue();
+            $type = ucfirst($this->getContext());
 
             try {
-                $cursorDocument = $dbForDatabases->resolveCursor(
-                    $collectionTableId,
-                    (string) $documentId,
-                    $cursor->getMethod() === QueryMethod::CursorAfter ? CursorDirection::After : CursorDirection::Before,
-                    $queries,
-                );
+                // resolveCursor() reads the cursor document with authorization skipped and copies its
+                // order values into the cursor, so a cursor the caller cannot read would let them learn
+                // that it exists and bisect its values. Only resolve a stored document the caller can
+                // read; otherwise the cursor can only be a row staged in the caller's own transaction,
+                // and an unreadable cursor answers exactly like one that does not exist.
+                $resolvable = $isAPIKey || $isPrivilegedUser
+                    || !$dbForDatabases->skipRelationships(fn () => $dbForDatabases->getDocument($collectionTableId, (string) $documentId))->isEmpty();
+
+                $cursorDocument = $resolvable
+                    ? $dbForDatabases->resolveCursor(
+                        $collectionTableId,
+                        (string) $documentId,
+                        $cursor->getMethod() === QueryMethod::CursorAfter ? CursorDirection::After : CursorDirection::Before,
+                        $queries,
+                    )
+                    : new Document();
             } catch (NotFoundException) {
                 // The collection metadata document exists but the backing store (e.g. a
                 // dedicated DocumentsDB shard) has no table for it. Treat this as a
@@ -161,7 +172,6 @@ class XList extends Action
             }
 
             if ($cursorDocument->isEmpty()) {
-                $type = ucfirst($this->getContext());
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "$type '{$documentId}' for the 'cursor' value not found.");
             }
 

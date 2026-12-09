@@ -25,7 +25,7 @@ describe('getPlanNameFromTier', () => {
     ['official-tier-1', 'core'],
     ['official-tier-2', 'core'],
     ['enterprise', 'custom'],
-  ])('plan %s is %s', (planId, expected) => {
+  ] as const)('plan %s is %s', (planId, expected) => {
     expect(getPlanNameFromTier(planId)).toBe(expected)
   })
 })

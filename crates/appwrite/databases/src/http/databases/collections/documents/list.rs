@@ -82,15 +82,28 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
             Some(Method::CursorBefore) => CursorDirection::Before,
             _ => CursorDirection::After,
         };
+        let not_found = || {
+            let kind = php_std::string::ucfirst(api.resource().as_bytes()).into_owned();
+            let kind = String::from_utf8_lossy(&kind);
+            Error::with_message(
+                ErrorType::GeneralCursorNotFound,
+                format!("{kind} '{id}' for the 'cursor' value not found."),
+            )
+        };
+        // `resolve_cursor()` reads the cursor with authorization skipped and copies its order
+        // values into the cursor: read it as the caller first, so a cursor they cannot read
+        // answers exactly like one that does not exist (`XList.php`).
+        if !api::trusted(context) {
+            let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
+            let readable = databases_db.skip_relationships(read).await.map_err(|e| failed(api, &collection_id, e))?;
+            if readable.is_empty() {
+                return Err(not_found());
+            }
+        }
         let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
         let document = resolved.map_err(|e| failed(api, &collection_id, e))?;
         if document.is_empty() {
-            let kind = php_std::string::ucfirst(api.resource().as_bytes()).into_owned();
-            let kind = String::from_utf8_lossy(&kind);
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("{kind} '{id}' for the 'cursor' value not found."),
-            ));
+            return Err(not_found());
         }
         set_cursor(&mut queries, document);
     }

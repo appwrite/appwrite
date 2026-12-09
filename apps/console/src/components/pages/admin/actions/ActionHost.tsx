@@ -9,6 +9,8 @@ import {
   UserStatusAction,
   type ActionTarget,
 } from './BlockActions'
+import { MemberAction, MemberRolesAction } from './MemberActions'
+import { NotificationAction } from './NotificationAction'
 import { AggregateAction, CacheAction, RoleAction, StaffAction } from './PlatformActions'
 import { ThreatAction } from './ThreatAction'
 
@@ -76,6 +78,12 @@ export function AdminActionHost() {
         return <RoleAction {...props} role={search.action} />
       case 'staff':
         return <StaffAction {...props} />
+      case 'member':
+        return <MemberAction {...props} />
+      case 'roles':
+        return <MemberRolesAction {...props} />
+      case 'notification':
+        return <NotificationAction {...props} />
       default:
         return null
     }

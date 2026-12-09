@@ -63,6 +63,7 @@ utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-storage = { path = "crates/utopia/storage", version = "0.1.0", default-features = false }
 utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }

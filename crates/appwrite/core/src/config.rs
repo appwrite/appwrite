@@ -325,10 +325,21 @@ pub struct Config {
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
+    /// `_APP_DOMAIN_FUNCTIONS_FALLBACK`, a list: the router serves only one level below each.
+    pub functions_fallback_domains: Vec<String>,
+    /// `_APP_OPTIONS_ROUTER_PROTECTION=enabled`: a host that is neither the platform's nor a
+    /// rule's is refused.
+    pub router_protection: bool,
     /// The ClickHouse the executions are kept in (`executionStore`, `app/init/resources.php`):
     /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
     /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
     pub executions_dsn: String,
+}
+
+/// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
+/// without trimming, and what `empty()` holds empty (`""` and `"0"`) skipped.
+fn domain_list(value: &str) -> Vec<String> {
+    value.split(',').filter(|d| !d.is_empty() && *d != "0").map(str::to_owned).collect()
 }
 
 /// `executionStore`'s DSN, from the variables PHP reads for it.
@@ -508,13 +519,13 @@ impl Config {
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
-            // `explode(',')` without trimming, empty entries skipped.
+            // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()
-                .flat_map(|name| {
-                    env_or(name, "").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect::<Vec<_>>()
-                })
+                .flat_map(|name| domain_list(&env_or(name, "")))
                 .collect(),
+            functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
+            router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
             domain,
             console_domain,
