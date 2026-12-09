@@ -1,4 +1,5 @@
 import type { Models } from '@appwrite.io/console'
+import { getDatabaseBranchHoursPlan } from '@/lib/billing/database-branch-hours'
 
 export const DATABASE_BRANCH_NAME_MAX_LENGTH = 36
 
@@ -116,10 +117,11 @@ export function databaseBranchPricing(
   plan: Models.BillingPlan | null | undefined,
   specification: Models.DedicatedDatabaseSpecification | null | undefined,
 ): DatabaseBranchPricing {
+  const { included, hourlyPrice } = getDatabaseBranchHoursPlan(plan)
   return {
     storageOverageRate: specification?.storageOverageRate ?? 0,
-    hourlyPrice: plan?.usage?.databaseBranchHours?.price ?? 0,
-    includedHours: plan?.databaseBranchHours ?? 0,
+    hourlyPrice,
+    includedHours: included,
   }
 }
 

@@ -17,6 +17,12 @@ export const DATABASE_BRANCH_HOURS_RESOURCE: BillingProjectResourceMapping = {
   showOnlyWhenUsed: true,
 }
 
+export type DatabaseBranchHoursPlan = {
+  included: number
+  hourlyPrice: number
+  currency: string
+}
+
 export type DatabaseBranchHoursBilling = {
   used: number
   included: number
@@ -32,14 +38,23 @@ function toHours(value: number | null | undefined): number {
     : 0
 }
 
+export function getDatabaseBranchHoursPlan(
+  plan: Models.BillingPlan | null | undefined,
+): DatabaseBranchHoursPlan {
+  const pricing = plan?.usage?.databaseBranchHours
+  return {
+    included: toHours(plan?.databaseBranchHours),
+    hourlyPrice: toHours(pricing?.price),
+    currency: pricing?.currency || DEFAULT_CURRENCY,
+  }
+}
+
 export function getDatabaseBranchHoursBilling(
   hours: number,
   plan: Models.BillingPlan | null | undefined,
 ): DatabaseBranchHoursBilling {
   const used = toHours(hours)
-  const included = toHours(plan?.databaseBranchHours)
-  const pricing = plan?.usage?.databaseBranchHours
-  const hourlyPrice = toHours(pricing?.price)
+  const { included, hourlyPrice, currency } = getDatabaseBranchHoursPlan(plan)
   const overageHours = Math.ceil(Math.max(0, used - included))
   return {
     used,
@@ -47,7 +62,7 @@ export function getDatabaseBranchHoursBilling(
     overageHours,
     hourlyPrice,
     overageCost: overageHours * hourlyPrice,
-    currency: pricing?.currency || DEFAULT_CURRENCY,
+    currency,
   }
 }
 

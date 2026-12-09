@@ -5,6 +5,7 @@ import {
   describeDatabaseBranchHours,
   formatDatabaseBranchHours,
   getDatabaseBranchHoursBilling,
+  getDatabaseBranchHoursPlan,
   getDatabaseBranchHoursUsage,
 } from '@/lib/billing/database-branch-hours'
 import {
@@ -37,6 +38,32 @@ function plan(included: number, price = 0.01): Models.BillingPlan {
 const free = plan(0)
 const pro = plan(750)
 const scale = plan(2250)
+
+describe('getDatabaseBranchHoursPlan', () => {
+  test('reads the included hours and hourly price from the plan', () => {
+    expect(getDatabaseBranchHoursPlan(scale)).toEqual({
+      included: 2250,
+      hourlyPrice: 0.01,
+      currency: 'USD',
+    })
+  })
+
+  test('a missing plan includes nothing at no price', () => {
+    expect(getDatabaseBranchHoursPlan(undefined)).toEqual({
+      included: 0,
+      hourlyPrice: 0,
+      currency: 'USD',
+    })
+  })
+
+  test('a negative or non-finite plan value counts as zero', () => {
+    expect(getDatabaseBranchHoursPlan(plan(-1, Number.NaN))).toEqual({
+      included: 0,
+      hourlyPrice: 0,
+      currency: 'USD',
+    })
+  })
+})
 
 describe('database branch hours billing', () => {
   test('hours within the allowance cost nothing', () => {
