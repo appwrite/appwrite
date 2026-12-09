@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.0 — parentInternalId on gauges
+
+### Added
+
+- Gauges carry `parentInternalId`: the parent project's internal id when the
+  tenant is an environment, NULL otherwise. It is a gauge-only dimension with
+  a bloom_filter skip index; events have no such column, since callers already
+  store an environment's events under its parent. `migrate()` adds the column
+  and index to an existing gauges table without rewriting a part, and
+  `inspect()` reports them missing until it has.
+- The Database adapter's collection appends the gauge-only column and index
+  after `type`, so a collection created by an earlier release keeps its order.
+
+Every gauge insert names the column from this release on, so a ClickHouse
+gauges table without it refuses the whole insert. Run `migrate()` (or
+`setup()`) against each existing gauges table before deploying it.
+
 ## 0.18.0 — insertedAt
 
 ### Added
