@@ -169,6 +169,7 @@ pub static FUNCTION: Model = Model {
         integer("timeout", 15),
         string("entrypoint", ""),
         string("commands", ""),
+        string("framework", ""),
         string("version", "v5"),
         string("installationId", ""),
         string("providerRepositoryId", ""),

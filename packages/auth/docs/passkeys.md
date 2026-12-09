@@ -46,6 +46,8 @@ use Utopia\Auth\Passkeys\Algorithm;
 $ceremony = new Ceremony($relyingParty, [Algorithm::ES256]);
 ```
 
+Verification also supports ML-DSA-44, ML-DSA-65 and ML-DSA-87 with cose-lib 4.9 or later and an OpenSSL provider supporting ML-DSA.
+
 Registration only accepts a key whose algorithm was offered. Sign-in verifies every supported algorithm, so removing one from the list stops new passkeys using it without locking out existing ones. `$passkey->algorithm` gives a passkey's algorithm: store it to find passkeys to replace when an algorithm is retired. Supporting a new algorithm is a case on `Algorithm` and its verifier.
 
 ## Sign-in

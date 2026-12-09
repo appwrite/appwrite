@@ -704,6 +704,9 @@ jobs:
               cargo fmt --all --check --manifest-path apps/worker-mails/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-mails/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-mails/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/worker-screenshots/Cargo.toml &&
+              cargo clippy --manifest-path apps/worker-screenshots/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
@@ -814,7 +817,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-webhooks app/config/locale/templates; then
+            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -904,6 +907,22 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
+          - name: Build and push worker-screenshots
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-screenshots/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-screenshots-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-screenshots
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-screenshots
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-screenshots,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
           - name: Build and push worker-webhooks
             if: runner.environment == 'self-hosted'
             uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -976,6 +995,18 @@ jobs:
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}
 
+      - name: Build worker-screenshots
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-screenshots/Dockerfile
+          tags: appwrite-worker-screenshots-dev
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-screenshots.tar
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
       - name: Build worker-webhooks
         if: runner.environment == 'github-hosted'
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -1037,6 +1068,12 @@ jobs:
           docker compose exec
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
           appwrite test /usr/src/code/tests/unit
+
+      # Standalone package consumers may lack ML-DSA. The shipped image must provide it.
+      - name: Verify ML-DSA in the Appwrite image
+        run: >-
+          docker compose exec -T appwrite test packages/auth/tests/Passkeys/CeremonyTest.php
+          --filter testMlDsa --fail-on-skipped --fail-on-empty-test-suite --testdox
 
       - name: Run Package Tests
         timeout-minutes: 15
@@ -2085,6 +2122,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${GITHUB_SHA}" appwrite-worker-screenshots-dev:after
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${GITHUB_SHA}" appwrite-worker-webhooks-dev:after
@@ -2142,6 +2182,15 @@ jobs:
               --tag appwrite-worker-mails-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_SCREENSHOTS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-screenshots-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_SCREENSHOTS_IMAGE"; then
+            docker tag "$BEFORE_SCREENSHOTS_IMAGE" appwrite-worker-screenshots-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-screenshots/Dockerfile \
+              --tag appwrite-worker-screenshots-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
           BEFORE_WEBHOOKS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-webhooks-${BENCHMARK_BEFORE_SHA}"
           if docker pull "$BEFORE_WEBHOOKS_IMAGE"; then
             docker tag "$BEFORE_WEBHOOKS_IMAGE" appwrite-worker-webhooks-dev:before
@@ -2172,6 +2221,9 @@ jobs:
           fi
           if docker image inspect appwrite-worker-mails-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-mails-dev:before appwrite-worker-mails-dev
+          fi
+          if docker image inspect appwrite-worker-screenshots-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-screenshots-dev:before appwrite-worker-screenshots-dev
           fi
           if docker image inspect appwrite-worker-webhooks-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-webhooks-dev:before appwrite-worker-webhooks-dev
@@ -2243,6 +2295,7 @@ jobs:
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker tag appwrite-worker-functions-dev:after appwrite-worker-functions-dev
           docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
+          docker tag appwrite-worker-screenshots-dev:after appwrite-worker-screenshots-dev
           docker tag appwrite-worker-webhooks-dev:after appwrite-worker-webhooks-dev
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do

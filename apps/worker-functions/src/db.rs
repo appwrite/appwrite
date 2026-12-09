@@ -1,14 +1,15 @@
-//! Lightweight platform and project SQL queries + PHP-compatible AES-128-GCM decryption.
-//!
-//! Supports both MySQL/MariaDB (`mysql_async`, Appwrite Cloud & MySQL CE installs) and PostgreSQL
-//! (`tokio-postgres`, default CE installs) without pulling in a full ORM.
+//! Database operations for function execution and PHP-compatible decryption.
+
+mod mongo;
 
 use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Nonce, Tag};
 use base64::Engine as _;
+use mongodb::bson::{Document, doc};
 use mysql_async::prelude::*;
 use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, Row as MysqlRow, Value as MysqlValue};
 use serde::Deserialize;
@@ -33,16 +34,17 @@ pub struct ProjectRow {
     pub accessed_at: String,
 }
 
-/// Abstract SQL backend (MySQL/MariaDB pool or PostgreSQL client with automatic reconnect).
-enum SqlBackend {
+enum Backend {
+    Mongo(mongodb::Database),
     Mysql(MysqlPool),
     Postgres { cfg: Box<tokio_postgres::Config>, client: Arc<Mutex<Option<PgClient>>> },
 }
 
-impl SqlBackend {
+impl Backend {
     async fn connect(raw_dsn: &str) -> Result<Self, String> {
         let dsn = Dsn::parse(raw_dsn).map_err(|e| format!("invalid database DSN: {e}"))?;
         match dsn.scheme() {
+            "mongodb" => Ok(Self::Mongo(mongo::connect(raw_dsn).await?)),
             "mysql" | "mariadb" => {
                 let mut opts = MysqlOpts::default().ip_or_hostname(dsn.host()).tcp_port(dsn.port().unwrap_or(3306));
                 if let Some(user) = dsn.user() {
@@ -118,9 +120,9 @@ async fn pg_guard<'a>(
 
 /// Platform database handle (`projects`, `teams`, `schedules`) and project shard pools.
 pub struct Databases {
-    platform: SqlBackend,
+    platform: Backend,
     platform_ns: String,
-    shards: HashMap<String, Arc<SqlBackend>>,
+    shards: HashMap<String, Arc<Backend>>,
     migration_mapping: HashMap<String, String>,
     keys: OpenSslKeys,
 }
@@ -128,15 +130,15 @@ pub struct Databases {
 impl Databases {
     pub async fn connect(config: &Config, keys: OpenSslKeys) -> Result<Self, String> {
         let console_dsn = config.console_db_dsn();
-        let platform = SqlBackend::connect(&console_dsn).await?;
-        let mut by_dsn: HashMap<String, Arc<SqlBackend>> = HashMap::new();
-        let mut shards: HashMap<String, Arc<SqlBackend>> = HashMap::new();
+        let platform = Backend::connect(&console_dsn).await?;
+        let mut by_dsn: HashMap<String, Arc<Backend>> = HashMap::new();
+        let mut shards: HashMap<String, Arc<Backend>> = HashMap::new();
 
         for entry in config.project_db_dsns() {
             let backend = match by_dsn.get(&entry.dsn) {
                 Some(existing) => existing.clone(),
                 None => {
-                    let connected = Arc::new(SqlBackend::connect(&entry.dsn).await?);
+                    let connected = Arc::new(Backend::connect(&entry.dsn).await?);
                     by_dsn.insert(entry.dsn.clone(), connected.clone());
                     connected
                 }
@@ -166,7 +168,17 @@ impl Databases {
         let perms_table = self.platform_table("projects_perms");
 
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let Some(row) = mongo::find_one(db, &table, doc! { "_uid": project_id }).await? else {
+                    return Ok(None);
+                };
+                let project = mongo::payload(row)?;
+                Ok(Some(ProjectRow {
+                    accessed_at: project["accessedAt"].as_str().unwrap_or_default().into(),
+                    context: ProjectContext::from_json(&project),
+                }))
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 let sql = format!(
                     "SELECT `_uid`, `_id`, `_createdAt`, `teamId`, `teamInternalId`, `region`, `database`, `accessedAt`, `_permissions` \
@@ -226,7 +238,7 @@ impl Databases {
                     accessed_at,
                 }))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let sql = format!(
@@ -274,7 +286,12 @@ impl Databases {
     pub async fn update_project_accessed_at(&self, project_id: &str, now_sql: &str) -> Result<(), String> {
         let table = self.platform_table("projects");
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                mongo::update(db, &table, doc! { "_uid": project_id }, doc! { "accessedAt": now, "_updatedAt": now })
+                    .await
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 conn.exec_drop(
                     format!("UPDATE `{table}` SET `accessedAt` = ?, `_updatedAt` = ? WHERE `_uid` = ?"),
@@ -283,7 +300,7 @@ impl Databases {
                 .await
                 .map_err(|e| format!("update project accessedAt: {e}"))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 client
@@ -310,7 +327,12 @@ impl Databases {
         }
         let table = self.platform_table("teams");
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                let filter = doc! { "_uid": team_id, "$or": [{"accessedAt": null}, {"accessedAt": {"$lt": mongo::date(cutoff_sql)?}}] };
+                mongo::update(db, &table, filter, doc! { "accessedAt": now, "_updatedAt": now }).await
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 conn.exec_drop(
                     format!(
@@ -322,7 +344,7 @@ impl Databases {
                 .await
                 .map_err(|e| format!("update team accessedAt: {e}"))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 client
@@ -345,7 +367,24 @@ impl Databases {
     pub async fn claim_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<Option<ClaimedSchedule>, String> {
         let table = self.platform_table("schedules");
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                let row = db
+                    .collection::<Document>(&table)
+                    .find_one_and_update(
+                        doc! { "_uid": schedule_id, "active": true },
+                        doc! { "$set": { "active": false, "resourceUpdatedAt": now, "_updatedAt": now } },
+                    )
+                    .collation(mongo::uid_collation())
+                    .await
+                    .map_err(mongo::error)?;
+                row.map(|r| {
+                    self.decode_encrypted_json_object(r.get_str("data").unwrap_or_default())
+                        .map(|data| ClaimedSchedule { data })
+                })
+                .transpose()
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 let mut tx = conn
                     .start_transaction(mysql_async::TxOpts::default())
@@ -381,7 +420,7 @@ impl Databases {
                 let data = self.decode_encrypted_json_object(&raw_data)?;
                 Ok(Some(ClaimedSchedule { data }))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let mut guard = pg_guard(cfg, client).await?;
                 let client = guard.as_mut().expect("pg_guard ensures client");
                 let tx = client.transaction().await.map_err(|e| format!("start tx: {}", pg_err(&e)))?;
@@ -422,7 +461,17 @@ impl Databases {
     pub async fn release_schedule(&self, schedule_id: &str, now_sql: &str) -> Result<(), String> {
         let table = self.platform_table("schedules");
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let now = mongo::date(now_sql)?;
+                mongo::update(
+                    db,
+                    &table,
+                    doc! { "_uid": schedule_id },
+                    doc! { "active": true, "resourceUpdatedAt": now, "_updatedAt": now },
+                )
+                .await
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 conn.exec_drop(
                     format!(
@@ -433,7 +482,7 @@ impl Databases {
                 .await
                 .map_err(|e| format!("release schedule: {e}"))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 client
@@ -455,7 +504,16 @@ impl Databases {
         let table = self.platform_table("schedules");
         let perms_table = self.platform_table("schedules_perms");
         match &self.platform {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let result = db
+                    .collection::<Document>(&table)
+                    .delete_one(doc! { "_uid": schedule_id })
+                    .collation(mongo::uid_collation())
+                    .await
+                    .map_err(mongo::error)?;
+                Ok(result.deleted_count > 0)
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("console db conn: {e}"))?;
                 conn.exec_drop(format!("DELETE FROM `{table}` WHERE `_uid` = ?"), (schedule_id,))
                     .await
@@ -465,7 +523,7 @@ impl Databases {
                     conn.exec_drop(format!("DELETE FROM `{perms_table}` WHERE `_document` = ?"), (schedule_id,)).await;
                 Ok(affected > 0)
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let affected = client
@@ -480,16 +538,17 @@ impl Databases {
         }
     }
 
-    fn resolve_project_shard(&self, project: &ProjectContext) -> Result<ProjectTarget<'_>, String> {
+    fn resolve_project_shard<'a>(&'a self, project: &'a ProjectContext) -> Result<ProjectTarget<'a>, String> {
+        if project.sequence.is_empty() {
+            return Err("missing project sequence".into());
+        }
         let (pool_name, namespace) = resolve_shard_target(&project.database, &self.migration_mapping)?;
         let backend = self
             .shards
             .get(&pool_name)
             .or_else(|| self.shards.get("database_db_main"))
             .ok_or_else(|| format!("unknown project database pool '{pool_name}'"))?;
-        let tenant =
-            project.sequence.parse::<i64>().map_err(|_| format!("invalid project sequence '{}'", project.sequence))?;
-        Ok(ProjectTarget { backend, namespace, tenant })
+        Ok(ProjectTarget { backend, namespace, sequence: &project.sequence })
     }
 
     /// Reads a user (`$id`, `$sequence`, `name`, `email`, `type`) from the project database.
@@ -500,14 +559,18 @@ impl Databases {
         let target = self.resolve_project_shard(project)?;
         let table = target.table("users");
         match target.backend {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => mongo::find_one(db, &table, mongo::scope(doc! { "_uid": user_id }, target.sequence))
+                .await?
+                .map(|row| mongo::payload(row).map(|p| UserContext::from_json(&p)))
+                .transpose(),
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let row: Option<MysqlRow> = conn
                     .exec_first(
                         format!(
                             "SELECT `_uid`, `_id`, `name`, `email` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"
                         ),
-                        (user_id, target.tenant),
+                        (user_id, target.tenant::<i64>()?),
                     )
                     .await
                     .map_err(|e| format!("select user: {e}"))?;
@@ -519,13 +582,13 @@ impl Databases {
                     kind: String::new(),
                 }))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let row = client
                     .query_opt(
                         &format!(r#"SELECT "_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("email", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                        &[&user_id, &target.tenant],
+                        &[&user_id, &target.tenant::<i32>()?],
                     )
                     .await
                     .map_err(|e| format!("select user: {e}"))?;
@@ -555,13 +618,43 @@ impl Databases {
         let vars_table = target.table("variables");
 
         let mut func = match target.backend {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let Some(row) =
+                    mongo::find_one(db, &fn_table, mongo::scope(doc! { "_uid": function_id }, target.sequence)).await?
+                else {
+                    return Ok(None);
+                };
+                let mut function = FunctionRecord::from_json(&mongo::payload(row)?).ok_or("missing function id")?;
+                // PHP resolves varsProject and vars independently, each capped at APP_LIMIT_SUBQUERY.
+                for (filter, values) in [
+                    (doc! { "resourceType": "project" }, &mut function.vars_project),
+                    (doc! { "resourceType": "function", "resourceInternalId": &function.sequence }, &mut function.vars),
+                ] {
+                    let mut variables = db
+                        .collection::<Document>(&vars_table)
+                        .find(mongo::scope(filter, target.sequence))
+                        .projection(doc! { "key": 1, "value": 1 })
+                        .sort(doc! { "_id": 1 })
+                        .limit(1000)
+                        .await
+                        .map_err(mongo::error)?;
+                    while variables.advance().await.map_err(mongo::error)? {
+                        let row = variables.deserialize_current().map_err(mongo::error)?;
+                        let key = row.get_str("key").map_err(mongo::error)?.into();
+                        let value = self.decrypt_or_plain(row.get_str("value").map_err(mongo::error)?);
+                        values.push((key, value));
+                    }
+                }
+                function
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let cols = "`_uid`, `_id`, `name`, `deploymentId`, `runtime`, `version`, `timeout`, `logging`, `runtimeSpecification`, `scopes`";
+                let tenant = target.tenant::<i64>()?;
                 let row: Option<MysqlRow> = conn
                     .exec_first(
                         format!("SELECT {cols} FROM `{fn_table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                        (function_id, target.tenant),
+                        (function_id, tenant),
                     )
                     .await
                     .map_err(|e| format!("select function: {e}"))?;
@@ -592,7 +685,7 @@ impl Databases {
                              WHERE `_tenant` = ? AND (`resourceType` = 'project' OR (`resourceType` = 'function' AND `resourceInternalId` = ?)) \
                              LIMIT 2000"
                         ),
-                        (target.tenant, &seq),
+                        (tenant, &seq),
                     )
                     .await
                     .map_err(|e| format!("select variables: {e}"))?;
@@ -610,14 +703,15 @@ impl Databases {
                 }
                 f
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let cols = r#""_uid"::text, "_id"::text, COALESCE("name", ''), COALESCE("deploymentId", ''), COALESCE("runtime", ''), COALESCE("version", 'v2'), COALESCE("timeout", 900)::bigint, COALESCE("logging", true), COALESCE("runtimeSpecification", ''), COALESCE("scopes"::text, '[]')"#;
+                let tenant = target.tenant::<i32>()?;
                 let row = client
                     .query_opt(
                         &format!(r#"SELECT {cols} FROM "{fn_table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                        &[&function_id, &target.tenant],
+                        &[&function_id, &tenant],
                     )
                     .await
                     .map_err(|e| format!("select function: {}", pg_err(&e)))?;
@@ -646,7 +740,7 @@ impl Databases {
                             r#"SELECT COALESCE("resourceType", ''), COALESCE("key", ''), COALESCE("value", '') FROM "{vars_table}"
                                WHERE "_tenant" = $1 AND ("resourceType" = 'project' OR ("resourceType" = 'function' AND "resourceInternalId" = $2)) LIMIT 2000"#
                         ),
-                        &[&target.tenant, &seq],
+                        &[&tenant, &seq],
                     )
                     .await
                     .map_err(|e| format!("select variables: {}", pg_err(&e)))?;
@@ -689,10 +783,34 @@ impl Databases {
         let table = target.table("functions");
 
         match target.backend {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let filter = mongo::scope(doc! { "events": { "$in": events } }, target.sequence);
+                let mut cursor = db
+                    .collection::<Document>(&table)
+                    .find(filter)
+                    .projection(doc! { "_uid": 1, "events": 1 })
+                    .sort(doc! { "_id": 1 })
+                    .limit(limit as i64)
+                    .skip(offset as u64)
+                    .await
+                    .map_err(mongo::error)?;
+                let mut functions = Vec::new();
+                while cursor.advance().await.map_err(mongo::error)? {
+                    let row = cursor.deserialize_current().map_err(mongo::error)?;
+                    let events = row
+                        .get_array("events")
+                        .map_err(mongo::error)?
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect();
+                    functions.push((row.get_str("_uid").map_err(mongo::error)?.into(), events));
+                }
+                Ok(functions)
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let mut conds = Vec::with_capacity(events.len());
-                let mut params: Vec<MysqlValue> = vec![MysqlValue::Int(target.tenant)];
+                let mut params: Vec<MysqlValue> = vec![MysqlValue::Int(target.tenant::<i64>()?)];
                 for ev in events {
                     conds.push("JSON_CONTAINS(`events`, ?)");
                     let encoded = serde_json::to_string(ev).unwrap_or_else(|_| "\"\"".to_owned());
@@ -709,7 +827,7 @@ impl Databases {
                     conn.exec(sql, params).await.map_err(|e| format!("find functions by events: {e}"))?;
                 Ok(rows.into_iter().map(|r| (mysql_str(&r, 0), parse_string_list(&mysql_str(&r, 1)))).collect())
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let events_slice: Vec<&str> = events.iter().map(String::as_str).collect();
@@ -722,7 +840,7 @@ impl Databases {
                                WHERE "_tenant" = $1 AND NULLIF("events"::text, '')::jsonb ?| $2
                                ORDER BY "_id" ASC LIMIT $3 OFFSET $4"#
                         ),
-                        &[&target.tenant, &events_slice, &limit_i64, &offset_i64],
+                        &[&target.tenant::<i32>()?, &events_slice, &limit_i64, &offset_i64],
                     )
                     .await
                     .map_err(|e| format!("find functions by events: {}", pg_err(&e)))?;
@@ -746,7 +864,15 @@ impl Databases {
         let target = self.resolve_project_shard(project)?;
         let table = target.table("deployments");
         match target.backend {
-            SqlBackend::Mysql(pool) => {
+            Backend::Mongo(db) => {
+                let Some(row) =
+                    mongo::find_one(db, &table, mongo::scope(doc! { "_uid": deployment_id }, target.sequence)).await?
+                else {
+                    return Ok(None);
+                };
+                Ok(DeploymentPayload::from_json(&mongo::payload(row)?))
+            }
+            Backend::Mysql(pool) => {
                 let mut conn = pool.get_conn().await.map_err(|e| format!("project db conn: {e}"))?;
                 let cols = "`_uid`, `_id`, `resourceId`, `status`, `buildPath`, `entrypoint`, `startCommand`, `type`, \
                     `providerRepositoryName`, `providerRepositoryOwner`, `providerRepositoryUrl`, \
@@ -755,7 +881,7 @@ impl Databases {
                 let row: Option<MysqlRow> = conn
                     .exec_first(
                         format!("SELECT {cols} FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                        (deployment_id, target.tenant),
+                        (deployment_id, target.tenant::<i64>()?),
                     )
                     .await
                     .map_err(|e| format!("select deployment: {e}"))?;
@@ -782,14 +908,14 @@ impl Databases {
                     provider_root_directory: String::new(),
                 }))
             }
-            SqlBackend::Postgres { cfg, client } => {
+            Backend::Postgres { cfg, client } => {
                 let guard = pg_guard(cfg, client).await?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
                 let cols = r#""_uid"::text, "_id"::text, COALESCE("resourceId", ''), COALESCE("status", ''), COALESCE("buildPath", ''), COALESCE("entrypoint", ''), COALESCE("startCommand", ''), COALESCE("type", ''), COALESCE("providerRepositoryName", ''), COALESCE("providerRepositoryOwner", ''), COALESCE("providerRepositoryUrl", ''), COALESCE("providerBranch", ''), COALESCE("providerBranchUrl", ''), COALESCE("providerCommitHash", ''), COALESCE("providerCommitMessage", ''), COALESCE("providerCommitUrl", ''), COALESCE("providerCommitAuthor", ''), COALESCE("providerCommitAuthorUrl", '')"#;
                 let row = client
                     .query_opt(
                         &format!(r#"SELECT {cols} FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#),
-                        &[&deployment_id, &target.tenant],
+                        &[&deployment_id, &target.tenant::<i32>()?],
                     )
                     .await
                     .map_err(|e| format!("select deployment: {}", pg_err(&e)))?;
@@ -838,15 +964,24 @@ impl Databases {
 }
 
 struct ProjectTarget<'a> {
-    backend: &'a SqlBackend,
+    backend: &'a Backend,
     namespace: String,
-    tenant: i64,
+    sequence: &'a str,
 }
 
 impl ProjectTarget<'_> {
+    fn tenant<T: FromStr>(&self) -> Result<T, String> {
+        sql_tenant(self.sequence)
+    }
+
     fn table(&self, collection: &str) -> String {
         format!("{}_{}", self.namespace, collection)
     }
+}
+
+/// Binds a project sequence as a SQL `_tenant`, refusing values that do not fit the column type.
+fn sql_tenant<T: FromStr>(sequence: &str) -> Result<T, String> {
+    sequence.parse().map_err(|_| format!("invalid numeric project sequence '{sequence}'"))
 }
 
 /// Resolves a project's `database` attribute (`appwrite://database_foo?namespace=_projects` or
@@ -1019,6 +1154,15 @@ mod tests {
         assert_eq!(resolve("database_db_main"), ("database_db_main".to_owned(), String::new()));
         assert_eq!(resolve("appwrite://database_db_main"), ("database_db_main".to_owned(), String::new()));
         assert_eq!(resolve(""), ("database_db_main".to_owned(), String::new()));
+    }
+
+    #[test]
+    fn binds_sql_tenant_within_the_column_type() {
+        assert_eq!(sql_tenant::<i32>("42"), Ok(42));
+        assert_eq!(sql_tenant::<i64>("3000000000"), Ok(3_000_000_000));
+        assert!(sql_tenant::<i32>("3000000000").is_err(), "an int4 tenant must refuse an overflowing sequence");
+        assert!(sql_tenant::<i64>("65f1c2d3e4b5a69788796a5b").is_err(), "a SQL tenant must be numeric");
+        assert!(sql_tenant::<i64>("").is_err(), "a SQL tenant must not be empty");
     }
 
     #[test]
