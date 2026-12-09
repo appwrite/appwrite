@@ -1160,6 +1160,12 @@ class Realtime extends MessagingAdapter
                     break;
                 }
                 break;
+            case 'qrTokens':
+                // The device waiting on a QR token is signed out, so anyone holding the token ID may listen. There is
+                // no bare `qrTokens` channel, which would show every sign-in of the project to any guest.
+                $channels[] = 'qrTokens.' . $parts[1];
+                $roles = [Role::any()->toString()];
+                break;
             case 'rules':
             case 'migrations':
             case 'monitors':

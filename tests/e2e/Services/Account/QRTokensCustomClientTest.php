@@ -8,11 +8,22 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Tests\E2E\Services\Realtime\RealtimeBase;
 use Utopia\Database\Id;
+use WebSocket\TimeoutException;
 
 final class QRTokensCustomClientTest extends Scope
 {
     use ProjectCustom;
+    // Only the websocket helpers are wanted here; the trait's own connection tests belong to the Realtime suite
+    use RealtimeBase {
+        testConnection as protected;
+        testConnectionSuccessMissingChannels as protected;
+        testConnectionFailureUnknownProject as protected;
+        testConnectionFailureInvalidChannels as protected;
+        testConnectionFailureWrongRegion as protected;
+        testConnectionRegionCheck as protected;
+    }
     use SideClient;
 
     private const string URL = 'http://localhost/approve';
@@ -308,6 +319,77 @@ final class QRTokensCustomClientTest extends Scope
 
         $status = $this->client->call(Client::METHOD_GET, $statusPath, $this->getGuestHeaders($project), ['secret' => $secret]);
         $this->assertSame('rejected', $status['body']['status']);
+    }
+
+    /**
+     * Instead of polling, the signed-out device can wait for the decision over Realtime.
+     */
+    public function testRealtimeDecision(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createUserWithSession($project);
+        $headers = ['origin' => 'http://localhost'];
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach (['approved', 'rejected'] as $decision) {
+            [$tokenId, $secret] = $this->createToken($project);
+            [$otherTokenId] = $this->createToken($project);
+
+            // The device shows its code and listens, as a guest
+            $device = $this->getWebsocket(['qrTokens.' . $tokenId], $headers, $project['$id']);
+            $connected = \json_decode($device->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+            $this->assertSame(['qrTokens.' . $tokenId], $connected['data']['channels']);
+            $this->assertNull($connected['data']['user']);
+
+            // Another guest of the project, who does not know the token ID
+            $bystander = $this->getWebsocket(['qrTokens', 'qrTokens.' . $otherTokenId, 'account'], $headers, $project['$id']);
+            $connected = \json_decode($bystander->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+
+            $this->updateStatus($project, $session, $tokenId, $decision);
+
+            $frame = $device->receive();
+            $event = \json_decode($frame, true);
+            $this->assertSame('event', $event['type'], $frame);
+            $this->assertSame(['qrTokens.' . $tokenId], $event['data']['channels']);
+            $this->assertContains('qrTokens.' . $tokenId . '.update', $event['data']['events']);
+            // Anyone who saw the code can listen too, so the event does not say who decided
+            $this->assertSame(['tokenId' => $tokenId, 'status' => $decision], $event['data']['payload']);
+            $this->assertStringNotContainsString($user['$id'], (string) $frame);
+            $this->assertStringNotContainsString($secret, (string) $frame);
+
+            // The device acts on the event right away, without asking for the status
+            $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+                'tokenId' => $tokenId,
+                'secret' => $secret,
+            ]);
+            if ($decision === 'approved') {
+                $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+                $this->assertSame($user['$id'], $signedIn['body']['userId']);
+            } else {
+                $this->assertSame(401, $signedIn['headers']['status-code']);
+            }
+
+            /**
+             * Test for FAILURE
+             */
+            // A refused second decision is not announced
+            $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', $this->getSessionHeaders($project, $session), [
+                'status' => 'approved',
+            ]);
+            $this->assertSame(401, $response['headers']['status-code']);
+
+            foreach (['device' => $device, 'bystander' => $bystander] as $name => $client) {
+                try {
+                    $this->fail($name . ' received ' . $client->receive());
+                } catch (TimeoutException) {
+                    $client->close();
+                }
+            }
+        }
     }
 
     public function testGetQRToken(): void

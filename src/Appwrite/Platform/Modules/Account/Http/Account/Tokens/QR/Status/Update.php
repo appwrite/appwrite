@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR\Status;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Event\Event;
+use Appwrite\Event\Realtime;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Account\Base;
@@ -68,9 +69,11 @@ class Update extends Base
             ->inject('request')
             ->inject('response')
             ->inject('user')
+            ->inject('project')
             ->inject('dbForProject')
             ->inject('locale')
             ->inject('queueForEvents')
+            ->inject('queueForRealtime')
             ->inject('authorization')
             ->callback($this->action(...));
     }
@@ -81,9 +84,11 @@ class Update extends Base
         Request $request,
         Response $response,
         User $user,
+        Document $project,
         Database $dbForProject,
         Locale $locale,
         Event $queueForEvents,
+        Realtime $queueForRealtime,
         Authorization $authorization,
     ): void {
         // Decide under a row lock: of concurrent decisions the first one wins, and the others find the token decided.
@@ -148,6 +153,20 @@ class Update extends Base
                 ->setParam('tokenId', $issued->getId())
                 ->setPayload($response->output($issued, Response::MODEL_TOKEN), sensitive: ['secret']);
         }
+
+        // Tell the device that shows the QR code, once it can act on the decision: the sign-in token is committed and
+        // the user is out of the cache. Its channel is keyed by the token ID, which anyone who saw the code knows, so it
+        // only says what was decided, never by whom
+        (clone $queueForRealtime)
+            ->reset()
+            ->setProject($project)
+            ->setEvent('qrTokens.[tokenId].update')
+            ->setParam('tokenId', $token->getId())
+            ->setPayload([
+                'tokenId' => $token->getId(),
+                'status' => $token->getAttribute('status'),
+            ])
+            ->trigger();
 
         $token
             ->setAttribute('secret', '')
