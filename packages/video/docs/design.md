@@ -577,10 +577,10 @@ library owns everything between a local input file and local artifacts + structu
 
 ## 7. Source layout
 
-PSR-4 `Utopia\Video\` → `src/Video`, flat and small:
+PSR-4 `Utopia\Video\` → `src/`, flat and small:
 
 ```
-src/Video/
+src/
 ├── Encoder.php · Packager.php                 the two facades
 ├── Adapter.php                                abstract base: identity, listeners, config, guards
 ├── Adapter/
@@ -605,8 +605,8 @@ src/Video/
 └── Parser/ M3u8.php · Mpd.php                 @internal manifest → Package readers
 ```
 
-Tests mirror the house split: `tests/Video/Unit` (no binaries needed) and
-`tests/Video/E2E` (drives a real encoder), exposed as the `unit` and `e2e`
+Tests mirror the house split: `tests/` (no binaries needed) and
+`tests/E2E` (drives a real encoder), exposed as the `unit` and `e2e`
 PHPUnit suites.
 
 Exception names avoid colliding with the config and runner classes they sat beside:
@@ -614,8 +614,8 @@ Exception names avoid colliding with the config and runner classes they sat besi
 `Exception\Runtime` (was `Process`, which clashed with the process runner). That removed a forced
 `as` alias from 15 files.
 
-`composer.json`: `"require": {"php": ">=8.2", "ext-dom": "*", "ext-json": "*",
-"utopia-php/console": "^0.2"}` — `ffmpeg`/`ffprobe` are external binaries, and console only prints the
+`composer.json`: `"require": {"php": ">=8.5", "ext-dom": "*", "ext-json": "*",
+"utopia-php/console": "^0.3.1"}` — `ffmpeg`/`ffprobe` are external binaries, and console only prints the
 status line, behind the `Reporter` seam. `ext-swoole` is a **suggest**, never a requirement: the
 library only has to keep yielding inside a coroutine, which is a property of how it is written rather
 than something it imports (§10.17). `swoole/ide-helper` sits in `require-dev` for editors —
@@ -740,9 +740,10 @@ written to read as sentences; where a name cannot (a leading acronym, or a digit
 as in `Mp4` → "Mp 4"), a `@testdox` annotation supplies the wording instead. A run therefore reads as
 a description of what the library does.
 
-CI: GitHub Actions matrix (PHP 8.2/8.3/8.4 against the pinned ffmpeg 8.1.2 the image builds), phpstan
-at level **max** over `src` and `tests`, pint (`psr12`). All three run on pull requests and on pushes
-to `main`.
+CI: the package lives in `packages/video` in appwrite/appwrite, whose package job runs phpstan at
+level **max** over `src` and `tests`, pint (`psr12`), rector, and both test tiers against the
+runner's ffmpeg. The notes below describe the standalone repository's test image, which the absorb
+retired; the worker image in appwrite/appwrite still builds the pinned ffmpeg the same way.
 The repo Dockerfile builds ffmpeg **from source**, pinned via the `FFMPEG_VERSION` build arg
 (GPL, with libx264/x265/vpx/opus/lame/theora/vorbis — exactly the `Format` presets and the sample
 library's codecs), in a stage that shares the runtime base image so codec shared libraries match

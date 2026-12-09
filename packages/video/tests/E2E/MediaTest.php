@@ -352,6 +352,35 @@ final class MediaTest extends TestCase
         $this->assertGreaterThan($sheet->width(), $sheet->height(), 'thumbnails stay portrait');
     }
 
+    /**
+     * The base clip changes every frame but has a keyframe only every two
+     * seconds. Tiled every second, the thumb for one second is the keyframe at
+     * zero again rather than the frame at one second, and the thumb for two
+     * seconds is the next keyframe. Each cell is decoded on its own, so equal
+     * pictures give equal checksums.
+     */
+    public function testTilesFromKeyframesOnly(): void
+    {
+        $sheet = new Encoder()->tile(self::base(), $this->dir.'/timeline', new Tile()->interval(1.0)->grid(4, 2)->width(160));
+        $cues = $sheet->cues();
+
+        $this->assertCount(8, $cues);
+
+        $cell = function (int $index) use ($cues, $sheet): string {
+            $cue = $cues[$index];
+
+            return Process::read([
+                'ffmpeg', '-v', 'error', '-i', $sheet->images()[0],
+                '-vf', 'crop='.$cue->width.':'.$cue->height.':'.$cue->x.':'.$cue->y,
+                '-f', 'md5', '-',
+            ]);
+        };
+
+        $this->assertSame($cell(0), $cell(1), 'the thumb at one second is the keyframe at zero');
+        $this->assertNotSame($cell(1), $cell(2), 'the thumb at two seconds is the next keyframe');
+        $this->assertSame($cell(2), $cell(3), 'the thumb at three seconds is the keyframe at two');
+    }
+
     public function testHandlesAClipShorterThanOneSegment(): void
     {
         $path = self::ffmpeg(['-i', self::base(), '-t', '0.5', '-c', 'copy'], self::$root.'/tiny.mp4');

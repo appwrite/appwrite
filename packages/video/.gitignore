@@ -1,4 +1,4 @@
-/vendor/
+/vendor
 .phpunit*
 .phpunit.cache
 .idea

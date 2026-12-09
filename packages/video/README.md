@@ -105,10 +105,18 @@ fires for each segment as soon as it is finished, while the rest are still encod
 listener may upload and delete the file; the package returned at the end still describes it:
 
 ```php
-$packager->on(Packager::SEGMENT, function (Written $segment) use ($bucket): void {
-    $bucket->upload($segment->path, $segment->file);
-    unlink($segment->path);
-});
+use Utopia\Video\Written;
+
+$package = (new Packager())
+    ->open('/path/to/video.mp4')
+    ->format(new X264())
+    ->add(new Representation(width: 1280, height: 720, video: 2538, audio: 128))
+    ->output((new Cmaf())->segment(6))
+    ->on(Packager::SEGMENT, function (Written $segment) use ($bucket): void {
+        $bucket->upload($segment->path, $segment->file);
+        unlink($segment->path);
+    })
+    ->pack('/path/to/output');
 ```
 
 A source can also be an `http(s)://` URL, such as a presigned object storage link. ffmpeg reads it
