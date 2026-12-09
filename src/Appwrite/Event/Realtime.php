@@ -95,8 +95,6 @@ class Realtime extends Event
     }
 
     /**
-     * Workers publish the deployment document itself, which carries the decrypted environment.
-     *
      * @return array<string, true>
      */
     private function hiddenDeploymentFields(): array

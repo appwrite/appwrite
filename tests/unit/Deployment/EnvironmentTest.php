@@ -161,7 +161,7 @@ final class EnvironmentTest extends TestCase
     }
 
     /**
-     * @param list<int> $failures 1-based indexes of the deleteRuntime calls that throw
+     * @param list<int> $failures
      */
     private function executor(array $failures = []): Executor
     {

@@ -917,9 +917,6 @@ impl Databases {
         }
     }
 
-    /// The deployment's decrypted `environment`: empty only when the column is missing (a project
-    /// the migration has not reached yet) or the value is unset. Any other failure is an error, so a
-    /// preview deployment never silently runs against the production variables.
     pub async fn get_deployment_environment(
         &self,
         project: &ProjectContext,
@@ -996,7 +993,6 @@ impl Databases {
     }
 }
 
-/// MySQL `ER_BAD_FIELD_ERROR`.
 const MYSQL_UNKNOWN_COLUMN: u16 = 1054;
 
 fn mysql_environment(result: Result<Option<String>, mysql_async::Error>) -> Result<Option<String>, String> {

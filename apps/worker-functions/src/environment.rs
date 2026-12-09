@@ -1,11 +1,7 @@
-//! `Appwrite\Deployment\Environment`: the deployment's encrypted environment, merged over the
-//! user variables and under the platform keys.
-
 use serde_json::{Map, Value};
 
 use crate::events::FunctionRecord;
 
-/// `VariableKey::isEnvVarName()`: the env var names Kubernetes accepts.
 pub fn is_name(key: &str) -> bool {
     if key == "." || key.starts_with("..") {
         return false;
@@ -18,16 +14,13 @@ pub fn is_name(key: &str) -> bool {
     valid(first) && characters.all(|character| valid(character) || character.is_ascii_digit())
 }
 
-/// The deployment's decrypted `environment` JSON as name and value pairs, dropping names the
-/// cluster would refuse and values that are not scalar, as `Environment::merge()` does. An empty
-/// value, `null` and a list (PHP's encoding of an empty array) hold nothing; anything else that is
-/// not an object is corrupt.
 pub fn parse(plain: &str) -> Result<Vec<(String, String)>, String> {
     if plain.trim().is_empty() {
         return Ok(Vec::new());
     }
     let environment = match serde_json::from_str::<Value>(plain) {
         Ok(Value::Object(environment)) => environment,
+        // PHP encodes an empty array as a JSON list.
         Ok(Value::Null | Value::Array(_)) => return Ok(Vec::new()),
         Ok(_) => return Err("deployment environment is not a JSON object".to_owned()),
         Err(error) => return Err(format!("invalid deployment environment JSON: {error}")),
@@ -39,7 +32,7 @@ pub fn parse(plain: &str) -> Result<Vec<(String, String)>, String> {
         .collect())
 }
 
-/// PHP's `(string)` cast of a scalar.
+// Matches PHP's (string) cast.
 fn scalar(value: &Value) -> Option<String> {
     match value {
         Value::String(value) => Some(value.clone()),
@@ -55,9 +48,6 @@ fn scalar(value: &Value) -> Option<String> {
     }
 }
 
-/// The runtime variables: project variables, then function variables, then the deployment
-/// environment, then the platform keys, so the environment overrides user variables and never
-/// a platform key.
 pub fn merge(
     function: &FunctionRecord,
     environment: &[(String, String)],
