@@ -588,11 +588,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
             let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary)));
-            let cache = if config.redis.cache_namespace.is_empty() {
-                raw
-            } else {
-                raw.with_namespace(&config.redis.cache_namespace)
-            };
+            let cache_ns = config.cache_namespace();
+            let cache = if cache_ns.is_empty() { raw } else { raw.with_namespace(&cache_ns) };
             Arc::new(cache)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),

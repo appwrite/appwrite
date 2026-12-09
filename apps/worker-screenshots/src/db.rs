@@ -947,4 +947,65 @@ mod tests {
         delete_file_document_on(&db, "9", "file1").await.unwrap();
         assert!(db.get_document("bucket_9", "file1", Vec::new(), false).await.unwrap().is_empty());
     }
+
+    #[tokio::test]
+    async fn cloud_v2_cache_namespace_purges_shared_deployment_cache() {
+        use utopia_config::{Config as _, Environment};
+
+        let backing = Arc::new(MemoryCache::new());
+        let api_cache = Arc::new(Cache::from_dyn(backing.clone()).with_namespace("v2:"));
+        let cfg = Config::load(&[&Environment::from_iter([("_APP_EDITION", "cloud")])]).unwrap();
+        let worker_ns = cfg.cache_namespace();
+        let worker_cache = if worker_ns.is_empty() {
+            Arc::new(Cache::from_dyn(backing))
+        } else {
+            Arc::new(Cache::from_dyn(backing).with_namespace(&worker_ns))
+        };
+        let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
+
+        let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42", None).unwrap();
+        let worker_db = build_database(adapter, worker_cache, "appwrite", "_42", None).unwrap();
+        api_db.create(None).await.unwrap();
+
+        api_db
+            .create_collection(
+                Collection::create(
+                    "deployments",
+                    "deployments",
+                    vec![
+                        Attribute::string("resourceId", 64),
+                        Attribute::string("buildLogs", 100_000),
+                        Attribute::string("screenshotLight", 32),
+                        Attribute::string("screenshotDark", 32),
+                    ],
+                    Vec::new(),
+                    None,
+                    true,
+                    DbArray::new(),
+                )
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        api_db
+            .create_document(
+                "deployments",
+                Document::from_pairs([("$id", DbValue::from("dep1")), ("buildLogs", DbValue::from("built\n"))])
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        // Populate Cloud's v2: cache as the API does when polling a deployment.
+        let cached = api_db.get_document("deployments", "dep1", Vec::new(), false).await.unwrap();
+        assert_eq!(doc_str(&cached, "screenshotLight"), "");
+
+        update_deployment_screenshots_on(&worker_db, "dep1", "light1", "dark1").await.unwrap().unwrap();
+
+        // The API handle must observe the updated screenshots rather than a stale v2: entry.
+        let fresh = api_db.get_document("deployments", "dep1", Vec::new(), false).await.unwrap();
+        assert_eq!(doc_str(&fresh, "screenshotLight"), "light1");
+        assert_eq!(doc_str(&fresh, "screenshotDark"), "dark1");
+    }
 }
