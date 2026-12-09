@@ -31,12 +31,6 @@ type DedicatedDatabaseCapacityBannerProps = {
   engine: 'postgresql' | 'mysql'
 }
 
-/**
- * Prompts a compute upgrade on a ready PostgreSQL or MySQL database whose CPU
- * stayed busy over the last 24 hours, or a plan upgrade when it is already on
- * the plan's largest tier. Shown on every screen of the database until
- * dismissed.
- */
 export function DedicatedDatabaseCapacityBanner({
   projectId,
   databaseId,
@@ -90,8 +84,6 @@ export function DedicatedDatabaseCapacityBanner({
               {t('Upgrade plan')}
             </Link>
           ) : null}
-          {/* Pinned to the corner on phones, where the actions wrap and
-              would leave the dismiss button on a row of its own. */}
           <button
             type="button"
             className={cn(

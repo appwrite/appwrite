@@ -2,15 +2,6 @@ import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
-/**
- * Capacity prompts for dedicated PostgreSQL and MySQL databases: when the last
- * 24 hours of CPU show a database has outgrown its compute tier, the database
- * screens prompt an upgrade. Memory never prompts.
- *
- * The API is mocked at the network layer so the real pages run, and the
- * assertions are made on what the page shows.
- */
-
 const NOW = '2026-12-01T09:30:00.000+00:00'
 const HOUR = 3_600_000
 
@@ -103,11 +94,8 @@ const SPECIFICATIONS = [
   specification('s-8vcpu-16gb', 8, false),
 ]
 
-/** What the gauges report for a database. */
 type Load = {
-  /** CPU as a percent of one core, as the gauge stores it. */
   cpu: number
-  /** How many of the most recent hours run at `cpu`; the rest idle at 10. */
   busyHours: number
   memory: number
 }
@@ -172,7 +160,6 @@ function createState(plan = PRO) {
   return {
     plan,
     postgres: [
-      // 2 cores pegged (190% of one core) for 8 of the last 24 hours.
       dedicatedDatabase(BUSY, 'orders-prod', 'postgresql', 's-2vcpu-4gb', {
         cpu: 190,
         busyHours: 8,
@@ -181,7 +168,6 @@ function createState(plan = PRO) {
         memory: 100,
       }),
     ],
-    // On Pro's largest tier, with 4 cores pegged for 8 of the last 24 hours.
     mysql: [
       dedicatedDatabase(CROWDED, 'legacy-shop', 'mysql', 's-4vcpu-8gb', {
         cpu: 380,
@@ -209,7 +195,6 @@ function searchParams(url: URL, name: string): string[] {
     .map(([, value]) => value)
 }
 
-/** Hourly gauge points for the requested window, newest first. */
 function gauges(url: URL, databases: readonly MockDatabase[]) {
   const resourceId = searchParams(url, 'queries')
     .map(
@@ -269,7 +254,6 @@ async function mockAppwriteApi(page: Page, state: MockState) {
 
     if (apiPath === '/account')
       return json(200, { ...ACCOUNT, prefs: state.prefs })
-    // GET returns the prefs, PATCH the updated user.
     if (apiPath === '/account/prefs') {
       if (method === 'PATCH') {
         state.prefs = request.postDataJSON().prefs
@@ -406,7 +390,6 @@ function capacityBanner(page: Page) {
   return page.getByRole('region', { name: 'Database capacity' })
 }
 
-/** Once the 24 hour CPU gauge has answered, the banner has what it decides on. */
 function cpuGauge(page: Page, databaseId: string) {
   return page.waitForResponse(
     (response) => {

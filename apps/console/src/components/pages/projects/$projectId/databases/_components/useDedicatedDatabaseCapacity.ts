@@ -33,12 +33,6 @@ type UseDedicatedDatabaseCapacityInput = {
   engine: 'postgresql' | 'mysql'
 }
 
-/**
- * What a ready PostgreSQL or MySQL database has outgrown over the last 24
- * hours, read from the same CPU gauge as the Monitor page, and where an
- * upgrade goes. The primary is measured, as the Monitor page does once there
- * are replicas.
- */
 export function useDedicatedDatabaseCapacity({
   projectId,
   databaseId,
