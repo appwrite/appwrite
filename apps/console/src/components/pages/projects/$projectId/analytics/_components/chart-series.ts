@@ -167,6 +167,59 @@ export function groupAnnotationsByBucket<T extends { date: string }>(
   return groups
 }
 
+/**
+ * Group instants by the bucket the API series counts them in: floored to the
+ * UTC hour (the API's bucket) and then mapped through `bucketKey` like the
+ * series, so neither a local day nor a half-hour zone moves them. Instants
+ * before the range start or off the grid are dropped: the first bucket can
+ * begin before the range does.
+ */
+export function groupByApiBucket<T extends { date: string }>(
+  points: readonly AnalyticsChartPoint[],
+  items: readonly T[],
+  interval: AnalyticsChartInterval,
+  startAt: string,
+): Map<number, T[]> {
+  const start = new Date(startAt).getTime()
+  const indexes = new Map(
+    points.map((point, index) => [point.day.getTime(), index]),
+  )
+  const groups = new Map<number, T[]>()
+  for (const item of items) {
+    const instant = item.date ? new Date(item.date) : null
+    if (!instant || !(instant.getTime() >= start)) continue
+    instant.setUTCMinutes(0, 0, 0)
+    const key = bucketKey(instant.toISOString(), interval)
+    const index = key == null ? undefined : indexes.get(key)
+    if (index === undefined) continue
+    groups.set(index, [...(groups.get(index) ?? []), item])
+  }
+  return groups
+}
+
+/**
+ * Fold marker groups closer than `minBuckets` buckets into the first group of
+ * their run, so markers on a narrow or crowded chart never overlap. Each
+ * merged group keeps its items in bucket order.
+ */
+export function mergeNearbyBuckets<T>(
+  groups: ReadonlyMap<number, readonly T[]>,
+  minBuckets: number,
+): Map<number, T[]> {
+  const merged = new Map<number, T[]>()
+  let anchor: number | null = null
+  for (const index of [...groups.keys()].sort((a, b) => a - b)) {
+    const items = groups.get(index) ?? []
+    if (anchor !== null && index - anchor < minBuckets) {
+      merged.get(anchor)?.push(...items)
+    } else {
+      anchor = index
+      merged.set(index, [...items])
+    }
+  }
+  return merged
+}
+
 /** A time window to read the flat aggregate for, anchored at a chart bucket. */
 export type AnalyticsBucketWindow = {
   /** Index of the first chart bucket the window covers. */
@@ -242,4 +295,73 @@ export function analyticsChangePercent(
   if (!Number.isFinite(current) || !Number.isFinite(previous)) return undefined
   if (previous <= 0) return current > 0 ? 100 : 0
   return Number((((current - previous) / previous) * 100).toFixed(1))
+}
+
+/** A label to place on one row above a chart, over its anchor. */
+export type LabelCandidate = {
+  /** Anchor, in pixels. */
+  x: number
+  width: number
+  /** Higher places first. */
+  priority: number
+}
+
+/** How far a label moves per try when its centred spot is taken. */
+const LABEL_SHIFT_STEP = 4
+/** Room a label keeps around its own anchor, and around others when moved. */
+const LABEL_ANCHOR_MARGIN = 3
+
+/**
+ * Place labels on one row without overlap, highest priority first. A label
+ * sits centred on its anchor (nudged inside `[left, right]`); when that spot
+ * is taken it may move sideways, as long as it still covers its own anchor
+ * and no other, so a moved label can't be read as another's. Kept only when
+ * it clears every label already placed by `gap`. Returns the start of each
+ * placed label, keyed by candidate index; the rest go unlabelled.
+ */
+export function placeLabels(
+  candidates: readonly LabelCandidate[],
+  left: number,
+  right: number,
+  gap: number,
+): Map<number, number> {
+  const placed = new Map<number, number>()
+  const order = [...candidates.keys()].sort(
+    (a, b) => candidates[b].priority - candidates[a].priority || a - b,
+  )
+  const clearOfPlaced = (start: number, width: number) =>
+    [...placed].every(([other, otherStart]) => {
+      const otherEnd = otherStart + candidates[other].width
+      return start >= otherEnd + gap || start + width + gap <= otherStart
+    })
+  const coversOnly = (index: number, start: number, end: number) =>
+    candidates.every((candidate, other) =>
+      other === index
+        ? candidate.x >= start + LABEL_ANCHOR_MARGIN &&
+          candidate.x <= end - LABEL_ANCHOR_MARGIN
+        : candidate.x < start - LABEL_ANCHOR_MARGIN ||
+          candidate.x > end + LABEL_ANCHOR_MARGIN,
+    )
+  for (const index of order) {
+    const { x, width } = candidates[index]
+    if (width > right - left) continue
+    const centred = Math.min(Math.max(x - width / 2, left), right - width)
+    const starts = [centred]
+    for (
+      let shift = LABEL_SHIFT_STEP;
+      shift <= width / 2 - LABEL_ANCHOR_MARGIN;
+      shift += LABEL_SHIFT_STEP
+    ) {
+      starts.push(centred - shift, centred + shift)
+    }
+    const start = starts.find(
+      (start, tries) =>
+        start >= left &&
+        start + width <= right &&
+        (tries === 0 || coversOnly(index, start, start + width)) &&
+        clearOfPlaced(start, width),
+    )
+    if (start !== undefined) placed.set(index, start)
+  }
+  return placed
 }

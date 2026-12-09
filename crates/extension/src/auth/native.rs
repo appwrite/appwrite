@@ -3,11 +3,12 @@
 //! bytes but is slower: its blowfish takes 18% longer than PHP's, so a Bcrypt or PHPass
 //! hash or verify did too. Argon2 stays in Rust, which is faster than PHP's.
 
-use std::ffi::{c_char, c_int};
+use std::ffi::c_int;
 use std::sync::OnceLock;
 
+use crate::ffi::php_crypt;
 use ext_php_rs::boxed::ZBox;
-use ext_php_rs::ffi::{HashTable, zend_string};
+use ext_php_rs::ffi::HashTable;
 use ext_php_rs::types::ZendStr;
 
 /// `PHP_MAX_SALT_LEN` (ext/standard/php_crypt.h).
@@ -27,13 +28,6 @@ struct Md5Context {
 }
 
 unsafe extern "C" {
-    fn php_crypt(
-        password: *const c_char,
-        pass_len: c_int,
-        salt: *const c_char,
-        salt_len: c_int,
-        quiet: bool,
-    ) -> *mut zend_string;
     #[link_name = "PHP_MD5InitArgs"]
     fn md5_init(context: *mut Md5Context, args: *mut HashTable);
     #[link_name = "PHP_MD5Update"]

@@ -12,7 +12,7 @@ import {
   keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   Query,
   ID,
@@ -3505,7 +3505,7 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created as Record<string, unknown>)
@@ -3516,7 +3516,7 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created as Record<string, unknown>)
@@ -3526,7 +3526,7 @@ export async function createProjectTableRow(
     databaseId,
     tableId,
     rowId: id,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions && permissions.length > 0 ? { permissions } : {}),
   })
 }
@@ -3564,7 +3564,7 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(updated as Record<string, unknown>)
@@ -3575,7 +3575,7 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(updated as Record<string, unknown>)
@@ -3585,7 +3585,7 @@ export async function updateProjectTableRow(
     databaseId,
     tableId,
     rowId,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions !== undefined ? { permissions } : {}),
   })
 }

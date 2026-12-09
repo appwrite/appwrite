@@ -17,7 +17,7 @@ export const Route = createFileRoute('/_marketing/threads/authors/$authorId')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  loader: async ({ context, params }) => {
+  loader: async ({ params }) => {
 
     let author
     try {

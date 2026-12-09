@@ -356,7 +356,7 @@ export function InviteMembersDialog({
                   {remainingSlots === 0 ? (
                     <>
                       {t('You have reached your member limit.')}{' '}
-                      <UpgradePlanLink orgId={organizationId} />{' '}
+                      <UpgradePlanLink orgId={organizationId} analytics="invite-members-upgrade" />{' '}
                       {t('to invite more members.')}
                     </>
                   ) : (

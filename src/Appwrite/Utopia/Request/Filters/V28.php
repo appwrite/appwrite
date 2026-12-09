@@ -13,8 +13,23 @@ class V28 extends Filter
         return match ($model) {
             'monitors.createUsageMonitor',
             'monitors.updateUsageMonitor' => $this->parseCritical($content),
+            'account.createSession',
+            'account.updateRecoveryOTP' => $this->parseTokenId($content),
             default => $content,
         };
+    }
+
+    /**
+     * `tokenId` replaced `userId`. Older clients may send an account's ID in it, which `tokenId` still accepts.
+     */
+    protected function parseTokenId(array $content): array
+    {
+        if (\array_key_exists('userId', $content)) {
+            $content['tokenId'] ??= $content['userId'];
+            unset($content['userId']);
+        }
+
+        return $content;
     }
 
     /**

@@ -395,6 +395,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/advanced/self-hosting/configuration/functions',
           },
           {
+            label: 'Code reviews',
+            href: '/docs/advanced/self-hosting/configuration/reviews',
+          },
+          {
             label: 'Sites',
             href: '/docs/advanced/self-hosting/configuration/sites',
           },
@@ -1800,6 +1804,14 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/databases/tablesdb/geo-queries',
           },
           {
+            label: 'Joins',
+            href: '/docs/products/databases/tablesdb/joins',
+          },
+          {
+            label: 'Aggregations',
+            href: '/docs/products/databases/tablesdb/aggregations',
+          },
+          {
             label: 'Backups',
             href: '/docs/products/databases/tablesdb/backups',
           },
@@ -2328,6 +2340,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'Deploy manually',
             href: '/docs/products/sites/deploy-manually',
           },
+          {
+            label: 'Migrate from Vercel',
+            href: '/docs/products/sites/migrations/vercel',
+          },
         ],
       },
       {
@@ -2760,6 +2776,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Terminal',
             href: '/docs/tooling/command-line/terminal',
+          },
+          {
+            label: 'Zero',
+            href: '/docs/tooling/command-line/zero',
           },
         ],
       },

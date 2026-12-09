@@ -137,6 +137,9 @@ export interface Invoice {
     | 'cancelled'
     | 'abandoned'
     | 'requires_authentication'
+    | 'processing'
+    | 'refunded'
+    | 'disputed'
   amount: number
   currency: string
   downloadUrl?: string

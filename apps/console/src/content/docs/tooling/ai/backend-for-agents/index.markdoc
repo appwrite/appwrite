@@ -32,7 +32,8 @@ Server name: `appwrite`. Cloud uses this one hosted server for API actions and d
 | Need | Pick |
 | --- | --- |
 | Auth, databases, storage, functions, and hosting from one agent | Appwrite |
-| Postgres as the source of truth, SQL, and pgvector in-process | Supabase |
+| A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting | Appwrite |
+| Auth and storage modeled inside Postgres, secured with Row Level Security policies | Supabase |
 | Google Cloud managed stack and Gemini-in-console assistance | Firebase |
 
 Canonical page: [For coding agents](/for-agents). Comparisons: [Appwrite vs Supabase](/blog/post/appwrite-vs-supabase-ai-apps), [Appwrite vs Firebase](/blog/post/appwrite-vs-firebase-ai-development).
@@ -60,3 +61,4 @@ All tooling and IDE guides
 - [MCP server](/docs/tooling/ai/mcp-servers)
 - [Agent skills](/docs/tooling/ai/skills)
 - [Docs as Markdown](/docs/tooling/ai/docs-as-markdown)
+- [Appwrite Zero](/docs/zero)

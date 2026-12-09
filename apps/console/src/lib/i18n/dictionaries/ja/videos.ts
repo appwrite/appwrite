@@ -739,7 +739,10 @@ export const jaVideosDictionary: Record<string, string> = {
   Fair: '普通',
   Poor: '悪い',
   Startup: '起動',
-  'Time until the first frame': '最初のフレームまでの時間',
+  'Time from the manifest to the first frame':
+    'マニフェストから最初のフレームまでの時間',
+  'Manifest (not counted)': 'マニフェスト（計測外）',
+  'Metadata (not counted)': 'メタデータ（計測外）',
   Smoothness: 'スムーズさ',
   'Stalls and time spent rebuffering': '停止回数とリバッファリング時間',
   'Picture quality': '画質',
@@ -879,8 +882,7 @@ export const jaVideosDictionary: Record<string, string> = {
   'This video does not exist or was removed. Check the link and try again.':
     'この動画は存在しないか、削除されました。リンクを確認してもう一度お試しください。',
   'This video is private': 'この動画は非公開です',
-  'Sign in to watch it, or ask the owner to make it public.':
-    '視聴するにはサインインするか、所有者に公開してもらってください。',
+  'Its owner has not made it public.': '所有者によって公開されていません。',
   'Access denied': 'アクセスが拒否されました',
   'Your account cannot play this video. The owner may need to update bucket or video permissions.':
     'このアカウントでは動画を再生できません。所有者がバケットまたは動画の権限を更新する必要がある場合があります。',

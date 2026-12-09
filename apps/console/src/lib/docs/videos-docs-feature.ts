@@ -15,11 +15,12 @@ export function isVideosDocsPathname(pathname: string): boolean {
 export function isVideosDocsHref(href: string): boolean {
   const path = href.split(/[?#]/, 2)[0] ?? href
   return (
-    path === '/docs/products/videos' || path.startsWith('/docs/products/videos/')
+    path === '/docs/products/videos' ||
+    path.startsWith('/docs/products/videos/')
   )
 }
 
-/** Videos docs follow the `videos` flag, which the quality team turns on from the header Previews menu. */
+/** Videos docs follow the `videos` flag: on for Cloud and self-hosted. */
 export function isVideosDocsEnabled(): boolean {
   return getActiveProfileFeatures().videos
 }
@@ -27,7 +28,7 @@ export function isVideosDocsEnabled(): boolean {
 /**
  * Whether videos docs should be treated as unavailable for route guards.
  *
- * The `videos` flag defaults to off and is turned on through a debug profile
+ * When the `videos` flag is off, it can be turned on through a debug profile
  * override, which lives in localStorage and isn't visible to SSR. On the
  * server, do not block so a reload doesn't bounce to /docs before the client
  * can apply the override. The docs sidebar still enforces the real flag.

@@ -76,6 +76,7 @@ import { Route as PublicBlocksRouteImport } from './routes/_public/blocks'
 import { Route as PublicCacheRouteImport } from './routes/_public/cache'
 import { Route as PublicCompsRouteImport } from './routes/_public/comps'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
+import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
 import { Route as PublicResetRouteImport } from './routes/_public/reset'
 import { Route as PublicSalesRouteImport } from './routes/_public/sales'
 import { Route as PublicUpgradeRouteImport } from './routes/_public/upgrade'
@@ -223,6 +224,7 @@ import { Route as PublicProjectsProjectIdOverviewRouteImport } from './routes/_p
 import { Route as PublicProjectsProjectIdPlaygroundRouteImport } from './routes/_public/projects.$projectId.playground'
 import { Route as PublicProjectsProjectIdRealtimeRouteImport } from './routes/_public/projects.$projectId.realtime'
 import { Route as PublicProjectsProjectIdReviewsRouteImport } from './routes/_public/projects.$projectId.reviews'
+import { Route as PublicProjectsProjectIdSandboxesRouteImport } from './routes/_public/projects.$projectId.sandboxes'
 import { Route as PublicProjectsProjectIdSettingsRouteImport } from './routes/_public/projects.$projectId.settings'
 import { Route as PublicProjectsProjectIdStorageRouteImport } from './routes/_public/projects.$projectId.storage'
 import { Route as PublicProjectsProjectIdStoresRouteImport } from './routes/_public/projects.$projectId.stores'
@@ -284,9 +286,12 @@ import { Route as PublicProjectsProjectIdRealtimeDebuggerRouteImport } from './r
 import { Route as PublicProjectsProjectIdRealtimeMessagesRouteImport } from './routes/_public/projects.$projectId.realtime.messages'
 import { Route as PublicProjectsProjectIdReviewsIndexRouteImport } from './routes/_public/projects.$projectId.reviews.index'
 import { Route as PublicProjectsProjectIdReviewsReviewIdRouteImport } from './routes/_public/projects.$projectId.reviews.$reviewId'
+import { Route as PublicProjectsProjectIdReviewsIntegrationRouteImport } from './routes/_public/projects.$projectId.reviews.integration'
 import { Route as PublicProjectsProjectIdReviewsLearningsRouteImport } from './routes/_public/projects.$projectId.reviews.learnings'
 import { Route as PublicProjectsProjectIdReviewsPerformanceRouteImport } from './routes/_public/projects.$projectId.reviews.performance'
 import { Route as PublicProjectsProjectIdReviewsRepositoriesRouteImport } from './routes/_public/projects.$projectId.reviews.repositories'
+import { Route as PublicProjectsProjectIdSandboxesIndexRouteImport } from './routes/_public/projects.$projectId.sandboxes.index'
+import { Route as PublicProjectsProjectIdSandboxesSandboxIdRouteImport } from './routes/_public/projects.$projectId.sandboxes.$sandboxId'
 import { Route as PublicProjectsProjectIdSettingsIndexRouteImport } from './routes/_public/projects.$projectId.settings.index'
 import { Route as PublicProjectsProjectIdSettingsDomainsRouteImport } from './routes/_public/projects.$projectId.settings.domains'
 import { Route as PublicProjectsProjectIdSettingsFirewallRouteImport } from './routes/_public/projects.$projectId.settings.firewall'
@@ -331,6 +336,7 @@ import { Route as PublicOrganizationsOrgIdDomainsDomainIdIndexRouteImport } from
 import { Route as PublicOrganizationsOrgIdDomainsDomainIdSettingsRouteImport } from './routes/_public/organizations.$orgId.domains.$domainId.settings'
 import { Route as PublicOrganizationsOrgIdMarketplaceAppIdIndexRouteImport } from './routes/_public/organizations.$orgId.marketplace.$appId.index'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.index'
+import { Route as PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.releases'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdSettingsRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.settings'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerAppsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.apps'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerSettingsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.settings'
@@ -364,6 +370,7 @@ import { Route as PublicProjectsProjectIdFunctionsCreateDeployingRouteImport } f
 import { Route as PublicProjectsProjectIdFunctionsCreateManualRouteImport } from './routes/_public/projects.$projectId.functions.create.manual'
 import { Route as PublicProjectsProjectIdMessagingMessageIdIndexRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.index'
 import { Route as PublicProjectsProjectIdMessagingMessageIdSettingsRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.settings'
+import { Route as PublicProjectsProjectIdMessagingMessagesIndexRouteImport } from './routes/_public/projects.$projectId.messaging.messages.index'
 import { Route as PublicProjectsProjectIdMessagingProvidersIndexRouteImport } from './routes/_public/projects.$projectId.messaging.providers.index'
 import { Route as PublicProjectsProjectIdMessagingProvidersProviderIdRouteImport } from './routes/_public/projects.$projectId.messaging.providers.$providerId'
 import { Route as PublicProjectsProjectIdMessagingProvidersCreateRouteImport } from './routes/_public/projects.$projectId.messaging.providers.create'
@@ -875,6 +882,11 @@ const PublicCompsRoute = PublicCompsRouteImport.update({
 const PublicInitRoute = PublicInitRouteImport.update({
   id: '/init',
   path: '/init',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicOnboardingRoute = PublicOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicResetRoute = PublicResetRouteImport.update({
@@ -1687,6 +1699,12 @@ const PublicProjectsProjectIdReviewsRoute =
     path: '/reviews',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
+const PublicProjectsProjectIdSandboxesRoute =
+  PublicProjectsProjectIdSandboxesRouteImport.update({
+    id: '/sandboxes',
+    path: '/sandboxes',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
 const PublicProjectsProjectIdSettingsRoute =
   PublicProjectsProjectIdSettingsRouteImport.update({
     id: '/settings',
@@ -2053,6 +2071,12 @@ const PublicProjectsProjectIdReviewsReviewIdRoute =
     path: '/$reviewId',
     getParentRoute: () => PublicProjectsProjectIdReviewsRoute,
   } as any)
+const PublicProjectsProjectIdReviewsIntegrationRoute =
+  PublicProjectsProjectIdReviewsIntegrationRouteImport.update({
+    id: '/integration',
+    path: '/integration',
+    getParentRoute: () => PublicProjectsProjectIdReviewsRoute,
+  } as any)
 const PublicProjectsProjectIdReviewsLearningsRoute =
   PublicProjectsProjectIdReviewsLearningsRouteImport.update({
     id: '/learnings',
@@ -2070,6 +2094,18 @@ const PublicProjectsProjectIdReviewsRepositoriesRoute =
     id: '/repositories',
     path: '/repositories',
     getParentRoute: () => PublicProjectsProjectIdReviewsRoute,
+  } as any)
+const PublicProjectsProjectIdSandboxesIndexRoute =
+  PublicProjectsProjectIdSandboxesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdSandboxesRoute,
+  } as any)
+const PublicProjectsProjectIdSandboxesSandboxIdRoute =
+  PublicProjectsProjectIdSandboxesSandboxIdRouteImport.update({
+    id: '/$sandboxId',
+    path: '/$sandboxId',
+    getParentRoute: () => PublicProjectsProjectIdSandboxesRoute,
   } as any)
 const PublicProjectsProjectIdSettingsIndexRoute =
   PublicProjectsProjectIdSettingsIndexRouteImport.update({
@@ -2335,6 +2371,12 @@ const PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute =
     path: '/',
     getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
   } as any)
+const PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute =
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport.update({
+    id: '/releases',
+    path: '/releases',
+    getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
+  } as any)
 const PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute =
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRouteImport.update({
     id: '/settings',
@@ -2532,6 +2574,12 @@ const PublicProjectsProjectIdMessagingMessageIdSettingsRoute =
     id: '/settings',
     path: '/settings',
     getParentRoute: () => PublicProjectsProjectIdMessagingMessageIdRoute,
+  } as any)
+const PublicProjectsProjectIdMessagingMessagesIndexRoute =
+  PublicProjectsProjectIdMessagingMessagesIndexRouteImport.update({
+    id: '/messages/',
+    path: '/messages/',
+    getParentRoute: () => PublicProjectsProjectIdMessagingRoute,
   } as any)
 const PublicProjectsProjectIdMessagingProvidersIndexRoute =
   PublicProjectsProjectIdMessagingProvidersIndexRouteImport.update({
@@ -3909,6 +3957,7 @@ export interface FileRoutesByFullPath {
   '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
+  '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
@@ -4052,6 +4101,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/playground': typeof PublicProjectsProjectIdPlaygroundRoute
   '/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   '/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  '/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   '/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsRouteWithChildren
   '/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageRouteWithChildren
   '/projects/$projectId/stores': typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -4105,9 +4155,11 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
   '/projects/$projectId/realtime/messages': typeof PublicProjectsProjectIdRealtimeMessagesRoute
   '/projects/$projectId/reviews/$reviewId': typeof PublicProjectsProjectIdReviewsReviewIdRoute
+  '/projects/$projectId/reviews/integration': typeof PublicProjectsProjectIdReviewsIntegrationRoute
   '/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/projects/$projectId/settings/domains': typeof PublicProjectsProjectIdSettingsDomainsRouteWithChildren
   '/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
@@ -4137,6 +4189,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/projects/$projectId/reviews/': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/projects/$projectId/sandboxes/': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/projects/$projectId/settings/': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/projects/$projectId/sites/': typeof PublicProjectsProjectIdSitesIndexRoute
   '/projects/$projectId/storage/': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -4158,6 +4211,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -4225,6 +4279,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/projects/$projectId/messaging/topics/': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/projects/$projectId/monitors/$monitorId/': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -4437,6 +4492,7 @@ export interface FileRoutesByTo {
   '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
+  '/onboarding': typeof PublicOnboardingRoute
   '/reset': typeof PublicResetRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
@@ -4603,9 +4659,11 @@ export interface FileRoutesByTo {
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
   '/projects/$projectId/realtime/messages': typeof PublicProjectsProjectIdRealtimeMessagesRoute
   '/projects/$projectId/reviews/$reviewId': typeof PublicProjectsProjectIdReviewsReviewIdRoute
+  '/projects/$projectId/reviews/integration': typeof PublicProjectsProjectIdReviewsIntegrationRoute
   '/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
   '/projects/$projectId/settings/smtp': typeof PublicProjectsProjectIdSettingsSmtpRoute
@@ -4629,6 +4687,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/monitors': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/projects/$projectId/sites': typeof PublicProjectsProjectIdSitesIndexRoute
   '/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -4650,6 +4709,7 @@ export interface FileRoutesByTo {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -4705,6 +4765,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/$functionId': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/projects/$projectId/messaging/messages': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/projects/$projectId/messaging/topics': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/projects/$projectId/monitors/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -4919,6 +4980,7 @@ export interface FileRoutesById {
   '/_public/cache': typeof PublicCacheRoute
   '/_public/comps': typeof PublicCompsRoute
   '/_public/init': typeof PublicInitRoute
+  '/_public/onboarding': typeof PublicOnboardingRoute
   '/_public/reset': typeof PublicResetRoute
   '/_public/sales': typeof PublicSalesRoute
   '/_public/upgrade': typeof PublicUpgradeRoute
@@ -5063,6 +5125,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/playground': typeof PublicProjectsProjectIdPlaygroundRoute
   '/_public/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   '/_public/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  '/_public/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   '/_public/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsRouteWithChildren
   '/_public/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageRouteWithChildren
   '/_public/projects/$projectId/stores': typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -5116,9 +5179,11 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
   '/_public/projects/$projectId/realtime/messages': typeof PublicProjectsProjectIdRealtimeMessagesRoute
   '/_public/projects/$projectId/reviews/$reviewId': typeof PublicProjectsProjectIdReviewsReviewIdRoute
+  '/_public/projects/$projectId/reviews/integration': typeof PublicProjectsProjectIdReviewsIntegrationRoute
   '/_public/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/_public/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/_public/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/_public/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/_public/projects/$projectId/settings/domains': typeof PublicProjectsProjectIdSettingsDomainsRouteWithChildren
   '/_public/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/_public/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
@@ -5148,6 +5213,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/_public/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/_public/projects/$projectId/reviews/': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/_public/projects/$projectId/sandboxes/': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/_public/projects/$projectId/settings/': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/_public/projects/$projectId/sites/': typeof PublicProjectsProjectIdSitesIndexRoute
   '/_public/projects/$projectId/storage/': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -5169,6 +5235,7 @@ export interface FileRoutesById {
   '/_public/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/_public/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/_public/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/_public/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/_public/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/_public/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/_public/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -5236,6 +5303,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/_public/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/_public/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/_public/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/_public/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/_public/projects/$projectId/messaging/topics/': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/_public/projects/$projectId/monitors_/$monitorId/': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -5454,6 +5522,7 @@ export interface FileRouteTypes {
     | '/cache'
     | '/comps'
     | '/init'
+    | '/onboarding'
     | '/reset'
     | '/sales'
     | '/upgrade'
@@ -5597,6 +5666,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/playground'
     | '/projects/$projectId/realtime'
     | '/projects/$projectId/reviews'
+    | '/projects/$projectId/sandboxes'
     | '/projects/$projectId/settings'
     | '/projects/$projectId/storage'
     | '/projects/$projectId/stores'
@@ -5650,9 +5720,11 @@ export interface FileRouteTypes {
     | '/projects/$projectId/realtime/debugger'
     | '/projects/$projectId/realtime/messages'
     | '/projects/$projectId/reviews/$reviewId'
+    | '/projects/$projectId/reviews/integration'
     | '/projects/$projectId/reviews/learnings'
     | '/projects/$projectId/reviews/performance'
     | '/projects/$projectId/reviews/repositories'
+    | '/projects/$projectId/sandboxes/$sandboxId'
     | '/projects/$projectId/settings/domains'
     | '/projects/$projectId/settings/firewall'
     | '/projects/$projectId/settings/identity-servers'
@@ -5682,6 +5754,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/monitors/'
     | '/projects/$projectId/realtime/'
     | '/projects/$projectId/reviews/'
+    | '/projects/$projectId/sandboxes/'
     | '/projects/$projectId/settings/'
     | '/projects/$projectId/sites/'
     | '/projects/$projectId/storage/'
@@ -5703,6 +5776,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -5770,6 +5844,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/'
     | '/projects/$projectId/functions/create/'
     | '/projects/$projectId/messaging/$messageId/'
+    | '/projects/$projectId/messaging/messages/'
     | '/projects/$projectId/messaging/providers/'
     | '/projects/$projectId/messaging/topics/'
     | '/projects/$projectId/monitors/$monitorId/'
@@ -5982,6 +6057,7 @@ export interface FileRouteTypes {
     | '/cache'
     | '/comps'
     | '/init'
+    | '/onboarding'
     | '/reset'
     | '/sales'
     | '/upgrade'
@@ -6148,9 +6224,11 @@ export interface FileRouteTypes {
     | '/projects/$projectId/realtime/debugger'
     | '/projects/$projectId/realtime/messages'
     | '/projects/$projectId/reviews/$reviewId'
+    | '/projects/$projectId/reviews/integration'
     | '/projects/$projectId/reviews/learnings'
     | '/projects/$projectId/reviews/performance'
     | '/projects/$projectId/reviews/repositories'
+    | '/projects/$projectId/sandboxes/$sandboxId'
     | '/projects/$projectId/settings/firewall'
     | '/projects/$projectId/settings/identity-servers'
     | '/projects/$projectId/settings/smtp'
@@ -6174,6 +6252,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/monitors'
     | '/projects/$projectId/realtime'
     | '/projects/$projectId/reviews'
+    | '/projects/$projectId/sandboxes'
     | '/projects/$projectId/settings'
     | '/projects/$projectId/sites'
     | '/projects/$projectId/storage'
@@ -6195,6 +6274,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -6250,6 +6330,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId'
     | '/projects/$projectId/functions/create'
     | '/projects/$projectId/messaging/$messageId'
+    | '/projects/$projectId/messaging/messages'
     | '/projects/$projectId/messaging/providers'
     | '/projects/$projectId/messaging/topics'
     | '/projects/$projectId/monitors/$monitorId'
@@ -6463,6 +6544,7 @@ export interface FileRouteTypes {
     | '/_public/cache'
     | '/_public/comps'
     | '/_public/init'
+    | '/_public/onboarding'
     | '/_public/reset'
     | '/_public/sales'
     | '/_public/upgrade'
@@ -6607,6 +6689,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/playground'
     | '/_public/projects/$projectId/realtime'
     | '/_public/projects/$projectId/reviews'
+    | '/_public/projects/$projectId/sandboxes'
     | '/_public/projects/$projectId/settings'
     | '/_public/projects/$projectId/storage'
     | '/_public/projects/$projectId/stores'
@@ -6660,9 +6743,11 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/realtime/debugger'
     | '/_public/projects/$projectId/realtime/messages'
     | '/_public/projects/$projectId/reviews/$reviewId'
+    | '/_public/projects/$projectId/reviews/integration'
     | '/_public/projects/$projectId/reviews/learnings'
     | '/_public/projects/$projectId/reviews/performance'
     | '/_public/projects/$projectId/reviews/repositories'
+    | '/_public/projects/$projectId/sandboxes/$sandboxId'
     | '/_public/projects/$projectId/settings/domains'
     | '/_public/projects/$projectId/settings/firewall'
     | '/_public/projects/$projectId/settings/identity-servers'
@@ -6692,6 +6777,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/monitors/'
     | '/_public/projects/$projectId/realtime/'
     | '/_public/projects/$projectId/reviews/'
+    | '/_public/projects/$projectId/sandboxes/'
     | '/_public/projects/$projectId/settings/'
     | '/_public/projects/$projectId/sites/'
     | '/_public/projects/$projectId/storage/'
@@ -6713,6 +6799,7 @@ export interface FileRouteTypes {
     | '/_public/organizations/$orgId/apps/$appId/settings'
     | '/_public/organizations/$orgId/apps/$appId/support'
     | '/_public/organizations/$orgId/domains/$domainId/settings'
+    | '/_public/projects/$projectId/analytics/$propertyId/releases'
     | '/_public/projects/$projectId/analytics/$propertyId/settings'
     | '/_public/projects/$projectId/auth/oauth2-server/apps'
     | '/_public/projects/$projectId/auth/oauth2-server/settings'
@@ -6780,6 +6867,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/$functionId/'
     | '/_public/projects/$projectId/functions/create/'
     | '/_public/projects/$projectId/messaging/$messageId/'
+    | '/_public/projects/$projectId/messaging/messages/'
     | '/_public/projects/$projectId/messaging/providers/'
     | '/_public/projects/$projectId/messaging/topics/'
     | '/_public/projects/$projectId/monitors_/$monitorId/'
@@ -7464,6 +7552,13 @@ declare module '@tanstack/react-router' {
       path: '/init'
       fullPath: '/init'
       preLoaderRoute: typeof PublicInitRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/onboarding': {
+      id: '/_public/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof PublicOnboardingRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/reset': {
@@ -8495,6 +8590,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdReviewsRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
+    '/_public/projects/$projectId/sandboxes': {
+      id: '/_public/projects/$projectId/sandboxes'
+      path: '/sandboxes'
+      fullPath: '/projects/$projectId/sandboxes'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
     '/_public/projects/$projectId/settings': {
       id: '/_public/projects/$projectId/settings'
       path: '/settings'
@@ -8922,6 +9024,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdReviewsReviewIdRouteImport
       parentRoute: typeof PublicProjectsProjectIdReviewsRoute
     }
+    '/_public/projects/$projectId/reviews/integration': {
+      id: '/_public/projects/$projectId/reviews/integration'
+      path: '/integration'
+      fullPath: '/projects/$projectId/reviews/integration'
+      preLoaderRoute: typeof PublicProjectsProjectIdReviewsIntegrationRouteImport
+      parentRoute: typeof PublicProjectsProjectIdReviewsRoute
+    }
     '/_public/projects/$projectId/reviews/learnings': {
       id: '/_public/projects/$projectId/reviews/learnings'
       path: '/learnings'
@@ -8942,6 +9051,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/reviews/repositories'
       preLoaderRoute: typeof PublicProjectsProjectIdReviewsRepositoriesRouteImport
       parentRoute: typeof PublicProjectsProjectIdReviewsRoute
+    }
+    '/_public/projects/$projectId/sandboxes/': {
+      id: '/_public/projects/$projectId/sandboxes/'
+      path: '/'
+      fullPath: '/projects/$projectId/sandboxes/'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdSandboxesRoute
+    }
+    '/_public/projects/$projectId/sandboxes/$sandboxId': {
+      id: '/_public/projects/$projectId/sandboxes/$sandboxId'
+      path: '/$sandboxId'
+      fullPath: '/projects/$projectId/sandboxes/$sandboxId'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesSandboxIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdSandboxesRoute
     }
     '/_public/projects/$projectId/settings/': {
       id: '/_public/projects/$projectId/settings/'
@@ -9251,6 +9374,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport
       parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
     }
+    '/_public/projects/$projectId/analytics/$propertyId/releases': {
+      id: '/_public/projects/$projectId/analytics/$propertyId/releases'
+      path: '/releases'
+      fullPath: '/projects/$projectId/analytics/$propertyId/releases'
+      preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
+    }
     '/_public/projects/$projectId/analytics/$propertyId/settings': {
       id: '/_public/projects/$projectId/analytics/$propertyId/settings'
       path: '/settings'
@@ -9481,6 +9611,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/messaging/$messageId/settings'
       preLoaderRoute: typeof PublicProjectsProjectIdMessagingMessageIdSettingsRouteImport
       parentRoute: typeof PublicProjectsProjectIdMessagingMessageIdRoute
+    }
+    '/_public/projects/$projectId/messaging/messages/': {
+      id: '/_public/projects/$projectId/messaging/messages/'
+      path: '/messages'
+      fullPath: '/projects/$projectId/messaging/messages/'
+      preLoaderRoute: typeof PublicProjectsProjectIdMessagingMessagesIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdMessagingRoute
     }
     '/_public/projects/$projectId/messaging/providers/': {
       id: '/_public/projects/$projectId/messaging/providers/'
@@ -11227,6 +11364,7 @@ const PublicOrganizationsOrgIdRouteWithChildren =
   )
 
 interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute
@@ -11234,6 +11372,8 @@ interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
 
 const PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren: PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren =
   {
+    PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute:
+      PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute:
       PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute:
@@ -12164,6 +12304,7 @@ interface PublicProjectsProjectIdMessagingRouteChildren {
   PublicProjectsProjectIdMessagingProvidersProviderIdRoute: typeof PublicProjectsProjectIdMessagingProvidersProviderIdRouteWithChildren
   PublicProjectsProjectIdMessagingProvidersCreateRoute: typeof PublicProjectsProjectIdMessagingProvidersCreateRoute
   PublicProjectsProjectIdMessagingTopicsTopicIdRoute: typeof PublicProjectsProjectIdMessagingTopicsTopicIdRouteWithChildren
+  PublicProjectsProjectIdMessagingMessagesIndexRoute: typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   PublicProjectsProjectIdMessagingProvidersIndexRoute: typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   PublicProjectsProjectIdMessagingTopicsIndexRoute: typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
 }
@@ -12180,6 +12321,8 @@ const PublicProjectsProjectIdMessagingRouteChildren: PublicProjectsProjectIdMess
       PublicProjectsProjectIdMessagingProvidersCreateRoute,
     PublicProjectsProjectIdMessagingTopicsTopicIdRoute:
       PublicProjectsProjectIdMessagingTopicsTopicIdRouteWithChildren,
+    PublicProjectsProjectIdMessagingMessagesIndexRoute:
+      PublicProjectsProjectIdMessagingMessagesIndexRoute,
     PublicProjectsProjectIdMessagingProvidersIndexRoute:
       PublicProjectsProjectIdMessagingProvidersIndexRoute,
     PublicProjectsProjectIdMessagingTopicsIndexRoute:
@@ -12235,6 +12378,7 @@ const PublicProjectsProjectIdRealtimeRouteWithChildren =
 
 interface PublicProjectsProjectIdReviewsRouteChildren {
   PublicProjectsProjectIdReviewsReviewIdRoute: typeof PublicProjectsProjectIdReviewsReviewIdRoute
+  PublicProjectsProjectIdReviewsIntegrationRoute: typeof PublicProjectsProjectIdReviewsIntegrationRoute
   PublicProjectsProjectIdReviewsLearningsRoute: typeof PublicProjectsProjectIdReviewsLearningsRoute
   PublicProjectsProjectIdReviewsPerformanceRoute: typeof PublicProjectsProjectIdReviewsPerformanceRoute
   PublicProjectsProjectIdReviewsRepositoriesRoute: typeof PublicProjectsProjectIdReviewsRepositoriesRoute
@@ -12245,6 +12389,8 @@ const PublicProjectsProjectIdReviewsRouteChildren: PublicProjectsProjectIdReview
   {
     PublicProjectsProjectIdReviewsReviewIdRoute:
       PublicProjectsProjectIdReviewsReviewIdRoute,
+    PublicProjectsProjectIdReviewsIntegrationRoute:
+      PublicProjectsProjectIdReviewsIntegrationRoute,
     PublicProjectsProjectIdReviewsLearningsRoute:
       PublicProjectsProjectIdReviewsLearningsRoute,
     PublicProjectsProjectIdReviewsPerformanceRoute:
@@ -12258,6 +12404,24 @@ const PublicProjectsProjectIdReviewsRouteChildren: PublicProjectsProjectIdReview
 const PublicProjectsProjectIdReviewsRouteWithChildren =
   PublicProjectsProjectIdReviewsRoute._addFileChildren(
     PublicProjectsProjectIdReviewsRouteChildren,
+  )
+
+interface PublicProjectsProjectIdSandboxesRouteChildren {
+  PublicProjectsProjectIdSandboxesSandboxIdRoute: typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
+  PublicProjectsProjectIdSandboxesIndexRoute: typeof PublicProjectsProjectIdSandboxesIndexRoute
+}
+
+const PublicProjectsProjectIdSandboxesRouteChildren: PublicProjectsProjectIdSandboxesRouteChildren =
+  {
+    PublicProjectsProjectIdSandboxesSandboxIdRoute:
+      PublicProjectsProjectIdSandboxesSandboxIdRoute,
+    PublicProjectsProjectIdSandboxesIndexRoute:
+      PublicProjectsProjectIdSandboxesIndexRoute,
+  }
+
+const PublicProjectsProjectIdSandboxesRouteWithChildren =
+  PublicProjectsProjectIdSandboxesRoute._addFileChildren(
+    PublicProjectsProjectIdSandboxesRouteChildren,
   )
 
 interface PublicProjectsProjectIdSettingsDomainsRouteChildren {
@@ -12731,6 +12895,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdPlaygroundRoute: typeof PublicProjectsProjectIdPlaygroundRoute
   PublicProjectsProjectIdRealtimeRoute: typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   PublicProjectsProjectIdReviewsRoute: typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  PublicProjectsProjectIdSandboxesRoute: typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   PublicProjectsProjectIdSettingsRoute: typeof PublicProjectsProjectIdSettingsRouteWithChildren
   PublicProjectsProjectIdStorageRoute: typeof PublicProjectsProjectIdStorageRouteWithChildren
   PublicProjectsProjectIdStoresRoute: typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -12778,6 +12943,8 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
       PublicProjectsProjectIdRealtimeRouteWithChildren,
     PublicProjectsProjectIdReviewsRoute:
       PublicProjectsProjectIdReviewsRouteWithChildren,
+    PublicProjectsProjectIdSandboxesRoute:
+      PublicProjectsProjectIdSandboxesRouteWithChildren,
     PublicProjectsProjectIdSettingsRoute:
       PublicProjectsProjectIdSettingsRouteWithChildren,
     PublicProjectsProjectIdStorageRoute:
@@ -12815,6 +12982,7 @@ interface PublicRouteChildren {
   PublicCacheRoute: typeof PublicCacheRoute
   PublicCompsRoute: typeof PublicCompsRoute
   PublicInitRoute: typeof PublicInitRoute
+  PublicOnboardingRoute: typeof PublicOnboardingRoute
   PublicResetRoute: typeof PublicResetRoute
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
@@ -12855,6 +13023,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicCacheRoute: PublicCacheRoute,
   PublicCompsRoute: PublicCompsRoute,
   PublicInitRoute: PublicInitRoute,
+  PublicOnboardingRoute: PublicOnboardingRoute,
   PublicResetRoute: PublicResetRoute,
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
@@ -13029,6 +13198,7 @@ const rootRouteChildren: RootRouteChildren = {
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
+  ._addFileTypes<FileRouteTypes>()
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'

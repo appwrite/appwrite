@@ -4,19 +4,24 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Usage;
 
+use Appwrite\Platform\Workers\StatsResources;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideServer;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
+use Utopia\Database\Validator\Authorization;
 use Utopia\DSN\DSN;
 use Utopia\System\System;
+
+use function Swoole\Coroutine\run;
 
 final class UsageCustomServerTest extends Scope
 {
@@ -759,6 +764,137 @@ final class UsageCustomServerTest extends Scope
             $this->assertGreaterThanOrEqual($size, $inbound, 'network.inbound must count the uploaded file');
             $this->assertLessThan(2 * $size, $inbound, 'network.inbound must count the uploaded file once');
         }, 60_000, 500);
+    }
+
+    public function testDeletedResourceStorageGaugeIsZeroed(): void
+    {
+        self::$project = $this->getProject(true);
+        $this->waitForUsageStats();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $resources = [
+            'function' => ['/functions', ['functionId' => Id::unique(), 'name' => 'Deleted', 'runtime' => 'node-22', 'entrypoint' => 'index.js']],
+            'site' => ['/sites', ['siteId' => Id::unique(), 'name' => 'Deleted', 'framework' => 'other', 'buildRuntime' => 'node-22']],
+            'bucket' => ['/storage/buckets', ['bucketId' => Id::unique(), 'name' => 'Deleted']],
+            'database' => ['/tablesdb', ['databaseId' => Id::unique(), 'name' => 'Deleted']],
+        ];
+        $deleted = [];
+        foreach ($resources as $resourceType => [$path, $params]) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers, $params);
+            $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+            $resourceId = $response['body']['$id'];
+
+            $response = $this->client->call(Client::METHOD_DELETE, $path . '/' . $resourceId, $headers);
+            $this->assertSame(204, $response['headers']['status-code']);
+            $deleted[$resourceType] = $resourceId;
+        }
+
+        $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
+        foreach ($deleted as $resourceType => $resourceId) {
+            $this->assertEventually(function () use ($usageHeaders, $resourceType, $resourceId) {
+                $response = $this->client->call(Client::METHOD_GET, '/usage/gauges', $usageHeaders, [
+                    'metrics' => ['storage'],
+                    'queries' => [
+                        Query::equal('resourceType', [$resourceType])->toString(),
+                        Query::equal('resourceId', [$resourceId])->toString(),
+                    ],
+                ]);
+                $this->assertSame(200, $response['headers']['status-code']);
+                $this->assertCount(1, $response['body']['metrics'][0]['points'], "a deleted $resourceType must leave a zero storage row");
+                $this->assertEquals(0, $response['body']['metrics'][0]['points'][0]['value']);
+            }, 60_000, 500);
+        }
+    }
+
+    public function testActiveTeamsFollowTheirConfirmedMembers(): void
+    {
+        self::$project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $users = [];
+        $sessions = [];
+        foreach (['active', 'inviter'] as $name) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'email' => \uniqid($name) . '@localhost.test',
+                'password' => 'password',
+            ]);
+            $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+            $users[$name] = $response['body'];
+
+            $response = $this->client->call(Client::METHOD_POST, '/users/' . $users[$name]['$id'] . '/sessions', $headers);
+            $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+            $sessions[$name] = [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-session' => $response['body']['secret'],
+            ];
+        }
+
+        // The active user's own team, and a team of the inviter's that the active user is only invited to.
+        $response = $this->client->call(Client::METHOD_POST, '/teams', $headers, ['teamId' => Id::unique(), 'name' => 'Joined']);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_POST, '/teams/' . $response['body']['$id'] . '/memberships', $headers, [
+            'userId' => $users['active']['$id'],
+            'roles' => ['member'],
+        ]);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['confirm']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/teams', $sessions['inviter'], ['teamId' => Id::unique(), 'name' => 'Invited']);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_POST, '/teams/' . $response['body']['$id'] . '/memberships', $sessions['inviter'], [
+            'email' => $users['active']['email'],
+            'roles' => ['member'],
+            'url' => 'http://localhost:5000/join-us#title',
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertFalse($response['body']['confirm']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/teams', $headers, ['teamId' => Id::unique(), 'name' => 'Idle']);
+        $this->assertSame(201, $response['headers']['status-code']);
+
+        // The active user's first request marks the teams they belong to.
+        $response = $this->client->call(Client::METHOD_GET, '/account', $sessions['active']);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $gauges = [];
+        $projectId = $this->getProject()['$id'];
+        run(function () use ($projectId, &$gauges): void {
+            global $register;
+            $authorization = new Authorization();
+            $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
+            $authorization->skip(function () use ($factory, $projectId, &$gauges): void {
+                $platform = $factory->platform();
+                $project = $platform->getDocument('projects', $projectId);
+                $sweep = new class () extends StatsResources {
+                    /** @return array<int, array<string, mixed>> */
+                    public function sweep(Document $project, Database $dbForProject, Database $platform): array
+                    {
+                        return $this->count($project, $dbForProject, $platform, fn () => $dbForProject);
+                    }
+                };
+                foreach ($sweep->sweep($project, $factory->project($project), $platform) as $gauge) {
+                    $gauges[$gauge['metric']] = $gauge['value'];
+                }
+            });
+        });
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertSame(3, $gauges[METRIC_TEAMS]);
+        $this->assertSame(1, $gauges[METRIC_TEAMS_DAU], 'only the team with a confirmed active member is active');
+        $this->assertSame(1, $gauges[METRIC_TEAMS_WAU]);
+        $this->assertSame(1, $gauges[METRIC_TEAMS_MAU]);
     }
 
     /**

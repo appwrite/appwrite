@@ -1,0 +1,81 @@
+---
+layout: article
+title: Code reviews
+description: Turn on AI code review for pull requests in your self-hosted Appwrite instance.
+---
+
+[Reviews](/docs/products/reviews) reviews pull requests on the repositories you connect and posts its findings on the pull request. On a self-hosted instance, the review service (`appwrite-reviews`) runs next to Appwrite and calls a model provider with your own API key. It reads the code without running it. Reviews are off until you configure them.
+
+# Requirements {% #requirements %}
+
+- A Git provider connected to Appwrite, as described in [Version control](/docs/advanced/self-hosting/configuration/version-control). For GitHub, the GitHub App also needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must subscribe to the **Pull request**, **Issue comment** and **Pull request review comment** events.
+- An API key from a model provider: OpenAI, Anthropic, xAI, Google or OpenRouter. Or a model you host behind an OpenAI-compatible API, such as Ollama.
+
+# Configure {% #configure %}
+
+Add these variables to the `.env` file in your `appwrite` directory:
+
+```sh
+_APP_REVIEWS_SECRET=<random secret>
+_APP_REVIEWS_MODEL=anthropic:claude-sonnet-4-5
+_APP_REVIEWS_AI_KEY=<your provider's API key>
+```
+
+- `_APP_REVIEWS_SECRET` turns reviews on. The review service uses it to call Appwrite. Generate one with `openssl rand -hex 32`.
+- `_APP_REVIEWS_MODEL` is the model, as `provider:model`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`.
+- `_APP_REVIEWS_AI_KEY` is that provider's API key.
+
+To use a model you host, set the provider to `openai-compatible` and its API URL in `_APP_REVIEWS_AI_BASE_URL`. The key is optional there. The review service runs in Docker, so use an address it can reach, not `localhost`:
+
+```sh
+_APP_REVIEWS_MODEL=openai-compatible:qwen3-coder
+_APP_REVIEWS_AI_BASE_URL=http://host.docker.internal:11434/v1
+```
+
+On Linux, `host.docker.internal` reaches the host through Docker's bridge, and Ollama listens only on `127.0.0.1` by default. Start it with `OLLAMA_HOST=0.0.0.0`, and keep port `11434` closed to the internet with a firewall: Ollama has no authentication.
+
+The other providers also accept `_APP_REVIEWS_AI_BASE_URL`, to go through a proxy or gateway.
+
+To double-check findings with a different model of the same provider, also set `_APP_REVIEWS_VERIFY_MODEL`.
+
+# Apply configuration {% #apply-configuration %}
+
+The installer adds the review service to `docker-compose.yml` only when `_APP_REVIEWS_SECRET` is set. Run the upgrade command from the directory that contains your `appwrite` directory, so it rewrites `docker-compose.yml` with the service and keeps your `.env`. Use the version you already run, and at least 2.8.0: older images write a review service that cannot start.
+
+```sh
+docker run -it --rm \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="upgrade" \
+    appwrite/appwrite:<APPWRITE_VERSION>
+```
+
+Check that the review service is running and waiting for reviews:
+
+```sh
+cd appwrite/
+docker compose logs appwrite-reviews
+```
+
+The logs end with `queue consumer started`.
+
+# Verify configuration {% #verify-configuration %}
+
+1. Open the Appwrite Console and navigate to a project.
+2. Open **Review**, connect your Git provider and choose the repositories to review.
+3. Open a pull request on one of them. A review starts, and its findings appear on the pull request and in the Console.
+
+{% only_dark %}
+![A completed review of a pull request on a self-hosted Appwrite instance, with its verdict, summary and two findings](/images/docs/advanced/self-hosting/reviews/dark/review.avif)
+{% /only_dark %}
+{% only_light %}
+![A completed review of a pull request on a self-hosted Appwrite instance, with its verdict, summary and two findings](/images/docs/advanced/self-hosting/reviews/review.avif)
+{% /only_light %}
+
+# Troubleshooting {% #troubleshooting %}
+
+- If `appwrite-reviews` keeps restarting with `invalid environment`, its log names the variable to fix. A model must be written as `provider:model`, such as `openai:gpt-5`.
+- If a pull request gets no review, check that your instance is publicly reachable so the Git provider can deliver webhooks, and that the GitHub App has the permissions and events listed above.
+- Installs that set `_APP_REVIEWS_AI_GATEWAY_KEY` before 2.8.0 must set `_APP_REVIEWS_AI_KEY` instead and run the upgrade with a 2.8.0 or later image. The review service never read the old variable.
+
+{% partial file="update-variables.md" /%}

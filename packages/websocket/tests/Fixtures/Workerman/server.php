@@ -37,7 +37,9 @@ $server
     ->onMessage(function (int $connection, string $message) use ($server, &$connections): void {
         echo $message, PHP_EOL;
 
-        switch ($message) {
+        [$command, $payload] = explode(':', $message, 2) + [1 => ''];
+
+        switch ($command) {
             case 'ping':
                 $server->send([$connection], 'pong');
                 break;
@@ -50,6 +52,10 @@ $server
             case 'disconnect':
                 $server->send([$connection], 'disconnect');
                 $server->close($connection, 1000);
+                break;
+            case 'close':
+                $server->send([$connection], 'close');
+                $server->close($connection, (int) $payload);
                 break;
         }
     })

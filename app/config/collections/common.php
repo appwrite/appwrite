@@ -113,6 +113,7 @@ return [
         'indexes' => [
             Index::key(key: '_key_user', attributes: ['userInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_type_expire', attributes: ['type', 'expire'], orders: [OrderDirection::Asc, OrderDirection::Asc]),
+            Index::key(key: '_key_expire', attributes: ['expire'], orders: [OrderDirection::Asc]),
         ],
     ],
 
@@ -129,6 +130,7 @@ return [
             Attribute::string(key: 'identifier', size: 64),
             Attribute::string(key: 'name', size: 128),
             Attribute::datetime(key: 'accessedAt'),
+            Attribute::integer(key: 'algorithm'),
         ],
         'indexes' => [
             Index::key(key: '_key_userInternalId', attributes: ['userInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
@@ -301,11 +303,13 @@ return [
             Attribute::string(key: 'labels', size: 128, array: true),
             Attribute::string(key: 'photoId'),
             Attribute::integer(key: 'photoSize', width: IntegerWidth::Bits64, default: 0),
+            Attribute::datetime(key: 'accessedAt'),
         ],
         'indexes' => [
             Index::fulltext(key: '_key_search', attributes: ['search']),
             Index::key(key: '_key_name', attributes: ['name'], lengths: [128], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_total', attributes: ['total'], orders: [OrderDirection::Asc]),
+            Index::key(key: '_key_accessedAt', attributes: ['accessedAt']),
         ],
     ],
 

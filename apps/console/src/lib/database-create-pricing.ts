@@ -101,6 +101,8 @@ export function formatDedicatedMonthlyTotal(amountUsd: number): string {
 
 export const MAX_DEDICATED_DB_HA_REPLICA_COUNT = 5
 
+export const DEFAULT_DEDICATED_DB_HA_REPLICA_COUNT = 2
+
 export const DEDICATED_DB_HA_REPLICA_OPTIONS = [
   {
     count: 0,

@@ -30,6 +30,7 @@ import {
 import { sdk, getApiEndpoint } from '@/lib/appwrite/sdk'
 import { fetchProjectById } from '@/lib/project-settings'
 import { registerProjectRegionsFromProjects } from '@/lib/project-region'
+import { registerProjectStatuses } from '@/lib/usage/paused-projects'
 import {
   getActiveProfileFeatures,
   isCloudProfile,
@@ -303,6 +304,7 @@ export async function fetchActiveProjects(
 
   const projects = response.projects || []
   registerProjectRegionsFromProjects(projects)
+  registerProjectStatuses(projects)
 
   return {
     projects,
@@ -353,6 +355,7 @@ export async function fetchProjectsByIds(
   registerProjectRegionsFromProjects(
     projects as Array<{ $id?: string; region?: string }>,
   )
+  registerProjectStatuses(projects as Array<{ $id?: string; status?: string }>)
   return { projects }
 }
 
@@ -1545,7 +1548,8 @@ export function useCreatePlatform(projectId: string | null | undefined) {
 
 /**
  * Hook to fetch project variables.
- * When `limit` is omitted, returns the full list (e.g. global-key lookup for sites).
+ * When `limit` is omitted, `variables` is the full list (e.g. global-key lookup).
+ * `allVariables` is always the full list.
  *
  * @param projectId - The project ID
  * @param page - Page number (0-indexed) when paginating
@@ -1576,6 +1580,7 @@ export function useProjectVariables(
 
   return {
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1768,6 +1773,21 @@ export function useCreateProject(teamId: string | null | undefined) {
       queryClient.invalidateQueries({
         queryKey: ['projects'],
       })
+      // The team's project lists never refetch on mount, so one no page shows
+      // right now (the overview prefetched at sign-in, before onboarding made
+      // the first project) would come back without the new project. Fetch
+      // those again too; the invalidation above covers the ones on screen.
+      // Creation resolves once they land, so the overview never reads the
+      // old empty total and prompts for a first project. A failed refetch
+      // does not reject.
+      return Promise.all(
+        [
+          ['projects', 'active', teamId],
+          ['projects', 'active', 'total', teamId],
+        ].map((queryKey) =>
+          queryClient.refetchQueries({ queryKey, type: 'inactive' }),
+        ),
+      )
     },
   })
 }

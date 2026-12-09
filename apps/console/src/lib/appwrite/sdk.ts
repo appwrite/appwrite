@@ -5,10 +5,9 @@
  * All Appwrite operations are handled client-side.
  */
 
-import { Account, Activities, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos } from '@appwrite.io/console'
+import { Account, Activities, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
-import { Reviews } from '@/lib/appwrite/reviews'
-import { TeamSSO } from '@/lib/appwrite/team-sso'
+import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
 import {
   getDebugEndpointBaseUrl,
@@ -32,7 +31,6 @@ import { resetFingerprintCache } from '@/lib/fingerprint'
 import { getActiveLanguage } from '@/lib/i18n/active-language'
 import { subscribeToDebugOverrides } from '@/lib/debug-overrides'
 import { getActiveEnvironmentId } from '@/lib/active-environment'
-import { Alerts, Monitors } from '@/lib/appwrite/monitors'
 
 /**
  * True when the endpoint host is a known multi-region Appwrite cloud host
@@ -159,14 +157,34 @@ export function getProjectRegion(projectId: string): string | undefined {
   return projectRegions.get(projectId)
 }
 
+// Regions read from a public link, such as the embed player's. Nothing has
+// checked them against the project, so they are kept apart from the registered
+// regions above. A hint only picks the host while the project's region is not
+// registered, and it never counts as registered: `getProjectRegion` does not
+// return it, so `ensureProjectRegion` still looks the project up.
+const projectRegionHints = new Map<string, string>()
+
+/**
+ * Suggest the region of a project the visitor cannot load, so its requests
+ * can use the regional host. A registered region always takes precedence.
+ */
+export function setProjectRegionHint(projectId: string, region: string) {
+  projectRegionHints.set(projectId, region)
+}
+
+/** The region a project is called in: the registered one, or else a hint. */
+function requestRegion(projectId: string): string | undefined {
+  return projectRegions.get(projectId) ?? projectRegionHints.get(projectId)
+}
+
 /**
  * Endpoint for project-scoped API calls and URL construction.
- * Uses cached region from setProjectRegion (populated when project is fetched).
- * When region is not yet cached, returns base endpoint.
+ * Uses cached region from setProjectRegion (populated when project is fetched),
+ * or a hint from setProjectRegionHint when none is cached.
+ * When neither is known, returns base endpoint.
  */
 export function getProjectApiEndpoint(projectId: string): string {
-  const region = projectRegions.get(projectId)
-  return getApiEndpoint(region)
+  return getApiEndpoint(requestRegion(projectId))
 }
 
 function wrapConsoleAccountGet<T extends { account: Account }>(sdkRaw: T): T {
@@ -197,8 +215,6 @@ function createConsoleSdkRaw(client: Client) {
     users: new Users(client),
     migrations: new Migrations(client),
     proxy: new Proxy(client),
-    // Hand-written until a Console SDK release carries the Teams single sign-on methods.
-    teamSSO: new TeamSSO(client),
     console: new Console(client),
     agent: new Agent(client),
     sites: new Sites(client),
@@ -561,14 +577,12 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   storage: new Storage(clientProject),
   tokens: new Tokens(clientProject),
   teams: new Teams(clientProject),
-  // Hand-written until a Console SDK release carries the Teams single sign-on
-  // methods: single sign-on for the project's teams, on the project's client.
-  teamSSO: new TeamSSO(clientProject),
   users: new Users(clientProject),
   vcs: new Vcs(clientProject),
   proxy: new Proxy(clientProject),
-  // Hand-written until a Console SDK release carries the reviews service.
   reviews: new Reviews(clientProject),
+  // Hand-written until a Console SDK release carries the sandboxes service.
+  sandboxes: new Sandboxes(clientProject),
   migrations: new Migrations(clientProject),
   sites: new Sites(clientProject),
   tablesDB: new TablesDB(clientProject),
@@ -675,6 +689,7 @@ export const sdk = {
   // Project SDK - for managing project-specific resources.
   // Endpoint is set from cached region (setProjectRegion when project is fetched) or explicit region param.
   // Always fetch project first in loaders so region is cached before project-scoped calls.
+  // A page that cannot fetch the project (the public player) gives a hint instead.
   //
   // Inside an environment of the project (the working context kept by
   // `@/lib/active-environment`), every call acts in that environment. The few calls meant for
@@ -685,7 +700,7 @@ export const sdk = {
     region?: string,
     options: { environment?: string | null } = {},
   ) {
-    const effectiveRegion = region ?? projectRegions.get(projectId)
+    const effectiveRegion = region ?? requestRegion(projectId)
     const projectEndpoint = getApiEndpoint(effectiveRegion)
     const environmentId =
       options.environment === undefined

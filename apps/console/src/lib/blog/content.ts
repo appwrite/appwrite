@@ -223,7 +223,9 @@ export function getBlogPostMeta(slug: string): BlogPostMeta | null {
 }
 
 export async function getBlogMarkdownExport(slug: string): Promise<string | null> {
-  if (!getBlogPostMeta(slug)) return null
+  const meta = getBlogPostMeta(slug)
+  if (!meta) return null
+  if (meta.draft && !isFeatureEnabled('blogDrafts')) return null
   const raw = await loadRawPost(slug)
   return raw ? markdocToMarkdown(raw) : null
 }
@@ -423,7 +425,7 @@ export function getBlogPostsPage(options: {
   let featured: BlogPostMeta | null = null
   let secondaryFeatured: BlogPostMeta[] = []
   let categorySpotlights: BlogCategorySpotlight[] = []
-  let featuredListSlugs = new Set<string>()
+  const featuredListSlugs = new Set<string>()
 
   if (isDefaultIndex) {
     const spotlights = buildBlogIndexSpotlights(posts)

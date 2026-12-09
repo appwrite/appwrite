@@ -1194,7 +1194,8 @@ export function useFunctionExecutions(
 }
 
 /**
- * Hook to fetch function variables with pagination
+ * Hook to fetch function variables with pagination.
+ * `variables` is the current page. `allVariables` is the full list.
  *
  * @param projectId - The project ID
  * @param functionId - The function ID
@@ -1226,6 +1227,7 @@ export function useFunctionVariables(
   return {
     data,
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1611,26 +1613,11 @@ export async function createSmtpDomainRule(
     throw new Error('Domain and Function ID are required')
   }
 
-  const projectSdk = sdk.forProject(projectId)
-  const uri = new URL(`${projectSdk.client.config.endpoint}/proxy/rules/smtp`)
-  const payload: Record<string, string> = {
+  return (await sdk.forProject(projectId).proxy.createSMTPRule({
     domain,
     functionId,
-  }
-  if (params.branch?.trim()) {
-    payload.branch = params.branch.trim()
-  }
-
-  return (await projectSdk.client.call(
-    'post',
-    uri,
-    {
-      'X-Appwrite-Project': projectSdk.client.config.project,
-      'content-type': 'application/json',
-      accept: 'application/json',
-    },
-    payload,
-  )) as SmtpProxyRule
+    branch: params.branch?.trim() || undefined,
+  })) as SmtpProxyRule
 }
 
 /**

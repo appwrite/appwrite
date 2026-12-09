@@ -725,7 +725,10 @@ export const heVideosDictionary: Record<string, string> = {
   Fair: 'סביר',
   Poor: 'חלש',
   Startup: 'זמן פתיחה',
-  'Time until the first frame': 'הזמן עד לפריים הראשון',
+  'Time from the manifest to the first frame':
+    'הזמן מהמניפסט ועד לפריים הראשון',
+  'Manifest (not counted)': 'מניפסט (לא נספר)',
+  'Metadata (not counted)': 'מטא-נתונים (לא נספרים)',
   Smoothness: 'רציפות',
   'Stalls and time spent rebuffering': 'עצירות וזמן המתנה לטעינה',
   'Picture quality': 'איכות תמונה',
@@ -863,8 +866,7 @@ export const heVideosDictionary: Record<string, string> = {
   'This video does not exist or was removed. Check the link and try again.':
     'הסרטון הזה לא קיים או שהוסר. בדקו את הקישור ונסו שוב.',
   'This video is private': 'הסרטון הזה פרטי',
-  'Sign in to watch it, or ask the owner to make it public.':
-    'התחברו כדי לצפות בו, או בקשו מהבעלים להפוך אותו לציבורי.',
+  'Its owner has not made it public.': 'הבעלים לא הפכו אותו לציבורי.',
   'Access denied': 'הגישה נדחתה',
   'Your account cannot play this video. The owner may need to update bucket or video permissions.':
     'החשבון שלכם לא יכול לנגן את הסרטון. ייתכן שהבעלים צריך לעדכן הרשאות באקט או בסרטון.',

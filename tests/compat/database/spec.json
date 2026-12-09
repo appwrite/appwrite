@@ -1,0 +1,183 @@
+{
+    "lib": "database",
+    "description": "The full conversion of utopia-php/database 10.4.0 (with the query and builder types of utopia-php/query it extends): Database (collections, attributes, indexes, documents, bulk operations, upserts, increments, aggregations, joins, relationships, permissions, tenancy, hooks, codecs, caching and the query cache, transactions and savepoints, the query and schema builders, profiling), the value objects (Document, Collection, Attribute, Index, Relationship, Query, Operator, the update models, events), the helpers and validators, over every adapter: PostgreSQL, MariaDB, MySQL, SQLite, the in-memory one, MongoDB, Redis, Pool and ReadWritePool, and Mirror (with its filters), and the shared Redis caches.",
+    "complete": true,
+    "php": {
+        "src": [
+            "vendor/utopia-php/database/src"
+        ],
+        "tests": [
+            "vendor/utopia-php/database/tests"
+        ]
+    },
+    "rust": {
+        "crate": "crates/utopia/database"
+    },
+    "services": [
+        "database-postgres",
+        "database-mariadb",
+        "database-mysql"
+    ],
+    "state": [],
+    "ops": {},
+    "generators": {},
+    "waivers": {
+        "Utopia\\Database\\Preimage::*": "Hook\\Preimages: not yet ported (https://github.com/appwrite/appwrite/issues/16630). Only Cloud's PHP write-shadow Capture registers it, and Rust is the replay target, not a recorder",
+        "Utopia\\Database\\PDO::*": "PHP runtime plumbing: a PDO wrapper that reconnects; the Rust adapters own their connections (reconnect behaviour is converted with Adapter::reconnect)",
+        "Utopia\\Database\\Adapter\\SQL\\Plan::__construct": "Accessors subsumed by Rust types: the readonly value SQL::plan() builds for find(), count() and sum(), which no caller constructs; its effect is covered by their cases",
+        "Utopia\\Database\\PDOStatement::*": "PHP runtime plumbing: the PDOStatement wrapper of Utopia\\Database\\PDO",
+        "Utopia\\Database\\Relationship::hasColumn": "Only RelationshipColumnEstimateTest calls it, which stubs PDO and is ported as a Rust test (crates/utopia/database/tests/relationship_column_estimate.rs); getAttributeWidth() and getCountOfAttributes() reach it in every case that creates a relationship"
+    },
+    "tests_waived": {},
+    "quirks": [],
+    "deviations": [],
+    "flakes": {
+        "Failed to execute transaction: the transaction was lost before it could commit": "PHP's metadata transaction lost under a loaded CI runner: the PHP library failing, and every later step of the case following from it",
+        "Failed to persist metadata after retries": "PHP's metadata write giving up after its retries under a loaded CI runner: the PHP library failing, and every later step of the case following from it"
+    },
+    "bench": {
+        "bound": {
+            "create_document": "One INSERT (document and permissions) on PostgreSQL: the round trip, the same server and network for both runtimes, dominates the call",
+            "create_documents": "One batched INSERT of ten documents on PostgreSQL: the round trip dominates the call",
+            "get_document": "One SELECT on PostgreSQL (uncached): the round trip dominates the call",
+            "find": "One SELECT over 100 rows on PostgreSQL: the round trip and the server's query dominate the call",
+            "update_document": "A transaction with a locking read and an UPDATE on PostgreSQL: its round trips dominate the call",
+            "cached_get_document": "One HGET on Redis and the decode of a small document: the round trip, the same server and network for both runtimes, dominates the call",
+            "redis_get_document": "A MULTI of the document and its permissions on Redis: the round trip dominates the call",
+            "create_document_mariadb": "One INSERT of the document and one of its permissions on MariaDB: the round trips dominate the call",
+            "create_documents_mariadb": "One batched INSERT of ten documents (and one of their permissions) on MariaDB: the round trips dominate the call",
+            "get_document_mariadb": "One SELECT on MariaDB (uncached): the round trip dominates the call",
+            "find_mariadb": "One SELECT over 100 rows on MariaDB: the round trip and the server's query dominate the call",
+            "update_document_mariadb": "A transaction with a locking read and an UPDATE on MariaDB: its round trips dominate the call",
+            "create_document_mysql": "One INSERT of the document and one of its permissions on MySQL: the round trips dominate the call",
+            "create_documents_mysql": "One batched INSERT of ten documents (and one of their permissions) on MySQL: the round trips dominate the call",
+            "get_document_mysql": "One SELECT on MySQL (uncached): the round trip dominates the call",
+            "find_mysql": "One SELECT over 100 rows on MySQL: the round trip and the server's query dominate the call",
+            "update_document_mysql": "A transaction with a locking read and an UPDATE on MySQL: its round trips dominate the call",
+            "mongo_create_document": "One insert command on MongoDB: the round trip, the same server and network for both runtimes, dominates the call",
+            "mongo_get_document": "One find command on MongoDB (uncached): the round trip dominates the call",
+            "mongo_find": "One find command over 100 documents on MongoDB: the round trip and the server's query dominate the call",
+            "mongo_update_document": "A find and an update command on MongoDB: their round trips dominate the call"
+        }
+    },
+    "shards": {
+        "postgres": [
+            "*"
+        ],
+        "postgres-shared": [
+            "Scope-SharedTables-",
+            "SharedTables-"
+        ],
+        "mariadb": [
+            "MariaDB-",
+            "Adapter-MariaDB-",
+            "MariaDBTest"
+        ],
+        "mysql": [
+            "MySQL-",
+            "Adapter-MySQL-",
+            "MySQLTest"
+        ],
+        "mongo": [
+            "Mongo-",
+            "Adapter-Mongo-",
+            "MongoDBTest",
+            "SharedTables-MongoDBTest",
+            "Schemaless-MongoDBTest",
+            "Unit-Mongo",
+            "core-Mongo"
+        ],
+        "unit": [
+            "Unit-"
+        ],
+        "embedded": [
+            "Scope-Memory-",
+            "MemoryTest",
+            "Scope-SQLite-",
+            "SQLiteTest",
+            "SharedTables-SQLiteTest"
+        ],
+        "redis": [
+            "Scope-Redis-",
+            "Scope-SharedTables-Redis-",
+            "core-Redis"
+        ],
+        "pool": [
+            "Scope-Pool-",
+            "PoolTest",
+            "core-Pool"
+        ],
+        "mirror": [
+            "Scope-Mirror-",
+            "MirrorTest",
+            "core-Mirror"
+        ]
+    },
+    "weights": {
+        "Scope-Memory-DocumentTests.json.zst": 12,
+        "Scope-Mirror-AggregationTests.json.zst": 159,
+        "Scope-Mirror-AttributeTests.json.zst": 83,
+        "Scope-Mirror-CollectionTests.json.zst": 109,
+        "Scope-Mirror-DocumentTests.json.zst": 252,
+        "Scope-Mirror-GeneralTests.json.zst": 152,
+        "Scope-Mirror-IndexTests.json.zst": 38,
+        "Scope-Mirror-JoinAliasTests.json.zst": 13,
+        "Scope-Mirror-JoinComboTests.json.zst": 60,
+        "Scope-Mirror-JoinRelationshipTests.json.zst": 10,
+        "Scope-Mirror-JoinTests.json.zst": 190,
+        "Scope-Mirror-MetadataCacheTests.json.zst": 12,
+        "Scope-Mirror-ObjectAttributeTests.json.zst": 13,
+        "Scope-Mirror-OperatorTests.json.zst": 94,
+        "Scope-Mirror-PermissionTests.json.zst": 53,
+        "Scope-Mirror-RelationshipTests.json.zst": 140,
+        "Scope-Mirror-Relationships-ChildSideTests.json.zst": 13,
+        "Scope-Mirror-Relationships-ManyToManyTests.json.zst": 45,
+        "Scope-Mirror-Relationships-ManyToOneTests.json.zst": 28,
+        "Scope-Mirror-Relationships-NestedPreparationTests.json.zst": 11,
+        "Scope-Mirror-Relationships-OneToManyTests.json.zst": 41,
+        "Scope-Mirror-Relationships-OneToOneTests.json.zst": 33,
+        "Scope-Mirror-Relationships-OrphanedTests.json.zst": 16,
+        "Scope-Mirror-SchemalessTests.json.zst": 23,
+        "Scope-Mirror-SpatialTests.json.zst": 36,
+        "Scope-Mirror-VectorTests.json.zst": 56,
+        "Scope-Pool-AggregationTests.json.zst": 84,
+        "Scope-Pool-AttributeTests.json.zst": 45,
+        "Scope-Pool-CollectionTests.json.zst": 54,
+        "Scope-Pool-DocumentTests.json.zst": 139,
+        "Scope-Pool-GeneralTests.json.zst": 98,
+        "Scope-Pool-IndexTests.json.zst": 18,
+        "Scope-Pool-JoinComboTests.json.zst": 32,
+        "Scope-Pool-JoinTests.json.zst": 114,
+        "Scope-Pool-OperatorTests.json.zst": 53,
+        "Scope-Pool-PermissionTests.json.zst": 30,
+        "Scope-Pool-RelationshipTests.json.zst": 75,
+        "Scope-Pool-Relationships-ManyToManyTests.json.zst": 24,
+        "Scope-Pool-Relationships-ManyToOneTests.json.zst": 15,
+        "Scope-Pool-Relationships-OneToManyTests.json.zst": 22,
+        "Scope-Pool-Relationships-OneToOneTests.json.zst": 18,
+        "Scope-Pool-Relationships-OrphanedTests.json.zst": 10,
+        "Scope-Pool-SchemalessTests.json.zst": 13,
+        "Scope-Pool-SpatialTests.json.zst": 22,
+        "Scope-Pool-VectorTests.json.zst": 30,
+        "Scope-SQLite-AggregationTests.json.zst": 27,
+        "Scope-SQLite-AttributeTests.json.zst": 14,
+        "Scope-SQLite-CollectionTests.json.zst": 28,
+        "Scope-SQLite-DocumentTests.json.zst": 59,
+        "Scope-SQLite-JoinComboTests.json.zst": 23,
+        "Scope-SQLite-JoinTests.json.zst": 56,
+        "Scope-SQLite-OperatorTests.json.zst": 17,
+        "Scope-SQLite-PermissionTests.json.zst": 10,
+        "Scope-SQLite-RelationshipTests.json.zst": 42,
+        "Scope-SQLite-Relationships-ManyToManyTests.json.zst": 11,
+        "Scope-SQLite-SharedTables-AggregationTests.json.zst": 31,
+        "Scope-SQLite-SharedTables-AttributeTests.json.zst": 15,
+        "Scope-SQLite-SharedTables-CollectionTests.json.zst": 32,
+        "Scope-SQLite-SharedTables-DocumentTests.json.zst": 56,
+        "Scope-SQLite-SharedTables-JoinComboTests.json.zst": 24,
+        "Scope-SQLite-SharedTables-JoinTests.json.zst": 62,
+        "Scope-SQLite-SharedTables-OperatorTests.json.zst": 17,
+        "Scope-SQLite-SharedTables-PermissionTests.json.zst": 12,
+        "Scope-SQLite-SharedTables-RelationshipTests.json.zst": 40,
+        "Scope-SQLite-SharedTables-Relationships-ManyToManyTests.json.zst": 12
+    }
+}

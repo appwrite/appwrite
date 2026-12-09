@@ -32,6 +32,7 @@ import { DedicatedDatabaseDebugMetricsSection } from './DedicatedDatabaseDebugMe
 import { UsageTimeSeriesChartCard } from '@/components/pages/projects/$projectId/usage/_components/UsageTimeSeriesChartCard'
 import { DatabaseOperationBentoCard } from '@/components/pages/projects/$projectId/usage/_components/DatabaseOperationBentoCard'
 import { UsageBreakdownDrawer } from '@/components/pages/projects/$projectId/usage/_components/UsageBreakdownDrawer'
+import type { MonitorResource } from '@/components/pages/projects/$projectId/usage/_components/UsageChartThreshold'
 import { shouldShowUsageChartSkeleton } from '@/lib/usage/usage-chart-loading'
 import {
   DATABASE_READS_AND_WRITES_DOCS_HREF,
@@ -169,6 +170,13 @@ export function DatabaseMonitorView({
     useState<BreakdownDrawerState | null>(null)
 
   const resolvedInterval = chartInterval
+  // Monitors on the operations watch this database; those on the instance
+  // metrics watch its dedicated compute, read on its busiest node.
+  const databaseResource: MonitorResource = { type: 'database', id: databaseId }
+  const instanceResource: MonitorResource = {
+    type: 'dedicatedDatabase',
+    id: databaseId,
+  }
 
   const { database } = useProjectDatabase(projectId, databaseId, dbKind)
   const { databases: dedicatedDatabases } = useProjectDedicatedDatabases(
@@ -383,6 +391,8 @@ export function DatabaseMonitorView({
                     projectId={projectId}
                     operation="reads"
                     title="Read operations"
+                    monitorMetric="databases.operations.reads"
+                    monitorResource={databaseResource}
                     description={DATABASE_READS_FOR_DATABASE_DESCRIPTION}
                     unitLabel="reads"
                     chartGradientId="monitor-database-reads-gradient"
@@ -417,6 +427,8 @@ export function DatabaseMonitorView({
                     projectId={projectId}
                     operation="writes"
                     title="Write operations"
+                    monitorMetric="databases.operations.writes"
+                    monitorResource={databaseResource}
                     description={DATABASE_WRITES_FOR_DATABASE_DESCRIPTION}
                     unitLabel="writes"
                     chartGradientId="monitor-database-writes-gradient"
@@ -451,6 +463,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="cpu">
                   <UsageTimeSeriesChartCard
                     title="CPU"
+                    monitorMetric="dedicatedDatabases.cpu"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_CPU_DESCRIPTION}
                     unitLabel="utilization"
                     chartGradientId="monitor-dedicated-cpu-gradient"
@@ -479,6 +493,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="memory">
                   <UsageTimeSeriesChartCard
                     title="Memory"
+                    monitorMetric="dedicatedDatabases.memory"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_MEMORY_DESCRIPTION}
                     unitLabel="utilization"
                     chartGradientId="monitor-dedicated-memory-gradient"
@@ -509,6 +525,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="storage">
                   <UsageTimeSeriesChartCard
                     title="Storage"
+                    monitorMetric="dedicatedDatabases.storage"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_STORAGE_DESCRIPTION}
                     unitLabel="used"
                     chartGradientId="monitor-dedicated-storage-gradient"
@@ -540,6 +558,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="connections">
                   <UsageTimeSeriesChartCard
                     title="Connections"
+                    monitorMetric="dedicatedDatabases.connections"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION}
                     unitLabel="connections"
                     chartGradientId="monitor-dedicated-connections-gradient"
@@ -570,6 +590,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="qps">
                   <UsageTimeSeriesChartCard
                     title="Queries per second"
+                    monitorMetric="dedicatedDatabases.qps"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_QPS_DESCRIPTION}
                     unitLabel="qps"
                     chartGradientId="monitor-dedicated-qps-gradient"
@@ -598,6 +620,8 @@ export function DatabaseMonitorView({
                 <MonitorChartAnchor id="iops">
                   <UsageTimeSeriesChartCard
                     title="Disk IOPS"
+                    monitorMetric="dedicatedDatabases.iopsRead"
+                    monitorResource={instanceResource}
                     description={DEDICATED_DATABASE_IOPS_DESCRIPTION}
                     unitLabel="read iops"
                     chartGradientId="monitor-dedicated-iops-gradient"

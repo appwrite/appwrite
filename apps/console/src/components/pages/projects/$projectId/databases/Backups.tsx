@@ -626,6 +626,7 @@ export function BackupsView({ databaseId, dbKind }: BackupsViewProps) {
         <UpgradeCurtain
           isLocked={true}
           orgId={project?.teamId}
+          analytics="backups-upgrade"
           message={t('Backups are available on Appwrite Cloud Pro and higher plans.') /* pragma: allowlist secret */}
         >
           <div className="rounded-xl border border-border bg-card/50 overflow-hidden">

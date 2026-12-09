@@ -6,6 +6,8 @@ import {
   PLAYBACK_LOAD_FAILED,
   playbackFatalMessage,
 } from '@/lib/videos/embed-player-errors'
+import { eventTime, watchFirstFrame } from '@/lib/videos/first-frame'
+import { mediaReleased } from '@/lib/videos/media-release'
 import {
   readDownlinkMbps,
   readSavedBandwidth,
@@ -14,6 +16,7 @@ import {
 } from '@/lib/videos/start-bandwidth'
 import {
   applyVideoStreamAccess,
+  videoStreamRequest,
   type VideoStreamAccess,
 } from '@/lib/videos/video-stream-access'
 
@@ -118,7 +121,12 @@ export type HlsPlayerState = {
   loadStartedAt: number | null
   /** When the stream itself was first requested, after the player library loaded. */
   requestedAt: number | null
+  /**
+   * When the manifest's last byte arrived. Without hls.js the browser loads
+   * the manifest out of sight, so `loadedmetadata` stands in for it.
+   */
   manifestLoadedAt: number | null
+  /** When the first frame was ready to show (see `watchFirstFrame`). */
   firstFrameAt: number | null
 }
 
@@ -199,21 +207,33 @@ function readBuffered(video: HTMLVideoElement): Array<[number, number]> {
 }
 
 /** hls.js 1.7+ uses FetchLoader in modern browsers; xhrSetup alone is not enough. */
-function hlsLoaderConfig(access: VideoStreamAccess): {
+function hlsLoaderConfig(
+  access: VideoStreamAccess,
+  jwt: string | null,
+): {
   enableWorker: boolean
   fetchSetup: (context: { url: string }, initParams: RequestInit) => Request
   xhrSetup: (xhr: XMLHttpRequest, url: string) => void
 } {
   const rewrite = (url: string) => applyVideoStreamAccess(url, access)
+  const { credentials, headers } = videoStreamRequest(jwt)
   return {
     enableWorker: true,
     fetchSetup: (context, initParams) => {
-      initParams.credentials = 'include'
+      initParams.credentials = credentials
+      const requestHeaders = new Headers(initParams.headers)
+      for (const [name, value] of Object.entries(headers)) {
+        requestHeaders.set(name, value)
+      }
+      initParams.headers = requestHeaders
       return new Request(rewrite(context.url), initParams)
     },
     xhrSetup: (xhr, url) => {
       xhr.open('GET', rewrite(url), true)
-      xhr.withCredentials = true
+      xhr.withCredentials = credentials === 'include'
+      for (const [name, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(name, value)
+      }
     },
   }
 }
@@ -237,6 +257,7 @@ export function useHlsPlayer(
   source: PlayerSource | null,
   reloadToken: number,
   access: VideoStreamAccess = 'console',
+  jwt: string | null = null,
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
@@ -262,20 +283,29 @@ export function useHlsPlayer(
 
     let cancelled = false
     let hls: Hls | null = null
-    setState({ ...INITIAL_STATE, loadStartedAt: Date.now() })
+    // Startup is timed on the monotonic clock hls.js and the browser stamp
+    // their events with, and kept as wall-clock times counted from
+    // `loadStartedAt`, so the gaps between milestones stay exact.
+    const loadStartedAt = Date.now()
+    const startedAt = performance.now()
+    const wallClock = (at: number) => loadStartedAt + (at - startedAt)
+    setState({ ...INITIAL_STATE, loadStartedAt })
 
-    const onFirstFrame = () => {
+    const stopWatchingFrame = watchFirstFrame(video, (at) => {
+      setState((prev) => ({ ...prev, firstFrameAt: wallClock(at) }))
+    })
+    const onLoadedMetadata = (event: Event) => {
+      const manifestLoadedAt = wallClock(eventTime(event))
       setState((prev) =>
-        prev.firstFrameAt ? prev : { ...prev, firstFrameAt: Date.now() },
+        prev.manifestLoadedAt == null ? { ...prev, manifestLoadedAt } : prev,
       )
     }
-    video.addEventListener('loadeddata', onFirstFrame)
 
     // Native playback reports no HTTP status. On a failure, ask for the
     // manifest once more to learn whether it was refused (a private video).
     const manifestUrl = applyVideoStreamAccess(src, access)
     const onNativeError = () => {
-      void fetch(manifestUrl, { credentials: 'include' })
+      void fetch(manifestUrl, videoStreamRequest(jwt))
         .then((response) => (response.ok ? null : response.status))
         .catch(() => null)
         .then((status) => {
@@ -291,33 +321,45 @@ export function useHlsPlayer(
         })
     }
 
+    // A DASH player this source replaces may still hold the element: see
+    // `mediaReleased`.
+    const released = mediaReleased(video)
+
     if (sourceType === 'file') {
-      video.src = applyVideoStreamAccess(src, access)
-      setState((prev) => ({
-        ...prev,
-        engine: 'native',
-        requestedAt: Date.now(),
-      }))
-      pushEvent({ kind: 'info', name: 'LOAD_FILE', detail: src })
+      video.addEventListener('loadedmetadata', onLoadedMetadata)
+      void released.then(() => {
+        if (cancelled) return
+        setState((prev) => ({
+          ...prev,
+          engine: 'native',
+          requestedAt: wallClock(performance.now()),
+        }))
+        video.src = applyVideoStreamAccess(src, access)
+        pushEvent({ kind: 'info', name: 'LOAD_FILE', detail: src })
+      })
       return () => {
-        video.removeEventListener('loadeddata', onFirstFrame)
+        cancelled = true
+        stopWatchingFrame()
+        video.removeEventListener('loadedmetadata', onLoadedMetadata)
         video.removeAttribute('src')
         video.load()
       }
     }
 
-    void import('hls.js').then(({ default: HlsClass }) => {
+    void import('hls.js').then(async ({ default: HlsClass }) => {
+      await released
       if (cancelled) return
 
       if (!HlsClass.isSupported()) {
         if (video.canPlayType('application/vnd.apple.mpegurl')) {
           video.addEventListener('error', onNativeError)
-          video.src = manifestUrl
+          video.addEventListener('loadedmetadata', onLoadedMetadata)
           setState((prev) => ({
             ...prev,
             engine: 'native',
-            requestedAt: Date.now(),
+            requestedAt: wallClock(performance.now()),
           }))
+          video.src = manifestUrl
           pushEvent({
             kind: 'warning',
             name: 'Native HLS',
@@ -334,7 +376,7 @@ export function useHlsPlayer(
       }
 
       hls = new HlsClass({
-        ...hlsLoaderConfig(access),
+        ...hlsLoaderConfig(access, jwt),
         // Open at the quality this viewer can sustain rather than the lowest
         // rendition: start from the last measured bandwidth, skip the test
         // fragment on the lowest level, and never pick more pixels than the
@@ -355,11 +397,18 @@ export function useHlsPlayer(
 
       const E = HlsClass.Events
 
+      hls.on(E.MANIFEST_LOADED, (_event, data) => {
+        // When its last byte arrived, as hls.js timed the request.
+        const end = data.stats.loading.end
+        const manifestLoadedAt = wallClock(end > 0 ? end : performance.now())
+        setState((prev) =>
+          prev.manifestLoadedAt == null ? { ...prev, manifestLoadedAt } : prev,
+        )
+      })
       hls.on(E.MANIFEST_PARSED, (_event, data) => {
         ensurePlaybackAudio(hls)
         setState((prev) => ({
           ...prev,
-          manifestLoadedAt: Date.now(),
           levels: data.levels.map(toLevelInfo),
           audioTracks: data.audioTracks.map(toTrackInfo),
           currentAudioTrack: hls?.audioTrack ?? -1,
@@ -460,14 +509,18 @@ export function useHlsPlayer(
       })
 
       hls.attachMedia(video)
-      setState((prev) => ({ ...prev, requestedAt: Date.now() }))
+      setState((prev) => ({
+        ...prev,
+        requestedAt: wallClock(performance.now()),
+      }))
       hls.loadSource(applyVideoStreamAccess(src, access))
       pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: src })
     })
 
     return () => {
       cancelled = true
-      video.removeEventListener('loadeddata', onFirstFrame)
+      stopWatchingFrame()
+      video.removeEventListener('loadedmetadata', onLoadedMetadata)
       video.removeEventListener('error', onNativeError)
       // Remember what this stream measured, so the next one starts there.
       if (hls && hls.bandwidthEstimate > 0) saveBandwidth(hls.bandwidthEstimate)
@@ -476,7 +529,7 @@ export function useHlsPlayer(
       video.removeAttribute('src')
       video.load()
     }
-  }, [videoRef, src, sourceType, reloadToken, pushEvent, access])
+  }, [videoRef, src, sourceType, reloadToken, pushEvent, access, jwt])
 
   useEffect(() => {
     if (!src) return

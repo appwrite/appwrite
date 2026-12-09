@@ -1407,6 +1407,7 @@ export function MockPhoneNumbersCard({
       <UpgradeCurtain
         isLocked={!supportsMockNumbers}
         orgId={orgId}
+        analytics="mock-numbers-upgrade"
         message={t(
           'Mock phone numbers are available on Appwrite Cloud Pro and higher plans.', // pragma: allowlist secret
         )}

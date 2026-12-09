@@ -182,6 +182,10 @@ class Get extends Action
             throw new Exception(Exception::STORAGE_FILE_NOT_FOUND);
         }
 
+        Span::add('storage.file.id', $file->getId());
+        Span::add('storage.bucket.id', $bucketId);
+        Span::add('storage.file.size_bytes', $file->getAttribute('sizeActual'));
+
         $inputs = Config::getParam('storage-inputs');
         $outputs = Config::getParam('storage-outputs');
         $fileLogos = Config::getParam('storage-logos');
@@ -204,6 +208,10 @@ class Get extends Action
             $background = (empty($background)) ? 'eceff1' : $background;
             $type = \strtolower(\pathinfo($path, PATHINFO_EXTENSION));
             $deviceForFiles = $deviceForLocal;
+        }
+
+        if (!empty($type)) {
+            Span::add('storage.file.extension', $type);
         }
 
         if (!$deviceForFiles->exists($path)) {
@@ -253,6 +261,10 @@ class Get extends Action
 
         $decompressionTime = \microtime(true) - $startTime - $downloadTime - $decryptionTime;
 
+        Span::add('storage.timing.download_seconds', $downloadTime);
+        Span::add('storage.timing.decryption_seconds', $decryptionTime);
+        Span::add('storage.timing.decompression_seconds', $decompressionTime);
+
         $resolutionExceeded = function (LimitExceededException $e) use ($source): Exception {
             [$sourceWidth, $sourceHeight] = \getimagesizefromstring($source) ?: [0, 0];
 
@@ -272,6 +284,9 @@ class Get extends Action
             throw new Exception(Exception::STORAGE_FILE_TYPE_UNSUPPORTED, $e->getMessage());
         }
 
+        Span::add('storage.file.width', $image->width);
+        Span::add('storage.file.height', $image->height);
+
         if ($gravity === self::GRAVITY_AUTO && !$autogravity->isEnabled()) {
             throw new Exception(
                 Exception::GENERAL_ARGUMENT_INVALID,
@@ -280,30 +295,38 @@ class Get extends Action
         }
 
         $focus = null;
+        if ($width > 0 || $height > 0 || $gravity !== Gravity::Center->value) {
+            Span::add('storage.transform.crop.width', $width);
+            Span::add('storage.transform.crop.height', $height);
+            Span::add('storage.transform.crop.gravity', $gravity);
+        }
+
         if (
             $gravity === self::GRAVITY_AUTO
             && $width > 0
             && $height > 0
             && \abs($width / $height - $image->width / $image->height) > 0.000001
         ) {
-            $detected = $autogravity
-                ->get($source)
-                ->unrotate(match ($image->orientation) {
-                    3 => 180,
-                    6 => 90,
-                    8 => -90,
-                    default => 0,
-                });
+            try {
+                $detected = $autogravity
+                    ->get($source)
+                    ->unrotate(match ($image->orientation) {
+                        3 => 180,
+                        6 => 90,
+                        8 => -90,
+                        default => 0,
+                    });
+                Span::add('autogravity.x', $detected->x);
+                Span::add('autogravity.y', $detected->y);
+            } catch (Exception $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, $e->getMessage(), previous: $e);
+            }
             $focus = new Point($detected->x, $detected->y);
         }
         if ($gravity === self::GRAVITY_AUTO) {
             $gravity = Gravity::Center->value;
-        }
-
-        if ($width > 0 || $height > 0 || $gravity !== Gravity::Center->value) {
-            Span::add('storage.transform.crop.width', $width);
-            Span::add('storage.transform.crop.height', $height);
-            Span::add('storage.transform.crop.gravity', $gravity);
         }
         if ($opacity !== 1.0) {
             Span::add('storage.transform.opacity', $opacity);
@@ -350,15 +373,6 @@ class Get extends Action
 
         $totalTime = \microtime(true) - $startTime;
 
-        Span::add('storage.file.id', $file->getId());
-        Span::add('storage.bucket.id', $bucketId);
-        Span::add('storage.file.size_bytes', $file->getAttribute('sizeActual'));
-        if (!empty($type)) {
-            Span::add('storage.file.extension', $type);
-        }
-        Span::add('storage.timing.download_seconds', $downloadTime);
-        Span::add('storage.timing.decryption_seconds', $decryptionTime);
-        Span::add('storage.timing.decompression_seconds', $decompressionTime);
         Span::add('storage.timing.rendering_seconds', $renderingTime);
         Span::add('storage.timing.total_seconds', $totalTime);
 

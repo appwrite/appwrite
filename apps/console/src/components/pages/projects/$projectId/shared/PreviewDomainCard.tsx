@@ -3,11 +3,13 @@
  *
  * Shows the shared domain deployment and branch previews are served from
  * (`_APP_DOMAIN_SITES` or `_APP_DOMAIN_FUNCTIONS`) and offers a custom preview
- * domain through sales.
+ * domain through sales, except to free organizations.
  */
 
 import { Button } from '@/components/ui/button'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
+import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
+import { useContactSalesVisibility } from '@/hooks/use-contact-sales-visibility'
 import { useConsoleVariables, useProject } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 
@@ -21,6 +23,7 @@ export function PreviewDomainCard({ projectId, kind }: PreviewDomainCardProps) {
   const { project } = useProject(projectId ?? undefined)
   const { sitesDomain, functionsDomain } = useConsoleVariables(project?.region)
   const previewDomain = kind === 'sites' ? sitesDomain : functionsDomain
+  const showContactSales = useContactSalesVisibility(project?.teamId)
 
   return (
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -29,9 +32,7 @@ export function PreviewDomainCard({ projectId, kind }: PreviewDomainCardProps) {
           <h3 className="text-[15px] font-semibold text-foreground">
             {t('Preview domain')}
           </h3>
-          <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {t('Enterprise')}
-          </span>
+          <EnterpriseBadge />
         </div>
         <p className="text-[13px] text-muted-foreground mt-2">
           {t(
@@ -55,13 +56,20 @@ export function PreviewDomainCard({ projectId, kind }: PreviewDomainCardProps) {
           )}
         </p>
       </div>
-      <div className="px-6 py-4 border-t border-border bg-muted/30">
-        <Button variant="outline" size="sm" className="h-9 text-[13px]" asChild>
-          <ContactSalesLink source="preview-domains" orgId={project?.teamId}>
-            {t('Contact sales')}
-          </ContactSalesLink>
-        </Button>
-      </div>
+      {showContactSales && (
+        <div className="px-6 py-4 border-t border-border bg-muted/30">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 text-[13px]"
+            asChild
+          >
+            <ContactSalesLink source="preview-domains" orgId={project?.teamId}>
+              {t('Contact sales')}
+            </ContactSalesLink>
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

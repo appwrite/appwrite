@@ -23,6 +23,7 @@ import {
   buildDedicatedDbBillingSpecLookup,
   getBillingProjectResourceIdMap,
   getBillingPlanResourceLimit,
+  getUncategorizedBillingLines,
   isBillingPlanResourceUnavailable,
   resolveBillingProjectResourceMapping,
   groupBillingProjectResources,
@@ -145,16 +146,18 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
         const project = aggregation?.breakdown.find(
           (project) => project.$id === projectId,
         )
+        const categories = usageCategories(
+          project?.resources,
+          items,
+          plan,
+          dedicatedDbBillingSpecLookup,
+        )
         return {
           projectId,
           projectName: project?.name || projectId,
           items,
-          categories: usageCategories(
-            project?.resources,
-            items,
-            plan,
-            dedicatedDbBillingSpecLookup,
-          ),
+          categories,
+          otherItems: getUncategorizedBillingLines(items, categories),
           total,
         }
       })
@@ -168,13 +171,9 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
             plan,
             dedicatedDbBillingSpecLookup,
           )
-    const organizationItems = organizationLines.filter(
-      (item) =>
-        !organizationUsageCategories.some((category) =>
-          category.resources.some(
-            (resource) => resource.resourceId === item.resourceId,
-          ),
-        ),
+    const organizationItems = getUncategorizedBillingLines(
+      organizationLines,
+      organizationUsageCategories,
     )
     return {
       displayedBreakdowns,
@@ -454,24 +453,21 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                                 }
                               />
                             ))}
+                            {project.otherItems.length > 0 && (
+                              <div className="py-3 first:pt-0 last:pb-0">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground pb-1.5">
+                                  {t('Other')}
+                                </p>
+                                {project.otherItems.map((item, index) => (
+                                  <RecordedLine
+                                    key={index}
+                                    item={item}
+                                    currency={currency}
+                                  />
+                                ))}
+                              </div>
+                            )}
                           </div>
-                          {project.items
-                            .filter(
-                              (item) =>
-                                !project.categories.some((category) =>
-                                  category.resources.some(
-                                    (resource) =>
-                                      resource.resourceId === item.resourceId,
-                                  ),
-                                ),
-                            )
-                            .map((item, index) => (
-                              <RecordedLine
-                                key={index}
-                                item={item}
-                                currency={currency}
-                              />
-                            ))}
                           {orgId && (
                             <Link
                               to="/projects/$projectId/usage"
@@ -563,7 +559,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 size="sm"
                 className="h-9 text-[13px] gap-1.5"
                 onClick={onChangePlan}
-                {...analyticsAttrs('upgrade-clicked')}
+                {...analyticsAttrs('billing-upgrade')}
               >
                 <ArrowUpCircle className="h-4 w-4" />
                 {t('Upgrade')}
@@ -897,6 +893,7 @@ function BillingProjectResourceRow({
                 type="button"
                 className="link-neutral text-[11px]"
                 onClick={onUpgrade}
+                {...analyticsAttrs('billing-resource-upgrade')}
               >
                 {t('Upgrade')}
               </button>

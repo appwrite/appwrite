@@ -22,6 +22,10 @@
     ],
     "extension": [
       "crates/",
+      "apps/worker-executions/",
+      "apps/worker-functions/",
+      "apps/worker-mails/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -33,12 +37,59 @@
       "packages/detector/",
       "packages/compression/",
       "packages/balancer/",
-      "composer.lock",
       "Dockerfile",
-      ".dockerignore"
+      ".dockerignore",
+      "tests/compat/",
+      "bin/compat",
+      "bin/compat-php",
+      "Dockerfile.rust",
+      "docker-compose.override.yml",
+      "packages/abuse/",
+      "packages/cache/",
+      "packages/domains/",
+      "packages/emails/",
+      "packages/http/",
+      "packages/lock/",
+      "packages/query/",
+      "packages/queue/",
+      "packages/storage/",
+      "packages/system/",
+      "packages/user-agent/",
+      "src/Appwrite/Platform/Modules/Account/",
+      "src/Appwrite/Platform/Modules/Databases/",
+      "src/Appwrite/Platform/Modules/Functions/",
+      "src/Appwrite/Platform/Modules/Health/",
+      "src/Appwrite/Platform/Modules/Messaging/",
+      "src/Appwrite/Platform/Modules/Mock/",
+      "src/Appwrite/Platform/Modules/Sites/",
+      "src/Appwrite/Platform/Modules/Storage/",
+      "src/Appwrite/Platform/Modules/Teams/",
+      "src/Appwrite/Platform/Modules/Users/",
+      "src/Appwrite/Presences/",
+      "src/Appwrite/Utopia/Database/Validator/Queries",
+      "src/Appwrite/Utopia/Response/Model/",
+      "app/init/constants.php",
+      "app/init/database/",
+      "app/config/auth.php",
+      "app/config/collections",
+      "app/config/console.php",
+      "app/config/cors.php",
+      "app/config/errors.php",
+      "app/config/locale/",
+      "app/config/oAuthProviders.php",
+      "app/config/onboarding.php",
+      "app/config/platform.php",
+      "app/config/roles.php",
+      "app/config/scopes/",
+      "app/config/storage/",
+      "app/assets/security/"
     ],
     "checks": [
       "crates/",
+      "apps/worker-executions/",
+      "apps/worker-functions/",
+      "apps/worker-mails/",
+      "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -64,6 +115,7 @@
       "packages/openapi/",
       "packages/nats/",
       "packages/orchestration/",
+      "packages/analytics/",
       "packages/queue/src/Broker/Nats.php"
     ]
   },
@@ -82,7 +134,7 @@
         "src/Appwrite/Auth/Passkey/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/OTPToken.php",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/oAuthProviders.php",
         "packages/messaging/",
         "app/config/locale/",
@@ -139,7 +191,8 @@
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Modules/VCS/",
         "src/Appwrite/Platform/Workers/Functions.php",
-        "src/Appwrite/Platform/Workers/Executions.php",
+        "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
@@ -157,6 +210,7 @@
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
         "src/Appwrite/Platform/Tasks/Interval.php"
@@ -281,6 +335,7 @@
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Platform/Workers/Functions.php",
+        "apps/worker-functions/",
         "src/Appwrite/Messaging/Adapter/Realtime.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
@@ -340,7 +395,7 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Organization/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/locale/",
         "packages/smtp/"
       ]
@@ -360,7 +415,8 @@
         "src/Appwrite/Platform/Workers/StatsUsage.php",
         "src/Appwrite/Platform/Tasks/StatsResources.php",
         "src/Appwrite/Platform/Tasks/UsageSetup.php",
-        "src/Appwrite/Platform/Workers/Executions.php",
+        "apps/worker-executions/",
+        "apps/worker-functions/",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
       ]
@@ -374,7 +430,7 @@
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/Passkey/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "packages/smtp/"
       ]
     },
@@ -407,7 +463,8 @@
       "processes": null,
       "paths": [
         "src/Appwrite/Platform/Modules/Webhooks/",
-        "src/Appwrite/Platform/Workers/Webhooks.php"
+        "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/"
       ]
     },
     {
@@ -425,6 +482,7 @@
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Platform/Workers/Webhooks.php",
+        "apps/worker-webhooks/",
         "src/Appwrite/Platform/Tasks/QueueRetry.php",
         "src/Appwrite/Databases/",
         "src/Appwrite/Utopia/Database/Validator/Indexes.php"
@@ -526,11 +584,7 @@
         "src/Appwrite/Platform/Modules/Project/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "packages/smtp/",
-        "src/Appwrite/Auth/LDAP/",
-        "src/Appwrite/Platform/Modules/Account/Base.php",
-        "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/LDAP/",
-        "dev/openldap/"
+        "packages/smtp/"
       ]
     },
     {

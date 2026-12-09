@@ -84,6 +84,7 @@ export const enCatalog = {
         blocks: 'Blocks',
         generator: 'Generator',
         impersonate: 'Impersonate',
+        hideHolidayDecorations: 'Hide holiday decorations',
       },
       search: {
         compactPlaceholder: 'Search...',
@@ -150,7 +151,10 @@ export const enCatalog = {
           domains: 'Domains',
           network: 'Network',
           analytics: 'Analytics',
+          monitors: 'Monitors',
+          beep: 'Beep',
           firewall: 'Firewall',
+          reviews: 'Reviews',
           mcp1: 'MCP1',
         },
         learn: {
@@ -199,6 +203,10 @@ export const enCatalog = {
           vsPostHog: 'Appwrite vs. PostHog', // pragma: allowlist secret
           vsPlausible: 'Appwrite vs. Plausible', // pragma: allowlist secret
           vsMux: 'Appwrite vs. Mux', // pragma: allowlist secret
+          vsCodeRabbit: 'Appwrite vs. CodeRabbit', // pragma: allowlist secret
+          vsCopilot: 'Appwrite vs. GitHub Copilot', // pragma: allowlist secret
+          vsBugbot: 'Appwrite vs. Cursor Bugbot', // pragma: allowlist secret
+          vsGreptile: 'Appwrite vs. Greptile', // pragma: allowlist secret
           nextjsHosting: 'Next.js hosting',
           reactHosting: 'React hosting',
           vueHosting: 'Vue.js hosting',
@@ -226,6 +234,7 @@ export const enCatalog = {
         functions: 'Functions',
         messaging: 'Messaging',
         videos: 'Videos',
+        sandboxes: 'Sandboxes',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',
@@ -286,8 +295,8 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Breaking',
-      announcementText: "We're thrilled to announce Appwrite 2.0",
+      announcementNew: 'Init 5',
+      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
       heroDescriptionLineOne:
@@ -301,12 +310,7 @@ export const enCatalog = {
         'Appwrite console overview with usage charts, apps, and API keys', // pragma: allowlist secret
       startProject: 'Start project',
       viewDocs: 'View docs',
-      mcpIncluded: 'MCP included',
       toolsHeading: 'Optimized for the frameworks, languages and agents you love',
-      productsHeadingLineOne: 'All the services you need',
-      productsHeadingLineTwo: 'in one platform',
-      productsDescription:
-        'Build with modular products that feel unified from the first prototype to production scale.',
       securityHeading: 'Embedded security across every layer of the architecture',
       securityDescription:
         'With a security-first approach, Appwrite helps keep products and users safe by default, making it easier to adhere to strict safety policies.', // pragma: allowlist secret
@@ -351,7 +355,32 @@ export const enCatalog = {
           'Protect apps with traffic rules, abuse controls, and edge security for every project.',
         realtimeDescription:
           'Subscribe and react to events across your project as they happen.',
-        firewallNewLabel: 'New',
+      },
+      productBoard: {
+        headingLineOne: 'Everything else',
+        headingLineTwo: 'is a subset',
+        description:
+          'From the first table to the 3 a.m. alert, every product is built into one platform. One console, one bill, nothing to stitch together.',
+        newLabel: 'New',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          'Upload once and stream adaptive HLS, DASH, and CMAF with subtitles, through a player you embed anywhere.',
+        domainsDescription:
+          'Search, buy, and transfer domains in 160+ TLDs, with Appwrite DNS and certificates issued for you.',
+        analyticsDescription:
+          'Cookieless analytics built into your Sites and Auth. Follow each signed-in user by name, page by page and event by event, with bots and AI agents labeled too.',
+        monitorsDescription:
+          'Alerts on usage thresholds and failing endpoints. Get them on your phone with Beep, by email, or by webhook.',
+        reviewsDescription:
+          'AI code review on every pull request from GitHub, GitLab, Gitea, and Bitbucket, next to your deploys.',
+      },
+      agentZero: {
+        question: 'Are you an agent?',
+        action: 'Start with zero login',
       },
       securityItems: {
         ddosTitle: 'DDoS protection',
@@ -385,6 +414,8 @@ export const enCatalog = {
         startBuilding: 'Start building',
         viewDocs: 'View docs',
         viewPricing: 'View pricing',
+        appStore: 'Download on the App Store',
+        googlePlay: 'Get it on Google Play',
       },
       productNames: {
         auth: 'Auth',
@@ -397,7 +428,10 @@ export const enCatalog = {
         realtime: 'Realtime',
         sites: 'Sites',
         analytics: 'Analytics',
+        monitors: 'Monitors',
+        beep: 'Beep',
         firewall: 'Firewall',
+        reviews: 'Reviews',
       },
       explore: {
         title: 'Explore Appwrite', // pragma: allowlist secret
@@ -432,8 +466,11 @@ export const enCatalog = {
           domainsName: 'Domains',
           domainsTagline: 'Search, buy, transfer, and manage domains.',
           analyticsTagline: 'Cookieless analytics built into your Sites and Auth.',
+          monitorsTagline: 'Alerts on usage thresholds and failing endpoints.',
+          beepTagline: 'Alerts and usage from every project, on your phone.',
           firewallName: 'Firewall',
           firewallTagline: 'Project rules to deny, rate limit, and redirect traffic.',
+          reviewsTagline: 'AI code review on every pull request, next to your deploys.',
           advisorName: 'Advisor',
           advisorTagline: 'Security and performance insights.',
         },

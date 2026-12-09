@@ -199,72 +199,6 @@ export function mergeExperimentsSeenAtPrefs(
 }
 
 /**
- * Project IDs where the user dismissed the Agents landing so project root
- * goes to Overview. Value: JSON string of project ID strings.
- */
-export const USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS =
-  'console.agents.dismissedProjectIds'
-
-const MAX_AGENTS_DISMISSED_PROJECT_IDS = 200
-
-function parseProjectIdList(raw: unknown): string[] {
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim()
-    if (!trimmed) return []
-    try {
-      const parsed = JSON.parse(trimmed) as unknown
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (id): id is string => typeof id === 'string' && id.length > 0,
-        )
-      }
-    } catch {
-      return trimmed
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean)
-    }
-    return []
-  }
-  if (Array.isArray(raw)) {
-    return raw.filter(
-      (id): id is string => typeof id === 'string' && id.length > 0,
-    )
-  }
-  return []
-}
-
-export function parseAgentsDismissedProjectIds(
-  prefs: UserPrefs | null | undefined,
-): string[] {
-  return parseProjectIdList(
-    prefs?.[USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS],
-  ).slice(0, MAX_AGENTS_DISMISSED_PROJECT_IDS)
-}
-
-export function isProjectAgentsLandingDismissed(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): boolean {
-  if (!projectId) return false
-  return parseAgentsDismissedProjectIds(prefs).includes(projectId)
-}
-
-export function mergeAgentsDismissedProjectIdsPrefs(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): UserPrefs {
-  const current = parseAgentsDismissedProjectIds(prefs)
-  const next = current.includes(projectId)
-    ? current
-    : [...current, projectId].slice(0, MAX_AGENTS_DISMISSED_PROJECT_IDS)
-  return {
-    ...(prefs ?? {}),
-    [USER_PREFS_KEY_AGENTS_DISMISSED_PROJECT_IDS]: JSON.stringify(next),
-  }
-}
-
-/**
  * Appwrite `Assoc` prefs validator (`new Assoc()`): max JSON body size in bytes.
  * Oversized payloads fail with the same message as a non-object prefs value:
  * "Invalid `prefs` param: Value must be a valid object."
@@ -3766,6 +3700,117 @@ export function mergeCommunitySupportPrefsIntoPrefs(
     ...prefs,
     [USER_PREFS_KEY_COMMUNITY_SUPPORT]: JSON.stringify(value),
   }
+}
+
+/** Onboarding flow after sign-up (`/onboarding`): progress and answers (JSON). */
+export const USER_PREFS_KEY_ONBOARDING = 'console.onboarding'
+
+/** Longest free-text answer kept (a pasted prompt or an "Other" source). */
+export const ONBOARDING_DETAIL_MAX_LENGTH = 500
+
+/**
+ * Stored as plain strings: `@/lib/onboarding/flow` validates step, option and
+ * path ids, so an id retired from the flow never breaks parsing.
+ */
+export type OnboardingPrefs = {
+  startedAt: string | null
+  completedAt: string | null
+  dismissedAt: string | null
+  /** Step to resume on. */
+  step: string | null
+  /** Community actions taken (GitHub, Discord, ...). */
+  community: string[]
+  /** How the account first heard about Appwrite. */
+  source: string | null
+  /** Optional prompt or "Other" text for the source. */
+  sourceDetail: string | null
+  role: string | null
+  /** What the account is building (several allowed). */
+  building: string[]
+  /** Project picked or created during the flow. */
+  projectId: string | null
+  /** `agent` or `sdk`. */
+  path: string | null
+  /** Platform picked on the SDK path (`web`, `flutter`, `node`, ...). */
+  sdk: string | null
+}
+
+export const EMPTY_ONBOARDING_PREFS: OnboardingPrefs = {
+  startedAt: null,
+  completedAt: null,
+  dismissedAt: null,
+  step: null,
+  community: [],
+  source: null,
+  sourceDetail: null,
+  role: null,
+  building: [],
+  projectId: null,
+  path: null,
+  sdk: null,
+}
+
+function parseOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string => typeof item === 'string' && !!item.trim(),
+      ),
+    ),
+  ]
+}
+
+export function parseOnboardingPrefs(
+  prefs: UserPrefs | null | undefined,
+): OnboardingPrefs {
+  const raw = prefs?.[USER_PREFS_KEY_ONBOARDING]
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const detail = parseOptionalString(parsed.sourceDetail)
+    return {
+      startedAt: parseOptionalString(parsed.startedAt),
+      completedAt: parseOptionalString(parsed.completedAt),
+      dismissedAt: parseOptionalString(parsed.dismissedAt),
+      step: parseOptionalString(parsed.step),
+      community: parseStringList(parsed.community),
+      source: parseOptionalString(parsed.source),
+      sourceDetail: detail
+        ? detail.slice(0, ONBOARDING_DETAIL_MAX_LENGTH)
+        : null,
+      role: parseOptionalString(parsed.role),
+      building: parseStringList(parsed.building),
+      projectId: parseOptionalString(parsed.projectId),
+      path: parseOptionalString(parsed.path),
+      sdk: parseOptionalString(parsed.sdk),
+    }
+  } catch {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+}
+
+export function mergeOnboardingPrefsIntoPrefs(
+  prefs: UserPrefs,
+  value: OnboardingPrefs,
+): UserPrefs {
+  return {
+    ...prefs,
+    [USER_PREFS_KEY_ONBOARDING]: JSON.stringify(value),
+  }
+}
+
+/** Prefs without the onboarding flow, so it can open again (debug replay). */
+export function removeOnboardingPrefsFromPrefs(prefs: UserPrefs): UserPrefs {
+  const next = { ...prefs }
+  delete next[USER_PREFS_KEY_ONBOARDING]
+  return next
 }
 
 /** @deprecated Migrated to account prefs; cleared after first sync. */

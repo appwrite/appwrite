@@ -442,7 +442,7 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Please fill in function name and runtime': 'מלאו שם פונקציה וסביבת ריצה',
   'Please select a repository': 'בחרו repo',
   'Please select an installation and repository': 'בחרו התקנה ו-repo',
-  'Please upload a .tar.gz file': 'העלו קובץ .tar.gz',
+  'Please upload a .tar or .tar.gz file': 'העלו קובץ .tar או .tar.gz',
   'Prepare for deployment': 'הכנה לפריסה',
   Preset: 'Preset',
   'Previous match': 'התאמה קודמת',
@@ -613,8 +613,8 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Update Runtime Limits': 'עדכון מגבלות זמן ריצה',
   Updated: 'עודכן',
   'Upgrade to unlock this specification': 'שדרגו כדי לפתוח את המפרט הזה',
-  'Upload a .tar.gz archive containing your function code':
-    'העלו ארכיון .tar.gz שמכיל את קוד הפונקציה שלכם',
+  'Upload a .tar or .tar.gz archive containing your function code':
+    'העלו ארכיון .tar או .tar.gz שמכיל את קוד הפונקציה שלכם',
   'Upload code': 'העלאת קוד',
   'Use case': 'תרחיש שימוש',
   Variables: 'משתנים',

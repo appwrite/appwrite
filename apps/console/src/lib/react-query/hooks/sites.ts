@@ -848,7 +848,8 @@ export function useSiteLogs(
 
 /**
  * Hook to fetch site variables.
- * When `limit` is omitted, returns the full list. Otherwise slices client-side by `page`/`limit`.
+ * When `limit` is omitted, `variables` is the full list. Otherwise it is the
+ * current page. `allVariables` is always the full list.
  */
 export function useSiteVariables(
   projectId: string | null | undefined,
@@ -876,6 +877,7 @@ export function useSiteVariables(
 
   return {
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1377,6 +1379,46 @@ export function useCreateSite(projectId: string | null | undefined) {
       queryClient.invalidateQueries({
         queryKey: ['analytics', 'properties', projectId],
       })
+    },
+  })
+}
+
+/**
+ * Turns a site's analytics on or off. Turning it on links a property named
+ * after the site, creating one on first use, and injects the tracker into
+ * pages served on the site's production domains. Turning it off stops the
+ * injection and keeps the property and its data.
+ */
+export function useUpdateSiteAnalytics(
+  projectId: string | null | undefined,
+  siteId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId || !siteId) {
+        throw new Error('Project ID and Site ID are required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .sites.updateAnalytics({ siteId, enabled })
+    },
+    // Awaited, so the mutation stays pending until a property the call
+    // created is in the list: a card reading the list never flashes unlinked.
+    onSuccess: async (site) => {
+      queryClient.setQueryData(
+        siteQueryOptions(projectId, siteId).queryKey,
+        site,
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sites', 'project', projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['analytics', 'properties', projectId],
+        }),
+      ])
     },
   })
 }
