@@ -42,22 +42,26 @@ final class CeremonyTest extends TestCase
         self::assertSame($valid, $algorithm->getSignature()->verify(Authenticator::decode($message), $key, Authenticator::decode($signature)));
     }
 
-    /** @return array<string, array{string}> */
-    public static function assertions(): array
+    /** @return \Generator<string, array{string, bool}> */
+    public static function mlDsaCeremonies(): \Generator
     {
-        return [
-            'valid' => ['valid'],
-            'tampered signature' => ['signature'],
-            'AKP declaring ES256' => ['es256'],
-            'AKP declaring RS256' => ['rs256'],
-            'EC2 declaring ML-DSA' => ['ec2'],
-            'ML-DSA-44 key declaring ML-DSA-65' => ['set'],
-            'short ML-DSA key' => ['length'],
-        ];
+        yield 'valid' => ['valid', false];
+        yield 'tampered signature' => ['signature', false];
+
+        foreach ([
+            'AKP declaring ES256' => 'es256',
+            'AKP declaring RS256' => 'rs256',
+            'EC2 declaring ML-DSA' => 'ec2',
+            'ML-DSA-44 key declaring ML-DSA-65' => 'set',
+            'short ML-DSA key' => 'length',
+        ] as $description => $case) {
+            yield $description => [$case, false];
+            yield 'registration: ' . $description => [$case, true];
+        }
     }
 
-    #[DataProvider('assertions')]
-    public function testMlDsaAssertion(string $case): void
+    #[DataProvider('mlDsaCeremonies')]
+    public function testMlDsaCeremony(string $case, bool $registrationOnly): void
     {
         $algorithm = Algorithm::from(-48);
         if (!$algorithm->isSupported()) {
@@ -114,6 +118,13 @@ final class CeremonyTest extends TestCase
                 ->add(UnsignedIntegerObject::create(1), UnsignedIntegerObject::create(7))
                 ->add(UnsignedIntegerObject::create(3), NegativeIntegerObject::create($id))
                 ->add(NegativeIntegerObject::create(-1), ByteStringObject::create($case === 'length' ? \substr($publicKey, 1) : $publicKey));
+        }
+
+        if ($registrationOnly) {
+            $attestation = $authenticator->register($registration->options, self::ORIGIN, publicKey: $key);
+            $this->expectException(Exception::class);
+            $this->ceremony->verifyRegistration($registration->state, $attestation);
+            return;
         }
 
         if ($case === 'es256') {

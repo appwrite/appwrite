@@ -9,6 +9,7 @@ use CBOR\Normalizable;
 use CBOR\StringStream;
 use Cose\Algorithm\Manager;
 use Cose\Algorithm\Signature\Signature;
+use Cose\Key\AkpKey;
 use Cose\Key\Key;
 use Symfony\Component\Serializer\Encoder\JsonEncode;
 use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
@@ -293,7 +294,21 @@ class Ceremony
         }
 
         /** @var array<int|string, mixed> $data */
-        return Algorithm::from(Key::create($data)->alg());
+        $key = Key::create($data);
+        $algorithm = Algorithm::from($key->alg());
+
+        // TODO: Remove this check once our minimum webauthn-lib version includes web-auth/webauthn-framework#1058.
+        if (\in_array($algorithm, [Algorithm::MLDSA44, Algorithm::MLDSA65, Algorithm::MLDSA87], true)) {
+            try {
+                AkpKey::create($data);
+            } catch (\InvalidArgumentException $exception) {
+                throw new Exception('Invalid ML-DSA public key.', previous: $exception);
+            }
+        } elseif (\in_array($key->type(), [7, '7', 'AKP'], true)) {
+            throw new Exception('Invalid algorithm for an AKP public key.');
+        }
+
+        return $algorithm;
     }
 
     /**
