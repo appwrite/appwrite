@@ -132,8 +132,9 @@ const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-logi
 async function mockAppwriteApi(
   page: Page,
   calls: Call[],
-  { staff = true }: { staff?: boolean } = {},
+  { staff = true, plan = 'tier-0' }: { staff?: boolean; plan?: string } = {},
 ) {
+  const team = { ...organization, billingPlan: plan }
   const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
   await page.route(
     (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
@@ -189,7 +190,10 @@ async function mockAppwriteApi(
       if (path === `/admin/users/${STAFF}/impersonator` && method === 'PATCH') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
       }
-      if (path === `/admin/organizations/${ORG}`) return json(200, organization)
+      if (path === '/admin/organizations' && method === 'GET') {
+        return json(200, { total: 1, teams: [team] })
+      }
+      if (path === `/admin/organizations/${ORG}`) return json(200, team)
       if (path === `/admin/organizations/${ORG}/memberships`) {
         return json(200, { total: 2, memberships: [owner, accomplice] })
       }
@@ -325,6 +329,8 @@ test.describe('admin explorer (mocked API)', () => {
     await expect(dialog.getByRole('checkbox', { name: 'Project' })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: 'Organization' })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: 'This site only' })).not.toBeChecked()
+    // A free organization blocks without the paying-customer warning.
+    await expect(dialog.getByText(/pays for/)).toBeHidden()
     // Spare one member: the group shows a partial pick.
     await dialog.getByRole('checkbox', { name: 'Eve Accomplice' }).click()
     await expect(dialog.getByRole('checkbox', { name: 'Accounts' })).toHaveAttribute('data-state', 'indeterminate')
@@ -377,6 +383,20 @@ test.describe('admin explorer (mocked API)', () => {
     await expect(page.getByRole('button', { name: 'Rows per page' })).toBeVisible()
     await bar.getByRole('button', { name: 'Cancel' }).click()
     await expect(bar).toBeHidden()
+  })
+
+  test('shows the plan of a paying organization and warns before blocking it', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls, { plan: 'tier-1' })
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+    const row = page.getByRole('row', { name: /bank-login/ })
+    await expect(row.getByText('Pro', { exact: true })).toBeVisible()
+
+    await row.getByRole('button', { name: 'Block and resolve' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Block and resolve' })
+    await expect(dialog.getByText('Personal projects pays for Pro')).toBeVisible()
+    await expect(dialog.getByText(/Blocking stops a paying customer/)).toBeVisible()
   })
 
   test('decides on a threat from its panel and moves to the next', async ({ page }) => {

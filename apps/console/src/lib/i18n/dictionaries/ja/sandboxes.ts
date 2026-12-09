@@ -62,4 +62,13 @@ export const jaSandboxesDictionary: Record<string, string> = {
     'フォルダーとその中のすべてが削除されます。',
   'The file is deleted from the sandbox.':
     'ファイルがサンドボックスから削除されます。',
+
+  // Ports
+  Ports: 'ポート',
+  'Servers you start in the sandbox show up here with a public preview URL.':
+    'サンドボックスで起動したサーバーは、公開プレビューURLとともにここに表示されます。',
+  'Previews are not available in this region.':
+    'このリージョンではプレビューを利用できません。',
+  'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
+    'まだどのポートでも待ち受けていません。ターミナルでサーバー（例: npm run dev）を起動すると、ここに表示されます。',
 }

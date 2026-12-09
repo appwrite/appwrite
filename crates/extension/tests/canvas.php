@@ -67,8 +67,9 @@ function size(string $encoded): array
 foreach ([Canvas::class, Font::class] as $class) {
     $reflection = new ReflectionClass($class);
     check("$class is internal, final and readonly", $reflection->isInternal() && $reflection->isFinal() && $reflection->isReadOnly());
-    check("$class has no static methods", $reflection->getMethods(ReflectionMethod::IS_STATIC) === []);
 }
+check('Canvas static methods', array_map(fn ($m) => $m->getName(), (new ReflectionClass(Canvas::class))->getMethods(ReflectionMethod::IS_STATIC)) === ['stripMetadata']);
+check('Font has no static methods', (new ReflectionClass(Font::class))->getMethods(ReflectionMethod::IS_STATIC) === []);
 
 $canvas = new Canvas(png(16, 8));
 check('header', [$canvas->width, $canvas->height, $canvas->orientation, $canvas->format] === [16, 8, 1, Format::Png]);
@@ -138,5 +139,11 @@ check('invalid path', thrown(fn () => $blank->draw(new Path('M0 0 Q bogus', '#ff
 check('missing font', str_starts_with(thrown(fn () => new Font('/no/such/font.ttf')), "InvalidArgumentException: Can't read font /no/such/font.ttf"));
 check('not a font', str_starts_with(thrown(fn () => new Font(__FILE__)), 'InvalidArgumentException: Invalid font'));
 check('another object as a drawing', thrown(fn () => $blank->draw(new stdClass())) === 'InvalidArgumentException: Expected Utopia\Image\Path or Utopia\Image\Text, stdClass given');
+
+$basePng = png(8, 6);
+$textChunk = pack('N', 12) . 'tEXt' . "Author\0Alice" . pack('N', crc32("tEXtAuthor\0Alice"));
+$strippedPng = Canvas::stripMetadata(substr($basePng, 0, -12) . $textChunk . substr($basePng, -12));
+check('stripMetadata removes metadata losslessly', !str_contains($strippedPng, 'Alice') && size($strippedPng) === [8, 6] && Canvas::stripMetadata($strippedPng) === $strippedPng);
+check('stripMetadata rejects non-image', thrown(fn () => Canvas::stripMetadata('not an image')) === UnsupportedFormatException::class . ': Unsupported image format');
 
 exit(empty($failed) ? 0 : 1);

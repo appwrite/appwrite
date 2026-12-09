@@ -60,4 +60,13 @@ export const heSandboxesDictionary: Record<string, string> = {
   'The folder and everything in it are deleted.':
     'התיקייה וכל מה שבתוכה יימחקו.',
   'The file is deleted from the sandbox.': 'הקובץ יימחק מה-Sandbox.',
+
+  // Ports
+  Ports: 'פורטים',
+  'Servers you start in the sandbox show up here with a public preview URL.':
+    'שרתים שתפעילו ב-Sandbox יופיעו כאן עם כתובת תצוגה מקדימה ציבורית.',
+  'Previews are not available in this region.':
+    'תצוגות מקדימות אינן זמינות באזור הזה.',
+  'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
+    'עדיין שום דבר לא מאזין לפורט. הפעילו שרת בטרמינל, למשל npm run dev, והוא יופיע כאן.',
 }

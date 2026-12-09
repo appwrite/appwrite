@@ -1888,44 +1888,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'תאבדו את הגישה לארגון הזה.',
   'The {plan} plan ends and billing for this organization stops.':
     'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
-  'Reason for leaving':
-    'סיבת העזיבה',
-  'Tell us more':
-    'ספרו לנו עוד',
   'What could we have done better?':
     'מה יכולנו לעשות טוב יותר?',
-  'Write a few more words so we can act on it.':
-    'כתבו עוד כמה מילים כדי שנוכל לפעול בעקבותיהן.',
-  'Your feedback goes straight to the Appwrite team.':
-    'המשוב שלכם מגיע ישירות לצוות Appwrite.',
-  'I\'m moving to another service':
-    'מעבר לשירות אחר',
-  'It\'s missing features I need':
-    'חסרות יכולות שנחוצות לי',
-  'It\'s too expensive':
-    'המחיר גבוה מדי',
-  'It\'s hard to use':
-    'קשה לשימוש',
-  'Performance or reliability problems':
-    'בעיות ביצועים או אמינות',
-  'I don\'t need it anymore':
-    'כבר לא נחוץ לי',
-  'Something else':
-    'סיבה אחרת',
-  'Which service are you moving to, and why?':
-    'לאיזה שירות אתם עוברים, ולמה?',
-  'Which features do you need?':
-    'אילו יכולות אתם צריכים?',
-  'What would a fair price look like for you?':
-    'מה היה נראה לכם מחיר הוגן?',
-  'What was hard to use?':
-    'מה היה קשה לשימוש?',
-  'What problems did you run into?':
-    'באילו בעיות נתקלתם?',
-  'What did you use Appwrite for?':
-    'לאיזו מטרה השתמשתם ב-Appwrite?',
-  'Tell us what happened.':
-    'ספרו לנו מה קרה.',
   'Checking projects...':
     'בודקים את הפרויקטים...',
   "Couldn't load this organization's projects":
@@ -1952,4 +1916,45 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Hours database branches ran this billing period, at {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית, בעלות של {price} לשעה.',
   '{hours} hours beyond the allowance, estimated at {cost}.': '{hours} שעות מעבר למכסה, בעלות משוערת של {cost}.',
   'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.': 'שעות הפעולה של Branches של מסדי נתונים בפרויקט זה בתקופת החיוב הנוכחית. מכסת התוכנית חלה על הארגון כולו.',
+  // Upgrade checkout
+  'Buying for a business': 'רכישה עבור עסק',
+  'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
+  'VAT, GST, EIN or ABN number': 'מספר מע"מ, GST, EIN או ABN',
+  '{plan} plan': 'תוכנית {plan}',
+  'Credits and taxes are applied when your card is added.': 'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
+  'Due today': 'לתשלום היום',
+  'Then {amount} / month, plus usage beyond your plan': 'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
+  'Renews monthly. Change or cancel your plan any time.': 'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
+  'Usage beyond the included amounts is billed at the end of each cycle.': 'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
+  'Payment method not eligible': 'אמצעי התשלום אינו מתאים',
+  'Estimate unavailable': 'הסכום המשוער אינו זמין',
+  'Select a different payment method, or choose another plan.': 'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
+  'Add coupon code': 'הוספת קוד קופון',
+  'Stop usage charges past a monthly limit.': 'עצירת חיובי שימוש מעבר למגבלה חודשית.',
+  'Monthly budget cap': 'תקרת תקציב חודשית',
+  'Saved cards': 'כרטיסים שמורים',
+  'New card': 'כרטיס חדש',
+  'Compare all features': 'השוואת כל התכונות',
+  'Downgrade to {plan}': 'שנמוך ל-{plan}',
+  'Continue with {plan}': 'המשך עם {plan}',
+  'Create free organization': 'יצירת ארגון חינמי',
+  'No longer available.': 'כבר לא זמין.',
+  'Enter an organization name.': 'הזינו שם לארגון.',
+  'Pick a card, or add a new one.': 'בחרו כרטיס, או הוסיפו כרטיס חדש.',
+  'Payment authentication is required but the server did not return a client secret.': 'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
+  'Create organization · Pay {amount}': 'יצירת ארגון · תשלום {amount}',
+  'Upgrade to {plan} · Pay {amount}': 'שדרוג ל-{plan} · תשלום {amount}',
+  'Saving card...': 'שומר את הכרטיס...',
+  'Creating organization...': 'יוצר ארגון...',
+  'Upgrading...': 'משדרג...',
+  'Confirming payment...': 'מאשר את התשלום...',
+  'Activating {plan}...': 'מפעיל את {plan}...',
+  'Finishing up...': 'מסיים...',
+  'Upgrade complete': 'השדרוג הושלם',
+  'Organization created': 'הארגון נוצר',
+  '{organization} is on {plan}': '{organization} בתוכנית {plan}',
+  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
+  'Now included': 'כלול בתוכנית',
+  'Go to organization': 'מעבר לארגון',
 }

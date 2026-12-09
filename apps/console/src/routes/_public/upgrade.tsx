@@ -11,9 +11,10 @@ import {
   billingPlansQueryOptions,
   organizationUsageQueryOptions,
   organizationProjectsQueryOptions,
+  paymentMethodsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
-import { ChangePlanWizardFullscreen } from '@/components/pages/organizations/$orgId/billing/ChangePlanWizardFullscreen'
+import { View as UpgradeCheckout } from '@/components/pages/upgrade/View'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { searchParamsFromRouterLocation } from '@/lib/table-filters'
 
@@ -23,6 +24,8 @@ const upgradeSearchSchema = z.object({
   code: z.string().optional(),
   type: z.string().optional(),
   invites: z.string().optional(),
+  /** `plans` shows the plan cards even with `plan` set; `checkout` pays for `plan`. */
+  step: z.enum(['plans', 'checkout']).optional(),
 })
 
 export const Route = createFileRoute('/_public/upgrade')({
@@ -46,6 +49,8 @@ export const Route = createFileRoute('/_public/upgrade')({
       queryClient.ensureQueryData(organizationsQueryOptions()),
       queryClient.ensureQueryData(billingPlansQueryOptions()),
       prefetchVisitorCountry(queryClient),
+      // The checkout's card column; prefetchQuery never throws.
+      queryClient.prefetchQuery(paymentMethodsQueryOptions()),
     ]
 
     if (orgId) {
@@ -82,7 +87,7 @@ function UpgradePage() {
   return (
     <RequireAuth>
       <div className="fixed inset-0 z-[9997] flex flex-col bg-background">
-        <ChangePlanWizardFullscreen />
+        <UpgradeCheckout />
       </div>
     </RequireAuth>
   )
