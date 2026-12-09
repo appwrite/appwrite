@@ -174,6 +174,21 @@ final class GitDeploymentsTest extends TestCase
         $this->assertSame([['head123', 'action_required']], $checks);
     }
 
+    public function testAPullRequestTheDeliveryCallsInternalAwaitsAuthorizationWhenTheProviderDoesNotSay(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            // The provider reports the head but not its repository, as for a deleted fork
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123'], '5', [], null, false);
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([5], $comments);
+        $this->assertSame([['head123', 'action_required']], $checks, 'A delivery must not pass a pull request off as internal when the provider does not confirm it');
+    }
+
     public function testAnUnreachableProviderFailsTheDeliverySoItIsRetried(): void
     {
         $previousPools = Config::getParam('pools-database', []);
@@ -494,7 +509,7 @@ final class GitDeploymentsTest extends TestCase
      * @param array<string, mixed> $pullRequest Further fields of the pull request as the provider reports it
      * @return array{0: list<int>, 1: list<array{0: string, 1: string}>}
      */
-    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head, string $providerPullRequestId = '5', array $pullRequest = [], ?\Throwable $lookupError = null): array
+    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head, string $providerPullRequestId = '5', array $pullRequest = [], ?\Throwable $lookupError = null, bool $external = true): array
     {
         $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'database' => 'db_main', 'region' => 'default']);
         $function = new Document([
@@ -567,7 +582,7 @@ final class GitDeploymentsTest extends TestCase
             providerCommitUrl: '',
             providerPullRequestId: $providerPullRequestId,
             providerAffectedFiles: [],
-            external: true,
+            external: $external,
             dbForPlatform: $dbForPlatform,
             authorization: new Authorization(),
             bus: $this->createStub(Bus::class),

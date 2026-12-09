@@ -243,8 +243,9 @@ trait Deployment
 
                     // Whether the pull request comes from a fork is the provider's word too: a
                     // forged delivery could otherwise hold a same-repository pull request for
-                    // authorization and block its merge.
-                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? $external;
+                    // authorization and block its merge, or pass a fork off as internal. When the
+                    // provider does not say (a deleted head repository), it is treated as a fork.
+                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? true;
                 }
 
                 $isAuthorized = !$external;
