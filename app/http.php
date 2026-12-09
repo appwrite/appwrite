@@ -6,6 +6,8 @@ require_once __DIR__ . '/init/span.php';
 $setRequestContext = require __DIR__ . '/init/resources/request.php';
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Database\Bootstrap;
+use Appwrite\Database\Factory;
 use Appwrite\Geo\Geo;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -21,6 +23,7 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\DI\Container;
 use Utopia\Http\Adapter\Swoole\Mode;
@@ -276,67 +279,26 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
             }
         });
 
-        $projectCollections = $collections['projects'];
-
-        $sharedTables = \explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', ''));
-        $documentsSharedTables = \explode(',', System::getEnv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES', ''));
-        $vectorSharedTables = \explode(',', System::getEnv('_APP_DATABASE_VECTORSDB_SHARED_TABLES', ''));
-
         /** @var \Appwrite\Database\Factory $databaseFactory */
         $databaseFactory = $container->get('databaseFactory');
+        $bootstrap = new Bootstrap($collections['projects']);
 
-        // All shared tables pools that need project metadata collections
-        $allSharedTables = \array_values(\array_unique(\array_filter([
-            ...$sharedTables,
-            ...$documentsSharedTables,
-            ...$vectorSharedTables,
-        ])));
+        $hosts = \array_fill_keys(Config::getParam('pools-database', []), true);
+        if (System::getEnv('_APP_DOCUMENTSDB', 'disabled') === 'enabled') {
+            $hosts += \array_fill_keys(Config::getParam('pools-documentsdb', []), false);
+        }
+        if (System::getEnv('_APP_VECTORSDB', 'disabled') === 'enabled') {
+            $hosts += \array_fill_keys(Config::getParam('pools-vectorsdb', []), false);
+        }
 
-        foreach ($allSharedTables as $hostname) {
+        foreach ($hosts as $hostname => $audit) {
             Span::init('database.setup');
             Span::add('database.hostname', $hostname);
 
-            $dbForProject = $databaseFactory->setup($hostname);
+            Console::success('[Setup] - Creating project database: ' . $hostname . '...');
+            $created = $bootstrap->run($databaseFactory->setup((string) $hostname), audit: $audit);
 
-            $max = 15;
-            $sleep = 2;
-            $attempts = 0;
-            while (true) {
-                try {
-                    $attempts++;
-                    Console::success('[Setup] - Creating project database: ' . $hostname . '...');
-                    $dbForProject->create();
-                    break; // exit loop on success
-                } catch (\Throwable $e) {
-                    Console::warning("  └── Project database create failed. Retrying ({$attempts})...");
-                    if ($attempts >= $max) {
-                        throw new \Exception('  └── Failed to create project database: ' . $e->getMessage());
-                    }
-                    sleep($sleep);
-                }
-            }
-
-            $collectionsCreated = 0;
-            foreach ($projectCollections as $key => $collection) {
-                if (($collection['$collection'] ?? '') !== Database::METADATA) {
-                    continue;
-                }
-                if ($dbForProject->findCollection($key) !== null) {
-                    continue;
-                }
-
-                $attributes = $collection['attributes'];
-                $indexes = $collection['indexes'];
-
-                $dbForProject->createCollection(Collection::create(
-                    id: $key,
-                    attributes: $attributes,
-                    indexes: $indexes,
-                ));
-                $collectionsCreated++;
-            }
-
-            Span::add('database.collections_created', $collectionsCreated);
+            Span::add('database.collections_created', \count($created));
             Span::current()?->finish();
         }
 
@@ -344,6 +306,19 @@ $http->on(Constant::EVENT_START, function ($http) use ($payloadSize, $totalWorke
         // coroutine runs, so until the core schema exists every request that reaches a
         // collection this loop has not created yet answers 500, not 404.
         \touch(APP_READINESS_MARKER);
+
+        try {
+            $dbForPlatform = $container->get('dbForPlatform');
+            $dedicated = $container->get('authorization')->skip(fn (): int => $dbForPlatform->count('projects', [
+                Query::notStartsWith('database', Factory::SCHEME . '://'),
+            ]));
+
+            if ($dedicated > 0) {
+                Console::warning("[Setup] - {$dedicated} project(s) still use dedicated tables and are unavailable until `docker compose exec appwrite migrate` runs.");
+            }
+        } catch (\Throwable $error) {
+            Console::warning('[Setup] - Could not count projects on dedicated tables: ' . $error->getMessage());
+        }
 
         // Usage is in ClickHouse, not the primary database, so it sets itself up
         // here. Giving up never blocks boot; reads and ingestion gate on
