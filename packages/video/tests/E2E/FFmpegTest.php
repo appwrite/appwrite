@@ -6,11 +6,15 @@ namespace Utopia\Video\Tests\E2E;
 
 use Utopia\Video\Adapter\FFmpeg;
 use Utopia\Video\Encoder;
+use Utopia\Video\Exception\Unsupported;
+use Utopia\Video\Format\VP9;
+use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Packager;
 use Utopia\Video\Process;
 use Utopia\Video\Representation;
 use Utopia\Video\Tests\Adapters;
+use Utopia\Video\Variant;
 
 /**
  * The shared adapter contract, run against the real tools.
@@ -125,5 +129,40 @@ final class FFmpegTest extends Adapters
             ->pack($this->dir.'/fused');
 
         $this->assertDirectoryDoesNotExist($this->dir.'/fused/.staging');
+    }
+
+    /**
+     * A setting rejected before ffmpeg runs still ends the job, so a packager
+     * that is used again packs only what it is given next.
+     */
+    public function testARejectedPackLeavesNothingForTheNextJob(): void
+    {
+        $packager = $this->packager();
+
+        try {
+            $packager
+                ->open($this->source())
+                ->format(new VP9())
+                ->add(new Representation(320, 240, 400, 64))
+                ->output(new Cmaf())
+                ->pack($this->dir.'/rejected');
+            $this->fail('VP9 cannot be written as CMAF');
+        } catch (Unsupported) {
+        }
+
+        $package = $packager
+            ->open($this->source())
+            ->format($this->format())
+            ->add(new Representation(320, 240, 400, 64))
+            ->output(new Hls()->segment(2))
+            ->pack($this->dir.'/next');
+
+        $pictures = \array_values(\array_filter(
+            $package->variants(),
+            static fn (Variant $variant): bool => $variant->width !== null,
+        ));
+
+        $this->assertCount(1, $pictures, 'only the rung asked for this time');
+        $this->assertSame(320, $pictures[0]->width);
     }
 }

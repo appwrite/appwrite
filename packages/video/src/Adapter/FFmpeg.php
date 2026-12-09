@@ -80,6 +80,18 @@ class FFmpeg extends Adapter implements Encoder, Packager
 
     public function encode(string $path): string
     {
+        // Both terminals end the job however they end, a rejected setting
+        // included, so the next open() starts a new one instead of adding a
+        // second input to this one.
+        try {
+            return $this->transcode($path);
+        } finally {
+            $this->done();
+        }
+    }
+
+    private function transcode(string $path): string
+    {
         [$source, $info] = $this->ready();
 
         if (\count($this->inputs) > 1) {
@@ -137,21 +149,24 @@ class FFmpeg extends Adapter implements Encoder, Packager
 
         $args[] = $path;
 
+        $this->execute($args, $info->duration);
+
+        $path = $this->wrote($path);
+        $this->reportSuccess(self::NAME.': encoded '.$path);
+
+        return $path;
+    }
+
+    public function pack(string $dir): Package
+    {
         try {
-            $this->execute($args, $info->duration);
-
-            $path = $this->wrote($path);
-            $this->reportSuccess(self::NAME.': encoded '.$path);
-
-            return $path;
+            return $this->package($dir);
         } finally {
-            // Both terminals end the job, so the next open() starts a new one
-            // instead of adding a second input to this one.
             $this->done();
         }
     }
 
-    public function pack(string $dir): Package
+    private function package(string $dir): Package
     {
         [, $info] = $this->ready();
 
@@ -197,20 +212,15 @@ class FFmpeg extends Adapter implements Encoder, Packager
                 $this->emit(Observable::SEGMENT, $written);
             });
 
-        try {
-            $this->execute($args, $info->duration, $watcher);
+        $this->execute($args, $info->duration, $watcher);
 
-            // Only a run that succeeded has a last segment worth reporting.
-            $watcher?->scan(final: true);
+        // Only a run that succeeded has a last segment worth reporting.
+        $watcher?->scan(final: true);
 
-            $package = $this->result($dir, $output, $info, $info->duration, $watcher?->ledger() ?? []);
-            $this->reportSuccess(self::NAME.': packed '.$dir);
+        $package = $this->result($dir, $output, $info, $info->duration, $watcher?->ledger() ?? []);
+        $this->reportSuccess(self::NAME.': packed '.$dir);
 
-            return $package;
-        } finally {
-            // The job is over, so the next open() starts a new one.
-            $this->done();
-        }
+        return $package;
     }
 
     public function grab(string $path, string $output, ?Thumb $options = null): string
