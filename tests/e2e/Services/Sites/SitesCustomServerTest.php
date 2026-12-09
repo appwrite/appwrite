@@ -1224,6 +1224,7 @@ final class SitesCustomServerTest extends Scope
 
         $secret = 'secret-' . \bin2hex(\random_bytes(8));
         $variable = $this->createVariable($siteId, [
+            'variableId' => Id::unique(),
             'key' => 'SECRET_FOR_TESTS',
             'value' => $secret,
             'secret' => true,
