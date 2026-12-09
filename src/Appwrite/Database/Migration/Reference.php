@@ -3,21 +3,7 @@
 namespace Appwrite\Database\Migration;
 
 /**
- * One `<prefix>InternalId` column rewritten from its `<prefix>Id` uid sibling.
- *
- * Every `*InternalId` attribute of a covered collection is classified explicitly, keyed
- * by collection then attribute:
- *  - a project target: the column always names a row of one project collection;
- *  - polymorphic: a sibling `<prefix>Type` column picks the project collection per
- *    row, with a per-collection map because writers spell types differently
- *    (`variables` writes `function`, `deployments` writes `functions`);
- *  - a platform pointer: names a console row, which the move never renumbers;
- *  - translator-owned: rewritten by the scope while copying, never from its uid;
- *  - preserved: names a row of a tenant-exclusive table, which keeps its sequence;
- *  - retired: names a row of a collection the move leaves behind.
- *
- * Only system collections and the `database_{D}` / `bucket_{B}` metadata collections
- * are covered: a user collection's `userInternalId` is the user's data, not a reference.
+ * User collections are never covered: their `userInternalId` is the user's data, not a reference.
  */
 final readonly class Reference
 {
@@ -93,9 +79,7 @@ final readonly class Reference
     ];
 
     /**
-     * A null target is a type whose row keeps its sequence or names no row:
-     * `collection`/`table` rows sit in a tenant-exclusive `database_{D}`, and
-     * project-level variables carry an empty resource.
+     * Writers spell types differently per collection, and a null target keeps its sequence or names no row.
      *
      * @var array<string, array<string, array<string, ?string>>> collection => attribute => type => target collection
      */
@@ -146,9 +130,7 @@ final readonly class Reference
     ];
 
     /**
-     * @var array<string, array<string>> collection => attributes the scope rewrites while
-     * copying: the database, bucket, transaction and ledger topic sequences, and
-     * `collectionInternalId`, which is unique only inside its tenant-exclusive database
+     * @var array<string, array<string>> collection => attributes the scope rewrites while copying
      */
     private const array TRANSLATED = [
         'attributes' => ['collectionInternalId'],
@@ -159,8 +141,7 @@ final readonly class Reference
     ];
 
     /**
-     * @var array<string, array<string>> collection => attributes naming a row in a
-     * tenant-exclusive table, which keeps its sequence, so the reference stays valid
+     * @var array<string, array<string>> collection => attributes naming a row of a tenant-exclusive table
      */
     private const array PRESERVED = [
         'videos' => ['fileInternalId'],
@@ -168,8 +149,7 @@ final readonly class Reference
     ];
 
     /**
-     * @var array<string, array<string>> collection => attributes older schemas kept
-     * that name a row of a retired collection, which nothing reads
+     * @var array<string, array<string>> collection => attributes naming a row of a retired collection
      */
     private const array RETIRED = [
         'deployments' => ['buildInternalId'],
@@ -203,10 +183,8 @@ final readonly class Reference
     }
 
     /**
-     * The references of a collection to rewrite from their uid siblings, from its attribute keys.
-     *
-     * @param array<string> $attributes attribute keys present on the collection
-     * @param array<string> $system the project's system collection ids
+     * @param array<string> $attributes
+     * @param array<string> $system
      * @return list<Reference>
      */
     public static function derive(string $collection, array $attributes, array $system): array
@@ -238,9 +216,8 @@ final readonly class Reference
     }
 
     /**
-     * The `*InternalId` attributes of a covered collection no classification names.
-     * Must stay empty for every real schema: a hit is a reference that would silently
-     * keep its stale source sequence.
+     * Must stay empty for every real schema: a hit is a reference that would silently keep
+     * its stale source sequence.
      *
      * @param array<string> $attributes
      * @param array<string> $system

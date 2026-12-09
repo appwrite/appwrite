@@ -3,6 +3,7 @@
 namespace Appwrite\Database\Migration;
 
 use Utopia\Database\Attribute;
+use Utopia\Database\Capability;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -10,20 +11,10 @@ use Utopia\Database\Index;
 use Utopia\Database\Query;
 use Utopia\Query\Schema\ColumnType;
 
-/**
- * Scopes a project's collections on one pool for a move from its legacy dedicated
- * `_{sequence}` tables onto the shared tables, translating every sequence-derived name
- * and id through the uid of the row that owns the sequence.
- *
- * It only names and rewrites. The destination tables a pair names are created by
- * {@see Structure} before their rows are copied, and junction pairs are only named once
- * both of their sides exist on the destination.
- */
 final class ProjectScope implements Scope
 {
     /**
-     * The half of a file token's `resourceInternalId` whose row is gone. Sequences start
-     * at 1, so a bucket's or file's sequence never matches it.
+     * Sequences start at 1, so no bucket or file ever holds it.
      */
     public const string UNRESOLVED = '0';
 
@@ -73,8 +64,7 @@ final class ProjectScope implements Scope
     private readonly Resolver $resolver;
 
     /**
-     * Whether the destination keeps every source sequence: true where sequences are
-     * UUIDv7, which no two rows of any tenant share.
+     * UUIDv7 sequences are unique across tenants, so every row keeps its own.
      */
     private readonly bool $preserves;
 
@@ -94,8 +84,7 @@ final class ProjectScope implements Scope
     private array $metadata = [];
 
     /**
-     * @var array<string, true> source collections the `_metadata` read of {@see pairs()}
-     * holds, so their definitions are not read again one at a time
+     * @var array<string, true>
      */
     private array $defined = [];
 
@@ -130,9 +119,8 @@ final class ProjectScope implements Scope
     private array $unnamed = [];
 
     /**
-     * @param array<string> $system the project's system collection ids
+     * @param array<string> $system
      * @param ?Resolver $parents the main pool scope's resolver, for a product pool scope
-     * whose `database_{D}` names resolve through the main pool's `databases` rows
      */
     public function __construct(
         private readonly Database $source,
@@ -150,12 +138,7 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * Every source collection of this pool the move carries, with its destination name,
-     * in the order the source created them. A collection whose owning row the source no
-     * longer holds is being deleted and is left out, as is a junction a side of which
-     * has no destination collection yet.
-     *
-     * @param list<CollectionKind> $kinds only collections of these kinds; every kind when empty
+     * @param list<CollectionKind> $kinds every kind when empty
      * @return list<array{source: string, destination: string}>
      */
     public function pairs(array $kinds = []): array
@@ -237,12 +220,6 @@ final class ProjectScope implements Scope
         };
     }
 
-    /**
-     * Every non-system name embeds a destination sequence no other tenant's table
-     * shares, so its rows keep their sequences: a table and a file token name rows by
-     * them. A system table is shared by every tenant and numbers its rows itself,
-     * unless its sequences are UUIDv7.
-     */
     public function preservesSequence(string $collection): bool
     {
         return $this->preserves || \in_array($this->kind($collection), self::STRUCTURAL, true);
@@ -293,11 +270,8 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * Of $collections, all but the tables whose row in `database_{D}` the source no
-     * longer holds: the API deletes a table's row before the databases worker drops its
-     * definition, so such a table is being deleted. A table on a product pool has its
-     * `database_{D}` on the main pool and is checked there by its definition alone. One
-     * read per database.
+     * The API deletes a table's row before the databases worker drops its definition, so a
+     * table whose row is gone is being deleted.
      *
      * @param list<string> $collections
      * @param list<string> $ids every collection of this pool
@@ -340,8 +314,6 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * The sequence of the parent row each of $collections of $kinds is named by.
-     *
      * @param list<string> $collections
      * @param list<CollectionKind> $kinds
      * @return list<string>
@@ -375,9 +347,6 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A table keeps its source sequence: it only has to be unique inside its database,
-     * whose destination name is the tenant's own.
-     *
      * @throws Vanished
      */
     private function table(string $collection, string $database, string $table): string
@@ -402,9 +371,6 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A junction is named by the destination `_metadata` sequences of its two
-     * collections, which exist only once {@see Structure} has created them.
-     *
      * @throws Vanished
      */
     private function side(string $junction, string $sequence): string
@@ -452,12 +418,6 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A schema row of an attribute or index the source table declares names one the
-     * destination table must have too; one {@see Structure} could not create there is
-     * left behind rather than listed for an attribute or index that does not exist. A
-     * row of a table on another pool, or of one being created or deleted, is carried as
-     * it is.
-     *
      * @throws Vanished
      */
     private function carried(string $collection, string $documentId, string $database, string $destination, string $table, string $key): void
@@ -483,7 +443,7 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * @return array<string, true> lower-cased attribute or index keys of $definition
+     * @return array<string, true>
      */
     private function keys(Collection $definition, string $collection): array
     {
@@ -532,10 +492,8 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A ledger row is bound to the topic instance by sequence, not by its `topic` uid:
-     * a topic deleted and recreated under the same id is a different instance. A row
-     * whose instance is gone is left unbound, so it never replays against the topic
-     * that reuses the id.
+     * A topic recreated under the same uid is a different instance, so a row of a gone
+     * instance must stay unbound rather than replay against the new one.
      */
     private function translateTopicSequence(Document $document): void
     {
@@ -547,9 +505,8 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A file token names its file `{bucketSequence}:{fileSequence}` and grants access by
-     * that alone, so a half whose row the source no longer holds becomes
-     * {@see UNRESOLVED} rather than a sequence the destination can hand to another file.
+     * A file token grants access by `{bucketSequence}:{fileSequence}` alone, so a half whose
+     * row is gone must never become a sequence the destination can hand to another file.
      */
     private function translateFileResource(Document $document): void
     {
@@ -579,30 +536,29 @@ final class ProjectScope implements Scope
     }
 
     /**
-     * A many-to-many side, and the far side of the other kinds, has no column: the link
-     * lives on the related row or in the junction. Tables created before that rule still
-     * have one, always empty, which a shared table never had. Any other value the
-     * destination table has no attribute for, such as a relationship {@see Structure}
-     * did not carry, is dropped and recorded.
-     *
      * @throws Vanished when the table is being deleted
      */
     private function unlink(string $collection, Document $document): Document
     {
+        $destination = $this->translate($collection);
+
+        if ($this->schemaless()) {
+            return $document;
+        }
+
         foreach ($this->columnless($collection) as $key) {
             $this->drop($collection, $document, $key);
         }
 
-        return $this->fit($collection, $this->translate($collection), $document);
+        return $this->fit($collection, $destination, $document);
     }
 
-    /**
-     * A system table is upgraded once for every tenant, so a dedicated project can still
-     * carry a column its schema has since retired; a value in one is recorded, not
-     * silently lost.
-     */
     private function fit(string $collection, string $destination, Document $document): Document
     {
+        if ($this->schemaless()) {
+            return $document;
+        }
+
         $columns = $this->columns($destination);
 
         if ($columns === []) {
@@ -616,6 +572,11 @@ final class ProjectScope implements Scope
         }
 
         return $document;
+    }
+
+    private function schemaless(): bool
+    {
+        return !$this->destination->getAdapter()->supports(Capability::DefinedAttributes);
     }
 
     private function drop(string $collection, Document $document, string $key): void
