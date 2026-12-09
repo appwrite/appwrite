@@ -24,6 +24,7 @@ use Utopia\Video\Exception\Unsupported;
  *
  * Nothing here reaches for a binary. Constructing an adapter is a handful of
  * assignments, so wiring one up in a container cannot fail on a missing tool.
+ * @see \Utopia\Video\Tests\AdapterTest
  */
 abstract class Adapter
 {
@@ -101,8 +102,6 @@ abstract class Adapter
 
     protected readonly int $timeout;
 
-    protected readonly int $threads;
-
     protected readonly string $level;
 
     /** @var list<string> Protocols an input may be opened with; empty allows any. */
@@ -168,7 +167,7 @@ abstract class Adapter
     public function __construct(
         ?string $binary = null,
         ?int $timeout = null,
-        int $threads = 0,
+        protected readonly int $threads = 0,
         ?string $level = null,
         array $protocols = [],
         array $formats = [],
@@ -177,12 +176,11 @@ abstract class Adapter
     ) {
         $this->binary = $binary ?? static::BINARY;
         $this->timeout = $timeout ?? static::TIMEOUT;
-        $this->threads = $threads;
-        $this->level = $level === null ? static::LEVEL : self::graded($level);
-        $this->protocols = self::names($protocols);
-        $this->formats = self::names($formats);
-        $this->options = self::settings($options);
-        $this->headers = self::fields($headers);
+        $this->level = $level === null ? static::LEVEL : $this->graded($level);
+        $this->protocols = $this->names($protocols);
+        $this->formats = $this->names($formats);
+        $this->options = $this->settings($options);
+        $this->headers = $this->fields($headers);
     }
 
     /**
@@ -235,7 +233,7 @@ abstract class Adapter
      *
      * @throws Input
      */
-    private static function settings(array $options): array
+    private function settings(array $options): array
     {
         $settings = [];
 
@@ -259,7 +257,7 @@ abstract class Adapter
      *
      * @throws Input
      */
-    private static function fields(array $headers): array
+    private function fields(array $headers): array
     {
         $fields = [];
 
@@ -285,7 +283,7 @@ abstract class Adapter
      *
      * @throws Input
      */
-    private static function names(array $names): array
+    private function names(array $names): array
     {
         $list = [];
 
@@ -318,7 +316,7 @@ abstract class Adapter
      *
      * @throws Unsupported
      */
-    private static function graded(string $level): string
+    private function graded(string $level): string
     {
         if (! \in_array($level, self::LEVELS, true)) {
             throw new Unsupported(
@@ -409,8 +407,6 @@ abstract class Adapter
 
     /**
      * Register a listener. See Adapter\Observable::PROGRESS and ::LOG.
-     *
-     * @param  callable  $listener
      */
     public function on(string $event, callable $listener): static
     {

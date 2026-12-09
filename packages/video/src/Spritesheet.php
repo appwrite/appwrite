@@ -6,19 +6,20 @@ namespace Utopia\Video;
 
 /**
  * The result of tiling a source into sprite sheets for scrubbing previews.
+ * @see \Utopia\Video\Tests\SpritesheetTest
  */
-final class Spritesheet
+final readonly class Spritesheet
 {
     /**
      * @param  list<string>  $images
      * @param  list<Cue>  $cues
      */
     public function __construct(
-        private readonly array $images = [],
-        private readonly array $cues = [],
-        private readonly ?string $vtt = null,
-        private readonly int $width = 0,
-        private readonly int $height = 0,
+        private array $images = [],
+        private array $cues = [],
+        private ?string $vtt = null,
+        private int $width = 0,
+        private int $height = 0,
     ) {
     }
 

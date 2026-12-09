@@ -31,6 +31,7 @@ use Utopia\Video\Format\X264;
  * first by the encoder adapter. Progress is reported as one run either way.
  *
  * Use Encoder when the job is a single file rather than a ladder.
+ * @see \Utopia\Video\Tests\PackagerTest
  */
 class Packager
 {
@@ -88,7 +89,7 @@ class Packager
             if ($backend instanceof Adapter) {
                 $backend->setProbe($this->prober);
 
-                if ($reporter !== null) {
+                if ($reporter instanceof \Utopia\Video\Reporter) {
                     $backend->setReporter($reporter);
                 }
             }
@@ -170,8 +171,6 @@ class Packager
      *
      * Order does not matter: a listener registered before open() survives it and
      * hears the job that follows.
-     *
-     * @param  callable  $listener
      */
     public function on(string $event, callable $listener): static
     {
@@ -204,7 +203,7 @@ class Packager
     {
         $source = $this->ready();
 
-        if ($this->target === null) {
+        if (!$this->target instanceof \Utopia\Video\Output) {
             throw new Unsupported('No output format has been set');
         }
 
@@ -256,7 +255,7 @@ class Packager
     ): Package {
         $packager->open($source);
 
-        if ($this->encoding !== null) {
+        if ($this->encoding instanceof \Utopia\Video\Format) {
             $packager->format($this->encoding);
         }
 

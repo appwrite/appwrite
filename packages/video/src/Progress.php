@@ -10,14 +10,14 @@ namespace Utopia\Video;
  * Percentages are resolved against the duration discovered when the input was
  * opened, so listeners never have to supply it themselves.
  */
-final class Progress
+final readonly class Progress
 {
     public function __construct(
-        public readonly float $percent = 0.0,
-        public readonly float $time = 0.0,
-        public readonly int $frame = 0,
-        public readonly float $fps = 0.0,
-        public readonly float $speed = 0.0,
+        public float $percent = 0.0,
+        public float $time = 0.0,
+        public int $frame = 0,
+        public float $fps = 0.0,
+        public float $speed = 0.0,
     ) {
     }
 }

@@ -17,6 +17,7 @@ namespace Utopia\Video;
  * Immutable: every setter returns a modified copy and leaves the receiver
  * untouched, so one instance can be shared across jobs — and across coroutines
  * — without one caller's settings bleeding into another's.
+ * @see \Utopia\Video\Tests\FormatTest
  */
 abstract class Format
 {

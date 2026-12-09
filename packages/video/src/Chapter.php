@@ -7,12 +7,12 @@ namespace Utopia\Video;
 /**
  * A named span of a timeline, as carried by containers such as MP4 and Matroska.
  */
-final class Chapter
+final readonly class Chapter
 {
     public function __construct(
-        public readonly float $start,
-        public readonly float $end,
-        public readonly ?string $title = null,
+        public float $start,
+        public float $end,
+        public ?string $title = null,
     ) {
     }
 }

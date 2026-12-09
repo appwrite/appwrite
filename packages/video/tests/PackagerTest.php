@@ -16,7 +16,7 @@ use Utopia\Video\Packager;
 use Utopia\Video\Progress;
 use Utopia\Video\Representation;
 
-class PackagerTest extends TestCase
+final class PackagerTest extends TestCase
 {
     private string $file;
 
@@ -60,7 +60,7 @@ class PackagerTest extends TestCase
     {
         $info = $this->packager()->probe($this->file);
 
-        $this->assertSame(10.0, $info->duration);
+        $this->assertEqualsWithDelta(10.0, $info->duration, PHP_FLOAT_EPSILON);
         $this->assertTrue($this->packager()->valid($this->file));
     }
 
@@ -140,11 +140,11 @@ class PackagerTest extends TestCase
             ->open($this->file)
             ->format(new X264())
             ->add(new Representation(640, 360, 800))
-            ->output((new Cmaf())->segment(4))
+            ->output(new Cmaf()->segment(4))
             ->pack($this->dir.'/out');
 
-        $this->assertNotNull($encoder->format);
-        $this->assertSame(4.0, $encoder->format->interval());
+        $this->assertInstanceOf(\Utopia\Video\Format::class, $encoder->format);
+        $this->assertEqualsWithDelta(4.0, $encoder->format->interval(), PHP_FLOAT_EPSILON);
     }
 
     public function testAnExplicitStagedKeyframeCadenceStillWins(): void
@@ -153,13 +153,13 @@ class PackagerTest extends TestCase
 
         $this->packager(encoder: $encoder)
             ->open($this->file)
-            ->format((new X264())->keyframe(2))
+            ->format(new X264()->keyframe(2))
             ->add(new Representation(640, 360, 800))
-            ->output((new Cmaf())->segment(6))
+            ->output(new Cmaf()->segment(6))
             ->pack($this->dir.'/out');
 
-        $this->assertNotNull($encoder->format);
-        $this->assertSame(2.0, $encoder->format->interval());
+        $this->assertInstanceOf(\Utopia\Video\Format::class, $encoder->format);
+        $this->assertEqualsWithDelta(2.0, $encoder->format->interval(), PHP_FLOAT_EPSILON);
     }
 
     public function testAnImpossibleStagedKeyframeCadenceIsRejectedBeforeEncoding(): void
@@ -169,9 +169,9 @@ class PackagerTest extends TestCase
         try {
             $this->packager(encoder: $encoder)
                 ->open($this->file)
-                ->format((new X264())->keyframe(10))
+                ->format(new X264()->keyframe(10))
                 ->add(new Representation(640, 360, 800))
-                ->output((new Cmaf())->segment(4))
+                ->output(new Cmaf()->segment(4))
                 ->pack($this->dir.'/out');
             $this->fail('Expected the keyframe cadence to be rejected');
         } catch (Unsupported $exception) {
@@ -239,7 +239,7 @@ class PackagerTest extends TestCase
             ->pack($this->dir.'/out');
 
         $this->assertNotEmpty($seen);
-        $this->assertSame(100.0, \end($seen));
+        $this->assertEqualsWithDelta(100.0, \end($seen), PHP_FLOAT_EPSILON);
 
         $sorted = $seen;
         \sort($sorted);
@@ -347,7 +347,7 @@ class PackagerTest extends TestCase
     {
         $adapter = new FusedPackager();
 
-        (new Packager($adapter, probe: new FakeProbe()))
+        new Packager($adapter, probe: new FakeProbe())
             ->open($this->file)
             ->add(new Representation(1280, 720, 2538))
             ->output(new Cmaf())

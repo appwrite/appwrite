@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Representation;
 
-class RepresentationTest extends TestCase
+final class RepresentationTest extends TestCase
 {
     #[TestDox('A representation names itself after its height')]
     public function testDescribesItself(): void

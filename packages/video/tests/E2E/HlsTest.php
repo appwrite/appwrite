@@ -8,18 +8,18 @@ use Utopia\Video\Format\X264;
 use Utopia\Video\Manifest;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Package;
+use Utopia\Video\Packager;
 use Utopia\Video\Progress;
 use Utopia\Video\Representation;
-use Utopia\Video\Packager;
 use Utopia\Video\Track;
 
-class HlsTest extends Base
+final class HlsTest extends Base
 {
     private function pack(Hls $output, Representation ...$reps): Package
     {
-        return (new Packager())
+        return new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(...$reps)
             ->output($output->segment(2))
             ->pack($this->dir);
@@ -60,7 +60,7 @@ class HlsTest extends Base
 
         $video = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::VIDEO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::VIDEO,
         ));
 
         $this->assertCount(2, $video);
@@ -76,16 +76,16 @@ class HlsTest extends Base
      */
     public function testDefaultsAloneStillCutSegmentsAtTheLengthAskedFor(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(3))
+            ->output(new Hls()->segment(3))
             ->pack($this->dir);
 
         $video = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::VIDEO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::VIDEO,
         ));
 
         $this->assertCount(1, $video);
@@ -125,18 +125,18 @@ class HlsTest extends Base
     public function testPackagesFragmentedMp4WithAnInitialisationSegment(): void
     {
         $package = $this->pack(
-            (new Hls())->segments(Hls::FMP4),
+            new Hls()->segments(Hls::FMP4),
             new Representation(320, 240, 400, 64),
         );
 
         $init = \array_values(\array_filter(
             $package->segments(),
-            static fn ($segment): bool => $segment->init,
+            static fn (\Utopia\Video\Segment $segment): bool => $segment->init,
         ));
 
         $this->assertNotEmpty($init, 'no initialisation segment was produced');
         $this->assertWritten($init[0]->path);
-        $this->assertSame(0.0, $init[0]->duration);
+        $this->assertEqualsWithDelta(0.0, $init[0]->duration, PHP_FLOAT_EPSILON);
 
         $playlist = (string) \file_get_contents((string) $package->variants()[0]->playlist);
         $this->assertStringContainsString('#EXT-X-MAP:URI=', $playlist);
@@ -200,7 +200,7 @@ class HlsTest extends Base
     public function testPlaylistsCanBeDiscardedWhileSegmentsRemain(): void
     {
         $package = $this->pack(
-            (new Hls())->manifests(false),
+            new Hls()->manifests(false),
             new Representation(320, 240, 400, 64),
         );
 
@@ -230,18 +230,18 @@ class HlsTest extends Base
     {
         $seen = [];
 
-        (new Packager())
+        new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->on(Packager::PROGRESS, function (Progress $progress) use (&$seen): void {
                 $seen[] = $progress->percent;
             })
             ->pack($this->dir);
 
         $this->assertNotEmpty($seen);
-        $this->assertSame(100.0, \end($seen));
+        $this->assertEqualsWithDelta(100.0, \end($seen), PHP_FLOAT_EPSILON);
 
         $sorted = $seen;
         \sort($sorted);
@@ -250,11 +250,11 @@ class HlsTest extends Base
 
     public function testPackagesASilentSource(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::silent())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -267,7 +267,7 @@ class HlsTest extends Base
     public function testNamingFlowsThroughToArtifacts(): void
     {
         $package = $this->pack(
-            (new Hls())->name('movie')->master('index.m3u8'),
+            new Hls()->name('movie')->master('index.m3u8'),
             new Representation(320, 240, 400, 64),
         );
 
@@ -289,6 +289,6 @@ class HlsTest extends Base
 
     public function testFragmentedSegmentsLeaveTheDiskWhileTheRestAreStillEncoding(): void
     {
-        $this->assertShippedWhileRunning($this->ship((new Hls())->segments(Hls::FMP4)));
+        $this->assertShippedWhileRunning($this->ship(new Hls()->segments(Hls::FMP4)));
     }
 }

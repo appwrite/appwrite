@@ -9,7 +9,7 @@ use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Parser\M3u8;
 use Utopia\Video\Track;
 
-class ParserM3u8Test extends TestCase
+final class ParserM3u8Test extends TestCase
 {
     private string $dir;
 
@@ -87,13 +87,13 @@ class ParserM3u8Test extends TestCase
 
         $media = M3u8::media($playlist);
 
-        $this->assertSame(6.0, $media['target']);
+        $this->assertEqualsWithDelta(6.0, $media['target'], PHP_FLOAT_EPSILON);
         $this->assertSame(3, $media['version']);
         $this->assertCount(2, $media['segments']);
         $this->assertSame('v720_0000.ts', $media['segments'][0]['file']);
-        $this->assertSame(6.0, $media['segments'][0]['duration']);
+        $this->assertEqualsWithDelta(6.0, $media['segments'][0]['duration'], PHP_FLOAT_EPSILON);
         $this->assertFalse($media['segments'][0]['init']);
-        $this->assertSame(4.5, $media['segments'][1]['duration']);
+        $this->assertEqualsWithDelta(4.5, $media['segments'][1]['duration'], PHP_FLOAT_EPSILON);
     }
 
     public function testInitialisationSegmentIsRecognised(): void
@@ -111,7 +111,7 @@ class ParserM3u8Test extends TestCase
 
         $this->assertTrue($media['segments'][0]['init']);
         $this->assertSame('v720_init.mp4', $media['segments'][0]['file']);
-        $this->assertSame(0.0, $media['segments'][0]['duration']);
+        $this->assertEqualsWithDelta(0.0, $media['segments'][0]['duration'], PHP_FLOAT_EPSILON);
         $this->assertFalse($media['segments'][1]['init']);
     }
 
@@ -141,7 +141,7 @@ class ParserM3u8Test extends TestCase
         $read = M3u8::read($master, $this->dir);
 
         $this->assertCount(1, $read['variants']);
-        $this->assertSame(6.0, $read['metadata']['targetDuration']);
+        $this->assertEqualsWithDelta(6.0, $read['metadata']['targetDuration'], PHP_FLOAT_EPSILON);
 
         $variant = $read['variants'][0];
         $this->assertSame(1280, $variant->width);
@@ -187,7 +187,7 @@ class ParserM3u8Test extends TestCase
         $this->assertSame('v720_0000.ts', $segments[0]->file);
         $this->assertSame($this->dir.'/v720_0000.ts', $segments[0]->path);
         $this->assertSame(1234, $segments[0]->size);
-        $this->assertSame(6.0, $segments[0]->duration);
+        $this->assertEqualsWithDelta(6.0, $segments[0]->duration, PHP_FLOAT_EPSILON);
         $this->assertSame(2, $segments[1]->size, 'a file still on disk is measured, not looked up');
     }
 
@@ -228,7 +228,7 @@ class ParserM3u8Test extends TestCase
 
         $media = M3u8::media($playlist);
 
-        $this->assertSame(6.0, $media['target']);
+        $this->assertEqualsWithDelta(6.0, $media['target'], PHP_FLOAT_EPSILON);
         $this->assertSame('v_0000.ts', $media['segments'][0]['file']);
     }
 }

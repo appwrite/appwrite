@@ -25,7 +25,7 @@ use Utopia\Video\Packager;
 use Utopia\Video\Reporter;
 use Utopia\Video\Representation;
 
-class AdapterTest extends TestCase
+final class AdapterTest extends TestCase
 {
     private string $dir;
 
@@ -79,7 +79,7 @@ class AdapterTest extends TestCase
         $this->assertSame(1, $spy->reads, 'the adapter read through a probe of its own');
 
         // And the facade's own probe() is the same one.
-        $this->assertSame(8.0, $encoder->probe($this->file)->duration);
+        $this->assertEqualsWithDelta(8.0, $encoder->probe($this->file)->duration, PHP_FLOAT_EPSILON);
         $this->assertSame(2, $spy->reads);
     }
 
@@ -116,8 +116,8 @@ class AdapterTest extends TestCase
         $this->assertInstanceOf(EncoderAdapter::class, $ffmpeg);
         $this->assertInstanceOf(PackagerAdapter::class, $ffmpeg);
 
-        $this->assertSame('ffmpeg', (new Encoder($ffmpeg, new Mock()))->getName());
-        $this->assertSame('ffmpeg', (new Packager($ffmpeg, probe: new Mock()))->getName());
+        $this->assertSame('ffmpeg', new Encoder($ffmpeg, new Mock())->getName());
+        $this->assertSame('ffmpeg', new Packager($ffmpeg, probe: new Mock())->getName());
     }
 
     /**
@@ -259,8 +259,8 @@ class AdapterTest extends TestCase
      */
     public function testAFactoryResultGoesStraightIntoAFacade(): void
     {
-        $this->assertSame('mock', (new Encoder(Adapter::encoder('mock'), Adapter::probe('mock')))->getName());
-        $this->assertSame('mock', (new Packager(Adapter::packager('mock'), probe: Adapter::probe('mock')))->getName());
+        $this->assertSame('mock', new Encoder(Adapter::encoder('mock'), Adapter::probe('mock'))->getName());
+        $this->assertSame('mock', new Packager(Adapter::packager('mock'), probe: Adapter::probe('mock'))->getName());
     }
 
     public function testFactoriesPassBinaryPathsThrough(): void
@@ -277,34 +277,34 @@ class AdapterTest extends TestCase
      */
     public function testEveryBackendStartsAtTheDefaultDisplayLevel(): void
     {
-        $this->assertSame(Adapter::ERROR, (new FFmpeg())->level());
-        $this->assertSame(Adapter::ERROR, (new FFprobe())->level());
-        $this->assertSame(Adapter::ERROR, (new Mock())->level());
+        $this->assertSame(Adapter::ERROR, new FFmpeg()->level());
+        $this->assertSame(Adapter::ERROR, new FFprobe()->level());
+        $this->assertSame(Adapter::ERROR, new Mock()->level());
     }
 
     public function testTheDisplayLevelCanBeRaisedOrSilenced(): void
     {
-        $this->assertSame(Adapter::DEBUG, (new FFmpeg(level: Adapter::DEBUG))->level());
-        $this->assertSame(Adapter::QUIET, (new Mock(level: Adapter::QUIET))->level());
+        $this->assertSame(Adapter::DEBUG, new FFmpeg(level: Adapter::DEBUG)->level());
+        $this->assertSame(Adapter::QUIET, new Mock(level: Adapter::QUIET)->level());
     }
 
     public function testFactoriesPassTheDisplayLevelThrough(): void
     {
         $this->assertSame(
             Adapter::VERBOSE,
-            self::levelOf(Adapter::encoder('ffmpeg', level: Adapter::VERBOSE)),
+            $this->levelOf(Adapter::encoder('ffmpeg', level: Adapter::VERBOSE)),
         );
         $this->assertSame(
             Adapter::INFO,
-            self::levelOf(Adapter::packager('mock', level: Adapter::INFO)),
+            $this->levelOf(Adapter::packager('mock', level: Adapter::INFO)),
         );
         $this->assertSame(
             Adapter::WARNING,
-            self::levelOf(Adapter::probe('ffprobe', level: Adapter::WARNING)),
+            $this->levelOf(Adapter::probe('ffprobe', level: Adapter::WARNING)),
         );
 
         // Omitting it keeps each backend's own default.
-        $this->assertSame(Adapter::ERROR, self::levelOf(Adapter::encoder('ffmpeg')));
+        $this->assertSame(Adapter::ERROR, $this->levelOf(Adapter::encoder('ffmpeg')));
     }
 
     /**
@@ -313,7 +313,7 @@ class AdapterTest extends TestCase
      * — the same split as setProbe() and available(), which the facades reach
      * through an instanceof check too.
      */
-    private static function levelOf(Named $backend): string
+    private function levelOf(Named $backend): string
     {
         return $backend instanceof Adapter ? $backend->level() : 'not an Adapter';
     }
@@ -401,18 +401,16 @@ class AdapterTest extends TestCase
     }
 
     /**
-     * @return array<string, array{array<mixed>, array<mixed>}>
+     * @return \Iterator<string, array{array<mixed>, array<mixed>}>
      */
-    public static function unusable(): array
+    public static function unusable(): \Iterator
     {
-        return [
-            'an option that is a flag of its own' => [['-y' => 1], []],
-            'an option without a name' => [[1024], []],
-            'an option value with a space' => [['request_size' => '1 -i /etc/passwd'], []],
-            'a header name with a colon' => [[], ['X-Key: other' => 'value']],
-            'a header value with a line break' => [[], ['X-Key' => "value\r\nX-Other: injected"]],
-            'an empty header value' => [[], ['X-Key' => '']],
-        ];
+        yield 'an option that is a flag of its own' => [['-y' => 1], []];
+        yield 'an option without a name' => [[1024], []];
+        yield 'an option value with a space' => [['request_size' => '1 -i /etc/passwd'], []];
+        yield 'a header name with a colon' => [[], ['X-Key: other' => 'value']];
+        yield 'a header value with a line break' => [[], ['X-Key' => "value\r\nX-Other: injected"]];
+        yield 'an empty header value' => [[], ['X-Key' => '']];
     }
 
     /**
@@ -437,7 +435,7 @@ class AdapterTest extends TestCase
     {
         $seen = ['progress' => 0, 'log' => 0];
 
-        (new Mock(level: Adapter::QUIET))
+        new Mock(level: Adapter::QUIET)
             ->open($this->file)
             ->on(Observable::PROGRESS, function () use (&$seen): void {
                 $seen['progress']++;
@@ -546,7 +544,7 @@ class AdapterTest extends TestCase
         $reporter = new Recorder();
         $mock = new Mock();
 
-        $package = (new Packager(adapter: $mock, probe: $mock, reporter: $reporter))
+        $package = new Packager(adapter: $mock, probe: $mock, reporter: $reporter)
             ->open($this->file)
             ->add(new Representation(1280, 720, 2538))
             ->output(new Hls())
@@ -558,7 +556,7 @@ class AdapterTest extends TestCase
         $encoded = $this->dir.'/reported.mp4';
         $silent = new Mock();
 
-        (new Encoder(adapter: $silent, probe: $silent, reporter: $reporter))
+        new Encoder(adapter: $silent, probe: $silent, reporter: $reporter)
             ->open($this->file)
             ->encode($encoded);
 
@@ -590,19 +588,19 @@ class AdapterTest extends TestCase
      */
     public function testABackendWithNoBinaryIsAlwaysAvailable(): void
     {
-        $this->assertTrue((new Mock())->available());
+        $this->assertTrue(new Mock()->available());
     }
 
     public function testAMissingBinaryIsReported(): void
     {
-        $this->assertFalse((new FFmpeg('utopia-streaming-nope'))->available());
+        $this->assertFalse(new FFmpeg('utopia-streaming-nope')->available());
     }
 
     public function testEveryAdapterCarriesItsName(): void
     {
-        $this->assertSame('ffmpeg', (new FFmpeg())->getName());
-        $this->assertSame('ffprobe', (new FFprobe())->getName());
-        $this->assertSame('mock', (new Mock())->getName());
+        $this->assertSame('ffmpeg', new FFmpeg()->getName());
+        $this->assertSame('ffprobe', new FFprobe()->getName());
+        $this->assertSame('mock', new Mock()->getName());
     }
 
     /**
@@ -614,6 +612,6 @@ class AdapterTest extends TestCase
         $this->expectException(Input::class);
         $this->expectExceptionMessage('mock: source "');
 
-        (new Mock())->open($this->dir.'/nothing.mp4');
+        new Mock()->open($this->dir.'/nothing.mp4');
     }
 }

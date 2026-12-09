@@ -133,9 +133,9 @@ abstract class Base extends TestCase
         $events = [];
         $dir = $this->dir;
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::long())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'slow']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'slow']))
             ->add(new Representation(1280, 720, 2500, 64))
             ->output($output->segment(2))
             ->on(Packager::PROGRESS, function (Progress $report) use (&$ended, &$progress, &$events): void {
@@ -178,7 +178,7 @@ abstract class Base extends TestCase
         $sorted = $run['progress'];
         \sort($sorted);
         $this->assertSame($sorted, $run['progress'], 'progress went backwards while segments shipped');
-        $this->assertSame(100.0, \end($run['progress']), 'progress never reached 100');
+        $this->assertEqualsWithDelta(100.0, \end($run['progress']), PHP_FLOAT_EPSILON, 'progress never reached 100');
         $this->assertGreaterThan(0, $run['after'], 'no progress was reported once segments began to ship');
     }
 

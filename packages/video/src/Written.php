@@ -11,12 +11,12 @@ namespace Utopia\Video;
  * the file and delete it: the package returned at the end still lists it,
  * with this size.
  */
-final class Written
+final readonly class Written
 {
     public function __construct(
-        public readonly string $file,
-        public readonly string $path,
-        public readonly int $size,
+        public string $file,
+        public string $path,
+        public int $size,
     ) {
     }
 }

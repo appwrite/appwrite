@@ -12,7 +12,7 @@ use Utopia\Video\Segment;
 use Utopia\Video\Track;
 use Utopia\Video\Variant;
 
-class PackageTest extends TestCase
+final class PackageTest extends TestCase
 {
     private function package(): Package
     {
@@ -90,7 +90,7 @@ class PackageTest extends TestCase
         $package = $this->package();
 
         $this->assertSame('static', $package->metadata()['type']);
-        $this->assertSame(10.0, $package->duration());
+        $this->assertEqualsWithDelta(10.0, $package->duration(), PHP_FLOAT_EPSILON);
     }
 
     public function testKnowsWhichManifestIsTheEntryPoint(): void

@@ -14,10 +14,11 @@ use Utopia\Video\Exception\Runtime;
  * encodes report progress while they work.
  *
  * @internal
+ * @see \Utopia\Video\Tests\ProcessTest
  */
 final class Process
 {
-    private const TAIL = 8192;
+    private const int TAIL = 8192;
 
     /**
      * Longest run of interrupted waits to sit through before giving up.
@@ -26,24 +27,24 @@ final class Process
      * anything actually being wrong, so a handful in a row are shrugged off; a
      * stream that keeps reporting failure is a real one.
      */
-    private const RETRIES = 10;
+    private const int RETRIES = 10;
 
     /** Bytes of one unbroken line to hold before emitting it anyway. */
-    private const LINE = 65536;
+    private const int LINE = 65536;
 
     /** Seconds a killed command is given to explain itself. */
-    private const GRACE = 2.0;
+    private const float GRACE = 2.0;
 
     /** Bytes of collected output to hold before giving up on a command. */
-    private const OUTPUT = 8388608;
+    private const int OUTPUT = 8388608;
 
     /**
      * The flag whose value is request headers, which may carry a credential.
      * A failure reports the command that failed, so that value is left out of it.
      */
-    public const HEADERS = '-headers';
+    public const string HEADERS = '-headers';
 
-    private const MASK = '***';
+    private const string MASK = '***';
 
     /**
      * @param  list<string>  $command

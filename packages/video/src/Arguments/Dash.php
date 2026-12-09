@@ -50,7 +50,7 @@ class Dash extends Arguments
         $shapes = [];
 
         foreach ($this->rungs() as $rep) {
-            $shapes[self::shape($rep->width, $rep->height)][] = $rep->name.' ('.$rep->resolution().')';
+            $shapes[$this->shape($rep->width, $rep->height)][] = $rep->name.' ('.$rep->resolution().')';
         }
 
         if (\count($shapes) < 2) {
@@ -70,7 +70,7 @@ class Dash extends Arguments
         );
     }
 
-    private static function shape(int $width, int $height): string
+    private function shape(int $width, int $height): string
     {
         $a = $width;
         $b = $height;

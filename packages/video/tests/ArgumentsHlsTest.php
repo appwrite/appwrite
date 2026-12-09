@@ -16,7 +16,7 @@ use Utopia\Video\Info;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Representation;
 
-class ArgumentsHlsTest extends TestCase
+final class ArgumentsHlsTest extends TestCase
 {
     /**
      * @param  list<array{codec: string, language: string}>  $audioTracks
@@ -41,7 +41,7 @@ class ArgumentsHlsTest extends TestCase
     {
         $arguments = new Arguments(
             $info,
-            (new X264())->crf(22)->keyframe(2.0),
+            new X264()->crf(22)->keyframe(2.0),
             $reps,
             $output ?? new Hls(),
             '/out',
@@ -91,7 +91,7 @@ class ArgumentsHlsTest extends TestCase
             $this->info(),
             new X264(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->name('video'),
+            new Hls()->name('video'),
             '/out',
         );
 
@@ -112,7 +112,7 @@ class ArgumentsHlsTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->segments(Hls::FMP4),
+            new Hls()->segments(Hls::FMP4),
         );
 
         $this->assertStringContainsString('-hls_segment_type fmp4', $argv);
@@ -140,7 +140,7 @@ class ArgumentsHlsTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->segment(6),
+            new Hls()->segment(6),
         );
 
         $this->assertStringContainsString('-hls_time 6', $argv);
@@ -240,7 +240,7 @@ class ArgumentsHlsTest extends TestCase
             $this->info(),
             new X264(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->segment(4),
+            new Hls()->segment(4),
             '/out',
         );
 
@@ -254,9 +254,9 @@ class ArgumentsHlsTest extends TestCase
     {
         $arguments = new Arguments(
             $this->info(),
-            (new X264())->keyframe(2.0),
+            new X264()->keyframe(2.0),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->segment(6),
+            new Hls()->segment(6),
             '/out',
         );
 
@@ -274,9 +274,9 @@ class ArgumentsHlsTest extends TestCase
 
         new Arguments(
             $this->info(),
-            (new X264())->keyframe(10.0),
+            new X264()->keyframe(10.0),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->segment(4),
+            new Hls()->segment(4),
             '/out',
         );
     }
@@ -314,7 +314,7 @@ class ArgumentsHlsTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->url('https://cdn.example/'),
+            new Hls()->url('https://cdn.example/'),
         );
 
         $this->assertStringContainsString('-hls_base_url https://cdn.example/', $argv);
@@ -325,7 +325,7 @@ class ArgumentsHlsTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Hls())->params(['-tag:v', 'avc1']),
+            new Hls()->params(['-tag:v', 'avc1']),
         );
 
         $this->assertStringContainsString('-tag:v avc1', $argv);

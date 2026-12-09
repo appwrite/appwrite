@@ -10,7 +10,7 @@ use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Parser\Mpd;
 use Utopia\Video\Track;
 
-class ParserMpdTest extends TestCase
+final class ParserMpdTest extends TestCase
 {
     private string $dir;
 
@@ -41,22 +41,22 @@ class ParserMpdTest extends TestCase
     #[TestDox('Reads ISO 8601 durations')]
     public function testReadsIsoDurations(): void
     {
-        $this->assertSame(0.0, Mpd::seconds(''));
-        $this->assertSame(64.5, Mpd::seconds('PT1M4.5S'));
-        $this->assertSame(3725.0, Mpd::seconds('PT1H2M5.0S'));
-        $this->assertSame(6.0, Mpd::seconds('PT6S'));
+        $this->assertEqualsWithDelta(0.0, Mpd::seconds(''), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(64.5, Mpd::seconds('PT1M4.5S'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(3725.0, Mpd::seconds('PT1H2M5.0S'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(6.0, Mpd::seconds('PT6S'), PHP_FLOAT_EPSILON);
 
         // The date half is legal too, and means the same thing.
-        $this->assertSame(64.5, Mpd::seconds('P0Y0M0DT0H1M4.50S'));
-        $this->assertSame(93784.0, Mpd::seconds('P1DT2H3M4S'));
-        $this->assertSame(604800.0, Mpd::seconds('P1W'));
+        $this->assertEqualsWithDelta(64.5, Mpd::seconds('P0Y0M0DT0H1M4.50S'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(93784.0, Mpd::seconds('P1DT2H3M4S'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(604800.0, Mpd::seconds('P1W'), PHP_FLOAT_EPSILON);
 
         // Years and months have no fixed length, so they are refused, not guessed.
-        $this->assertSame(0.0, Mpd::seconds('P1Y'));
-        $this->assertSame(0.0, Mpd::seconds('P1M'));
+        $this->assertEqualsWithDelta(0.0, Mpd::seconds('P1Y'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(0.0, Mpd::seconds('P1M'), PHP_FLOAT_EPSILON);
 
-        $this->assertSame(0.0, Mpd::seconds('P'));
-        $this->assertSame(0.0, Mpd::seconds('nonsense'));
+        $this->assertEqualsWithDelta(0.0, Mpd::seconds('P'), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(0.0, Mpd::seconds('nonsense'), PHP_FLOAT_EPSILON);
     }
 
     public function testExpandsSegmentNamePatterns(): void
@@ -157,7 +157,7 @@ class ParserMpdTest extends TestCase
 
         $read = Mpd::read($manifest, $this->dir);
 
-        $this->assertSame(6.0, $read['variants'][0]->target);
+        $this->assertEqualsWithDelta(6.0, $read['variants'][0]->target, PHP_FLOAT_EPSILON);
     }
 
     /**
@@ -184,7 +184,7 @@ class ParserMpdTest extends TestCase
 
         $read = Mpd::read($manifest, $this->dir);
 
-        $this->assertSame(4.0, $read['variants'][0]->target);
+        $this->assertEqualsWithDelta(4.0, $read['variants'][0]->target, PHP_FLOAT_EPSILON);
     }
 
     /**
@@ -222,11 +222,11 @@ class ParserMpdTest extends TestCase
         $this->assertCount(2, $read['variants']);
         $this->assertSame(
             ['a_init.m4s', 'a_1.m4s'],
-            \array_map(static fn ($segment) => $segment->file, $read['variants'][0]->segments),
+            \array_map(static fn (\Utopia\Video\Segment $segment): string => $segment->file, $read['variants'][0]->segments),
         );
         $this->assertSame(
             ['b_init.m4s', 'b_1.m4s'],
-            \array_map(static fn ($segment) => $segment->file, $read['variants'][1]->segments),
+            \array_map(static fn (\Utopia\Video\Segment $segment): string => $segment->file, $read['variants'][1]->segments),
         );
     }
 
@@ -259,7 +259,7 @@ class ParserMpdTest extends TestCase
         $read = Mpd::read($manifest, $this->dir);
 
         $this->assertSame('static', $read['metadata']['type']);
-        $this->assertSame(8.0, $read['metadata']['duration']);
+        $this->assertEqualsWithDelta(8.0, $read['metadata']['duration'], PHP_FLOAT_EPSILON);
         $this->assertSame('PT6.0S', $read['metadata']['maxSegmentDuration']);
 
         $this->assertCount(1, $read['variants']);
@@ -276,7 +276,7 @@ class ParserMpdTest extends TestCase
 
         $this->assertCount(3, $variant->segments);
         $this->assertTrue($variant->segments[0]->init);
-        $this->assertSame(6.0, $variant->segments[1]->duration);
+        $this->assertEqualsWithDelta(6.0, $variant->segments[1]->duration, PHP_FLOAT_EPSILON);
         $this->assertSame(1, $variant->segments[1]->number);
         $this->assertSame(2, $variant->segments[2]->number);
     }
@@ -319,10 +319,10 @@ class ParserMpdTest extends TestCase
         $this->assertCount(4, $variant->segments);
         $this->assertTrue($variant->segments[0]->init);
         $this->assertSame('chunk-stream0-00001.m4s', $variant->segments[1]->file);
-        $this->assertSame(6.0, $variant->segments[1]->duration);
+        $this->assertEqualsWithDelta(6.0, $variant->segments[1]->duration, PHP_FLOAT_EPSILON);
         $this->assertSame('chunk-stream0-00002.m4s', $variant->segments[2]->file);
         $this->assertSame('chunk-stream0-00003.m4s', $variant->segments[3]->file);
-        $this->assertSame(2.0, $variant->segments[3]->duration);
+        $this->assertEqualsWithDelta(2.0, $variant->segments[3]->duration, PHP_FLOAT_EPSILON);
     }
 
     public function testExpandsATemplatedManifestWithoutATimeline(): void

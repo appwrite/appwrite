@@ -26,8 +26,6 @@ interface Observable
 
     /**
      * Register a listener for PROGRESS, LOG or SEGMENT.
-     *
-     * @param  callable  $listener
      */
     public function on(string $event, callable $listener): static;
 }

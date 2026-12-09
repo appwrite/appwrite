@@ -70,7 +70,7 @@ trait Job
 
         $this->inputs[] = $input;
 
-        if ($as !== null) {
+        if ($as instanceof \Utopia\Video\Representation) {
             $this->reps[] = $as;
         }
     }

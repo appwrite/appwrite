@@ -121,14 +121,7 @@ abstract class Arguments
         if (! $this->info->hasVideo) {
             return false;
         }
-
-        foreach ($this->reps as $rep) {
-            if ($rep->scaled()) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any($this->reps, fn (\Utopia\Video\Representation $rep): bool => $rep->scaled());
     }
 
     /**

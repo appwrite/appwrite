@@ -7,8 +7,9 @@ namespace Utopia\Video;
 /**
  * The result of packaging: what was produced, described well enough that a
  * consumer can serve it without ever reading the manifests back.
+ * @see \Utopia\Video\Tests\PackageTest
  */
-final class Package
+final readonly class Package
 {
     /**
      * @param  list<Variant>  $variants
@@ -16,10 +17,10 @@ final class Package
      * @param  array<string, mixed>  $metadata
      */
     public function __construct(
-        private readonly array $variants = [],
-        private readonly array $manifests = [],
-        private readonly array $metadata = [],
-        private readonly float $duration = 0.0,
+        private array $variants = [],
+        private array $manifests = [],
+        private array $metadata = [],
+        private float $duration = 0.0,
     ) {
     }
 

@@ -6,11 +6,11 @@ namespace Utopia\Video\Tests;
 
 use PHPUnit\Framework\Attributes\TestDox;
 use PHPUnit\Framework\TestCase;
-use Utopia\Video\Info;
 use Utopia\Video\Adapter\FFprobe;
+use Utopia\Video\Info;
 use Utopia\Video\Track;
 
-class ProbeFFprobeTest extends TestCase
+final class ProbeFFprobeTest extends TestCase
 {
     /**
      * @param  array<string, mixed>  $payload
@@ -67,14 +67,14 @@ class ProbeFFprobeTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(64.5, $info->duration);
+        $this->assertEqualsWithDelta(64.5, $info->duration, PHP_FLOAT_EPSILON);
         $this->assertSame(64500, $info->milliseconds());
         $this->assertTrue($info->hasVideo);
         $this->assertTrue($info->hasAudio);
         $this->assertSame(1920, $info->width);
         $this->assertSame(1080, $info->height);
         $this->assertSame('16:9', $info->aspect);
-        $this->assertSame(25.0, $info->fps);
+        $this->assertEqualsWithDelta(25.0, $info->fps, PHP_FLOAT_EPSILON);
         $this->assertSame('Constant', $info->fpsMode);
         $this->assertSame('h264', $info->videoCodec);
         $this->assertSame('High', $info->videoProfile);
@@ -99,7 +99,7 @@ class ProbeFFprobeTest extends TestCase
         ]);
 
         $this->assertSame('Variable', $info->fpsMode);
-        $this->assertSame(23.976, $info->fps);
+        $this->assertEqualsWithDelta(23.976, $info->fps, PHP_FLOAT_EPSILON);
     }
 
     public function testDerivesAspectRatioWhenTheContainerOmitsIt(): void
@@ -158,8 +158,8 @@ class ProbeFFprobeTest extends TestCase
 
         $this->assertCount(2, $info->chapters);
         $this->assertSame('Intro', $info->chapters[0]->title);
-        $this->assertSame(60.0, $info->chapters[0]->end);
-        $this->assertSame(60.0, $info->chapters[1]->start);
+        $this->assertEqualsWithDelta(60.0, $info->chapters[0]->end, PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(60.0, $info->chapters[1]->start, PHP_FLOAT_EPSILON);
     }
 
     public function testReadsRotation(): void
@@ -216,7 +216,7 @@ class ProbeFFprobeTest extends TestCase
             'streams' => [['codec_type' => 'video', 'duration' => '12.5']],
         ]);
 
-        $this->assertSame(12.5, $info->duration);
+        $this->assertEqualsWithDelta(12.5, $info->duration, PHP_FLOAT_EPSILON);
     }
 
     public function testSilentSourceReportsNoAudio(): void
@@ -263,6 +263,6 @@ class ProbeFFprobeTest extends TestCase
     #[TestDox('The probe carries its name')]
     public function testIsNamed(): void
     {
-        $this->assertSame('ffprobe', (new FFprobe())->getName());
+        $this->assertSame('ffprobe', new FFprobe()->getName());
     }
 }

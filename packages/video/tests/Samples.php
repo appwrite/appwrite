@@ -19,10 +19,10 @@ use Utopia\Video\Process;
 final class Samples
 {
     /** Seconds of content in each generated sample. */
-    private const DURATION = 6;
+    private const int DURATION = 6;
 
     /** Keyframe cadence, so any of these can be cut into segments. */
-    private const KEYFRAME = 'expr:gte(t,n_forced*2)';
+    private const string KEYFRAME = 'expr:gte(t,n_forced*2)';
 
     /**
      * Containers a consumer might realistically be handed, each with the codecs
@@ -30,7 +30,7 @@ final class Samples
      *
      * @var array<string, list<string>>
      */
-    private const CONTAINERS = [
+    private const array CONTAINERS = [
         // The everyday case.
         'mp4' => ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac'],
         // Editors and camera rigs.
@@ -56,7 +56,7 @@ final class Samples
      *
      * @var list<array{code: string, title: string, hz: int}>
      */
-    private const LANGUAGES = [
+    private const array LANGUAGES = [
         ['code' => 'eng', 'title' => 'English', 'hz' => 440],
         ['code' => 'spa', 'title' => 'Espanol', 'hz' => 554],
         ['code' => 'fra', 'title' => 'Francais', 'hz' => 659],
@@ -65,7 +65,7 @@ final class Samples
 
     public static function root(): string
     {
-        return \dirname(__DIR__).'/tests/samples';
+        return __DIR__.'/../tests/samples';
     }
 
     public static function in(): string
@@ -442,20 +442,20 @@ final class Samples
 
         // Chapters, which players show as a timeline.
         $meta = $in.'/.chapters.txt';
-        \file_put_contents($meta, <<<'META'
-            ;FFMETADATA1
-            title=Chaptered Sample
-            [CHAPTER]
-            TIMEBASE=1/1000
-            START=0
-            END=3000
-            title=Opening
-            [CHAPTER]
-            TIMEBASE=1/1000
-            START=3000
-            END=6000
-            title=Closing
-            META);
+        \file_put_contents($meta, <<<'META_WRAP'
+        ;FFMETADATA1
+        title=Chaptered Sample
+        [CHAPTER]
+        TIMEBASE=1/1000
+        START=0
+        END=3000
+        title=Opening
+        [CHAPTER]
+        TIMEBASE=1/1000
+        START=3000
+        END=6000
+        title=Closing
+        META_WRAP);
         self::once($in.'/chapters.mp4', ['-i', $master, '-i', $meta, '-map_metadata', '1', '-map', '0', '-c', 'copy']);
         @\unlink($meta);
     }

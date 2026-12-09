@@ -7,16 +7,16 @@ namespace Utopia\Video;
 /**
  * A playlist or manifest file written next to the segments it describes.
  */
-final class Manifest
+final readonly class Manifest
 {
-    public const HLS = 'hls';
+    public const string HLS = 'hls';
 
-    public const DASH = 'dash';
+    public const string DASH = 'dash';
 
     public function __construct(
-        public readonly string $type,
-        public readonly string $path,
-        public readonly bool $main = false,
+        public string $type,
+        public string $path,
+        public bool $main = false,
     ) {
     }
 

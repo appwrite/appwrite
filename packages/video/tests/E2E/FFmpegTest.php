@@ -19,7 +19,7 @@ use Utopia\Video\Tests\Adapters;
  * that appears only in this class is ffmpeg's behaviour rather than the
  * library's logic.
  */
-class FFmpegTest extends Adapters
+final class FFmpegTest extends Adapters
 {
     protected function available(): bool
     {
@@ -90,7 +90,7 @@ class FFmpegTest extends Adapters
         $lines = function (?string $level): int {
             $count = 0;
 
-            (new Encoder(new FFmpeg(level: $level)))
+            new Encoder(new FFmpeg(level: $level))
                 ->open($this->source())
                 ->format($this->format())
                 ->add(new Representation(320, 240, 400, 64))
@@ -121,7 +121,7 @@ class FFmpegTest extends Adapters
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir.'/fused');
 
         $this->assertDirectoryDoesNotExist($this->dir.'/fused/.staging');

@@ -8,12 +8,11 @@ use Utopia\Video\Adapter\Mock;
 use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Packager;
-use Utopia\Video\Tests\Adapters;
 
 /**
  * The whole adapter contract, exercised without a single external tool.
  */
-class MockTest extends Adapters
+final class MockTest extends Adapters
 {
     private Mock $adapter;
 
@@ -65,16 +64,16 @@ class MockTest extends Adapters
     {
         $mock = new Mock();
 
-        $this->assertSame('mock', (new Encoder($mock, $mock))->getName());
-        $this->assertSame('mock', (new Packager($mock, probe: $mock))->getName());
+        $this->assertSame('mock', new Encoder($mock, $mock)->getName());
+        $this->assertSame('mock', new Packager($mock, probe: $mock)->getName());
     }
 
     public function testDescribesTheSourceItWasToldToPretend(): void
     {
-        $adapter = (new Mock())->pretend(duration: 12.0, width: 1280, height: 720, audio: false);
-        $info = (new Encoder($adapter, $adapter))->probe($this->source());
+        $adapter = new Mock()->pretend(duration: 12.0, width: 1280, height: 720, audio: false);
+        $info = new Encoder($adapter, $adapter)->probe($this->source());
 
-        $this->assertSame(12.0, $info->duration);
+        $this->assertEqualsWithDelta(12.0, $info->duration, PHP_FLOAT_EPSILON);
         $this->assertSame(1280, $info->width);
         $this->assertFalse($info->hasAudio);
     }
@@ -89,10 +88,10 @@ class MockTest extends Adapters
      */
     public function testARefusalNamesAUrlSourceWithoutItsSignature(): void
     {
-        $mock = (new Mock())->pretend(width: 0, height: 0);
+        $mock = new Mock()->pretend(width: 0, height: 0);
 
         try {
-            (new Encoder($mock, $mock))->tile('https://bucket.example/v.mp4?X-Amz-Signature=secret', $this->dir);
+            new Encoder($mock, $mock)->tile('https://bucket.example/v.mp4?X-Amz-Signature=secret', $this->dir);
             $this->fail('a source with no video was tiled');
         } catch (Input $e) {
             $this->assertStringContainsString('https://bucket.example/v.mp4', $e->getMessage());
@@ -102,29 +101,29 @@ class MockTest extends Adapters
 
     public function testRefusesToTileASourceWithNoVideo(): void
     {
-        $adapter = (new Mock())->pretend(duration: 8.0, width: 0, height: 0, audio: true);
+        $adapter = new Mock()->pretend(duration: 8.0, width: 0, height: 0, audio: true);
 
         $this->expectException(Input::class);
         $this->expectExceptionMessage('carries no video to tile');
 
-        (new Encoder($adapter, $adapter))->tile($this->source(), $this->dir.'/tiles');
+        new Encoder($adapter, $adapter)->tile($this->source(), $this->dir.'/tiles');
     }
 
     public function testRefusesToGrabFromASourceWithNoPicture(): void
     {
-        $adapter = (new Mock())->pretend(duration: 8.0, width: 0, height: 0, audio: true);
+        $adapter = new Mock()->pretend(duration: 8.0, width: 0, height: 0, audio: true);
 
         $this->expectException(Input::class);
         $this->expectExceptionMessage('carries no image to grab');
 
-        (new Encoder($adapter, $adapter))->grab($this->source(), $this->dir.'/still.jpg');
+        new Encoder($adapter, $adapter)->grab($this->source(), $this->dir.'/still.jpg');
     }
 
     public function testWritesAPretendSubtitleStream(): void
     {
-        $adapter = (new Mock())->pretend(subtitles: 1);
+        $adapter = new Mock()->pretend(subtitles: 1);
 
-        $path = (new Encoder($adapter, $adapter))->subtitle($this->source(), 2, $this->dir.'/eng.vtt');
+        $path = new Encoder($adapter, $adapter)->subtitle($this->source(), 2, $this->dir.'/eng.vtt');
 
         $this->assertSame($this->dir.'/eng.vtt', $path);
         $this->assertStringStartsWith("WEBVTT\n", (string) \file_get_contents($path));
@@ -137,16 +136,16 @@ class MockTest extends Adapters
 
         $adapter = new Mock();
 
-        (new Encoder($adapter, $adapter))->subtitle($this->source(), 0, $this->dir.'/nothing.vtt');
+        new Encoder($adapter, $adapter)->subtitle($this->source(), 0, $this->dir.'/nothing.vtt');
     }
 
     public function testRefusesToTileASourceWithNoDuration(): void
     {
-        $adapter = (new Mock())->pretend(duration: 0.0);
+        $adapter = new Mock()->pretend(duration: 0.0);
 
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no measurable duration');
 
-        (new Encoder($adapter, $adapter))->tile($this->source(), $this->dir.'/tiles');
+        new Encoder($adapter, $adapter)->tile($this->source(), $this->dir.'/tiles');
     }
 }

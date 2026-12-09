@@ -10,16 +10,16 @@ namespace Utopia\Video;
  * Consumers are free to point the cue at whatever URL they serve the sheet
  * from; only the geometry is fixed.
  */
-final class Cue
+final readonly class Cue
 {
     public function __construct(
-        public readonly float $start,
-        public readonly float $end,
-        public readonly string $file,
-        public readonly int $x,
-        public readonly int $y,
-        public readonly int $width,
-        public readonly int $height,
+        public float $start,
+        public float $end,
+        public string $file,
+        public int $x,
+        public int $y,
+        public int $width,
+        public int $height,
     ) {
     }
 

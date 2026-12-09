@@ -11,7 +11,7 @@ use Utopia\Video\Format\X264;
 use Utopia\Video\Progress;
 use Utopia\Video\Representation;
 
-class EncoderTest extends TestCase
+final class EncoderTest extends TestCase
 {
     private string $file;
 
@@ -44,7 +44,7 @@ class EncoderTest extends TestCase
     {
         $info = $this->encoder()->probe($this->file);
 
-        $this->assertSame(10.0, $info->duration);
+        $this->assertEqualsWithDelta(10.0, $info->duration, PHP_FLOAT_EPSILON);
         $this->assertTrue($this->encoder()->valid($this->file));
     }
 

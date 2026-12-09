@@ -6,19 +6,19 @@ namespace Utopia\Video\Tests\E2E;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Format\X264;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Output\Hls;
+use Utopia\Video\Packager;
 use Utopia\Video\Parser\M3u8;
 use Utopia\Video\Representation;
-use Utopia\Video\Encoder;
-use Utopia\Video\Packager;
+use Utopia\Video\Tests\Samples;
 use Utopia\Video\Thumb;
 use Utopia\Video\Tile;
 use Utopia\Video\Track;
-use Utopia\Video\Tests\Samples;
 
 /**
  * Everything in tests/samples/in, put through the whole library.
@@ -27,7 +27,7 @@ use Utopia\Video\Tests\Samples;
  * same operations have to work on an AVI from 2009 and an HEVC clip from a
  * phone. Results land in tests/samples/out for inspection.
  */
-class SamplesTest extends TestCase
+final class SamplesTest extends TestCase
 {
     public static function setUpBeforeClass(): void
     {
@@ -84,7 +84,7 @@ class SamplesTest extends TestCase
 
     private function format(): X264
     {
-        return (new X264())->crf(32)->keyframe(2.0)->params(['-preset', 'ultrafast']);
+        return new X264()->crf(32)->keyframe(2.0)->params(['-preset', 'ultrafast']);
     }
 
     /**
@@ -142,7 +142,7 @@ class SamplesTest extends TestCase
             $this->markTestSkipped('no samples');
         }
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertGreaterThan(0, $info->duration, $name.' reported no duration');
         $this->assertTrue($info->hasVideo || $info->hasAudio, $name.' reported no streams');
@@ -153,7 +153,7 @@ class SamplesTest extends TestCase
             $this->assertNotNull($info->videoCodec, $name.' has video but no codec');
         }
 
-        $this->assertTrue((new Encoder())->valid($path), $name.' was rejected as unusable');
+        $this->assertTrue(new Encoder()->valid($path), $name.' was rejected as unusable');
     }
 
     /**
@@ -166,7 +166,7 @@ class SamplesTest extends TestCase
             $this->markTestSkipped('no samples');
         }
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         // What each sample genuinely contains, which is not deducible from its
         // name: .mp4 might be h264 or hevc, and .m4a has no picture at all.
@@ -213,11 +213,11 @@ class SamplesTest extends TestCase
             $this->markTestSkipped('no samples');
         }
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
             ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->out('hls/'.\pathinfo($name, PATHINFO_FILENAME).'-'.\pathinfo($name, PATHINFO_EXTENSION)));
 
         $this->assertNotEmpty($package->segments(), $name.' produced no segments');
@@ -244,11 +244,11 @@ class SamplesTest extends TestCase
 
         $dir = $this->out('dash/'.\pathinfo($name, PATHINFO_FILENAME).'-'.\pathinfo($name, PATHINFO_EXTENSION));
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
             ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
-            ->output((new Dash())->template(false)->timeline(false)->segment(2))
+            ->output(new Dash()->template(false)->timeline(false)->segment(2))
             ->pack($dir);
 
         $this->assertNotEmpty($package->segments(), $name.' produced no segments');
@@ -276,7 +276,7 @@ class SamplesTest extends TestCase
         $target = $this->out('stills').'/'.\pathinfo($name, PATHINFO_FILENAME)
             .'-'.\pathinfo($name, PATHINFO_EXTENSION).'.jpg';
 
-        $poster = (new Encoder())->grab($path, $target, (new Thumb())->width(160));
+        $poster = new Encoder()->grab($path, $target, new Thumb()->width(160));
 
         $this->assertNotFalse(\getimagesize($poster), $name.' produced an unreadable still');
     }
@@ -292,7 +292,7 @@ class SamplesTest extends TestCase
         $this->assertNotEmpty($samples, 'no multi-audio samples were built');
 
         foreach ($samples as $name => $path) {
-            $info = (new Encoder())->probe($path);
+            $info = new Encoder()->probe($path);
 
             $languages = \array_column($info->audioTracks, 'language');
 
@@ -301,16 +301,16 @@ class SamplesTest extends TestCase
             $this->assertContains('spa', $languages, $name);
             $this->assertContains('fra', $languages, $name);
 
-            $package = (new Packager())
+            $package = new Packager()
                 ->open($path)
                 ->format($this->format())
                 ->add(new Representation(320, 180, 300, 64))
-                ->output((new Hls())->segment(2))
+                ->output(new Hls()->segment(2))
                 ->pack($this->out('multi-audio/'.\pathinfo($name, PATHINFO_EXTENSION)));
 
             $audio = \array_values(\array_filter(
                 $package->variants(),
-                static fn ($variant): bool => $variant->type === Track::AUDIO,
+                static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::AUDIO,
             ));
 
             $this->assertCount(\count($languages), $audio, $name.': one rendition per language');
@@ -329,19 +329,21 @@ class SamplesTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return \Iterator<string, array{string}>
      */
-    public static function everyOutputShape(): array
+    public static function everyOutputShape(): \Iterator
     {
-        return ['hls' => ['hls'], 'dash' => ['dash'], 'cmaf' => ['cmaf']];
+        yield 'hls' => ['hls'];
+        yield 'dash' => ['dash'];
+        yield 'cmaf' => ['cmaf'];
     }
 
     private function shape(string $shape): Hls|Dash|Cmaf
     {
         return match ($shape) {
-            'hls' => (new Hls())->segment(2),
-            'dash' => (new Dash())->template(false)->timeline(false)->segment(2),
-            default => (new Cmaf())->segment(2),
+            'hls' => new Hls()->segment(2),
+            'dash' => new Dash()->template(false)->timeline(false)->segment(2),
+            default => new Cmaf()->segment(2),
         };
     }
 
@@ -360,7 +362,7 @@ class SamplesTest extends TestCase
 
         $expected = ['eng', 'spa', 'fra', 'jpn'];
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
             ->format($this->format())
             ->add(
@@ -372,12 +374,12 @@ class SamplesTest extends TestCase
 
         $audio = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::AUDIO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::AUDIO,
         ));
 
         $this->assertCount(\count($expected), $audio, $shape.': one rendition per language');
 
-        $languages = \array_map(static fn ($variant): ?string => $variant->language, $audio);
+        $languages = \array_map(static fn (\Utopia\Video\Variant $variant): ?string => $variant->language, $audio);
 
         foreach ($expected as $language) {
             $this->assertContains($language, $languages, $shape.' lost '.$language);
@@ -386,7 +388,7 @@ class SamplesTest extends TestCase
         // Both video rungs stay switchable alternatives of one another.
         $video = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::VIDEO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::VIDEO,
         ));
 
         $this->assertCount(2, $video, $shape.': both rungs should survive');
@@ -407,7 +409,7 @@ class SamplesTest extends TestCase
 
         $dir = $this->out('multi-audio/manifest-'.$shape);
 
-        (new Packager())
+        new Packager()
             ->open($path)
             ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
@@ -477,17 +479,17 @@ class SamplesTest extends TestCase
 
         $this->assertCount(
             3,
-            (new Encoder())->probe($path)->tracks(Track::SUBTITLE),
+            new Encoder()->probe($path)->tracks(Track::SUBTITLE),
             'probe should still report what is in the file',
         );
 
         $dir = $this->out('multi-subtitle/none');
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
             ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($dir);
 
         foreach ($package->variants() as $variant) {
@@ -517,7 +519,7 @@ class SamplesTest extends TestCase
 
         $dir = $this->out('multi-track/'.$shape);
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
             ->format($this->format())
             ->add(
@@ -529,7 +531,7 @@ class SamplesTest extends TestCase
 
         $of = static fn (string $type): array => \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === $type,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === $type,
         ));
 
         $video = $of(Track::VIDEO);
@@ -542,7 +544,7 @@ class SamplesTest extends TestCase
 
         $this->assertSame(
             ['eng', 'spa', 'fra', 'jpn'],
-            \array_map(static fn ($variant): ?string => $variant->language, $audio),
+            \array_map(static fn (\Utopia\Video\Variant $variant): ?string => $variant->language, $audio),
             $shape.': dubs, in order',
         );
 
@@ -561,18 +563,16 @@ class SamplesTest extends TestCase
      * that is the container's business rather than the library's: AVI has
      * nowhere to put a per-stream language at all.
      *
-     * @return array<string, array{string, bool}>
+     * @return \Iterator<string, array{string, bool}>
      */
-    public static function everyEncodeTarget(): array
+    public static function everyEncodeTarget(): \Iterator
     {
-        return [
-            //            container, keeps language tags
-            'mp4' => ['mp4', true],
-            'mkv' => ['mkv', true],
-            'mov' => ['mov', true],
-            'wmv' => ['wmv', true],
-            'avi' => ['avi', false],
-        ];
+        //            container, keeps language tags
+        yield 'mp4' => ['mp4', true];
+        yield 'mkv' => ['mkv', true];
+        yield 'mov' => ['mov', true];
+        yield 'wmv' => ['wmv', true];
+        yield 'avi' => ['avi', false];
     }
 
     #[DataProvider('everyEncodeTarget')]
@@ -609,7 +609,7 @@ class SamplesTest extends TestCase
                     // WMV rewrites French as the bibliographic "fre" rather than
                     // the terminological "fra". Both name the same language, and
                     // which one appears is the container's choice, not ours.
-                    static fn ($track): ?string => $track->language === 'fre' ? 'fra' : $track->language,
+                    static fn (\Utopia\Video\Track $track): ?string => $track->language === 'fre' ? 'fra' : $track->language,
                     $result->tracks(Track::AUDIO),
                 ),
                 $extension.': dubs, in order',
@@ -652,10 +652,10 @@ class SamplesTest extends TestCase
             $this->markTestSkipped('multi-subtitle.mkv was not built');
         }
 
-        $subtitles = (new Encoder())->probe($path)->tracks(Track::SUBTITLE);
+        $subtitles = new Encoder()->probe($path)->tracks(Track::SUBTITLE);
 
         $languages = \array_map(
-            static fn ($track): ?string => $track->language,
+            static fn (\Utopia\Video\Track $track): ?string => $track->language,
             $subtitles,
         );
 
@@ -679,18 +679,18 @@ class SamplesTest extends TestCase
 
             $dir = $this->out('cmaf/'.\pathinfo($name, PATHINFO_EXTENSION));
 
-            $package = (new Packager())
+            $package = new Packager()
                 ->open($path)
                 ->format($this->format())
                 ->add(
                     new Representation(320, 180, 300, 64),
                     new Representation(640, 360, 800, 96),
                 )
-                ->output((new Cmaf())->segment(2))
+                ->output(new Cmaf()->segment(2))
                 ->pack($dir);
 
             $fromManifest = \array_map(
-                static fn ($segment): string => $segment->file,
+                static fn (\Utopia\Video\Segment $segment): string => $segment->file,
                 $package->segments(),
             );
 
@@ -724,10 +724,10 @@ class SamplesTest extends TestCase
                 continue;
             }
 
-            $sheet = (new Encoder())->tile(
+            $sheet = new Encoder()->tile(
                 $path,
                 $this->out('timelines/'.\pathinfo($name, PATHINFO_EXTENSION)),
-                (new Tile())->interval(2.0),
+                new Tile()->interval(2.0),
             );
 
             $this->assertNotEmpty($sheet->images(), $name);
@@ -747,7 +747,7 @@ class SamplesTest extends TestCase
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no image to grab');
 
-        (new Encoder())->grab($path, $this->out('stills').'/nothing.jpg');
+        new Encoder()->grab($path, $this->out('stills').'/nothing.jpg');
     }
 
     public function testArtworkIsFoundInASoundFile(): void

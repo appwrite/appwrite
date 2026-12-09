@@ -7,7 +7,7 @@ namespace Utopia\Video\Tests;
 use PHPUnit\Framework\TestCase;
 use Utopia\Video\Source;
 
-class SourceTest extends TestCase
+final class SourceTest extends TestCase
 {
     public function testAnHttpOrHttpsUrlIsReachable(): void
     {

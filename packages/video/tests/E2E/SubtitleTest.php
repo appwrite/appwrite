@@ -9,7 +9,7 @@ use Utopia\Video\Exception\Input;
 use Utopia\Video\Process;
 use Utopia\Video\Track;
 
-class SubtitleTest extends Base
+final class SubtitleTest extends Base
 {
     /**
      * The sample clip with one mov_text track muxed in from a two-cue SubRip file.
@@ -38,11 +38,11 @@ class SubtitleTest extends Base
     public function testWritesTheStreamAsWebvtt(): void
     {
         $source = $this->subtitled();
-        $tracks = (new Encoder())->probe($source)->tracks(Track::SUBTITLE);
+        $tracks = new Encoder()->probe($source)->tracks(Track::SUBTITLE);
 
         $this->assertCount(1, $tracks);
 
-        $path = (new Encoder())->subtitle($source, $tracks[0]->index, $this->dir.'/nested/eng.vtt');
+        $path = new Encoder()->subtitle($source, $tracks[0]->index, $this->dir.'/nested/eng.vtt');
 
         $this->assertSame($this->dir.'/nested/eng.vtt', $path);
         $this->assertWritten($path);
@@ -60,7 +60,7 @@ class SubtitleTest extends Base
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no subtitle stream 0');
 
-        (new Encoder())->subtitle(self::video(), 0, $this->dir.'/nothing.vtt');
+        new Encoder()->subtitle(self::video(), 0, $this->dir.'/nothing.vtt');
     }
 
     public function testRefusesAStreamTheSourceDoesNotHave(): void
@@ -68,6 +68,6 @@ class SubtitleTest extends Base
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no subtitle stream 9');
 
-        (new Encoder())->subtitle($this->subtitled(), 9, $this->dir.'/nothing.vtt');
+        new Encoder()->subtitle($this->subtitled(), 9, $this->dir.'/nothing.vtt');
     }
 }

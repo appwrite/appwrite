@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests\E2E;
 
+use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Process;
-use Utopia\Video\Encoder;
 use Utopia\Video\Thumb;
 use Utopia\Video\Tile;
 
-class FrameTest extends Base
+final class FrameTest extends Base
 {
     /**
      * @return array{0: int, 1: int}
@@ -26,7 +26,7 @@ class FrameTest extends Base
 
     public function testGrabsAPosterFrame(): void
     {
-        $path = (new Encoder())->grab(self::video(), $this->dir.'/poster.jpg');
+        $path = new Encoder()->grab(self::video(), $this->dir.'/poster.jpg');
 
         $this->assertSame($this->dir.'/poster.jpg', $path);
         $this->assertWritten($path);
@@ -35,10 +35,10 @@ class FrameTest extends Base
 
     public function testGrabsAFrameAtAGivenMoment(): void
     {
-        $path = (new Encoder())->grab(
+        $path = new Encoder()->grab(
             self::video(),
             $this->dir.'/at.jpg',
-            (new Thumb())->time(4.0),
+            new Thumb()->time(4.0),
         );
 
         $this->assertWritten($path);
@@ -46,10 +46,10 @@ class FrameTest extends Base
 
     public function testHonoursTheRequestedWidth(): void
     {
-        $path = (new Encoder())->grab(
+        $path = new Encoder()->grab(
             self::video(),
             $this->dir.'/wide.jpg',
-            (new Thumb())->width(160),
+            new Thumb()->width(160),
         );
 
         [$width, $height] = $this->dimensions($path);
@@ -60,7 +60,7 @@ class FrameTest extends Base
 
     public function testWritesPngWhenAsked(): void
     {
-        $path = (new Encoder())->grab(self::video(), $this->dir.'/poster.png');
+        $path = new Encoder()->grab(self::video(), $this->dir.'/poster.png');
 
         $this->assertWritten($path);
 
@@ -71,7 +71,7 @@ class FrameTest extends Base
 
     public function testCreatesTheOutputDirectory(): void
     {
-        $path = (new Encoder())->grab(self::video(), $this->dir.'/nested/poster.jpg');
+        $path = new Encoder()->grab(self::video(), $this->dir.'/nested/poster.jpg');
 
         $this->assertWritten($path);
     }
@@ -101,7 +101,7 @@ class FrameTest extends Base
             $source,
         ], timeout: 60);
 
-        $path = (new Encoder())->grab($source, $this->dir.'/art.jpg');
+        $path = new Encoder()->grab($source, $this->dir.'/art.jpg');
 
         $this->assertWritten($path);
     }
@@ -111,12 +111,12 @@ class FrameTest extends Base
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no image to grab');
 
-        (new Encoder())->grab(self::audio(), $this->dir.'/nothing.jpg');
+        new Encoder()->grab(self::audio(), $this->dir.'/nothing.jpg');
     }
 
     public function testTilesTheWholeTimeline(): void
     {
-        $sheet = (new Encoder())->tile(self::video(), $this->dir);
+        $sheet = new Encoder()->tile(self::video(), $this->dir);
 
         $this->assertNotEmpty($sheet->images());
         $this->assertNotEmpty($sheet->cues());
@@ -135,24 +135,24 @@ class FrameTest extends Base
      */
     public function testCueCountFollowsDurationAndInterval(): void
     {
-        $sheet = (new Encoder())->tile(self::video(), $this->dir, (new Tile())->interval(2.0));
+        $sheet = new Encoder()->tile(self::video(), $this->dir, new Tile()->interval(2.0));
 
         $this->assertCount(1, $sheet->images());
         $this->assertCount(4, $sheet->cues());
 
         $cues = $sheet->cues();
-        $this->assertSame(0.0, $cues[0]->start);
-        $this->assertSame(2.0, $cues[0]->end);
-        $this->assertSame(2.0, $cues[1]->start);
-        $this->assertSame(6.0, $cues[3]->start);
+        $this->assertEqualsWithDelta(0.0, $cues[0]->start, PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(2.0, $cues[0]->end, PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(2.0, $cues[1]->start, PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(6.0, $cues[3]->start, PHP_FLOAT_EPSILON);
     }
 
     public function testCuesWalkTheGridLeftToRightThenDown(): void
     {
-        $sheet = (new Encoder())->tile(
+        $sheet = new Encoder()->tile(
             self::video(),
             $this->dir,
-            (new Tile())->interval(2.0)->grid(2, 2)->width(100),
+            new Tile()->interval(2.0)->grid(2, 2)->width(100),
         );
 
         $cues = $sheet->cues();
@@ -165,16 +165,16 @@ class FrameTest extends Base
 
     public function testSpillsOntoASecondSheetWhenTheGridFills(): void
     {
-        $sheet = (new Encoder())->tile(
+        $sheet = new Encoder()->tile(
             self::video(),
             $this->dir,
-            (new Tile())->interval(2.0)->grid(2, 1),
+            new Tile()->interval(2.0)->grid(2, 1),
         );
 
         $this->assertGreaterThanOrEqual(2, \count($sheet->images()));
 
         $files = \array_unique(\array_map(
-            static fn ($cue): string => $cue->file,
+            static fn (\Utopia\Video\Cue $cue): string => $cue->file,
             $sheet->cues(),
         ));
 
@@ -189,12 +189,12 @@ class FrameTest extends Base
      */
     public function testTilingAgainDoesNotReportTheLastRunsSheets(): void
     {
-        $options = (new Tile())->interval(2.0)->grid(2, 1);
+        $options = new Tile()->interval(2.0)->grid(2, 1);
 
         // Eight seconds over two-cell sheets fills two of them; four seconds
         // fills one, leaving the second behind.
-        $long = (new Encoder())->tile(self::video(), $this->dir, $options);
-        $short = (new Encoder())->tile(self::silent(), $this->dir, $options);
+        $long = new Encoder()->tile(self::video(), $this->dir, $options);
+        $short = new Encoder()->tile(self::silent(), $this->dir, $options);
 
         $this->assertCount(2, $long->images());
         $this->assertCount(1, $short->images());
@@ -213,12 +213,12 @@ class FrameTest extends Base
 
     public function testWritesAWebvttTimeline(): void
     {
-        $sheet = (new Encoder())->tile(self::video(), $this->dir, (new Tile())->interval(2.0));
+        $sheet = new Encoder()->tile(self::video(), $this->dir, new Tile()->interval(2.0));
 
         $this->assertNotNull($sheet->vtt());
         $this->assertWritten($sheet->vtt());
 
-        $vtt = (string) \file_get_contents((string) $sheet->vtt());
+        $vtt = (string) \file_get_contents($sheet->vtt());
 
         $this->assertStringStartsWith("WEBVTT\n", $vtt);
         $this->assertStringContainsString('#xywh=', $vtt);
@@ -227,10 +227,10 @@ class FrameTest extends Base
 
     public function testTimelineCanBeSkipped(): void
     {
-        $sheet = (new Encoder())->tile(
+        $sheet = new Encoder()->tile(
             self::video(),
             $this->dir,
-            (new Tile())->vtt(false),
+            new Tile()->vtt(false),
         );
 
         $this->assertNull($sheet->vtt());
@@ -243,6 +243,6 @@ class FrameTest extends Base
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no video to tile');
 
-        (new Encoder())->tile(self::audio(), $this->dir);
+        new Encoder()->tile(self::audio(), $this->dir);
     }
 }

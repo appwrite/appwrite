@@ -14,17 +14,18 @@ namespace Utopia\Video;
  * protocol it happens to support.
  *
  * @internal
+ * @see \Utopia\Video\Tests\SourceTest
  */
 final class Source
 {
-    private const REMOTE = '#^https?://[^\s\x00-\x1F\x7F]+$#i';
+    private const string REMOTE = '#^https?://[^\s\x00-\x1F\x7F]+$#i';
 
     /**
      * Anything that starts like `name:` is read by ffmpeg as a protocol, and by
      * PHP's own file functions as a stream wrapper, whatever is on disk. One
      * letter is let through, because that is a Windows drive.
      */
-    private const PROTOCOL = '/^[A-Za-z][A-Za-z0-9+.\-]+:/';
+    private const string PROTOCOL = '/^[A-Za-z][A-Za-z0-9+.\-]+:/';
 
     public static function reachable(string $path): bool
     {

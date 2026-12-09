@@ -34,7 +34,7 @@ final class Mpd
         $document = self::load($path);
         $root = $document->documentElement;
 
-        if ($root === null) {
+        if (!$root instanceof \DOMElement) {
             throw new Runtime('Manifest "'.$path.'" has no root element');
         }
 
@@ -161,13 +161,13 @@ final class Mpd
         foreach ([$representation, $set] as $element) {
             $list = self::child($element, 'SegmentList');
 
-            if ($list !== null) {
+            if ($list instanceof \DOMElement) {
                 return self::listed($list, $id, $dir, $shipped);
             }
 
             $template = self::child($element, 'SegmentTemplate');
 
-            if ($template !== null) {
+            if ($template instanceof \DOMElement) {
                 return self::templated($template, $id, $dir, $duration, $bandwidth, $shipped);
             }
         }
@@ -195,7 +195,7 @@ final class Mpd
         // so reaching past a direct child cannot stray into another rung.
         $init = self::child($list, 'Initialization') ?? self::descendant($list, 'Initialization');
 
-        if ($init !== null && $init->getAttribute('sourceURL') !== '') {
+        if ($init instanceof \DOMElement && $init->getAttribute('sourceURL') !== '') {
             $segments[] = self::segment($id, $dir, $init->getAttribute('sourceURL'), 0.0, true, 0, $shipped);
         }
 
@@ -239,7 +239,7 @@ final class Mpd
         $timeline = self::child($template, 'SegmentTimeline');
         $media = $template->getAttribute('media');
 
-        if ($timeline !== null) {
+        if ($timeline instanceof \DOMElement) {
             $number = $start;
 
             // Media time, in timescale units, of the segment about to be read.

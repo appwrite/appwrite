@@ -19,7 +19,7 @@ use Utopia\Video\Thumb;
  * Skipped wherever ext-swoole is not installed; the unit suite covers the
  * immutability half without it.
  */
-class CoroutineTest extends Base
+final class CoroutineTest extends Base
 {
     protected function setUp(): void
     {
@@ -35,7 +35,7 @@ class CoroutineTest extends Base
         \Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
 
         $source = self::video();
-        $thumb = (new Thumb())->width(160);
+        $thumb = new Thumb()->width(160);
         $written = [];
         $failed = [];
 

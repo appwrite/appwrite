@@ -4,18 +4,18 @@ declare(strict_types=1);
 
 namespace Utopia\Video\Tests\E2E;
 
+use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Format\Copy;
 use Utopia\Video\Format\HEVC;
 use Utopia\Video\Format\X264;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Hls;
+use Utopia\Video\Packager;
 use Utopia\Video\Progress;
 use Utopia\Video\Representation;
-use Utopia\Video\Encoder;
-use Utopia\Video\Packager;
 
-class EncodeTest extends Base
+final class EncodeTest extends Base
 {
     public function testEncodesASingleFile(): void
     {
@@ -23,7 +23,7 @@ class EncodeTest extends Base
 
         $path = $encoder
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
             ->encode($this->dir.'/out.mp4');
 
@@ -47,7 +47,7 @@ class EncodeTest extends Base
 
         $path = $encoder
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(640, 360, 500, 64))
             ->encode($this->dir.'/wide.mp4');
 
@@ -59,9 +59,9 @@ class EncodeTest extends Base
 
     public function testEncodesWithoutALadder(): void
     {
-        $path = (new Encoder())
+        $path = new Encoder()
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->encode($this->dir.'/plain.mp4');
 
         $this->assertWritten($path);
@@ -71,7 +71,7 @@ class EncodeTest extends Base
     {
         $started = \microtime(true);
 
-        $path = (new Encoder())
+        $path = new Encoder()
             ->open(self::video())
             ->format(new Copy())
             ->encode($this->dir.'/copy.mkv');
@@ -86,7 +86,7 @@ class EncodeTest extends Base
 
         $path = $encoder
             ->open(self::video())
-            ->format((new HEVC())->crf(35)->params(['-preset', 'ultrafast']))
+            ->format(new HEVC()->crf(35)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
             ->encode($this->dir.'/hevc.mp4');
 
@@ -96,11 +96,11 @@ class EncodeTest extends Base
 
     public function testPackagesHevcAsFragmentedHls(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::video())
-            ->format((new HEVC())->crf(35)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new HEVC()->crf(35)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segments(Hls::FMP4)->segment(2))
+            ->output(new Hls()->segments(Hls::FMP4)->segment(2))
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -109,11 +109,11 @@ class EncodeTest extends Base
 
     public function testPackagesHevcAsCmaf(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::video())
-            ->format((new HEVC())->crf(35)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new HEVC()->crf(35)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Cmaf())->segment(2))
+            ->output(new Cmaf()->segment(2))
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -142,9 +142,9 @@ class EncodeTest extends Base
     {
         $seen = [];
 
-        (new Encoder())
+        new Encoder()
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
             ->on(Encoder::PROGRESS, function (Progress $progress) use (&$seen): void {
                 $seen[] = $progress->percent;
@@ -152,7 +152,7 @@ class EncodeTest extends Base
             ->encode($this->dir.'/progress.mp4');
 
         $this->assertNotEmpty($seen);
-        $this->assertSame(100.0, \end($seen));
+        $this->assertEqualsWithDelta(100.0, \end($seen), PHP_FLOAT_EPSILON);
 
         foreach ($seen as $percent) {
             $this->assertGreaterThanOrEqual(0.0, $percent);
@@ -165,7 +165,7 @@ class EncodeTest extends Base
         $this->expectException(Input::class);
         $this->expectExceptionMessage('use pack() for a ladder');
 
-        (new Encoder())
+        new Encoder()
             ->open(self::video())
             ->format(new X264())
             ->add(
@@ -181,13 +181,13 @@ class EncodeTest extends Base
 
         $first = $encoder
             ->open(self::video())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
             ->encode($this->dir.'/first.mp4');
 
         $second = $encoder
             ->open(self::silent())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->add(new Representation(160, 120, 200))
             ->encode($this->dir.'/second.mp4');
 

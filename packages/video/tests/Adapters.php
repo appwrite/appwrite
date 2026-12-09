@@ -84,7 +84,7 @@ abstract class Adapters extends TestCase
 
     protected function format(): X264
     {
-        return (new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']);
+        return new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']);
     }
 
     public function testNamesEveryAdapter(): void
@@ -169,7 +169,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -192,7 +192,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->on(Packager::SEGMENT, function (mixed $written) use (&$shipped): void {
                 $this->assertInstanceOf(Written::class, $written);
                 $this->assertArrayNotHasKey($written->file, $shipped, $written->file.' was reported twice');
@@ -246,7 +246,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->on(Packager::PROGRESS, function (mixed $progress) use (&$seen): void {
                 $this->assertInstanceOf(Progress::class, $progress);
                 $seen[] = $progress->percent;
@@ -254,7 +254,7 @@ abstract class Adapters extends TestCase
             ->pack($this->dir);
 
         $this->assertNotEmpty($seen);
-        $this->assertSame(100.0, \end($seen));
+        $this->assertEqualsWithDelta(100.0, \end($seen), PHP_FLOAT_EPSILON);
 
         $sorted = $seen;
         \sort($sorted);
@@ -288,7 +288,7 @@ abstract class Adapters extends TestCase
                 ->open($this->source())
                 ->format($this->format())
                 ->add(new Representation(320, 240, 400, 64))
-                ->output((new Hls())->segment(2))
+                ->output(new Hls()->segment(2))
                 ->pack($this->dir.'/round'.$round);
         }
 
@@ -314,7 +314,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $this->assertGreaterThan(0, $seen);
@@ -354,7 +354,7 @@ abstract class Adapters extends TestCase
             ->open($this->source())
             ->format($this->format())
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $this->assertSame(0, $seen);
@@ -398,7 +398,7 @@ abstract class Adapters extends TestCase
         $path = $this->encoder()->grab(
             $this->source(),
             $this->dir.'/still.jpg',
-            (new Thumb())->width(160),
+            new Thumb()->width(160),
         );
 
         $this->assertFileExists($path);
@@ -407,11 +407,11 @@ abstract class Adapters extends TestCase
 
     public function testTilesATimeline(): void
     {
-        $sheet = $this->encoder()->tile($this->source(), $this->dir, (new Tile())->interval(2.0));
+        $sheet = $this->encoder()->tile($this->source(), $this->dir, new Tile()->interval(2.0));
 
         $this->assertNotEmpty($sheet->images());
         $this->assertNotEmpty($sheet->cues());
         $this->assertNotNull($sheet->vtt());
-        $this->assertStringStartsWith('WEBVTT', (string) \file_get_contents((string) $sheet->vtt()));
+        $this->assertStringStartsWith('WEBVTT', (string) \file_get_contents($sheet->vtt()));
     }
 }

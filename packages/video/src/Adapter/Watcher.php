@@ -35,12 +35,12 @@ use Utopia\Video\Written;
 final class Watcher
 {
     /** Segment names end in a number, then an extension. */
-    private const NUMBERED = '/^(.*?)(\d+)(\.[A-Za-z0-9]+)$/';
+    private const string NUMBERED = '/^(.*?)(\d+)(\.[A-Za-z0-9]+)$/';
 
-    private const TEMPORARY = '.tmp';
+    private const string TEMPORARY = '.tmp';
 
     /** @var list<string> */
-    private const MANIFESTS = ['m3u8', 'mpd'];
+    private const array MANIFESTS = ['m3u8', 'mpd'];
 
     /**
      * Bytes of every file reported so far, by name.
@@ -72,7 +72,7 @@ final class Watcher
         private readonly Closure $report,
     ) {
         foreach (\scandir($dir) ?: [] as $name) {
-            $mark = self::mark($dir.'/'.$name);
+            $mark = $this->mark($dir.'/'.$name);
 
             if ($mark !== null) {
                 $this->before[$name] = $mark;
@@ -96,7 +96,7 @@ final class Watcher
                 continue;
             }
 
-            if (isset($this->before[$name]) && $this->before[$name] === self::mark($path)) {
+            if (isset($this->before[$name]) && $this->before[$name] === $this->mark($path)) {
                 continue;
             }
 
@@ -158,7 +158,7 @@ final class Watcher
      * A muxer that renames a finished file gives it a new inode, and one that
      * rewrites in place changes its size or modification time.
      */
-    private static function mark(string $path): ?string
+    private function mark(string $path): ?string
     {
         \clearstatcache(true, $path);
         $stat = @\stat($path);

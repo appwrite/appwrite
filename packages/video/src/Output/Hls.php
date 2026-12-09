@@ -13,16 +13,16 @@ use Utopia\Video\Output;
  */
 final class Hls extends Output
 {
-    public const MPEGTS = 'mpegts';
+    public const string MPEGTS = 'mpegts';
 
-    public const FMP4 = 'fmp4';
+    public const string FMP4 = 'fmp4';
 
     /**
      * Every container the hls muxer can segment into.
      *
      * @var list<string>
      */
-    public const CONTAINERS = [self::MPEGTS, self::FMP4];
+    public const array CONTAINERS = [self::MPEGTS, self::FMP4];
 
     private string $segments = self::MPEGTS;
 

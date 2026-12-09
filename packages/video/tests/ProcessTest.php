@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Process;
 
-class ProcessTest extends TestCase
+final class ProcessTest extends TestCase
 {
     public function testReadsStandardOutput(): void
     {
@@ -184,7 +184,7 @@ class ProcessTest extends TestCase
         );
 
         $this->assertGreaterThan(1, \count($lines), 'one unbroken line should arrive in pieces');
-        $this->assertSame(200000, \array_sum(\array_map('strlen', $lines)));
+        $this->assertSame(200000, \array_sum(\array_map(strlen(...), $lines)));
     }
 
     public function testAThrowingListenerDoesNotLeaveTheChildRunning(): void
@@ -202,7 +202,7 @@ class ProcessTest extends TestCase
                         'echo "ready\n"; flush(); usleep(500000); file_put_contents($argv[1], "alive");',
                         $marker,
                     ],
-                    static function (): void {
+                    static function (): never {
                         throw new \LogicException('listener stopped');
                     },
                 );

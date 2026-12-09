@@ -7,28 +7,28 @@ namespace Utopia\Video;
 /**
  * One stream inside a container, whether or not it is the primary video or audio.
  */
-final class Track
+final readonly class Track
 {
-    public const VIDEO = 'video';
+    public const string VIDEO = 'video';
 
-    public const AUDIO = 'audio';
+    public const string AUDIO = 'audio';
 
-    public const SUBTITLE = 'subtitle';
+    public const string SUBTITLE = 'subtitle';
 
-    public const DATA = 'data';
+    public const string DATA = 'data';
 
     /**
      * @param  array<string, string>  $tags
      */
     public function __construct(
-        public readonly int $index,
-        public readonly string $type,
-        public readonly ?string $codec = null,
-        public readonly ?string $language = null,
-        public readonly ?string $title = null,
-        public readonly bool $default = false,
-        public readonly bool $forced = false,
-        public readonly array $tags = [],
+        public int $index,
+        public string $type,
+        public ?string $codec = null,
+        public ?string $language = null,
+        public ?string $title = null,
+        public bool $default = false,
+        public bool $forced = false,
+        public array $tags = [],
     ) {
     }
 }

@@ -5,17 +5,17 @@ declare(strict_types=1);
 namespace Utopia\Video\Tests\E2E;
 
 use PHPUnit\Framework\TestCase;
+use Utopia\Video\Encoder;
 use Utopia\Video\Exception\Input;
 use Utopia\Video\Exception\Unsupported;
 use Utopia\Video\Format\X264;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Output\Hls;
+use Utopia\Video\Packager;
 use Utopia\Video\Parser\M3u8;
 use Utopia\Video\Process;
 use Utopia\Video\Representation;
-use Utopia\Video\Encoder;
-use Utopia\Video\Packager;
 use Utopia\Video\Thumb;
 use Utopia\Video\Tile;
 use Utopia\Video\Track;
@@ -31,7 +31,7 @@ use Utopia\Video\Track;
  * Fixtures are generated rather than committed, so the suite stays small and the
  * exact shape of each one is described by the code that needs it.
  */
-class MediaTest extends TestCase
+final class MediaTest extends TestCase
 {
     private static string $root;
 
@@ -113,9 +113,9 @@ class MediaTest extends TestCase
         ], self::$root.'/base.mp4');
     }
 
-    private static function format(): X264
+    private function format(): X264
     {
-        return (new X264())->crf(32)->keyframe(2.0)->params(['-preset', 'ultrafast']);
+        return new X264()->crf(32)->keyframe(2.0)->params(['-preset', 'ultrafast']);
     }
 
     /**
@@ -129,7 +129,7 @@ class MediaTest extends TestCase
             '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'copy',
         ], self::$root.'/anamorphic.mp4');
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertSame(640, $info->width);
         $this->assertSame(480, $info->height);
@@ -155,7 +155,7 @@ class MediaTest extends TestCase
 
         $encoded = $encoder
             ->open($path)
-            ->format(self::format())
+            ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
             ->encode($this->dir.'/out.mp4');
 
@@ -174,7 +174,7 @@ class MediaTest extends TestCase
             '-c:v', 'libx264', '-preset', 'ultrafast', '-an',
         ], self::$root.'/vfr.mp4');
 
-        $this->assertSame('Variable', (new Encoder())->probe($path)->fpsMode);
+        $this->assertSame('Variable', new Encoder()->probe($path)->fpsMode);
     }
 
     /**
@@ -192,7 +192,7 @@ class MediaTest extends TestCase
             ], timeout: 180);
         }
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertSame(90, $info->rotation);
         $this->assertSame(640, $info->width, 'rotation must not change the stored size');
@@ -208,7 +208,7 @@ class MediaTest extends TestCase
             '-c:v', 'copy', '-c:a', 'aac',
         ], self::$root.'/multiaudio.mp4');
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertCount(2, $info->audioTracks);
         $this->assertSame('eng', $info->audioTracks[0]['language']);
@@ -230,16 +230,16 @@ class MediaTest extends TestCase
             '-c:v', 'copy', '-c:a', 'aac',
         ], self::$root.'/multiaudio.mp4');
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
-            ->format(self::format())
+            ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $audio = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::AUDIO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::AUDIO,
         ));
 
         $this->assertCount(2, $audio, 'both tagged tracks should be offered');
@@ -261,7 +261,7 @@ class MediaTest extends TestCase
             '-metadata:s:s:0', 'language=fra',
         ], self::$root.'/subtitled.mp4');
 
-        $subtitles = (new Encoder())->probe($path)->tracks(Track::SUBTITLE);
+        $subtitles = new Encoder()->probe($path)->tracks(Track::SUBTITLE);
 
         $this->assertCount(1, $subtitles);
         $this->assertSame('fra', $subtitles[0]->language);
@@ -270,23 +270,23 @@ class MediaTest extends TestCase
     public function testReadsChaptersAndContainerTags(): void
     {
         $meta = self::$root.'/chapters.txt';
-        \file_put_contents($meta, <<<'META'
-            ;FFMETADATA1
-            title=Real World Clip
-            artist=Utopia
-            [CHAPTER]
-            TIMEBASE=1/1000
-            START=0
-            END=4000
-            title=Opening
-            META);
+        \file_put_contents($meta, <<<'META_WRAP'
+        ;FFMETADATA1
+        title=Real World Clip
+        artist=Utopia
+        [CHAPTER]
+        TIMEBASE=1/1000
+        START=0
+        END=4000
+        title=Opening
+        META_WRAP);
 
         $path = self::ffmpeg([
             '-i', self::base(), '-i', $meta,
             '-map_metadata', '1', '-map', '0', '-c', 'copy',
         ], self::$root.'/chapters.mp4');
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertNotEmpty($info->chapters);
         $this->assertSame('Opening', $info->chapters[0]->title);
@@ -312,12 +312,12 @@ class MediaTest extends TestCase
             '-disposition:v:0', 'attached_pic',
         ], self::$root.'/artwork.m4a');
 
-        $info = (new Encoder())->probe($path);
+        $info = new Encoder()->probe($path);
 
         $this->assertFalse($info->hasVideo, 'artwork is not video');
         $this->assertNotNull($info->cover, 'but the picture should be found');
 
-        $grabbed = (new Encoder())->grab($path, $this->dir.'/art.jpg');
+        $grabbed = new Encoder()->grab($path, $this->dir.'/art.jpg');
         $this->assertNotFalse(\getimagesize($grabbed));
     }
 
@@ -328,7 +328,7 @@ class MediaTest extends TestCase
         $this->expectException(Input::class);
         $this->expectExceptionMessage('no image to grab');
 
-        (new Encoder())->grab($audio, $this->dir.'/none.jpg');
+        new Encoder()->grab($audio, $this->dir.'/none.jpg');
     }
 
     public function testHandlesPortraitFootage(): void
@@ -346,7 +346,7 @@ class MediaTest extends TestCase
         $this->assertSame(640, $info->height);
         $this->assertSame('9:16', $info->ratio());
 
-        $sheet = $encoder->tile($path, $this->dir.'/timeline', (new Tile())->interval(2.0)->width(90));
+        $sheet = $encoder->tile($path, $this->dir.'/timeline', new Tile()->interval(2.0)->width(90));
 
         $this->assertNotEmpty($sheet->cues());
         $this->assertGreaterThan($sheet->width(), $sheet->height(), 'thumbnails stay portrait');
@@ -360,11 +360,11 @@ class MediaTest extends TestCase
 
         $this->assertTrue($encoder->valid($path));
 
-        $package = (new Packager())
+        $package = new Packager()
             ->open($path)
-            ->format(self::format())
+            ->format($this->format())
             ->add(new Representation(320, 180, 300, 64))
-            ->output((new Hls())->segment(6))
+            ->output(new Hls()->segment(6))
             ->pack($this->dir);
 
         $this->assertNotEmpty($package->segments());
@@ -383,14 +383,14 @@ class MediaTest extends TestCase
         $this->expectException(Unsupported::class);
         $this->expectExceptionMessage('share one aspect ratio');
 
-        (new Packager())
+        new Packager()
             ->open(self::base())
-            ->format(self::format())
+            ->format($this->format())
             ->add(
                 new Representation(320, 240, 300, 64),   // 4:3
                 new Representation(640, 360, 800, 96),   // 16:9
             )
-            ->output((new Dash())->segment(2))
+            ->output(new Dash()->segment(2))
             ->pack($this->dir);
     }
 
@@ -399,14 +399,14 @@ class MediaTest extends TestCase
         $this->expectException(Unsupported::class);
         $this->expectExceptionMessage('share one aspect ratio');
 
-        (new Packager())
+        new Packager()
             ->open(self::base())
-            ->format(self::format())
+            ->format($this->format())
             ->add(
                 new Representation(320, 240, 300, 64),
                 new Representation(640, 360, 800, 96),
             )
-            ->output((new Cmaf())->segment(2))
+            ->output(new Cmaf()->segment(2))
             ->pack($this->dir);
     }
 
@@ -415,19 +415,19 @@ class MediaTest extends TestCase
      */
     public function testAllowsAMixedShapeLadderForHls(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::base())
-            ->format(self::format())
+            ->format($this->format())
             ->add(
                 new Representation(320, 240, 300, 64),
                 new Representation(640, 360, 800, 96),
             )
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $video = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::VIDEO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::VIDEO,
         ));
 
         $this->assertCount(2, $video);
@@ -438,18 +438,18 @@ class MediaTest extends TestCase
      */
     public function testCmafManifestsShareOneSegmentSetOnRealFootage(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::base())
-            ->format(self::format())
+            ->format($this->format())
             ->add(
                 new Representation(320, 180, 300, 64),
                 new Representation(640, 360, 800, 96),
             )
-            ->output((new Cmaf())->segment(2))
+            ->output(new Cmaf()->segment(2))
             ->pack($this->dir);
 
         $fromManifest = \array_map(
-            static fn ($segment): string => $segment->file,
+            static fn (\Utopia\Video\Segment $segment): string => $segment->file,
             $package->segments(),
         );
 
@@ -475,10 +475,10 @@ class MediaTest extends TestCase
 
     public function testGrabsAPosterAtAGivenMomentFromRealFootage(): void
     {
-        $poster = (new Encoder())->grab(
+        $poster = new Encoder()->grab(
             self::base(),
             $this->dir.'/poster.jpg',
-            (new Thumb())->time(5.0)->width(240),
+            new Thumb()->time(5.0)->width(240),
         );
 
         $size = \getimagesize($poster);

@@ -14,7 +14,7 @@ use Utopia\Video\Progress;
  * How ffmpeg's -progress stream turns into PROGRESS events, driven by a stand-in
  * binary that prints exactly the lines ffmpeg does, N/A included.
  */
-class ProgressStreamTest extends TestCase
+final class ProgressStreamTest extends TestCase
 {
     private string $dir;
 
@@ -60,10 +60,10 @@ class ProgressStreamTest extends TestCase
     {
         $source = $this->dir.'/source.mp4';
         \file_put_contents($source, 'source');
-        $probe = (new Mock())->pretend(duration: 10.0);
+        $probe = new Mock()->pretend(duration: 10.0);
         $seen = [];
 
-        (new Encoder(new FFmpeg($this->binary($lines)), $probe))
+        new Encoder(new FFmpeg($this->binary($lines)), $probe)
             ->on(Encoder::PROGRESS, function (Progress $progress) use (&$seen): void {
                 $seen[] = $progress->percent;
             })

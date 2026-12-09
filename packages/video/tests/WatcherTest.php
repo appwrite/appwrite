@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Video\Adapter\Watcher;
 use Utopia\Video\Written;
 
-class WatcherTest extends TestCase
+final class WatcherTest extends TestCase
 {
     private string $dir;
 

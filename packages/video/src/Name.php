@@ -20,25 +20,25 @@ use Utopia\Video\Exception\Input;
 final class Name
 {
     /** Letters, digits, underscores and hyphens: safe in a path and in argv alike. */
-    private const LABEL = '/^[A-Za-z0-9_-]+$/';
+    private const string LABEL = '/^[A-Za-z0-9_-]+$/';
 
     /** A label carrying an extension, such as master.m3u8. */
-    private const FILE = '/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)+$/';
+    private const string FILE = '/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)+$/';
 
     /** A plain filename carrying FFmpeg's DASH placeholders. */
-    private const TEMPLATE = '/^[A-Za-z0-9_.%$-]+$/';
+    private const string TEMPLATE = '/^[A-Za-z0-9_.%$-]+$/';
 
     /** A conservative BCP-47 language tag, safe in a muxer list and playlist. */
-    private const LANGUAGE = '/^[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*$/';
+    private const string LANGUAGE = '/^[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*$/';
 
     /** One word of muxer vocabulary, such as an hls_flags entry. */
-    private const WORD = '/^[A-Za-z0-9_]+$/';
+    private const string WORD = '/^[A-Za-z0-9_]+$/';
 
     /** Anything but whitespace and the control characters, which end a URI. */
-    private const PREFIX = '/^[^\s\x00-\x1f\x7f]+$/D';
+    private const string PREFIX = '/^[^\s\x00-\x1f\x7f]+$/D';
 
     /** One argv token: free-form, but nothing that ends or hides an argument. */
-    private const ARGUMENT = '/^[^\x00-\x1f\x7f]+$/D';
+    private const string ARGUMENT = '/^[^\x00-\x1f\x7f]+$/D';
 
     /**
      * @throws Input

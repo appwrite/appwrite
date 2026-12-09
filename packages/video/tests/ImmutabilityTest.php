@@ -18,221 +18,219 @@ use Utopia\Video\Tile;
  * setter that touched its receiver would let one caller's settings bleed into
  * another's. Every setter has to return a modified copy instead.
  */
-class ImmutabilityTest extends TestCase
+final class ImmutabilityTest extends TestCase
 {
     /**
      * One row per setter: build a receiver, call the setter, and read the
      * value back off both objects. The closures are typed per class, which is
      * why the rows are declared with plain callable.
      *
-     * @return array<string, array{0: callable, 1: callable, 2: callable, 3: mixed, 4: mixed}>
+     * @return \Iterator<string, array{callable, callable, callable, mixed, mixed}>
      */
-    public static function setters(): array
+    public static function setters(): \Iterator
     {
-        return [
-            'Format::crf' => [
-                fn () => new X264(),
-                fn (X264 $it) => $it->crf(18),
-                fn (X264 $it) => \in_array('-crf', $it->build(), true),
-                false,
-                true,
-            ],
-            'Format::bframes' => [
-                fn () => new X264(),
-                fn (X264 $it) => $it->bframes(3),
-                fn (X264 $it) => \in_array('-bf', $it->build(), true),
-                false,
-                true,
-            ],
-            'Format::keyframe' => [
-                fn () => new X264(),
-                fn (X264 $it) => $it->keyframe(2.0),
-                fn (X264 $it) => $it->interval(),
-                null,
-                2.0,
-            ],
-            'Format::params' => [
-                fn () => new X264(),
-                fn (X264 $it) => $it->params(['-movflags', '+faststart']),
-                fn (X264 $it) => \in_array('-movflags', $it->build(), true),
-                false,
-                true,
-            ],
-            'Output::segment' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->segment(2.0),
-                fn (Hls $it) => $it->duration(),
-                6.0,
-                2.0,
-            ],
-            'Output::manifests' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->manifests(false),
-                fn (Hls $it) => $it->keeps(),
-                true,
-                false,
-            ],
-            'Output::name' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->name('ladder'),
-                fn (Hls $it) => $it->base(),
-                'stream',
-                'ladder',
-            ],
-            'Output::params' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->params(['-max_muxing_queue_size', '1024']),
-                fn (Hls $it) => $it->extra(),
-                [],
-                ['-max_muxing_queue_size', '1024'],
-            ],
-            'Hls::segments' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->segments(Hls::FMP4),
-                fn (Hls $it) => $it->container(),
-                Hls::MPEGTS,
-                Hls::FMP4,
-            ],
-            'Hls::init' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->init('start.mp4'),
-                fn (Hls $it) => $it->initFile(),
-                'init.mp4',
-                'start.mp4',
-            ],
-            'Hls::master' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->master('index.m3u8'),
-                fn (Hls $it) => $it->masterFile(),
-                'master.m3u8',
-                'index.m3u8',
-            ],
-            'Hls::url' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->url('https://cdn.example/'),
-                fn (Hls $it) => $it->prefix(),
-                '',
-                'https://cdn.example/',
-            ],
-            'Hls::flags' => [
-                fn () => new Hls(),
-                fn (Hls $it) => $it->flags(['delete_segments']),
-                fn (Hls $it) => $it->hlsFlags(),
-                ['independent_segments', 'temp_file'],
-                ['delete_segments'],
-            ],
-            'Dash::template' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->template(false),
-                fn (Dash $it) => $it->templated(),
-                true,
-                false,
-            ],
-            'Dash::timeline' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->timeline(false),
-                fn (Dash $it) => $it->timelined(),
-                true,
-                false,
-            ],
-            'Dash::manifest' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->manifest('video.mpd'),
-                fn (Dash $it) => $it->manifestFile(),
-                'manifest.mpd',
-                'video.mpd',
-            ],
-            'Dash::init' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->init('i-$RepresentationID$.$ext$'),
-                fn (Dash $it) => $it->initPattern(),
-                'stream_init_$RepresentationID$.$ext$',
-                'i-$RepresentationID$.$ext$',
-            ],
-            'Dash::media' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->media('m-$Number$.$ext$'),
-                fn (Dash $it) => $it->mediaPattern(),
-                'stream_chunk_$RepresentationID$_$Number%05d$.$ext$',
-                'm-$Number$.$ext$',
-            ],
-            'Dash::sets' => [
-                fn () => new Dash(),
-                fn (Dash $it) => $it->sets('id=0,streams=v'),
-                fn (Dash $it) => $it->adaptations(1, 1),
-                'id=0,streams=v id=1,streams=a',
-                'id=0,streams=v',
-            ],
-            'Cmaf::master' => [
-                fn () => new Cmaf(),
-                fn (Cmaf $it) => $it->master('index.m3u8'),
-                fn (Cmaf $it) => $it->masterFile(),
-                'master.m3u8',
-                'index.m3u8',
-            ],
-            'Thumb::time' => [
-                fn () => new Thumb(),
-                fn (Thumb $it) => $it->time(12.5),
-                fn (Thumb $it) => $it->at(),
-                null,
-                12.5,
-            ],
-            'Thumb::width' => [
-                fn () => new Thumb(),
-                fn (Thumb $it) => $it->width(640),
-                fn (Thumb $it) => $it->size(),
-                320,
-                640,
-            ],
-            'Thumb::quality' => [
-                fn () => new Thumb(),
-                fn (Thumb $it) => $it->quality(4),
-                fn (Thumb $it) => $it->scale(),
-                2,
-                4,
-            ],
-            'Tile::interval' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->interval(5.0),
-                fn (Tile $it) => $it->every(30.0),
-                2.0,
-                5.0,
-            ],
-            'Tile::width' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->width(200),
-                fn (Tile $it) => $it->size(),
-                160,
-                200,
-            ],
-            'Tile::grid' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->grid(4, 3),
-                fn (Tile $it) => $it->cells(),
-                25,
-                12,
-            ],
-            'Tile::quality' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->quality(5),
-                fn (Tile $it) => $it->scale(),
-                3,
-                5,
-            ],
-            'Tile::name' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->name('thumbs'),
-                fn (Tile $it) => $it->base(),
-                'sprite',
-                'thumbs',
-            ],
-            'Tile::vtt' => [
-                fn () => new Tile(),
-                fn (Tile $it) => $it->vtt(false),
-                fn (Tile $it) => $it->writes(),
-                true,
-                false,
-            ],
+        yield 'Format::crf' => [
+            fn (): \Utopia\Video\Format\X264 => new X264(),
+            fn (X264 $it): \Utopia\Video\Format\X264 => $it->crf(18),
+            fn (X264 $it): bool => \in_array('-crf', $it->build(), true),
+            false,
+            true,
+        ];
+        yield 'Format::bframes' => [
+            fn (): \Utopia\Video\Format\X264 => new X264(),
+            fn (X264 $it): \Utopia\Video\Format\X264 => $it->bframes(3),
+            fn (X264 $it): bool => \in_array('-bf', $it->build(), true),
+            false,
+            true,
+        ];
+        yield 'Format::keyframe' => [
+            fn (): \Utopia\Video\Format\X264 => new X264(),
+            fn (X264 $it): \Utopia\Video\Format\X264 => $it->keyframe(2.0),
+            fn (X264 $it): ?float => $it->interval(),
+            null,
+            2.0,
+        ];
+        yield 'Format::params' => [
+            fn (): \Utopia\Video\Format\X264 => new X264(),
+            fn (X264 $it): \Utopia\Video\Format\X264 => $it->params(['-movflags', '+faststart']),
+            fn (X264 $it): bool => \in_array('-movflags', $it->build(), true),
+            false,
+            true,
+        ];
+        yield 'Output::segment' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->segment(2.0),
+            fn (Hls $it): float => $it->duration(),
+            6.0,
+            2.0,
+        ];
+        yield 'Output::manifests' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->manifests(false),
+            fn (Hls $it): bool => $it->keeps(),
+            true,
+            false,
+        ];
+        yield 'Output::name' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->name('ladder'),
+            fn (Hls $it): string => $it->base(),
+            'stream',
+            'ladder',
+        ];
+        yield 'Output::params' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->params(['-max_muxing_queue_size', '1024']),
+            fn (Hls $it): array => $it->extra(),
+            [],
+            ['-max_muxing_queue_size', '1024'],
+        ];
+        yield 'Hls::segments' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->segments(Hls::FMP4),
+            fn (Hls $it): string => $it->container(),
+            Hls::MPEGTS,
+            Hls::FMP4,
+        ];
+        yield 'Hls::init' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->init('start.mp4'),
+            fn (Hls $it): string => $it->initFile(),
+            'init.mp4',
+            'start.mp4',
+        ];
+        yield 'Hls::master' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->master('index.m3u8'),
+            fn (Hls $it): string => $it->masterFile(),
+            'master.m3u8',
+            'index.m3u8',
+        ];
+        yield 'Hls::url' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->url('https://cdn.example/'),
+            fn (Hls $it): string => $it->prefix(),
+            '',
+            'https://cdn.example/',
+        ];
+        yield 'Hls::flags' => [
+            fn (): \Utopia\Video\Output\Hls => new Hls(),
+            fn (Hls $it): \Utopia\Video\Output\Hls => $it->flags(['delete_segments']),
+            fn (Hls $it): array => $it->hlsFlags(),
+            ['independent_segments', 'temp_file'],
+            ['delete_segments'],
+        ];
+        yield 'Dash::template' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->template(false),
+            fn (Dash $it): bool => $it->templated(),
+            true,
+            false,
+        ];
+        yield 'Dash::timeline' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->timeline(false),
+            fn (Dash $it): bool => $it->timelined(),
+            true,
+            false,
+        ];
+        yield 'Dash::manifest' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->manifest('video.mpd'),
+            fn (Dash $it): string => $it->manifestFile(),
+            'manifest.mpd',
+            'video.mpd',
+        ];
+        yield 'Dash::init' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->init('i-$RepresentationID$.$ext$'),
+            fn (Dash $it): string => $it->initPattern(),
+            'stream_init_$RepresentationID$.$ext$',
+            'i-$RepresentationID$.$ext$',
+        ];
+        yield 'Dash::media' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->media('m-$Number$.$ext$'),
+            fn (Dash $it): string => $it->mediaPattern(),
+            'stream_chunk_$RepresentationID$_$Number%05d$.$ext$',
+            'm-$Number$.$ext$',
+        ];
+        yield 'Dash::sets' => [
+            fn (): \Utopia\Video\Output\Dash => new Dash(),
+            fn (Dash $it): \Utopia\Video\Output\Dash => $it->sets('id=0,streams=v'),
+            fn (Dash $it): string => $it->adaptations(1, 1),
+            'id=0,streams=v id=1,streams=a',
+            'id=0,streams=v',
+        ];
+        yield 'Cmaf::master' => [
+            fn (): \Utopia\Video\Output\Cmaf => new Cmaf(),
+            fn (Cmaf $it): \Utopia\Video\Output\Cmaf => $it->master('index.m3u8'),
+            fn (Cmaf $it): string => $it->masterFile(),
+            'master.m3u8',
+            'index.m3u8',
+        ];
+        yield 'Thumb::time' => [
+            fn (): \Utopia\Video\Thumb => new Thumb(),
+            fn (Thumb $it): \Utopia\Video\Thumb => $it->time(12.5),
+            fn (Thumb $it): ?float => $it->at(),
+            null,
+            12.5,
+        ];
+        yield 'Thumb::width' => [
+            fn (): \Utopia\Video\Thumb => new Thumb(),
+            fn (Thumb $it): \Utopia\Video\Thumb => $it->width(640),
+            fn (Thumb $it): int => $it->size(),
+            320,
+            640,
+        ];
+        yield 'Thumb::quality' => [
+            fn (): \Utopia\Video\Thumb => new Thumb(),
+            fn (Thumb $it): \Utopia\Video\Thumb => $it->quality(4),
+            fn (Thumb $it): int => $it->scale(),
+            2,
+            4,
+        ];
+        yield 'Tile::interval' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->interval(5.0),
+            fn (Tile $it): float => $it->every(30.0),
+            2.0,
+            5.0,
+        ];
+        yield 'Tile::width' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->width(200),
+            fn (Tile $it): int => $it->size(),
+            160,
+            200,
+        ];
+        yield 'Tile::grid' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->grid(4, 3),
+            fn (Tile $it): int => $it->cells(),
+            25,
+            12,
+        ];
+        yield 'Tile::quality' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->quality(5),
+            fn (Tile $it): int => $it->scale(),
+            3,
+            5,
+        ];
+        yield 'Tile::name' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->name('thumbs'),
+            fn (Tile $it): string => $it->base(),
+            'sprite',
+            'thumbs',
+        ];
+        yield 'Tile::vtt' => [
+            fn (): \Utopia\Video\Tile => new Tile(),
+            fn (Tile $it): \Utopia\Video\Tile => $it->vtt(false),
+            fn (Tile $it): bool => $it->writes(),
+            true,
+            false,
         ];
     }
 
@@ -258,7 +256,7 @@ class ImmutabilityTest extends TestCase
      */
     public function testAChainAccumulatesAcrossCopies(): void
     {
-        $format = (new X264())->crf(22)->bframes(3);
+        $format = new X264()->crf(22)->bframes(3);
         $args = $format->build();
 
         $this->assertContains('-crf', $args);

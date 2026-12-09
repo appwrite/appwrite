@@ -11,6 +11,7 @@ namespace Utopia\Video;
  * about the source is written back into them, and every setter returns a
  * modified copy rather than touching the receiver, so one instance can be
  * shared across as many jobs — and coroutines — as you like.
+ * @see \Utopia\Video\Tests\OutputTest
  */
 abstract class Output
 {

@@ -16,20 +16,21 @@ use Utopia\Video\Exception\Input;
  * The name is the one field a caller can put anything in, and it is used to
  * build filenames and to identify the rendition to the muxer, so it is checked
  * rather than trusted.
+ * @see \Utopia\Video\Tests\RepresentationTest
  */
-final class Representation
+final readonly class Representation
 {
-    public readonly string $name;
+    public string $name;
 
-    public readonly int $maxrate;
+    public int $maxrate;
 
-    public readonly int $bufsize;
+    public int $bufsize;
 
     public function __construct(
-        public readonly int $width,
-        public readonly int $height,
-        public readonly int $video,
-        public readonly int $audio = 128,
+        public int $width,
+        public int $height,
+        public int $video,
+        public int $audio = 128,
         ?string $name = null,
         ?int $maxrate = null,
         ?int $bufsize = null,

@@ -19,6 +19,7 @@ use Utopia\Video\Adapter\Probe;
  * take ffmpeg's place without this class changing.
  *
  * Use Packager when the job is an adaptive ladder rather than one file.
+ * @see \Utopia\Video\Tests\EncoderTest
  */
 class Encoder
 {
@@ -58,7 +59,7 @@ class Encoder
         if ($this->adapter instanceof Adapter) {
             $this->adapter->setProbe($this->prober);
 
-            if ($reporter !== null) {
+            if ($reporter instanceof \Utopia\Video\Reporter) {
                 $this->adapter->setReporter($reporter);
             }
         }
@@ -158,8 +159,6 @@ class Encoder
      *
      * Order does not matter: a listener registered before open() survives it and
      * hears the job that follows.
-     *
-     * @param  callable  $listener
      */
     public function on(string $event, callable $listener): static
     {

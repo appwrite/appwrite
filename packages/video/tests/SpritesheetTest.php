@@ -12,7 +12,7 @@ use Utopia\Video\Spritesheet;
 use Utopia\Video\Thumb;
 use Utopia\Video\Tile;
 
-class SpritesheetTest extends TestCase
+final class SpritesheetTest extends TestCase
 {
     public function testFormatsTimestamps(): void
     {
@@ -98,19 +98,19 @@ class SpritesheetTest extends TestCase
     {
         $tile = new Tile();
 
-        $this->assertSame(2.0, $tile->every(60));
-        $this->assertSame(5.0, $tile->every(300));
-        $this->assertSame(10.0, $tile->every(1200));
-        $this->assertSame(20.0, $tile->every(2400));
-        $this->assertSame(30.0, $tile->every(7200));
+        $this->assertEqualsWithDelta(2.0, $tile->every(60), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(5.0, $tile->every(300), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(10.0, $tile->every(1200), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(20.0, $tile->every(2400), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(30.0, $tile->every(7200), PHP_FLOAT_EPSILON);
     }
 
     public function testSamplingIntervalCanBePinned(): void
     {
-        $tile = (new Tile())->interval(4.0);
+        $tile = new Tile()->interval(4.0);
 
-        $this->assertSame(4.0, $tile->every(60));
-        $this->assertSame(4.0, $tile->every(7200));
+        $this->assertEqualsWithDelta(4.0, $tile->every(60), PHP_FLOAT_EPSILON);
+        $this->assertEqualsWithDelta(4.0, $tile->every(7200), PHP_FLOAT_EPSILON);
     }
 
     public function testTileDefaults(): void
@@ -128,7 +128,7 @@ class SpritesheetTest extends TestCase
 
     public function testTileIsConfigurable(): void
     {
-        $tile = (new Tile())->width(200)->grid(4, 3)->quality(5)->name('thumbs')->vtt(false);
+        $tile = new Tile()->width(200)->grid(4, 3)->quality(5)->name('thumbs')->vtt(false);
 
         $this->assertSame(200, $tile->size());
         $this->assertSame(12, $tile->cells());
@@ -145,7 +145,7 @@ class SpritesheetTest extends TestCase
     {
         $this->expectException(Input::class);
 
-        (new Tile())->name('../sheets');
+        new Tile()->name('../sheets');
     }
 
     /**
@@ -161,20 +161,18 @@ class SpritesheetTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: callable}>
+     * @return \Iterator<string, array{callable}>
      */
-    public static function brokenTiles(): array
+    public static function brokenTiles(): \Iterator
     {
-        return [
-            'zero interval' => [static fn (Tile $tile) => $tile->interval(0.0)],
-            'negative interval' => [static fn (Tile $tile) => $tile->interval(-1.0)],
-            'zero width' => [static fn (Tile $tile) => $tile->width(0)],
-            'negative width' => [static fn (Tile $tile) => $tile->width(-160)],
-            'empty grid' => [static fn (Tile $tile) => $tile->grid(0, 0)],
-            'negative grid' => [static fn (Tile $tile) => $tile->grid(5, -1)],
-            'quality below scale' => [static fn (Tile $tile) => $tile->quality(0)],
-            'quality above scale' => [static fn (Tile $tile) => $tile->quality(32)],
-        ];
+        yield 'zero interval' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->interval(0.0)];
+        yield 'negative interval' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->interval(-1.0)];
+        yield 'zero width' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->width(0)];
+        yield 'negative width' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->width(-160)];
+        yield 'empty grid' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->grid(0, 0)];
+        yield 'negative grid' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->grid(5, -1)];
+        yield 'quality below scale' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->quality(0)];
+        yield 'quality above scale' => [static fn (Tile $tile): \Utopia\Video\Tile => $tile->quality(32)];
     }
 
     /**
@@ -183,7 +181,7 @@ class SpritesheetTest extends TestCase
      */
     public function testAnUnsetIntervalIsStillAllowed(): void
     {
-        $this->assertSame(2.0, (new Tile())->interval(null)->every(8.0));
+        $this->assertEqualsWithDelta(2.0, new Tile()->interval(null)->every(8.0), PHP_FLOAT_EPSILON);
     }
 
     #[DataProvider('brokenThumbs')]
@@ -195,17 +193,15 @@ class SpritesheetTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: callable}>
+     * @return \Iterator<string, array{callable}>
      */
-    public static function brokenThumbs(): array
+    public static function brokenThumbs(): \Iterator
     {
-        return [
-            'negative time' => [static fn (Thumb $thumb) => $thumb->time(-1.0)],
-            'unscalable width' => [static fn (Thumb $thumb) => $thumb->width(1)],
-            'negative width' => [static fn (Thumb $thumb) => $thumb->width(-320)],
-            'quality below scale' => [static fn (Thumb $thumb) => $thumb->quality(0)],
-            'quality above scale' => [static fn (Thumb $thumb) => $thumb->quality(32)],
-        ];
+        yield 'negative time' => [static fn (Thumb $thumb): \Utopia\Video\Thumb => $thumb->time(-1.0)];
+        yield 'unscalable width' => [static fn (Thumb $thumb): \Utopia\Video\Thumb => $thumb->width(1)];
+        yield 'negative width' => [static fn (Thumb $thumb): \Utopia\Video\Thumb => $thumb->width(-320)];
+        yield 'quality below scale' => [static fn (Thumb $thumb): \Utopia\Video\Thumb => $thumb->quality(0)];
+        yield 'quality above scale' => [static fn (Thumb $thumb): \Utopia\Video\Thumb => $thumb->quality(32)];
     }
 
     /**
@@ -213,6 +209,6 @@ class SpritesheetTest extends TestCase
      */
     public function testAThumbWidthOfZeroKeepsTheSourceSize(): void
     {
-        $this->assertSame(0, (new Thumb())->width(0)->size());
+        $this->assertSame(0, new Thumb()->width(0)->size());
     }
 }

@@ -14,13 +14,13 @@ use Utopia\Video\Output\Dash;
 use Utopia\Video\Output\Hls;
 use Utopia\Video\Thumb;
 
-class OutputTest extends TestCase
+final class OutputTest extends TestCase
 {
     #[TestDox('Every output shares the same defaults')]
     public function testSharedDefaults(): void
     {
         foreach ([new Hls(), new Dash(), new Cmaf()] as $output) {
-            $this->assertSame(6.0, $output->duration());
+            $this->assertEqualsWithDelta(6.0, $output->duration(), PHP_FLOAT_EPSILON);
             $this->assertTrue($output->keeps());
             $this->assertSame('stream', $output->base());
             $this->assertSame([], $output->extra());
@@ -30,9 +30,9 @@ class OutputTest extends TestCase
     #[TestDox('Each output reports which kind of stream it is')]
     public function testTypes(): void
     {
-        $this->assertSame(Output::HLS, (new Hls())->type());
-        $this->assertSame(Output::DASH, (new Dash())->type());
-        $this->assertSame(Output::CMAF, (new Cmaf())->type());
+        $this->assertSame(Output::HLS, new Hls()->type());
+        $this->assertSame(Output::DASH, new Dash()->type());
+        $this->assertSame(Output::CMAF, new Cmaf()->type());
     }
 
     public function testHlsDefaultsToTransportStream(): void
@@ -48,7 +48,7 @@ class OutputTest extends TestCase
     #[TestDox('HLS in fMP4 mode asks for an init segment')]
     public function testHlsFragmentedMp4(): void
     {
-        $hls = (new Hls())->segments(Hls::FMP4);
+        $hls = new Hls()->segments(Hls::FMP4);
 
         $this->assertTrue($hls->fragmented());
         $this->assertSame('m4s', $hls->extension());
@@ -66,9 +66,9 @@ class OutputTest extends TestCase
 
     public function testDashListsSegmentsOnlyWhenBothSwitchesAreOff(): void
     {
-        $this->assertFalse((new Dash())->template(false)->listed());
-        $this->assertFalse((new Dash())->timeline(false)->listed());
-        $this->assertTrue((new Dash())->template(false)->timeline(false)->listed());
+        $this->assertFalse(new Dash()->template(false)->listed());
+        $this->assertFalse(new Dash()->timeline(false)->listed());
+        $this->assertTrue(new Dash()->template(false)->timeline(false)->listed());
     }
 
     /**
@@ -86,7 +86,7 @@ class OutputTest extends TestCase
 
     public function testNamingFlowsIntoSegmentPatterns(): void
     {
-        $dash = (new Dash())->name('video');
+        $dash = new Dash()->name('video');
 
         $this->assertStringStartsWith('video_init_', $dash->initPattern());
         $this->assertStringStartsWith('video_chunk_', $dash->mediaPattern());
@@ -124,7 +124,7 @@ class OutputTest extends TestCase
 
     public function testAudioOnlyOutputHasNoVideoAdaptationSet(): void
     {
-        $this->assertSame('id=0,streams=a', (new Dash())->adaptations(0, 1));
+        $this->assertSame('id=0,streams=a', new Dash()->adaptations(0, 1));
     }
 
     /**
@@ -133,17 +133,17 @@ class OutputTest extends TestCase
      */
     public function testConfigurationIsReusable(): void
     {
-        $output = (new Hls())->segment(4)->name('shared');
+        $output = new Hls()->segment(4)->name('shared');
 
-        $this->assertSame(4.0, $output->duration());
+        $this->assertEqualsWithDelta(4.0, $output->duration(), PHP_FLOAT_EPSILON);
         $this->assertSame('shared', $output->base());
-        $this->assertSame(4.0, $output->duration());
+        $this->assertEqualsWithDelta(4.0, $output->duration(), PHP_FLOAT_EPSILON);
         $this->assertSame('shared', $output->base());
     }
 
     public function testManifestsCanBeTurnedOff(): void
     {
-        $this->assertFalse((new Hls())->manifests(false)->keeps());
+        $this->assertFalse(new Hls()->manifests(false)->keeps());
     }
 
     /**
@@ -155,7 +155,7 @@ class OutputTest extends TestCase
     {
         foreach (['../escape', '/etc/passwd', 'sub/dir', '', 'with space', "null\0byte"] as $name) {
             try {
-                (new Hls())->name($name);
+                new Hls()->name($name);
                 $this->fail('expected "'.$name.'" to be rejected');
             } catch (Input $exception) {
                 $this->assertStringContainsString('not usable as a name', $exception->getMessage());
@@ -167,7 +167,6 @@ class OutputTest extends TestCase
     {
         foreach ([Hls::class, Cmaf::class] as $class) {
             try {
-                /** @var Hls|Cmaf $output */
                 $output = new $class();
                 $output->master('../master.m3u8');
                 $this->fail('expected a traversing master name to be rejected');
@@ -178,16 +177,16 @@ class OutputTest extends TestCase
 
         $this->expectException(Input::class);
 
-        (new Dash())->manifest('/tmp/manifest.mpd');
+        new Dash()->manifest('/tmp/manifest.mpd');
     }
 
     public function testAnInitSegmentNameStillHasToBeAFilename(): void
     {
-        $this->assertSame('start.mp4', (new Hls())->init('start.mp4')->initFile());
+        $this->assertSame('start.mp4', new Hls()->init('start.mp4')->initFile());
 
         $this->expectException(Input::class);
 
-        (new Hls())->init('../init.mp4');
+        new Hls()->init('../init.mp4');
     }
 
     public function testDashSegmentPatternsCannotLeaveTheOutputDirectory(): void
@@ -202,14 +201,14 @@ class OutputTest extends TestCase
             ] as $pattern
         ) {
             try {
-                (new Dash())->media($pattern);
+                new Dash()->media($pattern);
                 $this->fail('expected "'.$pattern.'" to be rejected');
             } catch (Input $exception) {
                 $this->assertStringContainsString('not usable as a DASH filename template', $exception->getMessage());
             }
         }
 
-        $output = (new Dash())
+        $output = new Dash()
             ->init('init_$RepresentationID$.$ext$')
             ->media('chunk_$RepresentationID$_$Number%05d$.$ext$');
 
@@ -226,15 +225,15 @@ class OutputTest extends TestCase
     {
         foreach (['has space', "two\nlines", '-hls_flags', "null\0byte"] as $prefix) {
             try {
-                (new Hls())->url($prefix);
+                new Hls()->url($prefix);
                 $this->fail('expected "'.$prefix.'" to be rejected');
             } catch (Input $exception) {
                 $this->assertStringContainsString('not usable as a URL prefix', $exception->getMessage());
             }
         }
 
-        $this->assertSame('https://cdn.example.com/v/', (new Hls())->url('https://cdn.example.com/v/')->prefix());
-        $this->assertSame('', (new Hls())->url('')->prefix());
+        $this->assertSame('https://cdn.example.com/v/', new Hls()->url('https://cdn.example.com/v/')->prefix());
+        $this->assertSame('', new Hls()->url('')->prefix());
     }
 
     /**
@@ -245,7 +244,7 @@ class OutputTest extends TestCase
     {
         foreach ([['independent_segments', 'two words'], ['-flag'], [''], ["null\0byte"]] as $flags) {
             try {
-                (new Hls())->flags($flags);
+                new Hls()->flags($flags);
                 $this->fail('expected '.\json_encode($flags).' to be rejected');
             } catch (Input $exception) {
                 $this->assertStringContainsString('HLS flag', $exception->getMessage());
@@ -255,7 +254,7 @@ class OutputTest extends TestCase
 
         $this->assertSame(
             ['independent_segments', 'delete_segments'],
-            (new Hls())->flags(['independent_segments', 'delete_segments'])->hlsFlags(),
+            new Hls()->flags(['independent_segments', 'delete_segments'])->hlsFlags(),
         );
     }
 
@@ -268,7 +267,7 @@ class OutputTest extends TestCase
     {
         foreach (['-adaptation_sets', '', "id=0,streams=v\nid=1", "null\0byte"] as $definition) {
             try {
-                (new Dash())->sets($definition);
+                new Dash()->sets($definition);
                 $this->fail('expected "'.$definition.'" to be rejected');
             } catch (Input $exception) {
                 $this->assertStringContainsString('not usable as an argument', $exception->getMessage());
@@ -277,7 +276,7 @@ class OutputTest extends TestCase
 
         $this->assertSame(
             'id=0,streams=v id=1,streams=a',
-            (new Dash())->sets('id=0,streams=v id=1,streams=a')->adaptations(),
+            new Dash()->sets('id=0,streams=v id=1,streams=a')->adaptations(),
         );
     }
 
@@ -289,13 +288,13 @@ class OutputTest extends TestCase
     {
         $this->expectException(Unsupported::class);
 
-        (new Hls())->segments('mp4');
+        new Hls()->segments('mp4');
     }
 
     public function testBothHlsSegmentContainersAreAccepted(): void
     {
-        $this->assertSame('ts', (new Hls())->segments(Hls::MPEGTS)->extension());
-        $this->assertSame('m4s', (new Hls())->segments(Hls::FMP4)->extension());
+        $this->assertSame('ts', new Hls()->segments(Hls::MPEGTS)->extension());
+        $this->assertSame('m4s', new Hls()->segments(Hls::FMP4)->extension());
     }
 
     public function testThumbDefaults(): void
@@ -309,9 +308,9 @@ class OutputTest extends TestCase
 
     public function testThumbIsConfigurable(): void
     {
-        $thumb = (new Thumb())->time(12.5)->width(640)->quality(4);
+        $thumb = new Thumb()->time(12.5)->width(640)->quality(4);
 
-        $this->assertSame(12.5, $thumb->at());
+        $this->assertEqualsWithDelta(12.5, $thumb->at(), PHP_FLOAT_EPSILON);
         $this->assertSame(640, $thumb->size());
         $this->assertSame(4, $thumb->scale());
     }

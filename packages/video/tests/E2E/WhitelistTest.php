@@ -15,11 +15,11 @@ use Utopia\Video\Process;
  * restricted, neither ffprobe nor ffmpeg follows it, while a plain container
  * still reads as before.
  */
-class WhitelistTest extends Base
+final class WhitelistTest extends Base
 {
-    private const FORMATS = ['mov', 'matroska', 'mpegts'];
+    private const array FORMATS = ['mov', 'matroska', 'mpegts'];
 
-    private const PROTOCOLS = ['file'];
+    private const array PROTOCOLS = ['file'];
 
     private function playlist(): string
     {
@@ -38,7 +38,7 @@ class WhitelistTest extends Base
 
     public function testAnUnrestrictedProbeFollowsAPlaylist(): void
     {
-        $this->assertTrue((new FFprobe())->read($this->playlist())->hasVideo);
+        $this->assertTrue(new FFprobe()->read($this->playlist())->hasVideo);
     }
 
     public function testARestrictedProbeRefusesAPlaylist(): void

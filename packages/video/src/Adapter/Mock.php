@@ -132,7 +132,7 @@ class Mock extends Adapter implements Encoder, Packager, Probe
             throw new Input(self::NAME.': no source has been opened');
         }
 
-        if ($this->target === null) {
+        if (!$this->target instanceof \Utopia\Video\Output) {
             throw new Unsupported(self::NAME.': no output format has been set');
         }
 
@@ -234,15 +234,7 @@ class Mock extends Adapter implements Encoder, Packager, Probe
     public function subtitle(string $path, int $stream, string $output, ?int $timeout = null): string
     {
         $this->source($path);
-        $found = false;
-
-        foreach ($this->tracks() as $track) {
-            if ($track->index === $stream && $track->type === Track::SUBTITLE) {
-                $found = true;
-
-                break;
-            }
-        }
+        $found = array_any($this->tracks(), fn (\Utopia\Video\Track $track): bool => $track->index === $stream && $track->type === Track::SUBTITLE);
 
         if (! $found) {
             throw new Input(self::NAME.': source "'.Source::name($path).'" has no subtitle stream '.$stream);
@@ -301,7 +293,7 @@ class Mock extends Adapter implements Encoder, Packager, Probe
 
         if ($options->writes()) {
             $vtt = $dir.'/'.$options->base().'.vtt';
-            \file_put_contents($vtt, (new Spritesheet([$dir.'/'.$file], $cues))->render());
+            \file_put_contents($vtt, new Spritesheet([$dir.'/'.$file], $cues)->render());
         }
 
         $this->reportSuccess(self::NAME.': tiled '.$dir);

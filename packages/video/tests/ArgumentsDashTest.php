@@ -16,7 +16,7 @@ use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Representation;
 
-class ArgumentsDashTest extends TestCase
+final class ArgumentsDashTest extends TestCase
 {
     private function info(bool $video = true, bool $audio = true): Info
     {
@@ -37,7 +37,7 @@ class ArgumentsDashTest extends TestCase
     {
         $arguments = new Arguments(
             $info,
-            (new X264())->crf(22)->keyframe(2.0),
+            new X264()->crf(22)->keyframe(2.0),
             $reps,
             $output ?? new Dash(),
             '/out',
@@ -61,7 +61,7 @@ class ArgumentsDashTest extends TestCase
      */
     public function testListedAddressingIsRequestedByTurningBothOff(): void
     {
-        $output = (new Dash())->template(false)->timeline(false);
+        $output = new Dash()->template(false)->timeline(false);
 
         $this->assertTrue($output->listed());
 
@@ -76,7 +76,7 @@ class ArgumentsDashTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Dash())->name('video'),
+            new Dash()->name('video'),
         );
 
         $this->assertStringContainsString('-init_seg_name video_init_$RepresentationID$.$ext$', $argv);
@@ -91,7 +91,7 @@ class ArgumentsDashTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Dash())->init('i-$RepresentationID$.m4s')->media('c-$Number$.m4s'),
+            new Dash()->init('i-$RepresentationID$.m4s')->media('c-$Number$.m4s'),
         );
 
         $this->assertStringContainsString('-init_seg_name i-$RepresentationID$.m4s', $argv);
@@ -183,7 +183,7 @@ class ArgumentsDashTest extends TestCase
         $argv = $this->build(
             $this->info(),
             [new Representation(1280, 720, 2538)],
-            (new Dash())->sets('id=0,streams=v,a'),
+            new Dash()->sets('id=0,streams=v,a'),
         );
 
         $this->assertStringContainsString('-adaptation_sets id=0,streams=v,a', $argv);
@@ -211,7 +211,7 @@ class ArgumentsDashTest extends TestCase
             $this->info(),
             new X264(),
             [new Representation(1280, 720, 2538)],
-            (new Dash())->manifest('video.mpd'),
+            new Dash()->manifest('video.mpd'),
             '/out',
         );
 
@@ -239,7 +239,7 @@ class ArgumentsDashTest extends TestCase
     {
         $arguments = new CmafArguments(
             $this->info(),
-            (new X264())->crf(22)->keyframe(2.0),
+            new X264()->crf(22)->keyframe(2.0),
             [new Representation(1280, 720, 2538)],
             new Cmaf(),
             '/out',

@@ -10,17 +10,17 @@ use Utopia\Video\Format\X264;
 use Utopia\Video\Manifest;
 use Utopia\Video\Output\Cmaf;
 use Utopia\Video\Package;
+use Utopia\Video\Packager;
 use Utopia\Video\Parser\M3u8;
 use Utopia\Video\Representation;
-use Utopia\Video\Packager;
 
-class CmafTest extends Base
+final class CmafTest extends Base
 {
     private function pack(?Cmaf $output = null, ?Representation $rep = null): Package
     {
-        return (new Packager())
+        return new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add($rep ?? new Representation(320, 240, 400, 64))
             ->output(($output ?? new Cmaf())->segment(2))
             ->pack($this->dir);
@@ -130,14 +130,14 @@ class CmafTest extends Base
 
     public function testHandlesALadder(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(
                 new Representation(320, 240, 300, 64),
                 new Representation(640, 480, 800, 96),
             )
-            ->output((new Cmaf())->segment(2))
+            ->output(new Cmaf()->segment(2))
             ->pack($this->dir);
 
         $this->assertGreaterThanOrEqual(2, \count($package->variants()));
@@ -159,7 +159,7 @@ class CmafTest extends Base
 
     public function testDescriptionsCanBeDiscardedWhileSegmentsRemain(): void
     {
-        $package = $this->pack((new Cmaf())->manifests(false));
+        $package = $this->pack(new Cmaf()->manifests(false));
 
         $this->assertSame([], $package->manifests());
         $this->assertSame([], \glob($this->dir.'/*.m3u8') ?: []);
@@ -173,7 +173,7 @@ class CmafTest extends Base
 
     public function testMasterCanBeRenamed(): void
     {
-        $this->pack((new Cmaf())->master('index.m3u8')->manifest('video.mpd'));
+        $this->pack(new Cmaf()->master('index.m3u8')->manifest('video.mpd'));
 
         $this->assertWritten($this->dir.'/index.m3u8');
         $this->assertWritten($this->dir.'/video.mpd');
@@ -188,7 +188,7 @@ class CmafTest extends Base
         $this->expectException(Unsupported::class);
         $this->expectExceptionMessage('CMAF cannot carry libvpx-vp9');
 
-        (new Packager())
+        new Packager()
             ->open(self::video())
             ->format(new VP9())
             ->add(new Representation(320, 240, 400, 64))

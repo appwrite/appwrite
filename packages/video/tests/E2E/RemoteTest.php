@@ -21,10 +21,10 @@ use Utopia\Video\Tile;
  * The server is a local stand-in for one: it honours byte ranges and logs them,
  * so these tests also prove ffmpeg seeks rather than streams the file through.
  */
-class RemoteTest extends Base
+final class RemoteTest extends Base
 {
     /** @var resource|null */
-    private static $server = null;
+    private static $server;
 
     private static string $url = '';
 
@@ -125,7 +125,7 @@ class RemoteTest extends Base
 
     public function testAUrlThatAnswersNotFoundIsNotUsable(): void
     {
-        $this->assertFalse((new Packager())->valid(self::$url.'/nothing.mp4'));
+        $this->assertFalse(new Packager()->valid(self::$url.'/nothing.mp4'));
     }
 
     /**
@@ -134,11 +134,11 @@ class RemoteTest extends Base
      */
     public function testALadderIsPackedFromAUrl(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open($this->url())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Hls())->segment(2))
+            ->output(new Hls()->segment(2))
             ->pack($this->dir);
 
         $total = 0.0;
@@ -158,7 +158,7 @@ class RemoteTest extends Base
 
     public function testATimelineIsTiledFromAUrl(): void
     {
-        $sheet = (new Encoder())->tile($this->url(), $this->dir, new Tile());
+        $sheet = new Encoder()->tile($this->url(), $this->dir, new Tile());
 
         $this->assertNotEmpty($sheet->images());
         $this->assertWritten($sheet->images()[0]);
@@ -166,9 +166,9 @@ class RemoteTest extends Base
 
     public function testASingleFileIsEncodedFromAUrl(): void
     {
-        $path = (new Encoder())
+        $path = new Encoder()
             ->open($this->url())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->encode($this->dir.'/out.mp4');
 
         $this->assertWritten($path);
@@ -186,7 +186,7 @@ class RemoteTest extends Base
 
         $path = $encoder
             ->open($this->url())
-            ->format((new X264())->crf(30)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->params(['-preset', 'ultrafast']))
             ->encode($this->dir.'/out.mp4');
 
         $this->assertWritten($path);
@@ -202,7 +202,7 @@ class RemoteTest extends Base
     {
         $url = self::$url.'/source.mp4?guard=letmein';
 
-        $this->assertFalse((new Packager())->valid($url), 'the guarded source was served without its header');
+        $this->assertFalse(new Packager()->valid($url), 'the guarded source was served without its header');
 
         $headers = ['X-Guard' => 'letmein'];
         $encoder = new Encoder(new FFmpeg(headers: $headers), new FFprobe(headers: $headers));

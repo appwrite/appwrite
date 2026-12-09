@@ -9,17 +9,17 @@ use Utopia\Video\Format\X264;
 use Utopia\Video\Manifest;
 use Utopia\Video\Output\Dash;
 use Utopia\Video\Package;
-use Utopia\Video\Representation;
 use Utopia\Video\Packager;
+use Utopia\Video\Representation;
 use Utopia\Video\Track;
 
-class DashTest extends Base
+final class DashTest extends Base
 {
     private function pack(Dash $output, Representation ...$reps): Package
     {
-        return (new Packager())
+        return new Packager()
             ->open(self::video())
-            ->format((new X264())->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
+            ->format(new X264()->crf(30)->keyframe(2.0)->params(['-preset', 'ultrafast']))
             ->add(...$reps)
             ->output($output->segment(2))
             ->pack($this->dir);
@@ -49,7 +49,7 @@ class DashTest extends Base
     public function testPackagesWithEverySegmentListed(): void
     {
         $package = $this->pack(
-            (new Dash())->template(false)->timeline(false),
+            new Dash()->template(false)->timeline(false),
             new Representation(320, 240, 400, 64),
         );
 
@@ -70,12 +70,12 @@ class DashTest extends Base
     public function testListedAndTemplatedDescribeTheSameSegments(): void
     {
         $listed = $this->pack(
-            (new Dash())->template(false)->timeline(false),
+            new Dash()->template(false)->timeline(false),
             new Representation(320, 240, 400, 64),
         );
 
         $names = \array_map(
-            static fn ($segment): string => $segment->file,
+            static fn (\Utopia\Video\Segment $segment): string => $segment->file,
             $listed->segments(),
         );
 
@@ -84,9 +84,9 @@ class DashTest extends Base
 
         $templated = $this->pack(new Dash(), new Representation(320, 240, 400, 64));
 
-        $this->assertSame(
+        $this->assertCount(
             \count($names),
-            \count($templated->segments()),
+            $templated->segments(),
             'both addressing modes should describe the same number of segments',
         );
     }
@@ -96,7 +96,7 @@ class DashTest extends Base
         $package = $this->pack(new Dash(), new Representation(320, 240, 400, 64));
 
         $types = \array_map(
-            static fn ($variant): string => $variant->type,
+            static fn (\Utopia\Video\Variant $variant): string => $variant->type,
             $package->variants(),
         );
 
@@ -114,7 +114,7 @@ class DashTest extends Base
 
         $video = \array_values(\array_filter(
             $package->variants(),
-            static fn ($variant): bool => $variant->type === Track::VIDEO,
+            static fn (\Utopia\Video\Variant $variant): bool => $variant->type === Track::VIDEO,
         ));
 
         $this->assertCount(2, $video);
@@ -124,13 +124,13 @@ class DashTest extends Base
     public function testInitialisationSegmentIsRecognised(): void
     {
         $package = $this->pack(
-            (new Dash())->template(false)->timeline(false),
+            new Dash()->template(false)->timeline(false),
             new Representation(320, 240, 400, 64),
         );
 
         $init = \array_values(\array_filter(
             $package->segments(),
-            static fn ($segment): bool => $segment->init,
+            static fn (\Utopia\Video\Segment $segment): bool => $segment->init,
         ));
 
         $this->assertNotEmpty($init);
@@ -160,7 +160,7 @@ class DashTest extends Base
     public function testManifestCanBeDiscarded(): void
     {
         $package = $this->pack(
-            (new Dash())->manifests(false),
+            new Dash()->manifests(false),
             new Representation(320, 240, 400, 64),
         );
 
@@ -181,11 +181,11 @@ class DashTest extends Base
 
     public function testPackagesVp9(): void
     {
-        $package = (new Packager())
+        $package = new Packager()
             ->open(self::video())
-            ->format((new VP9())->crf(40)->keyframe(2.0)->params(['-b:v', '0', '-cpu-used', '8']))
+            ->format(new VP9()->crf(40)->keyframe(2.0)->params(['-b:v', '0', '-cpu-used', '8']))
             ->add(new Representation(320, 240, 400, 64))
-            ->output((new Dash())->segment(2))
+            ->output(new Dash()->segment(2))
             ->pack($this->dir);
 
         $this->assertWritten($this->dir.'/manifest.mpd');

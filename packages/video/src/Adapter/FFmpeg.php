@@ -155,7 +155,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
     {
         [, $info] = $this->ready();
 
-        if ($this->target === null) {
+        if (!$this->target instanceof \Utopia\Video\Output) {
             throw new Unsupported(self::NAME.': no output format has been set');
         }
 
@@ -280,15 +280,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
     {
         $path = $this->source($path);
         $info = $this->prober()->read($path);
-        $found = false;
-
-        foreach ($info->tracks(Track::SUBTITLE) as $track) {
-            if ($track->index === $stream) {
-                $found = true;
-
-                break;
-            }
-        }
+        $found = array_any($info->tracks(Track::SUBTITLE), fn (\Utopia\Video\Track $track): bool => $track->index === $stream);
 
         // Image subtitles (PGS, VobSub) are tracks too, but ffmpeg cannot turn
         // pictures into text; that failure surfaces from the run itself.
@@ -485,7 +477,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
     {
         $source = $this->opened();
 
-        if ($this->details === null) {
+        if (!$this->details instanceof \Utopia\Video\Info) {
             throw new Input(self::NAME.': no source has been opened');
         }
 
@@ -595,8 +587,8 @@ class FFmpeg extends Adapter implements Encoder, Packager
             $master = $dir.'/'.$output->masterFile();
             $mpd = $dir.'/'.$output->manifestFile();
 
-            self::independent($master);
-            self::spoken($master, $info);
+            $this->independent($master);
+            $this->spoken($master, $info);
 
             $read = Mpd::read($mpd, $dir, $shipped);
             $manifests[] = new Manifest(Manifest::DASH, $mpd, true);
@@ -604,7 +596,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
             if (\is_file($master)) {
                 $manifests[] = new Manifest(Manifest::HLS, $master, true);
 
-                foreach (self::playlists($dir, $master) as $playlist) {
+                foreach ($this->playlists($dir, $master) as $playlist) {
                     $manifests[] = new Manifest(Manifest::HLS, $playlist);
                 }
             }
@@ -615,8 +607,8 @@ class FFmpeg extends Adapter implements Encoder, Packager
         } elseif ($output instanceof Hls) {
             $master = $dir.'/'.$output->masterFile();
 
-            self::independent($master);
-            self::spoken($master, $info);
+            $this->independent($master);
+            $this->spoken($master, $info);
 
             $read = M3u8::read($master, $dir, $shipped);
             $manifests[] = new Manifest(Manifest::HLS, $master, true);
@@ -652,7 +644,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
      *
      * @return list<string>
      */
-    private static function playlists(string $dir, string $master): array
+    private function playlists(string $dir, string $master): array
     {
         $found = [];
 
@@ -675,7 +667,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
      * apart. Renditions are emitted in stream order, which is the order the
      * source reported its audio tracks in, so they line up.
      */
-    private static function spoken(string $master, Info $info): void
+    private function spoken(string $master, Info $info): void
     {
         if ($info->audioTracks === [] || ! \is_file($master)) {
             return;
@@ -709,7 +701,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
             $lines[$index] = $line.',LANGUAGE="'.$language.'"';
         }
 
-        self::rewrite($master, \implode("\n", $lines));
+        $this->rewrite($master, \implode("\n", $lines));
     }
 
     /**
@@ -721,7 +713,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
      * once in the master covers every rendition, and players switch quality
      * faster when they can rely on it.
      */
-    private static function independent(string $master): void
+    private function independent(string $master): void
     {
         if (! \is_file($master)) {
             return;
@@ -749,7 +741,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
         }
 
         \array_splice($lines, $at, 0, '#EXT-X-INDEPENDENT-SEGMENTS');
-        self::rewrite($master, \implode("\n", $lines));
+        $this->rewrite($master, \implode("\n", $lines));
     }
 
     /**
@@ -760,7 +752,7 @@ class FFmpeg extends Adapter implements Encoder, Packager
      *
      * @throws Runtime
      */
-    private static function rewrite(string $master, string $body): void
+    private function rewrite(string $master, string $body): void
     {
         if (\file_put_contents($master, $body) === false) {
             throw new Runtime(self::NAME.': unable to write "'.$master.'"');
