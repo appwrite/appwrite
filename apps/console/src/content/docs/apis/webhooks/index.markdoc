@@ -1527,8 +1527,10 @@ function verifyWebhook(req, signatureKey) {
     const timestamp = req.headers['x-appwrite-webhook-timestamp'];
     const signature = req.headers['x-appwrite-webhook-signature-256'];
 
-    // Reject stale or replayed deliveries (5 minute tolerance)
-    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) {
+    // Reject unsigned, stale or replayed deliveries (5 minute tolerance).
+    // A missing or non-numeric timestamp gives NaN, which fails the check.
+    const age = Math.abs(Date.now() / 1000 - Number(timestamp));
+    if (!signature || !(age <= 300)) {
         return false;
     }
 
