@@ -169,7 +169,7 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
         $adapter = $this->freshAdapter('utopia_usage_inserted_at_switch_missing');
         $database = $this->databaseName($adapter);
         $eventsName = $this->resolveTableName($adapter, 'getEventsTableName');
-        (new Usage($adapter))->migrate();
+        new Usage($adapter)->migrate();
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$eventsName}` DROP COLUMN `insertedAt` SETTINGS mutations_sync = 2");
 
         try {
