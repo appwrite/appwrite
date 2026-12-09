@@ -219,7 +219,8 @@ trait Deployment
                 // trusted once the provider reports that pull request in this repository with that
                 // commit at the head of that branch, so a forged delivery can neither pick another
                 // pull request nor mark an arbitrary commit as waiting for authorization.
-                if (!empty($providerPullRequestId) && !$deliveredCommit->isInstallationScoped()) {
+                // Compared with '' rather than empty(): '0' names a pull request too, one no provider has.
+                if ($providerPullRequestId !== '' && !$deliveredCommit->isInstallationScoped()) {
                     try {
                         $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
                     } catch (\Throwable $e) {

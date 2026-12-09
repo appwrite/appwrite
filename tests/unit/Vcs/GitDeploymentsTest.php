@@ -127,6 +127,21 @@ final class GitDeploymentsTest extends TestCase
         $this->assertSame([], $checks);
     }
 
+    public function testADeliveryNamingPullRequestZeroIsRefused(): void
+    {
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            // The commit is the branch head, so only the pull request check can refuse it.
+            [$comments, $checks] = $this->pullRequestWithInstanceWideSecret('feature', 'head123', ['ref' => 'feature', 'sha' => 'head123'], '0');
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        $this->assertSame([], $comments);
+        $this->assertSame([], $checks, 'Pull request 0 must not pass as a push and mark the branch head as waiting for authorization');
+    }
+
     public function testADeliveryNamingAPullRequestTheProviderDoesNotHaveIsRefused(): void
     {
         $previousPools = Config::getParam('pools-database', []);
@@ -426,7 +441,7 @@ final class GitDeploymentsTest extends TestCase
     }
 
     /**
-     * An external pull request #5 delivered by a provider that authenticates every delivery with
+     * An external pull request, #5 unless named, delivered by a provider that authenticates every delivery with
      * the one instance-wide secret, naming $providerBranch and $providerCommitHash. $head is the
      * pull request's head as the provider reports it, null when the provider has no such pull
      * request. Returns the pull requests commented on and the checks written, as [sha, state].
@@ -434,7 +449,7 @@ final class GitDeploymentsTest extends TestCase
      * @param array{ref: string, sha: string}|null $head
      * @return array{0: list<int>, 1: list<array{0: string, 1: string}>}
      */
-    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head): array
+    private function pullRequestWithInstanceWideSecret(string $providerBranch, string $providerCommitHash, ?array $head, string $providerPullRequestId = '5'): array
     {
         $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'database' => 'db_main', 'region' => 'default']);
         $function = new Document([
@@ -472,6 +487,7 @@ final class GitDeploymentsTest extends TestCase
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
+        $git->method('getLatestCommit')->willReturn(['commitHash' => $providerCommitHash]);
         $git->method('getPullRequest')->willReturnCallback(static function (string $owner, string $repository, int $number) use ($head): array {
             if ($head === null || $owner !== 'owner' || $repository !== 'repository' || $number !== 5) {
                 throw new \Exception('Failed to get pull request: HTTP 404', 404);
@@ -501,7 +517,7 @@ final class GitDeploymentsTest extends TestCase
             providerCommitAuthorUrl: '',
             providerCommitMessage: 'Add a pricing page',
             providerCommitUrl: '',
-            providerPullRequestId: '5',
+            providerPullRequestId: $providerPullRequestId,
             providerAffectedFiles: [],
             external: true,
             dbForPlatform: $dbForPlatform,
