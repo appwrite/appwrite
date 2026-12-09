@@ -5,7 +5,7 @@
  * All Appwrite operations are handled client-side.
  */
 
-import { Account, Activities, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
+import { Account, Activities, Admin, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
@@ -643,6 +643,102 @@ registerConsoleAccountGet(
 )
 const consoleSdkRaw = wrapConsoleAccountGet(consoleSdkRawBase)
 
+/**
+ * Region that serves Appwrite Cloud's Admin API (`/v1/admin`). It answers only
+ * there, for every region, and only to a console session of a user with the
+ * `admin` flag.
+ */
+export const ADMIN_API_REGION = 'fra'
+
+const adminServices = new Map<string, Admin>()
+
+/**
+ * Admin service on a client of its own: the manager region's endpoint, the
+ * console project, and never an impersonation header, so an operator who is
+ * impersonating someone still acts as themselves (the server refuses anyone
+ * else anyway).
+ */
+function adminServiceFor(endpoint: string): Admin {
+  let admin = adminServices.get(endpoint)
+  if (!admin) {
+    const client = new Client()
+    installSetProjectWithHeader(client)
+    client
+      .setEndpoint(endpoint)
+      .setProject(CONSOLE_SDK_PROJECT_ID)
+      .setLocale(getActiveLanguage())
+    admin = wrapServiceObject(
+      { admin: new Admin(client) } as Record<string, unknown>,
+      'forAdmin',
+    ).admin as Admin
+    adminServices.set(endpoint, admin)
+  }
+  return admin
+}
+
+const memberSdks = new Map<string, ProjectSdkRaw>()
+
+/**
+ * A project handle whose requests act as one console member of the project's
+ * organization, through the impersonation header. Kept apart from
+ * `projectSdks`, so starting or ending the operator's own impersonation does
+ * not move it to another user.
+ */
+function memberSdkFor(
+  endpoint: string,
+  projectId: string,
+  userId: string,
+): ProjectSdkRaw {
+  const key = [endpoint, projectId, userId].join('|')
+  let projectSdk = memberSdks.get(key)
+  if (!projectSdk) {
+    const client = new Client()
+    installSetProjectWithHeader(client)
+    client
+      .setEndpoint(endpoint)
+      .setProject(projectId)
+      .setMode('admin')
+      .setLocale(getActiveLanguage())
+    client.headers['X-Appwrite-Response-Format'] = '2.4.0'
+    applyImpersonateUserIdToClient(client, userId)
+    projectSdk = wrapServiceObject(
+      createProjectSdkRaw(client) as Record<string, unknown>,
+      'forProjectAs',
+    ) as ProjectSdkRaw
+    memberSdks.set(key, projectSdk)
+  }
+  return projectSdk
+}
+
+const consoleAsSdks = new Map<string, ReturnType<typeof createConsoleSdkRaw>>()
+
+/**
+ * A console handle whose requests act as console user `userId`, through the
+ * impersonation header. The Users API keeps a user's memberships and sessions
+ * from impersonators; read as the user, they are the user's own. Kept apart
+ * from the main console client, so starting or ending the operator's own
+ * impersonation does not move it to another user.
+ */
+function consoleSdkAs(endpoint: string, userId: string) {
+  const key = [endpoint, userId].join('|')
+  let consoleSdk = consoleAsSdks.get(key)
+  if (!consoleSdk) {
+    const client = new Client()
+    installSetProjectWithHeader(client)
+    client
+      .setEndpoint(endpoint)
+      .setProject(CONSOLE_SDK_PROJECT_ID)
+      .setLocale(getActiveLanguage())
+    applyImpersonateUserIdToClient(client, userId)
+    consoleSdk = wrapServiceObject(
+      createConsoleSdkRaw(client) as Record<string, unknown>,
+      'forConsoleAs',
+    ) as ReturnType<typeof createConsoleSdkRaw>
+    consoleAsSdks.set(key, consoleSdk)
+  }
+  return consoleSdk
+}
+
 // Export SDK instances
 export const sdk = {
   // Console SDK - for managing console-level resources (wrapped for slow-call reporting)
@@ -666,6 +762,33 @@ export const sdk = {
       >,
       'forConsoleIn',
     ) as ReturnType<typeof createConsoleSdkRaw>
+  },
+
+  /**
+   * Appwrite Cloud's Admin API, in the region that serves it. For console
+   * users with the `admin` flag; see `ADMIN_API_REGION`.
+   */
+  forAdmin(): Admin {
+    return adminServiceFor(getApiEndpoint(ADMIN_API_REGION))
+  },
+
+  /**
+   * Console SDK that acts as console user `userId`, for operators with the
+   * `impersonator` flag. The Admin panel reads a user's organizations and
+   * sessions with it. Audit logs name the operator as the impersonator.
+   */
+  forConsoleAs(userId: string) {
+    return consoleSdkAs(getApiEndpoint(), userId)
+  },
+
+  /**
+   * Project SDK that acts as `userId`, a console member of the project's
+   * organization, for operators with the `impersonator` flag. The Admin panel
+   * lists a project's resources with it. Audit logs name the operator as the
+   * impersonator of that member.
+   */
+  forProjectAs(projectId: string, region: string | undefined, userId: string) {
+    return memberSdkFor(getApiEndpoint(region), projectId, userId)
   },
 
   /**

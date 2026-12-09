@@ -371,6 +371,87 @@ async fn the_project_hook_refuses_before_ce_s_own_checks() {
     remove_files("refuses");
 }
 
+/// `method target` with `headers` and a JSON `body`: the status and the error's type.
+async fn named(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> (u16, String) {
+    let (status, kind, _) = named_with_message(platform, method, target, headers, body).await;
+    (status, kind)
+}
+
+/// [`named`], with the error's message.
+async fn named_with_message(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Json,
+) -> (u16, String, String) {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("host", "localhost"), ("content-type", "application/json")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new(method, target, all, Bytes::from(body.to_string()));
+    let response = service.call(request).await.unwrap().into_http();
+    let status = response.status().as_u16();
+    let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+    let body: Json = serde_json::from_slice(&body).unwrap_or_default();
+    let text = |k: &str| body[k].as_str().unwrap_or_default().to_owned();
+    (status, text("type"), text("message"))
+}
+
+/// The project comes from the `project` query parameter, else `X-Appwrite-Project`, as PHP's
+/// `Request::getProject()` reads it: never from the body, whose `project` field a write can carry.
+/// The edition refuses project `paused` only, so its refusal tells which project was resolved.
+#[utopia_async::test]
+async fn the_project_is_named_by_the_query_or_the_header_never_the_body() {
+    let pools = pools("named").await;
+    let edition = platform(&pools, Arc::new(Edition)).await;
+    let paused = (403, "project_paused".to_owned());
+    let active = (401, "general_unauthorized_scope".to_owned());
+    let user = |project: &str| serde_json::json!({ "userId": "u1", "email": "u1@example.com", "project": project });
+
+    // A write whose body names another project acts in the header's.
+    let header = [("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+    assert_eq!(named(&edition, "POST", "/v1/users", &header, user("paused")).await, active);
+    let header = [("x-appwrite-project", "paused"), ("x-appwrite-key", KEY)];
+    assert_eq!(named(&edition, "POST", "/v1/users", &header, user("active")).await, paused);
+    // A body that names a project while the request names none acts in the console's.
+    assert_ne!(named(&edition, "POST", "/v1/users", &[], user("paused")).await, paused);
+
+    // A read with the query parameter and no header acts in the query's project.
+    assert_eq!(named(&edition, "GET", "/v1/users?project=paused", &[], Json::Null).await, paused);
+    // The query parameter wins over the header, on a write too.
+    let header = [("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+    assert_eq!(named(&edition, "GET", "/v1/users?project=paused", &header, Json::Null).await, paused);
+    assert_eq!(named(&edition, "POST", "/v1/users?project=paused", &header, user("active")).await, paused);
+
+    remove_files("named");
+}
+
+/// The mode comes from the `mode` query parameter, else `X-Appwrite-Mode`, as PHP's
+/// `Request::getMode()` reads it: a write's body field `mode` leaves it alone.
+#[utopia_async::test]
+async fn the_mode_is_named_by_the_query_or_the_header_never_the_body() {
+    let pools = pools("mode").await;
+    let platform = platform(&pools, Arc::new(Credentials)).await;
+    let reached = |mode: &str| (409, "reached".to_owned(), format!("robot {mode} checked"));
+    let headers = [("x-appwrite-project", "active"), ("x-test-key", "users.write")];
+    let body = serde_json::json!({ "userId": "u1", "mode": "admin" });
+
+    assert_eq!(named_with_message(&platform, "POST", "/v1/users", &headers, body.clone()).await, reached("default"));
+    assert_eq!(
+        named_with_message(&platform, "POST", "/v1/users?mode=admin", &headers, Json::Null).await,
+        reached("admin")
+    );
+    let admin = [("x-appwrite-project", "active"), ("x-test-key", "users.write"), ("x-appwrite-mode", "admin")];
+    assert_eq!(named_with_message(&platform, "POST", "/v1/users", &admin, Json::Null).await, reached("admin"));
+    assert_eq!(
+        named_with_message(&platform, "POST", "/v1/users?mode=default", &admin, Json::Null).await,
+        reached("default")
+    );
+
+    remove_files("mode");
+}
+
 /// Credentials of its own: `X-Test-Key` is a bearer whose OAuth2 key holds the scopes it lists,
 /// with role `X-Test-Role` (`robot` by default), `X-Test-User` is the user it speaks for,
 /// `X-Test-Admin` raises the mode, `X-Test-No-Cookie` keeps the session cookie unread, and a key header that resolves to no key is refused with its
