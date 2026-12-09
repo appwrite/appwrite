@@ -19,6 +19,7 @@ export type MysqlDatabaseTab =
   | 'visualizer'
   | 'monitor'
   | 'backups'
+  | 'branches'
   | 'connections'
   | 'roles'
   | 'settings'
@@ -31,6 +32,7 @@ export const MYSQL_DATABASE_TAB_LABELS: Record<
   visualizer: 'Visualizer',
   monitor: 'Monitor',
   backups: 'Backups',
+  branches: 'Branches',
   connections: 'Connections',
   roles: 'Roles',
   settings: 'Settings',
@@ -160,6 +162,12 @@ export function mysqlNav(params: MysqlNavBase) {
         base,
       )
     },
+    branches() {
+      return mysqlDatabaseTabRoute(
+        '/projects/$projectId/databases/mysql/$databaseId/branches' as const,
+        base,
+      )
+    },
     connections() {
       return mysqlDatabaseTabRoute(
         '/projects/$projectId/databases/mysql/$databaseId/connections' as const,
@@ -203,6 +211,7 @@ const MYSQL_DATABASE_TAB_SEGMENTS: MysqlDatabaseTab[] = [
   'visualizer',
   'monitor',
   'backups',
+  'branches',
   'connections',
   'roles',
   'settings',
@@ -229,6 +238,8 @@ export function mysqlDatabaseTabLink(
       return nav.monitor()
     case 'backups':
       return nav.backups()
+    case 'branches':
+      return nav.branches()
     case 'connections':
       return nav.connections()
     case 'roles':

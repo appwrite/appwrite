@@ -20,6 +20,7 @@ export type PostgresDatabaseTab =
   | 'enums'
   | 'monitor'
   | 'backups'
+  | 'branches'
   | 'connections'
   | 'roles'
   | 'settings'
@@ -33,6 +34,7 @@ export const POSTGRES_DATABASE_TAB_LABELS: Record<
   enums: 'Enums',
   monitor: 'Monitor',
   backups: 'Backups',
+  branches: 'Branches',
   connections: 'Connections',
   roles: 'Roles',
   settings: 'Settings',
@@ -168,6 +170,12 @@ export function postgresNav(params: PostgresNavBase) {
         base,
       )
     },
+    branches() {
+      return postgresDatabaseTabRoute(
+        '/projects/$projectId/databases/postgres/$databaseId/branches' as const,
+        base,
+      )
+    },
     connections() {
       return postgresDatabaseTabRoute(
         '/projects/$projectId/databases/postgres/$databaseId/connections' as const,
@@ -218,6 +226,7 @@ const POSTGRES_DATABASE_TAB_SEGMENTS: PostgresDatabaseTab[] = [
   'enums',
   'monitor',
   'backups',
+  'branches',
   'connections',
   'roles',
   'settings',
@@ -246,6 +255,8 @@ export function postgresDatabaseTabLink(
       return nav.monitor()
     case 'backups':
       return nav.backups()
+    case 'branches':
+      return nav.branches()
     case 'connections':
       return nav.connections()
     case 'roles':

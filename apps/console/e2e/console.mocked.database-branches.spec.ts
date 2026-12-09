@@ -1,0 +1,474 @@
+import type { Page, Route } from '@playwright/test'
+import type { Models } from '@appwrite.io/console'
+import { expect, test } from './fixtures'
+
+/**
+ * The branches tab of dedicated PostgreSQL and MySQL databases: what each
+ * branch shows (status, expiry, estimated cost), creating a branch with or
+ * without an expiry, waiting for a new branch to be listed, and deleting one
+ * only after a confirmation.
+ *
+ * The API is mocked at the network layer so the real pages run, and the
+ * assertions are made on what the page shows and the requests it sends.
+ */
+
+const NOW = '2026-12-01T09:30:00.000+00:00'
+
+const WEEK_SECONDS = 7 * 24 * 3_600
+
+const EXPIRES_AT = Math.floor(Date.now() / 1_000) + WEEK_SECONDS
+
+const ACCOUNT = {
+  $id: 'user000000000000000001',
+  $createdAt: NOW,
+  $updatedAt: NOW,
+  name: 'Demo Operator',
+  registration: NOW,
+  status: true,
+  labels: [],
+  passwordUpdate: NOW,
+  email: 'demo@example.com',
+  phone: '',
+  emailVerification: true,
+  phoneVerification: false,
+  mfa: false,
+  prefs: {},
+  targets: [],
+  accessedAt: NOW,
+} satisfies Partial<Models.User<Models.Preferences>>
+
+const ORGANIZATION = {
+  $id: 'org00000000000000000001',
+  $createdAt: NOW,
+  $updatedAt: NOW,
+  name: 'Acme',
+  billingPlan: 'tier-1',
+  billingEmail: ACCOUNT.email,
+  status: 'active',
+} satisfies Partial<Models.Organization<Models.Preferences>>
+
+const PLAN = {
+  $id: 'tier-1',
+  name: 'Pro',
+  order: 1,
+  price: 25,
+  selfService: true,
+  supportsDedicatedDatabases: true,
+  databaseBranchHours: 750,
+  usage: {
+    databaseBranchHours: {
+      name: 'Database branch hours',
+      unit: 'hour',
+      currency: 'USD',
+      price: 0.01,
+      value: 1,
+      invoiceDesc:
+        'Hours database branches ran, beyond the hours your plan includes.',
+    },
+  },
+}
+
+const SERVICES = ['account', 'databases', 'tablesdb', 'project', 'storage']
+
+const PROJECT = {
+  $id: 'proj0000000000000000001',
+  $createdAt: NOW,
+  $updatedAt: NOW,
+  name: 'Acme Shop',
+  teamId: ORGANIZATION.$id,
+  region: 'fra',
+  status: 'active',
+  services: SERVICES.map(($id) => ({
+    $id,
+    enabled: true,
+  })) as Models.Project['services'],
+} satisfies Partial<Models.Project>
+
+const SPECIFICATION = {
+  slug: 's-2vcpu-4gb',
+  name: '2 vCPU, 4 GB',
+  price: 25,
+  storageOverageRate: 0.25,
+  bandwidthOverageRate: 0,
+  replicaRate: 1,
+  pitrRate: 0.2,
+  cpu: 2,
+  memory: 4096,
+  maxConnections: 100,
+  includedStorage: 20,
+  includedBandwidth: 100,
+  enabled: true,
+}
+
+type Engine = 'postgresql' | 'mysql'
+
+type MockBranch = {
+  branchId: string
+  branchName: string
+  status: 'running' | 'sleeping'
+  expiresAt: number | null
+}
+
+const ORDERS = 'ordersprod00000000000001'
+const LEGACY = 'legacyshop0000000000001'
+
+function dedicatedDatabase($id: string, name: string, engine: Engine) {
+  return {
+    $id,
+    $createdAt: NOW,
+    $updatedAt: NOW,
+    projectId: PROJECT.$id,
+    name,
+    api: '',
+    engine,
+    version: engine === 'postgresql' ? '17' : '8.4',
+    specification: SPECIFICATION.slug,
+    hostname: `${$id}.fra.db.appwrite.network`,
+    status: 'ready',
+    containerStatus: 'running',
+    lifecycleState: 'active',
+    cpu: 2,
+    memory: 4096,
+    storage: 20,
+    replicas: 1,
+    syncMode: 'async',
+    networkIPAllowlist: [],
+    backupEnabled: true,
+    pitr: true,
+    pitrRetentionDays: 7,
+    sqlApiEnabled: true,
+    sqlApiAllowedStatements: ['SELECT'],
+    error: '',
+  } satisfies Partial<Models.DedicatedDatabase>
+}
+
+function branchModel(branch: MockBranch, engine: Engine) {
+  return {
+    ...branch,
+    namespace: `branch-${branch.branchId}`,
+    host: `${branch.branchId}.fra.db.appwrite.network`,
+    port: engine === 'postgresql' ? 5432 : 3306,
+    database: 'appwrite',
+    username: 'appwrite',
+    password: 'secret',
+    ssl: true,
+    engine,
+    connectionString: '',
+  }
+}
+
+type MockState = {
+  databases: Record<Engine, ReturnType<typeof dedicatedDatabase>[]>
+  branches: Record<string, MockBranch[]>
+  /** Branches created but hidden from the list for this many more list calls. */
+  hiddenFor: Record<string, number>
+  created: { databaseId: string; body: Record<string, unknown> }[]
+  deleted: { databaseId: string; branchId: string }[]
+}
+
+function createState(): MockState {
+  return {
+    databases: {
+      postgresql: [dedicatedDatabase(ORDERS, 'orders-prod', 'postgresql')],
+      mysql: [dedicatedDatabase(LEGACY, 'legacy-shop', 'mysql')],
+    },
+    branches: {
+      [ORDERS]: [
+        {
+          branchId: 'a1b2c3d4',
+          branchName: 'feature-checkout',
+          status: 'running',
+          expiresAt: EXPIRES_AT,
+        },
+        {
+          branchId: 'e5f6a7b8',
+          branchName: 'staging',
+          status: 'sleeping',
+          expiresAt: null,
+        },
+      ],
+      [LEGACY]: [],
+    },
+    hiddenFor: {},
+    created: [],
+    deleted: [],
+  }
+}
+
+function corsHeaders(route: Route): Record<string, string> {
+  return {
+    'access-control-allow-origin': route.request().headers()['origin'] ?? '*',
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-headers': '*',
+    'access-control-allow-methods': '*',
+  }
+}
+
+async function mockAppwriteApi(page: Page, state: MockState) {
+  const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
+
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    const method = request.method()
+    const url = new URL(request.url())
+    const apiPath = url.pathname.match(/^\/v1(\/.*)$/)?.[1]
+    if (url.origin === localOrigin && !apiPath) return route.continue()
+
+    const headers = corsHeaders(route)
+    if (!apiPath || method === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers })
+    }
+    const json = (status: number, body: unknown) =>
+      route.fulfill({
+        status,
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+
+    if (apiPath === '/account') return json(200, ACCOUNT)
+    if (apiPath === '/account/prefs') return json(200, {})
+    if (apiPath === '/account/sessions')
+      return json(200, { total: 0, sessions: [] })
+    if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
+    if (apiPath === '/console/variables') return json(200, {})
+    if (
+      apiPath === '/console/scopes/project' ||
+      apiPath === `/organizations/${ORGANIZATION.$id}/roles`
+    )
+      return json(200, {
+        roles: ['owner'],
+        scopes: [
+          'projects.read',
+          'projects.write',
+          'databases.read',
+          'databases.write',
+        ],
+      })
+    if (apiPath === '/organizations' || apiPath === '/teams')
+      return json(200, { total: 1, teams: [ORGANIZATION] })
+    if (
+      apiPath === `/organizations/${ORGANIZATION.$id}` ||
+      apiPath === `/teams/${ORGANIZATION.$id}`
+    )
+      return json(200, ORGANIZATION)
+    if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
+      return json(200, PLAN)
+    if (apiPath === '/console/plans')
+      return json(200, { total: 1, plans: { [PLAN.$id]: PLAN } })
+    if (apiPath.endsWith('/memberships'))
+      return json(200, { total: 0, memberships: [] })
+    if (apiPath === '/projects' || apiPath === '/organization/projects')
+      return json(200, { total: 1, projects: [PROJECT] })
+    if (
+      apiPath === '/project' ||
+      apiPath === `/projects/${PROJECT.$id}` ||
+      apiPath === `/projects/${PROJECT.$id}/console-access`
+    )
+      return json(200, PROJECT)
+    if (apiPath.endsWith('/stages')) return json(200, { total: 0, stages: [] })
+    if (apiPath === '/console/databases')
+      return json(200, { total: 0, databases: [] })
+    if (
+      apiPath === '/tablesdb' ||
+      apiPath === '/documentsdb' ||
+      apiPath === '/vectorsdb' ||
+      apiPath === '/databases'
+    )
+      return json(200, { total: 0, databases: [] })
+
+    for (const engine of ['postgresql', 'mysql'] as const) {
+      const list = state.databases[engine]
+      if (apiPath === `/${engine}`)
+        return json(200, { total: list.length, databases: list })
+      if (apiPath === `/${engine}/specifications`)
+        return json(200, { total: 1, specifications: [SPECIFICATION] })
+      const prefix = `/${engine}/`
+      if (!apiPath.startsWith(prefix)) continue
+      const [databaseId, ...rest] = apiPath.slice(prefix.length).split('/')
+      const database = list.find((db) => db.$id === databaseId)
+      if (!database)
+        return json(404, { message: 'Database not found', code: 404 })
+      const sub = rest.join('/')
+      if (sub === '') return json(200, database)
+      if (sub === 'branches') {
+        const branches = state.branches[databaseId] ?? []
+        if (method === 'POST') {
+          const body = request.postDataJSON() as Record<string, unknown>
+          state.created.push({ databaseId, body })
+          const name = String(body.branchId)
+          const ttl = typeof body.ttl === 'number' ? body.ttl : null
+          branches.push({
+            branchId: `${name.length}`.padStart(8, '0'),
+            branchName: name,
+            status: 'running',
+            expiresAt:
+              ttl === null ? null : Math.floor(Date.now() / 1_000) + ttl,
+          })
+          state.branches[databaseId] = branches
+          state.hiddenFor[name] = 2
+          return json(202, database)
+        }
+        const visible = branches.filter((branch) => {
+          const hidden = state.hiddenFor[branch.branchName] ?? 0
+          if (hidden <= 0) return true
+          state.hiddenFor[branch.branchName] = hidden - 1
+          return false
+        })
+        return json(200, {
+          total: visible.length,
+          branches: visible.map((branch) => branchModel(branch, engine)),
+        })
+      }
+      if (sub.startsWith('branches/') && method === 'DELETE') {
+        const branchId = sub.slice('branches/'.length)
+        state.deleted.push({ databaseId, branchId })
+        state.branches[databaseId] = (state.branches[databaseId] ?? []).filter(
+          (branch) => branch.branchId !== branchId,
+        )
+        return json(202, database)
+      }
+      if (sub === 'backups/policies')
+        return json(200, { total: 0, policies: [] })
+      if (sub === 'backups') return json(200, { total: 0, backups: [] })
+      if (sub === 'replicas') return json(200, { total: 0, replicas: [] })
+      if (sub === 'operations') return json(200, { total: 0, operations: [] })
+      if (sub === 'executions')
+        return json(200, { columns: [], rows: [], rowCount: 0, duration: 0 })
+      return json(200, { total: 0 })
+    }
+
+    return json(404, {
+      message: 'Not found',
+      code: 404,
+      type: 'general_route_not_found',
+      version: '1.0',
+    })
+  })
+}
+
+function branchesPath(engine: 'postgres' | 'mysql', databaseId: string) {
+  return `/projects/${PROJECT.$id}/databases/${engine}/${databaseId}/branches`
+}
+
+test.describe('dedicated database branches (mocked API)', () => {
+  test('lists each branch with its status, expiry and cost', async ({
+    page,
+  }) => {
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const running = page
+      .getByRole('row')
+      .filter({ hasText: 'feature-checkout' })
+    await expect(running).toBeVisible({ timeout: 30_000 })
+    await expect(running).toContainText('Running')
+    await expect(running).toContainText('Storage $5.00/mo')
+    await expect(running).toContainText('Compute $0.01/hour')
+    await expect(running).not.toContainText('Never')
+
+    const sleeping = page.getByRole('row').filter({ hasText: 'staging' })
+    await expect(sleeping).toContainText('Sleeping')
+    await expect(sleeping).toContainText('Never')
+    await expect(sleeping).toContainText('No compute while sleeping')
+
+    await expect(page.getByText('Included hours per month: 750')).toBeVisible()
+    await expect(
+      page
+        .locator('#database-admin-nav')
+        .getByRole('link', { name: 'Branches' }),
+    ).toBeVisible()
+  })
+
+  test('creates a branch that never expires and waits for it to be listed', async ({
+    page,
+  }) => {
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('mysql', LEGACY), {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(page.getByText('No branches yet')).toBeVisible({
+      timeout: 30_000,
+    })
+
+    await page.getByRole('button', { name: 'Create branch' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Create branch' })
+    await expect(dialog.getByRole('button', { name: 'Never' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await dialog.getByLabel('Branch name').fill('feature-search')
+    await dialog.getByRole('button', { name: 'Create branch' }).click()
+
+    await expect.poll(() => state.created).toHaveLength(1)
+    expect(state.created[0]).toEqual({
+      databaseId: LEGACY,
+      body: { branchId: 'feature-search' },
+    })
+    await expect(dialog).toBeHidden()
+
+    const row = page.getByRole('row').filter({ hasText: 'feature-search' })
+    await expect(row).toContainText('Creating')
+    await expect(row).toContainText('Running', { timeout: 30_000 })
+    await expect(row).toContainText('Never')
+  })
+
+  test('creates a branch that expires after 7 days', async ({ page }) => {
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(
+      page.getByRole('row').filter({ hasText: 'feature-checkout' }),
+    ).toBeVisible({ timeout: 30_000 })
+
+    await page.getByRole('button', { name: 'Create branch' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Create branch' })
+    await dialog.getByLabel('Branch name').fill('-invalid')
+    await expect(
+      dialog.getByRole('button', { name: 'Create branch' }),
+    ).toBeDisabled()
+    await dialog.getByLabel('Branch name').fill('load-test')
+    await dialog.getByRole('button', { name: '7 days' }).click()
+    await dialog.getByRole('button', { name: 'Create branch' }).click()
+
+    await expect.poll(() => state.created).toHaveLength(1)
+    expect(state.created[0]).toEqual({
+      databaseId: ORDERS,
+      body: { branchId: 'load-test', ttl: WEEK_SECONDS },
+    })
+  })
+
+  test('deletes a branch only after confirming', async ({ page }) => {
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const row = page.getByRole('row').filter({ hasText: 'staging' })
+    await row
+      .getByRole('button', { name: 'Actions' })
+      .click({ timeout: 30_000 })
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Delete branch' })
+    await expect(dialog).toContainText('staging')
+    expect(state.deleted).toEqual([])
+
+    await dialog.getByRole('button', { name: 'Delete' }).click()
+    await expect
+      .poll(() => state.deleted)
+      .toEqual([{ databaseId: ORDERS, branchId: 'e5f6a7b8' }])
+    await expect(dialog).toBeHidden()
+    await expect(row).toHaveCount(0)
+  })
+})

@@ -2366,4 +2366,40 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Branches':
+    'Branches',
+  'Create branch':
+    'יצירת Branch',
+  'A branch is a full copy of this database. It sleeps when idle and wakes when you connect.':
+    'Branch הוא עותק מלא של מסד הנתונים. הוא נכנס למצב שינה כשאין בו פעילות ומתעורר כשמתחברים אליו.',
+  'Branch name':
+    'שם Branch',
+  'Use letters, numbers, periods, hyphens and underscores. Start with a letter or number.':
+    'השתמשו באותיות, מספרים, נקודות, מקפים וקווים תחתונים. התחילו באות או במספר.',
+  'Estimated cost':
+    'עלות משוערת',
+  'Sleeping':
+    'במצב שינה',
+  'No compute while sleeping':
+    'אין חיוב על מחשוב במצב שינה',
+  'Branch creation started':
+    'יצירת ה-Branch התחילה',
+  'Failed to create branch':
+    'יצירת ה-Branch נכשלה',
+  'Branch deletion started':
+    'מחיקת ה-Branch התחילה',
+  'Failed to delete branch':
+    'מחיקת ה-Branch נכשלה',
+  'No branches yet':
+    'עדיין אין Branches',
+  'Create a branch to test schema changes or run experiments on a full copy of this database.':
+    'צרו Branch כדי לבדוק שינויי סכמה או להריץ ניסויים על עותק מלא של מסד הנתונים.',
+  'Branch compute':
+    'מחשוב Branch',
+  'Included hours per month':
+    'שעות כלולות בחודש',
+  'Storage is billed per GB-month at the overage rate.':
+    'האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Delete branch':
+    'מחיקת Branch',
 }

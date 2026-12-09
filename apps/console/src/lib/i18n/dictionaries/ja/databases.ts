@@ -2302,4 +2302,38 @@ export const jaDatabasesDictionary: Record<string, string> = {
     '一部の専用データベースが十分に保護されていません',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Create branch':
+    'ブランチを作成',
+  'A branch is a full copy of this database. It sleeps when idle and wakes when you connect.':
+    'ブランチはこのデータベースの完全なコピーです。アイドル状態になるとスリープし、接続すると起動します。',
+  'Branch name':
+    'ブランチ名',
+  'Use letters, numbers, periods, hyphens and underscores. Start with a letter or number.':
+    '英字、数字、ピリオド、ハイフン、アンダースコアを使用できます。先頭は英字または数字にしてください。',
+  'Estimated cost':
+    '推定コスト',
+  'Sleeping':
+    'スリープ中',
+  'No compute while sleeping':
+    'スリープ中はコンピュート料金なし',
+  'Branch creation started':
+    'ブランチの作成を開始しました',
+  'Failed to create branch':
+    'ブランチを作成できませんでした',
+  'Branch deletion started':
+    'ブランチの削除を開始しました',
+  'Failed to delete branch':
+    'ブランチを削除できませんでした',
+  'No branches yet':
+    'ブランチはまだありません',
+  'Create a branch to test schema changes or run experiments on a full copy of this database.':
+    'ブランチを作成すると、このデータベースの完全なコピーでスキーマ変更のテストや実験を行えます。',
+  'Branch compute':
+    'ブランチのコンピュート',
+  'Included hours per month':
+    '月間の含まれる時間',
+  'Storage is billed per GB-month at the overage rate.':
+    'ストレージは超過料金で GB/月 単位で課金されます。',
+  'Delete branch':
+    'ブランチを削除',
 }
