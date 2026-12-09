@@ -238,7 +238,7 @@ final class FunctionsTest extends TestCase
         $executor = $this->createMock(Executor::class);
         $executor->expects($this->never())->method('createExecution');
 
-        $completed = $this->execute($environment, $executor);
+        $completed = $this->invoke($environment, $executor);
 
         $this->assertSame('execution-id', $completed['$id']);
         $this->assertSame('failed', $completed['status']);
@@ -262,7 +262,7 @@ final class FunctionsTest extends TestCase
             }
         );
 
-        $completed = $this->execute($environment, $executor);
+        $completed = $this->invoke($environment, $executor);
 
         $this->assertSame('completed', $completed['status']);
         $this->assertSame($expected, $variables['DATABASE_URL']);
@@ -324,7 +324,7 @@ final class FunctionsTest extends TestCase
     /**
      * @return array<string, mixed> The execution the worker completed.
      */
-    private function execute(mixed $environment, Executor $executor): array
+    private function invoke(mixed $environment, Executor $executor): array
     {
         $previousKey = \getenv('_APP_OPENSSL_KEY_V1');
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
@@ -345,31 +345,44 @@ final class FunctionsTest extends TestCase
             $completed = $event->execution;
         });
 
+        $message = new FunctionMessage(
+            project: new Document(['$id' => 'project-id']),
+            function: new Document([
+                '$id' => 'function-id',
+                '$sequence' => '2',
+                'deploymentId' => 'deployment-id',
+                'runtime' => \array_key_first(Config::getParam('runtimes-v2')),
+                'version' => 'v2',
+                'vars' => [new Document(['$id' => 'variable-id', 'key' => 'DATABASE_URL', 'value' => 'postgres://production'])],
+            ]),
+            execution: new Document(['$id' => 'execution-id']),
+            type: 'http',
+            path: '/',
+            method: 'POST',
+            platform: ['apiHostname' => 'localhost'],
+        );
+
         try {
-            (new \ReflectionMethod(Functions::class, 'execute'))->invokeArgs($this->worker(), [
-                'dbForProject' => $dbForProject,
-                'queueForWebhooks' => $this->createStub(Webhook::class),
-                'publisherForFunctions' => $this->createStub(FunctionPublisher::class),
-                'queueForRealtime' => $this->createStub(Realtime::class),
-                'queueForEvents' => $this->createStub(Event::class),
-                'bus' => $bus,
-                'project' => new Document(['$id' => 'project-id', '$sequence' => '1', 'region' => 'default']),
-                'function' => new Document([
-                    '$id' => 'function-id',
-                    '$sequence' => '2',
-                    'deploymentId' => 'deployment-id',
-                    'runtime' => \array_key_first(Config::getParam('runtimes-v2')),
-                    'version' => 'v2',
-                    'vars' => [new Document(['key' => 'DATABASE_URL', 'value' => 'postgres://production'])],
+            $this->worker()->action(
+                project: new Document(['$id' => 'project-id', '$sequence' => '1', 'region' => 'default']),
+                message: new Message([
+                    'pid' => 'pid',
+                    'queue' => 'v1-functions',
+                    'timestamp' => \time(),
+                    'payload' => $message->toArray(),
                 ]),
-                'executor' => $executor,
-                'trigger' => 'http',
-                'path' => '/',
-                'method' => 'POST',
-                'headers' => [],
-                'platform' => ['apiHostname' => 'localhost'],
-                'executionId' => 'execution-id',
-            ]);
+                dbForProject: $dbForProject,
+                dbForPlatform: $this->createStub(Database::class),
+                queueForWebhooks: $this->createStub(Webhook::class),
+                publisherForFunctions: $this->createStub(FunctionPublisher::class),
+                queueForRealtime: $this->createStub(Realtime::class),
+                queueForEvents: $this->createStub(Event::class),
+                bus: $bus,
+                executor: $executor,
+                getIsResourceBlocked: fn (): bool => false,
+                locks: fn (string $key, int $ttl, callable $callback): mixed => $callback(),
+                cache: $this->createStub(Cache::class),
+            );
         } finally {
             \putenv($previousKey === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $previousKey);
         }
