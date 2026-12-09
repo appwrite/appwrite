@@ -315,7 +315,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MIGRATIONS_FIREBASE_CLIENT_ID
       - _APP_MIGRATIONS_FIREBASE_CLIENT_SECRET
       - _APP_CONSOLE_COUNTRIES_DENYLIST
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_DATABASE_SHARED_NAMESPACE
       - _APP_FUNCTIONS_CREATION_ABUSE_LIMIT
       - _APP_CUSTOM_DOMAIN_DENY_LIST
@@ -426,7 +425,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PASS
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -494,7 +492,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PASS
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_MQTT_REPLAY_DEPTH
       - _APP_MQTT_WS_PORT
       - _APP_MQTT_MAX_PACKET_SIZE`,
@@ -571,7 +568,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_QUEUE_NAME
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
       - _APP_CONSOLE_TRUSTED_PROJECTS
@@ -734,7 +730,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
@@ -812,7 +807,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_QUEUE_NAME
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
       - _APP_CONSOLE_TRUSTED_PROJECTS
@@ -990,7 +984,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_QUEUE_NAME
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
       - _APP_CONSOLE_TRUSTED_PROJECTS
@@ -1168,7 +1161,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_QUEUE_NAME
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_CONSOLE_DOMAIN
       - _APP_CONSOLE_URL
       - _APP_CONSOLE_TRUSTED_PROJECTS
@@ -1331,7 +1323,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
@@ -1394,7 +1385,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
@@ -1457,7 +1447,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD
       - _APP_MAINTENANCE_INTERVAL
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
@@ -1503,7 +1492,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PASS
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_MAINTENANCE_QUEUE_NAME`,
   },
   {
@@ -1548,7 +1536,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_WEBHOOK_MAX_FAILED_ATTEMPTS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1634,7 +1621,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_FORMAT
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
       - _APP_MAINTENANCE_RETENTION_AUDIT
@@ -1679,7 +1665,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_QUEUE_NAME
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_EMBEDDING`,
   },
@@ -1786,7 +1771,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
       - _APP_STORAGE_WASABI_BUCKET
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_DOMAIN_SITES
       - _APP_BUILDS_VOLUME
       - _APP_JOBS_HOST
@@ -1863,7 +1847,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PASS
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1916,7 +1899,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_STORAGE_DEVICE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
@@ -1989,7 +1971,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_STORAGE_DEVICE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
@@ -2068,8 +2049,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_USER
       - _APP_DB_PASS
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_LOGGING_FORMAT`,
   },
   {
     name: 'appwrite-worker-executions',
@@ -2149,8 +2129,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DOCKER_HUB_USERNAME
       - _APP_DOCKER_HUB_PASSWORD
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_LOGGING_FORMAT`,
   },
   {
     name: 'appwrite-worker-mails',
@@ -2255,8 +2234,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_FORMAT
       - _APP_DOMAIN
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_OPTIONS_FORCE_HTTPS`,
   },
   {
     name: 'appwrite-worker-messaging',
@@ -2326,8 +2304,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_STORAGE_WASABI_ACCESS_KEY
       - _APP_STORAGE_WASABI_SECRET
       - _APP_STORAGE_WASABI_REGION
-      - _APP_STORAGE_WASABI_BUCKET
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_STORAGE_WASABI_BUCKET`,
   },
   {
     name: 'appwrite-worker-migrations',
@@ -2381,7 +2358,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_LOGGING_FORMAT
       - _APP_MIGRATIONS_FIREBASE_CLIENT_ID
       - _APP_MIGRATIONS_FIREBASE_CLIENT_SECRET
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_MIGRATION_HOST`,
   },
@@ -2439,8 +2415,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_MAINTENANCE_RETENTION_SCHEDULES
       - _APP_MAINTENANCE_RETENTION_RENDITION
       - _APP_MAINTENANCE_RETENTION_ALERTS
-      - _APP_MAINTENANCE_START_TIME
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_MAINTENANCE_START_TIME`,
   },
   {
     name: 'appwrite-task-interval',
@@ -2486,7 +2461,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_INTERVAL_DOMAIN_VERIFICATION
       - _APP_INTERVAL_CLEANUP_STALE_EXECUTIONS`,
   },
@@ -2533,7 +2507,6 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_SCHEMA
       - _APP_DB_USER
       - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES
       - _APP_FUNCTIONS_SCHEDULE_SPREAD`,
   },
   {
@@ -2578,8 +2551,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_DB_PASS`,
   },
   {
     name: 'appwrite-task-scheduler-messages',
@@ -2616,8 +2588,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_DB_PORT
       - _APP_DB_SCHEMA
       - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_DATABASE_SHARED_TABLES`,
+      - _APP_DB_PASS`,
   },
   {
     name: 'appwrite-browser',
@@ -3117,8 +3088,7 @@ _APP_DB_SCHEMA=appwrite
 _APP_DB_USER=user
 _APP_DB_PASS=password
 _APP_DB_ROOT_PASS=rootsecretpassword
-_APP_DATABASE_SHARED_NAMESPACE=
-_APP_DATABASE_SHARED_TABLES=
+_APP_DATABASE_SHARED_NAMESPACE=_projects
 _APP_LIMIT_DATABASE_BATCH=1000
 _APP_MQTT_REPLAY_DEPTH=5
 _APP_REDIS_HOST=redis

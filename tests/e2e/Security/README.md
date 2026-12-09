@@ -84,7 +84,7 @@ Do not hand-edit a route id unless you are matching `Catalog::ids()` (`METHOD` +
 
 ## CI
 
-Job `Tests / E2E / Security` in `.github/workflows/ci.yml`. One stack (default PostgreSQL, dedicated tables), sequential PHPUnit. Attack classes share one fixture world (one console organization, two projects, two users, a least-privilege key, a console developer). Self-hosted allows only one organization, so both projects share that team. ParaTest would rebuild that world per process and cost more than it saves; the request loop is the cheap part.
+Job `Tests / E2E / Security` in `.github/workflows/ci.yml`. One stack (default PostgreSQL, shared tables), sequential PHPUnit. Attack classes share one fixture world (one console organization, two projects, two users, a least-privilege key, a console developer). Self-hosted allows only one organization, so both projects share that team. ParaTest would rebuild that world per process and cost more than it saves; the request loop is the cheap part.
 
 ## Trade-offs
 
