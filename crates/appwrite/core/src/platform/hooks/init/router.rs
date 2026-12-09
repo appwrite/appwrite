@@ -82,14 +82,19 @@ impl Reason for Declined {
     }
 }
 
-/// Whether the request names another host to be served as (`previewHostname`'s candidate: the
-/// `appwrite-hostname` query parameter, else `X-Appwrite-Hostname`). PHP grants it in development
-/// or to a key issued for that host; either way it is PHP's to decide.
-pub(in crate::platform) fn overrides_host(request: &Request) -> bool {
-    match request.query_value("appwrite-hostname") {
-        Some(host) => !host.is_empty(),
-        None => request.header("x-appwrite-hostname").is_some_and(|host| !host.is_empty()),
+/// Whether the request may be served as another host (`previewHostname`): it names one (the
+/// `appwrite-hostname` query parameter, else `X-Appwrite-Hostname`, `empty()` values aside) and
+/// PHP may grant it, in development or to an API key issued for that host. Whether the key's
+/// grant holds is PHP's to decide: a request that carries a key is PHP's whole.
+pub(in crate::platform) fn overrides_host(request: &Request, development: bool) -> bool {
+    let named = match request.query_value("appwrite-hostname") {
+        Some(host) => host.to_owned(),
+        None => request.header_line("x-appwrite-hostname").unwrap_or_default(),
+    };
+    if named.is_empty() || named == "0" {
+        return false;
     }
+    development || request.header_line("x-appwrite-key").is_some_and(|key| !key.is_empty())
 }
 
 /// Whether `hostname` is one of the platform's: the router leaves those alone.
@@ -122,9 +127,10 @@ fn contested(rule: &Document) -> bool {
     })
 }
 
-/// Why PHP serves the request, if it does: a host override, or a rule of any type but `api`.
-pub(in crate::platform) fn declined(request: &Request, host: &Host) -> Option<Declined> {
-    if overrides_host(request) {
+/// Why PHP serves the request, if it does: a host override PHP may grant, or a rule of any type
+/// but `api`.
+pub(in crate::platform) fn declined(request: &Request, host: &Host, development: bool) -> Option<Declined> {
+    if overrides_host(request, development) {
         return Some(Declined::PreviewHostname);
     }
     let Host::Custom { rule, .. } = host else { return None };
@@ -408,24 +414,37 @@ mod tests {
         let typed =
             |kind: &str| custom(rule(json!({"$id": "a", "$sequence": "7", "domain": "api.example.com", "type": kind})));
         let plain = request("/v1/users", &[]);
-        assert_eq!(declined(&plain, &typed("api")), None);
-        assert_eq!(declined(&plain, &custom(Document::default())), None);
-        assert_eq!(declined(&plain, &Host::Platform), None);
-        assert_eq!(declined(&plain, &typed("deployment")), Some(Declined::Deployment));
-        assert_eq!(declined(&plain, &typed("redirect")), Some(Declined::Redirect));
-        assert_eq!(declined(&plain, &typed("")), Some(Declined::RuleType));
-        assert_eq!(declined(&plain, &typed("proxy")), Some(Declined::RuleType));
+        assert_eq!(declined_in(&plain, &typed("api")), None);
+        assert_eq!(declined_in(&plain, &custom(Document::default())), None);
+        assert_eq!(declined_in(&plain, &Host::Platform), None);
+        assert_eq!(declined_in(&plain, &typed("deployment")), Some(Declined::Deployment));
+        assert_eq!(declined_in(&plain, &typed("redirect")), Some(Declined::Redirect));
+        assert_eq!(declined_in(&plain, &typed("")), Some(Declined::RuleType));
+        assert_eq!(declined_in(&plain, &typed("proxy")), Some(Declined::RuleType));
+    }
+
+    fn declined_in(request: &Request, host: &Host) -> Option<Declined> {
+        declined(request, host, false)
     }
 
     #[test]
-    fn php_serves_a_request_that_overrides_its_host() {
-        let overriding = request("/v1/users", &[("x-appwrite-hostname", "site.appwrite.network")]);
-        assert_eq!(declined(&overriding, &Host::Platform), Some(Declined::PreviewHostname));
-        let queried = request("/v1/users?appwrite-hostname=site.appwrite.network", &[]);
-        assert_eq!(declined(&queried, &Host::Platform), Some(Declined::PreviewHostname));
-        // The query wins over the header, as `getQuery($key, $default)` reads it.
-        let emptied = request("/v1/users?appwrite-hostname=", &[("x-appwrite-hostname", "site.appwrite.network")]);
-        assert_eq!(declined(&emptied, &Host::Platform), None);
-        assert_eq!(declined(&request("/v1/users", &[("x-appwrite-hostname", "")]), &Host::Platform), None);
+    fn php_serves_a_request_that_overrides_its_host_when_it_may_be_granted() {
+        let key = ("x-appwrite-key", "standard_abc");
+        let overriding = request("/v1/users", &[("x-appwrite-hostname", "site.appwrite.network"), key]);
+        assert_eq!(declined(&overriding, &Host::Platform, false), Some(Declined::PreviewHostname));
+        let queried = request("/v1/users?appwrite-hostname=site.appwrite.network", &[key]);
+        assert_eq!(declined(&queried, &Host::Platform, false), Some(Declined::PreviewHostname));
+        // Without a key, only development grants it.
+        let keyless = request("/v1/users", &[("x-appwrite-hostname", "site.appwrite.network")]);
+        assert_eq!(declined(&keyless, &Host::Platform, false), None);
+        assert_eq!(declined(&keyless, &Host::Platform, true), Some(Declined::PreviewHostname));
+        // The query wins over the header, as `getQuery($key, $default)` reads it; `empty()` values
+        // name no host.
+        let emptied = request("/v1/users?appwrite-hostname=", &[("x-appwrite-hostname", "site.appwrite.network"), key]);
+        assert_eq!(declined(&emptied, &Host::Platform, true), None);
+        for value in ["", "0"] {
+            let named = request("/v1/users", &[("x-appwrite-hostname", value), key]);
+            assert_eq!(declined(&named, &Host::Platform, true), None, "{value:?}");
+        }
     }
 }

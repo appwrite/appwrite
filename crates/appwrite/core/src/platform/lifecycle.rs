@@ -102,7 +102,7 @@ async fn options(platform: &Platform, request: Request) -> Response {
 async fn routed_preflight(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
     let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
-    if let Some(reason) = router::declined(&context.request, &host) {
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
         return Err(unported::refuse(context, reason));
     }
     resources::project::resolve_alone(context).await;
@@ -283,7 +283,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     )
     .await;
     let host = host?;
-    if let Some(reason) = router::declined(&context.request, &host) {
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
         return Err(unported::refuse(context, reason));
     }
     let supplied_project = supplied_project?;

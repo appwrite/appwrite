@@ -282,7 +282,7 @@ where
 /// overrides its host.
 fn routed(state: &State, request: &Request) -> bool {
     let hostname = super::context::trusted_hostname(request, &state.config.trusted_proxies);
-    !router::is_platform(state, &hostname) || router::overrides_host(request)
+    !router::is_platform(state, &hostname) || router::overrides_host(request, state.config.development)
 }
 
 /// Schedules the shutdown hooks a successful `api` request prepared
