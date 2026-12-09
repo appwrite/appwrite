@@ -49,6 +49,15 @@ const projects = [
   },
 ]
 
+/** A list request's `limit` or `offset` query, as the SDK sends it. */
+function pageQuery(url: string, method: string, fallback: number): number {
+  for (const query of new URL(url).searchParams.getAll('queries[]')) {
+    const parsed = JSON.parse(query) as { method?: string; values?: number[] }
+    if (parsed.method === method) return Number(parsed.values?.[0] ?? fallback)
+  }
+  return fallback
+}
+
 async function mockBilling(
   page: Page,
   currentInvoice: unknown,
@@ -113,7 +122,11 @@ async function mockBilling(
       '/console/variables': {},
       '/organization/projects': projectList && {
         total: projectList.length,
-        projects: projectList,
+        projects: projectList.slice(
+          pageQuery(request.url(), 'offset', 0),
+          pageQuery(request.url(), 'offset', 0) +
+            pageQuery(request.url(), 'limit', projectList.length),
+        ),
       },
       '/account/billing-addresses': { total: 0, billingAddresses: [] },
       [`/organizations/${orgId}/credits`]: { total: 0, credits: [] },
@@ -207,12 +220,9 @@ test('keeps project expanders and usage bars while showing only saved charges', 
   page,
 }) => {
   const requested: string[] = []
-  const projectLists: string[] = []
-  page.on('request', (request) => {
-    requested.push(appwriteApiPath(request.url()))
-    if (appwriteApiPath(request.url()) === '/organization/projects')
-      projectLists.push(decodeURIComponent(request.url()))
-  })
+  page.on('request', (request) =>
+    requested.push(appwriteApiPath(request.url())),
+  )
   const summary = await mockBilling(page, invoice)
   await expect(summary.getByText('Historical plan price')).toBeVisible()
   const projectButton = summary.getByRole('button', { name: /Production API/ })
@@ -251,11 +261,6 @@ test('keeps project expanders and usage bars while showing only saved charges', 
   await expect(summary.getByText('$999.00')).toHaveCount(0)
   await expect(summary.getByRole('button', { name: /Staging/ })).toHaveCount(0)
   expect(requested.some((path) => path.includes('/aggregations/'))).toBe(false)
-  // The summary lists the organization's projects once, through the shared
-  // all-projects query, not once per reader.
-  expect(
-    projectLists.filter((url) => url.includes('"values":[1000]')),
-  ).toHaveLength(1)
   await summary.screenshot({
     path: test.info().outputPath('recorded-lines.png'),
   })
@@ -554,4 +559,74 @@ test('an aggregation outage shows usage as unavailable and retries only usage', 
   await expect(
     summary.getByRole('button', { name: /Production API/ }),
   ).toBeVisible()
+})
+
+test('names a charged project that is only on the second page of the projects list', async ({
+  page,
+}) => {
+  const many = Array.from({ length: 1001 }, (_, index) => ({
+    $id: `project-${index + 1}`,
+    name: `Project ${index + 1}`,
+    teamId: orgId,
+  }))
+  const summary = await mockBilling(
+    page,
+    {
+      ...invoice,
+      items: invoice.items.map((item) =>
+        item.projectId ? { ...item, projectId: 'project-1001' } : item,
+      ),
+    },
+    undefined,
+    many,
+  )
+  await expect(
+    summary.getByRole('button', { name: 'Project 1001 $10.01', exact: true }),
+  ).toBeVisible()
+})
+
+test('an invoice-backed summary adds one project-list request and no aggregation request', async ({
+  page,
+}) => {
+  const count = async (target: typeof page, freeUsage?: object) => {
+    const paths: string[] = []
+    target.on('request', (request) =>
+      paths.push(appwriteApiPath(request.url())),
+    )
+    const summary = await mockBilling(
+      target,
+      freeUsage ? null : invoice,
+      undefined,
+      projects,
+      freeUsage,
+    )
+    await expect(
+      summary.getByRole('button', { name: /Production API/ }),
+    ).toBeVisible()
+    return {
+      projectLists: paths.filter((path) => path === '/organization/projects')
+        .length,
+      aggregations: paths.filter((path) => path.includes('/aggregations/'))
+        .length,
+    }
+  }
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  // A Free organization's summary reads the aggregation and lists no projects,
+  // as every summary did before it read invoice lines.
+  const before = await count(await page.context().newPage(), {
+    $id: 'free-aggregation',
+    amount: 0,
+    resources: [bandwidth],
+    breakdown: [
+      {
+        $id: 'project-a',
+        name: 'Production API',
+        amount: 0,
+        resources: [bandwidth],
+      },
+    ],
+  })
+  const after = await count(page)
+  expect(after.aggregations).toBe(0)
+  expect(after.projectLists).toBe(before.projectLists + 1)
 })

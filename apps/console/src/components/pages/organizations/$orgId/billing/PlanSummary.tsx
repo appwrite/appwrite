@@ -419,7 +419,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
           )}
         >
           <div className="border-t border-border px-6 py-4 space-y-4">
-            {usageError && (
+            {usageFromAggregation && usageError && (
               <div
                 role="status"
                 className="flex items-center justify-between gap-4 text-[12px] text-muted-foreground"
