@@ -18,6 +18,7 @@ import type {
   SandboxFileList,
   SandboxImage,
   SandboxList,
+  SandboxPortList,
 } from '@/lib/appwrite/sandboxes'
 import { DEFAULT_STALE_TIME } from './constants'
 
@@ -69,6 +70,13 @@ export async function fetchSandboxFiles(
   return await sdk
     .forProject(projectId)
     .sandboxes.listFiles({ sandboxId, path })
+}
+
+export async function fetchSandboxPorts(
+  projectId: string,
+  sandboxId: string,
+): Promise<SandboxPortList> {
+  return await sdk.forProject(projectId).sandboxes.listPorts({ sandboxId })
 }
 
 // ============================================================================
@@ -131,6 +139,24 @@ export function sandboxFilesQueryOptions(
   })
 }
 
+/** Ports are read from the sandbox on every call, so poll to show servers as they start and stop. */
+const SANDBOX_PORTS_POLL_INTERVAL = 5 * 1000
+
+export function sandboxPortsQueryOptions(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['sandbox-ports', 'project', projectId, sandboxId],
+    queryFn: () => fetchSandboxPorts(projectId!, sandboxId!),
+    enabled: !!projectId && !!sandboxId,
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+    refetchInterval: SANDBOX_PORTS_POLL_INTERVAL,
+  })
+}
+
 // ============================================================================
 // HOOKS
 // ============================================================================
@@ -180,6 +206,26 @@ export function useSandboxFiles(
     isLoading,
     isFetching,
     error,
+    refetch,
+  }
+}
+
+export function useSandboxPorts(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  const { data, isLoading, isFetching, error, refetch } = useQuery(
+    sandboxPortsQueryOptions(projectId, sandboxId),
+  )
+  // 409 means another command was running in the sandbox: keep the last list
+  // and let the next poll read it again instead of flashing an error.
+  const busy = (error as { code?: number } | null)?.code === 409
+
+  return {
+    ports: data?.ports ?? [],
+    isLoading,
+    isFetching,
+    error: busy ? null : error,
     refetch,
   }
 }
