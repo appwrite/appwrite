@@ -23,12 +23,6 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Query\Schema\ColumnType;
 
-/**
- * Platform rows that store a project row's sequence must follow the row to its new
- * sequence in the shared namespace, or every platform lookup by sequence (the Deletes
- * worker's cleanup of a deleted function's schedule, rules and repositories among
- * them) misses the relocated project's rows.
- */
 final class RepointTest extends TestCase
 {
     private const string TENANT = '5';
@@ -52,41 +46,56 @@ final class RepointTest extends TestCase
 
     private const array PROJECT_COLLECTIONS = ['functions', 'sites', 'deployments', 'messages', 'databases', 'buckets', 'users'];
 
-    /**
-     * Platform `*InternalId` columns that never name a project-database row, by the
-     * platform entity their prefix names.
-     */
-    private const array PLATFORM_PREFIXES = [
-        'activeSession',
-        'app',
-        'device',
-        'installation',
-        'message',
-        'monitor',
-        'project',
-        'provider',
-        'report',
-        'rule',
-        'schedule',
-        'session',
-        'target',
-        'team',
-        'topic',
-        'user',
-    ];
-
-    /**
-     * Platform columns whose writers only ever store platform rows: keys of projects,
-     * teams and users, notifications of console users under a project, and transfers
-     * of projects between teams.
-     */
     private const array PLATFORM_COLUMNS = [
+        'projects.teamInternalId',
+        'schedules.projectInternalId',
+        'platforms.projectInternalId',
         'keys.resourceInternalId',
-        'notifications.resourceInternalId',
-        'notifications.parentResourceInternalId',
         'transfers.resourceInternalId',
         'transfers.senderInternalId',
         'transfers.recipientInternalId',
+        'webhooks.projectInternalId',
+        'monitors.teamInternalId',
+        'monitors.projectInternalId',
+        'monitorAlerts.monitorInternalId',
+        'monitorAlerts.teamInternalId',
+        'monitorAlerts.projectInternalId',
+        'escalations.teamInternalId',
+        'notifications.projectInternalId',
+        'notifications.teamInternalId',
+        'notifications.resourceInternalId',
+        'notifications.parentResourceInternalId',
+        'rules.projectInternalId',
+        'ruleRecords.projectInternalId',
+        'ruleRecords.ruleInternalId',
+        'installations.projectInternalId',
+        'repositories.installationInternalId',
+        'repositories.projectInternalId',
+        'vcsComments.installationInternalId',
+        'vcsComments.projectInternalId',
+        'reports.projectInternalId',
+        'reports.appInternalId',
+        'insights.projectInternalId',
+        'insights.reportInternalId',
+        'tokens.userInternalId',
+        'authenticators.userInternalId',
+        'challenges.userInternalId',
+        'sessions.userInternalId',
+        'sessions.deviceInternalId',
+        'devices.activeSessionInternalId',
+        'identities.userInternalId',
+        'memberships.userInternalId',
+        'memberships.teamInternalId',
+        'messages.scheduleInternalId',
+        'pushLedger.topicInternalId',
+        'pushLedger.messageInternalId',
+        'subscribers.targetInternalId',
+        'subscribers.userInternalId',
+        'subscribers.topicInternalId',
+        'targets.userInternalId',
+        'targets.sessionInternalId',
+        'targets.providerInternalId',
+        'presenceLogs.userInternalId',
     ];
 
     private Database $platform;
@@ -270,10 +279,6 @@ final class RepointTest extends TestCase
         $this->assertSame(self::SOURCE_SEQUENCE, $this->pointer('monitors', 'project', 'resourceInternalId'));
     }
 
-    /**
-     * A monitor's schedule names the platform monitor row, which relocation never
-     * renumbers, so it is neither repointed nor reported.
-     */
     public function testAMonitorScheduleKeepsItsPointerAndPassesVerification(): void
     {
         $this->platformRow('schedules', 'monitor', ['resourceType' => SCHEDULE_RESOURCE_TYPE_MONITOR, 'resourceId' => 'monitor', 'projectId' => self::PROJECT]);
@@ -322,10 +327,6 @@ final class RepointTest extends TestCase
         );
     }
 
-    /**
-     * A custom API domain is a rule of no deployment resource type with every pointer
-     * empty. It names no project row, so there is no source sequence for it to keep.
-     */
     public function testARowHoldingNoPointerIsNotAnUnclassifiedType(): void
     {
         $this->platformRow('rules', 'api', [
@@ -391,21 +392,24 @@ final class RepointTest extends TestCase
             }
         }
 
+        $columns = [];
         foreach ($collections['console'] as $collection => $definition) {
             foreach ($definition['attributes'] as $attribute) {
-                $column = $attribute->key;
-                if (!\str_ends_with($column, 'InternalId')) {
-                    continue;
+                if (\str_ends_with($attribute->key, 'InternalId')) {
+                    $columns[] = "{$collection}.{$attribute->key}";
                 }
-
-                $key = "{$collection}.{$column}";
-                $prefix = \substr($column, 0, -\strlen('InternalId'));
-                $this->assertTrue(
-                    isset($references[$key]) || \in_array($key, self::PLATFORM_COLUMNS, true) || \in_array($prefix, self::PLATFORM_PREFIXES, true),
-                    "{$key} is neither repointed nor listed as platform-internal",
-                );
             }
         }
+
+        foreach ($columns as $key) {
+            $this->assertTrue(
+                isset($references[$key]) || \in_array($key, self::PLATFORM_COLUMNS, true),
+                "{$key} is neither repointed nor listed as platform-internal",
+            );
+        }
+
+        $this->assertSame([], \array_values(\array_diff(self::PLATFORM_COLUMNS, $columns)), 'every listed platform-internal column must exist in the platform schema');
+        $this->assertSame([], \array_values(\array_intersect(self::PLATFORM_COLUMNS, \array_keys($references))), 'a repointed column must not also be listed as platform-internal');
     }
 
     private function relocateFunction(): Document
@@ -474,8 +478,6 @@ final class RepointTest extends TestCase
     }
 
     /**
-     * Placeholder values for the required attributes of a real platform schema.
-     *
      * @return array<string, mixed>
      */
     private function required(string $collection): array
