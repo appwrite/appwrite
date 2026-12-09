@@ -109,6 +109,11 @@ struct Level {
     explicit: bool,
 }
 
+/// The definitions of the related collections a population has read, by
+/// their ids, `None` for one that does not exist: each is read once per
+/// population.
+type Definitions = Vec<(String, Option<Collection>)>;
+
 /// The select queries of `queries`, and the others.
 fn split_selects(queries: &[Query]) -> (Vec<Query>, Vec<Query>) {
     queries.iter().cloned().partition(|q| q.method() == Method::Select)
@@ -305,6 +310,21 @@ fn plan(
     }
 }
 
+/// The relationship of `attribute` when a level populates or removes it:
+/// not one the level skips (`skipKey`), nor one its explicit selections
+/// leave out.
+fn planned<'a>(level: &Level, attribute: &'a crate::attribute::Attribute) -> Option<&'a Relationship> {
+    let (Some(relationship), Some(_)) = (&attribute.relationship, attribute.side) else {
+        return None;
+    };
+    let key = attribute.key.as_str();
+    let selected = level.selects.iter().any(|(k, _)| k == key);
+    if level.skip_key.as_deref() == Some(key) || (level.explicit && !selected) {
+        return None;
+    }
+    Some(relationship)
+}
+
 /// The ids `key` of `docs` holds, and which documents hold each.
 fn by_id(tree: &Tree, docs: &[usize], key: &str) -> Plan {
     let mut related_ids = Vec::new();
@@ -393,6 +413,7 @@ impl Relationships {
                 explicit,
             }];
             let mut current = fetch_depth;
+            let mut definitions = Definitions::new();
 
             // An adapter that reads one call at a time (one connection, or a
             // transaction's) populates as PHP does, each relationship's
@@ -408,7 +429,8 @@ impl Relationships {
                             continue;
                         }
                         for attribute in attributes(&level.collection)? {
-                            let Some(step) = self.plan_step(&db, &tree, index, level, &attribute, current).await?
+                            let Some(step) =
+                                self.plan_step(&db, &tree, index, level, &attribute, current, &mut definitions).await?
                             else {
                                 continue;
                             };
@@ -422,7 +444,7 @@ impl Relationships {
                         }
                     }
                 } else {
-                    let (steps, failed) = self.plan_level(&db, &tree, &queue, current).await;
+                    let (steps, failed) = self.plan_level(&db, &tree, &queue, current, &mut definitions).await;
                     let fetched = self.fetch_level(&db, &steps).await;
                     for (step, fetched) in steps.into_iter().zip(fetched) {
                         self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
@@ -493,13 +515,18 @@ impl Relationships {
     /// The steps of one level, in PHP's order: each entry of the queue,
     /// each of its relationships. A failure ends the plan; it is returned
     /// beside the steps before it, which run first, as in PHP.
+    ///
+    /// The related collections the level has not read yet are read first,
+    /// at the same time ([`Relationships::read_definitions`]).
     async fn plan_level(
         &self,
         db: &Database,
         tree: &Tree,
         queue: &[Level],
         current: i64,
+        definitions: &mut Definitions,
     ) -> (Vec<Step>, Option<Error>) {
+        self.read_definitions(db, queue, current, definitions).await;
         let mut steps = Vec::new();
         for (index, level) in queue.iter().enumerate() {
             if level.docs.is_empty() {
@@ -510,7 +537,7 @@ impl Relationships {
                 Err(error) => return (steps, Some(error)),
             };
             for attribute in attributes {
-                match self.plan_step(db, tree, index, level, &attribute, current).await {
+                match self.plan_step(db, tree, index, level, &attribute, current, definitions).await {
                     Ok(Some(step)) => steps.push(step),
                     Ok(None) => {}
                     Err(error) => return (steps, Some(error)),
@@ -520,9 +547,54 @@ impl Relationships {
         (steps, None)
     }
 
+    /// Reads, at the same time, the definitions of the collections the
+    /// steps of a level relate to that `definitions` does not hold yet, as
+    /// many at once as the database's fan-out allows ([`Database::fan_out`]:
+    /// a definition read from the database holds one connection). Without a
+    /// free branch, or with one collection to read, [`Relationships::plan_step`]
+    /// reads them one by one. A read that fails is left out: `plan_step`
+    /// reads it again, in PHP's order, and fails there.
+    async fn read_definitions(&self, db: &Database, queue: &[Level], current: i64, definitions: &mut Definitions) {
+        if current + 1 >= RELATION_MAX_DEPTH {
+            return;
+        }
+        let mut wanted: Vec<String> = Vec::new();
+        for level in queue.iter().filter(|level| !level.docs.is_empty()) {
+            let Ok(attributes) = attributes(&level.collection) else {
+                continue;
+            };
+            for attribute in &attributes {
+                let Some(relationship) = planned(level, attribute) else {
+                    continue;
+                };
+                let id = &relationship.related_collection;
+                if !wanted.contains(id) && !definitions.iter().any(|(known, _)| known == id) {
+                    wanted.push(id.clone());
+                }
+            }
+        }
+        let Some(branches) = db.fan_out(wanted.len().saturating_sub(1)) else {
+            return;
+        };
+        let width = 1 + branches.num_permits();
+        let mut reads: Vec<BoxFuture<'_, Result<Option<Collection>>>> = Vec::with_capacity(wanted.len());
+        for id in &wanted {
+            reads.push(Box::pin(db.find_collection(id)));
+        }
+        let read: Vec<Result<Option<Collection>>> = futures_util::stream::iter(reads).buffered(width).collect().await;
+        drop(branches);
+        for (id, found) in wanted.into_iter().zip(read) {
+            if let Ok(found) = found {
+                definitions.push((id, found));
+            }
+        }
+    }
+
     /// The step of `attribute` of the queue's entry `index`, `level`; `None`
     /// for an attribute that is not a relationship, one the level skips, or
-    /// one whose related collection was deleted.
+    /// one whose related collection was deleted. The related collection's
+    /// definition is read once per population (`definitions`).
+    #[allow(clippy::too_many_arguments)]
     async fn plan_step(
         &self,
         db: &Database,
@@ -531,23 +603,33 @@ impl Relationships {
         level: &Level,
         attribute: &crate::attribute::Attribute,
         current: i64,
+        definitions: &mut Definitions,
     ) -> Result<Option<Step>> {
-        let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
+        let Some(relationship) = planned(level, attribute) else {
+            return Ok(None);
+        };
+        let Some(side) = attribute.side else {
             return Ok(None);
         };
         let key = attribute.key.as_str();
         let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
-        if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
-            return Ok(None);
-        }
 
         if current + 1 >= RELATION_MAX_DEPTH {
             return Ok(Some(Step { level: index, key: key.to_owned(), action: Action::Remove }));
         }
 
+        let id = relationship.related_collection.as_str();
+        let related_collection = match definitions.iter().find(|(known, _)| known == id) {
+            Some((_, found)) => found.clone(),
+            None => {
+                let found = db.find_collection(id).await?;
+                definitions.push((id.to_owned(), found.clone()));
+                found
+            }
+        };
         // A relationship whose related collection was deleted
         // keeps its stored value (`relatedCollection()`, 8.3.6).
-        let Some(related_collection) = db.find_collection(&relationship.related_collection).await? else {
+        let Some(related_collection) = related_collection else {
             return Ok(None);
         };
 
@@ -630,7 +712,7 @@ impl Relationships {
     /// The reads of one relationship's plan, each chunk of ids read with at
     /// most `width` others at the same time.
     async fn fetch(&self, db: &Database, key: &str, populate: &Populate, width: usize) -> Result<Fetched> {
-        let related = populate.related_collection.id();
+        let related = &populate.related_collection;
         let (_, other_queries) = split_selects(&populate.queries);
         match &populate.plan {
             Plan::Nothing | Plan::Unset => Ok(Fetched::Documents(Vec::new())),
@@ -686,11 +768,12 @@ impl Relationships {
     }
 
     /// The related documents of `ids` (`$attribute` among them), read chunk
-    /// by chunk with `queries` appended, at most `width` chunks at a time.
+    /// by chunk with `queries` appended, at most `width` chunks at a time,
+    /// under the definition the plan read.
     async fn read_related(
         &self,
         db: &Database,
-        collection: &str,
+        collection: &Collection,
         attribute: &str,
         ids: &[String],
         queries: &[Query],
@@ -701,7 +784,9 @@ impl Relationships {
             .map(|chunk| {
                 let mut all = vec![Query::equal(attribute, chunk.to_vec()), Query::limit(i64::MAX)];
                 all.extend(queries.iter().cloned());
-                db.find(collection, all, PermissionType::Read)
+                let read: BoxFuture<'_, Result<Vec<Document>>> =
+                    Box::pin(db.find_in(collection, all, PermissionType::Read));
+                read
             })
             .collect();
         self.read_chunks(db, reads, width).await
