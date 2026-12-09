@@ -258,6 +258,44 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
         $this->assertSame([], $adapter->getInsertedAtBacklogAllReplicas(Usage::TYPE_EVENT));
     }
 
+    public function testTheSwitchIsRefusedWhileAnotherServerOfTheClusterHoldsAPartWithoutTheColumn(): void
+    {
+        $portA = (int) getenv('CLICKHOUSE_PAIR_A_PORT');
+        $portB = (int) getenv('CLICKHOUSE_PAIR_B_PORT');
+        if ($portA === 0 || $portB === 0) {
+            $this->markTestSkipped('Needs the clickhouse-a and clickhouse-b pair from docker-compose.yml');
+        }
+        $a = $this->freshAdapter('utopia_usage_inserted_at_pair', $portA);
+        $b = $this->freshAdapter('utopia_usage_inserted_at_pair', $portB);
+        $database = $this->databaseName($a);
+        $eventsName = $this->resolveTableName($a, 'getEventsTableName');
+        $usage = new Usage($a);
+        $usage->migrate();
+        $this->insert($usage, '2026-10-20 08:00:00');
+        $this->queryRaw($b, "CREATE TABLE `{$database}`.`{$eventsName}` (`id` String, `metric` String, `value` Int64, `time` DateTime64(3, 'UTC'), `tenant` Nullable(String)) ENGINE = MergeTree PARTITION BY toYYYYMM(time) ORDER BY (metric, time, id)");
+        $this->queryRaw($b, "INSERT INTO `{$database}`.`{$eventsName}` (id, metric, value, time, tenant) VALUES ('b', 'requests', 1, '2026-10-20 08:00:00', '1')");
+
+        $this->assertSame([], $a->getInsertedAtBacklog(Usage::TYPE_EVENT), 'The server that answers has nothing left');
+        $this->assertSame(
+            [['replica' => 'clickhouse-b', 'partition' => '202610', 'parts' => 1, 'rows' => 1]],
+            $a->getInsertedAtBacklogAllReplicas(Usage::TYPE_EVENT),
+        );
+        try {
+            $a->switchInsertedAtDefault(Usage::TYPE_EVENT);
+            $this->fail('The default switched while another replica still read it');
+        } catch (\Exception $error) {
+            $this->assertStringContainsString('clickhouse-b', $error->getMessage());
+        }
+        $this->assertSame('time', $this->defaultExpression($a, $eventsName));
+
+        $this->queryRaw($b, "ALTER TABLE `{$database}`.`{$eventsName}` ADD COLUMN `insertedAt` DateTime64(3, 'UTC') DEFAULT time");
+        $this->queryRaw($b, "ALTER TABLE `{$database}`.`{$eventsName}` MATERIALIZE COLUMN `insertedAt` SETTINGS mutations_sync = 2");
+
+        $this->assertSame([], $a->getInsertedAtBacklogAllReplicas(Usage::TYPE_EVENT));
+        $this->assertTrue($a->switchInsertedAtDefault(Usage::TYPE_EVENT));
+        $this->assertSame('now64(3)', $this->defaultExpression($a, $eventsName));
+    }
+
     /**
      * Rows stored before the column existed: one event and one gauge in
      * 202610, the column then added back by migrate() without rewriting them.
@@ -425,13 +463,13 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
         }
     }
 
-    private function freshAdapter(string $namespace): ClickHouseAdapter
+    private function freshAdapter(string $namespace, ?int $port = null): ClickHouseAdapter
     {
         $adapter = new ClickHouseAdapter(
             getenv('CLICKHOUSE_HOST') ?: 'clickhouse',
             getenv('CLICKHOUSE_USER') ?: 'default',
             getenv('CLICKHOUSE_PASSWORD') ?: 'clickhouse',
-            (int) (getenv('CLICKHOUSE_PORT') ?: 8123),
+            $port ?? (int) (getenv('CLICKHOUSE_PORT') ?: 8123),
             (bool) (getenv('CLICKHOUSE_SECURE') ?: false),
             namespace: $namespace,
             database: getenv('CLICKHOUSE_DATABASE') ?: 'default',
