@@ -55,6 +55,7 @@ async function mockBilling(
   historyInvoice?: object,
   projectList: object[] | null = projects,
   freeUsage?: object,
+  invoicedWithoutProjectLines = false,
 ) {
   await page.context().addCookies([
     {
@@ -81,8 +82,11 @@ async function mockBilling(
       ? {
           $id: orgId,
           name: 'Recorded org',
-          billingPlan: 'tier-0',
+          billingPlan: invoicedWithoutProjectLines ? 'tier-1-legacy' : 'tier-0',
           billingAggregationId: 'free-aggregation',
+          ...(invoicedWithoutProjectLines
+            ? { billingInvoiceId: invoiceId }
+            : {}),
         }
       : {
           $id: orgId,
@@ -120,9 +124,9 @@ async function mockBilling(
       [`/organizations/${orgId}`]: organization,
       [`/organizations/${orgId}/plan`]: freeUsage
         ? {
-            $id: 'tier-0',
-            name: 'Free',
-            price: 0,
+            $id: invoicedWithoutProjectLines ? 'tier-1-legacy' : 'tier-0',
+            name: invoicedWithoutProjectLines ? 'Pro (legacy)' : 'Free',
+            price: invoicedWithoutProjectLines ? 15 : 0,
             selfService: true,
             usagePerProject: false,
             bandwidth: 5,
@@ -417,4 +421,52 @@ test('a Free organization without an invoice keeps its usage from the aggregatio
   await expect(
     summary.getByRole('button', { name: /Production API/ }),
   ).toBeVisible()
+})
+
+test('an invoiced organization whose plan is not billed per project keeps its project usage from the aggregation', async ({
+  page,
+}) => {
+  const requested: string[] = []
+  page.on('request', (request) =>
+    requested.push(appwriteApiPath(request.url())),
+  )
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(
+    page,
+    {
+      ...invoice,
+      items: [
+        invoice.items[0],
+        {
+          type: 'usage',
+          description: 'Bandwidth',
+          amount: 0,
+          resourceId: 'bandwidth',
+          quantity: 1500000000,
+        },
+      ],
+    },
+    undefined,
+    projects,
+    {
+      $id: 'free-aggregation',
+      amount: 0,
+      resources: [bandwidth],
+      breakdown: [
+        {
+          $id: 'project-a',
+          name: 'Production API',
+          amount: 0,
+          resources: [bandwidth],
+        },
+      ],
+    },
+    true,
+  )
+  const project = summary.getByRole('button', { name: /Production API/ })
+  await project.click()
+  await expect(project.locator('..').getByText('1.5 GB / 5 GB')).toBeVisible()
+  expect(
+    requested.some((path) => path.endsWith('/aggregations/free-aggregation')),
+  ).toBe(true)
 })

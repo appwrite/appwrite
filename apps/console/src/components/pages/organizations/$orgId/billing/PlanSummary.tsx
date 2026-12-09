@@ -89,7 +89,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
   const pageLimit = 10
   const displayedPage = Math.max(1, Number(search?.page) || 1)
   const { organization } = useOrganizationById(orgId)
-  const { plan } = useOrganizationPlan(orgId)
+  const { plan, isLoading: planLoading } = useOrganizationPlan(orgId)
   const { access } = useOrganizationScopes(orgId, undefined, {
     projectId: null,
   })
@@ -98,14 +98,12 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
     ...organizationInvoiceQueryOptions(orgId, organization?.billingInvoiceId),
     enabled: canReadInvoice && !!orgId && !!organization?.billingInvoiceId,
   })
-  // A plan that issues no invoice (Free) has no lines to read usage from, so
-  // its usage still comes from the aggregation until cloud serves an upcoming
-  // invoice.
-  const usageFromAggregation =
-    canReadInvoice &&
-    !!orgId &&
-    !organization?.billingInvoiceId &&
-    !!organization?.billingAggregationId
+  // Cloud records per-project usage lines on the draft only for plans billed
+  // per project. Every other organization, invoiced or not, reads its usage
+  // from the aggregation until cloud serves an upcoming invoice.
+  const usageFromItems =
+    !!organization?.billingInvoiceId && plan?.usagePerProject === true
+  const usageFromAggregation = !planLoading && !usageFromItems
   const {
     data: aggregation,
     error: usageError,
@@ -116,11 +114,15 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       orgId,
       organization?.billingAggregationId,
     ),
-    enabled: usageFromAggregation,
+    enabled:
+      canReadInvoice &&
+      !!orgId &&
+      !!organization?.billingAggregationId &&
+      usageFromAggregation,
   })
   const { data: organizationProjects } = useQuery({
     ...organizationProjectsQueryOptions(orgId),
-    enabled: canReadInvoice && !!orgId && !usageFromAggregation,
+    enabled: canReadInvoice && !!orgId && usageFromItems,
   })
   const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])
   // Environments are billed under their parent project's lines.
