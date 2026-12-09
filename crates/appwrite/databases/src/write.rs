@@ -160,7 +160,9 @@ pub(crate) fn relationships(collection: &Document) -> Vec<(String, Document)> {
         .documents("attributes")
         .unwrap_or_default()
         .into_iter()
-        .filter(|attribute| matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship"))
+        .filter(
+            |attribute| matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship"),
+        )
         .map(|attribute| (attribute.get("key").map(to_text).unwrap_or_default(), attribute))
         .collect()
 }
@@ -268,7 +270,9 @@ fn validate_relationship(relation: &Value) -> Result<()> {
     let id = match relation {
         Value::Ext(Ext::Document(document)) => Some(Value::from(document.id())),
         Value::Str(_) => Some(relation.clone()),
-        Value::Array(items) if !items.is_list() => items.get_str("$id").cloned().filter(|id| !matches!(id, Value::Null)),
+        Value::Array(items) if !items.is_list() => {
+            items.get_str("$id").cloned().filter(|id| !matches!(id, Value::Null))
+        }
         _ => {
             return Err(Error::with_message(
                 ErrorType::RelationshipValueInvalid,
@@ -365,11 +369,20 @@ pub(crate) fn parse_operators(data: &mut Array, relationship_keys: &[String]) ->
         if name.starts_with('$') || relationship_keys.contains(&name) {
             continue;
         }
-        let invalid =
-            |e: utopia_database::Error| Error::with_message(ErrorType::GeneralBadRequest, format!("Invalid operator for attribute \"{name}\": {}", e.message()));
+        let invalid = |e: utopia_database::Error| {
+            Error::with_message(
+                ErrorType::GeneralBadRequest,
+                format!("Invalid operator for attribute \"{name}\": {}", e.message()),
+            )
+        };
         match value {
             Value::Str(text) => {
-                let decoded = php_std::json::decode(text.as_bytes(), Some(true), php_std::json::DEFAULT_DEPTH, Default::default());
+                let decoded = php_std::json::decode(
+                    text.as_bytes(),
+                    Some(true),
+                    php_std::json::DEFAULT_DEPTH,
+                    Default::default(),
+                );
                 let is_operator = matches!(&decoded, Ok(php_std::Value::Array(a)) if matches!(a.get_str("method"), Some(php_std::Value::Str(m)) if m.as_str().is_some_and(Operator::is_method)));
                 if is_operator {
                     let operator = Operator::parse(text.as_bytes()).map_err(invalid)?;
@@ -429,8 +442,10 @@ pub(crate) fn check_grants(context: &Context, permissions: &[String]) -> Result<
 /// database's range.
 pub(crate) fn validate_timestamps(api: Api, data: &Array, db: &Database) -> Result<()> {
     let limits = db.profile();
-    let validator =
-        utopia_database::validator::datetime::Datetime::between(limits.limits.min_date_time.clone(), limits.limits.max_date_time.clone());
+    let validator = utopia_database::validator::datetime::Datetime::between(
+        limits.limits.min_date_time.clone(),
+        limits.limits.max_date_time.clone(),
+    );
     for attribute in ["$createdAt", "$updatedAt"] {
         let value = match data.get_str(attribute) {
             None | Some(Value::Null) => continue,
@@ -479,14 +494,24 @@ impl Refusals<'_> {
             return Error::new(pick(ErrorType::DocumentUpdateConflict, ErrorType::RowUpdateConflict));
         }
         if error.is_a(Kind::Unique) {
-            return Error::new(pick(ErrorType::DocumentUniqueConstraintViolation, ErrorType::RowUniqueConstraintViolation));
+            return Error::new(pick(
+                ErrorType::DocumentUniqueConstraintViolation,
+                ErrorType::RowUniqueConstraintViolation,
+            ));
         }
         if error.is_a(Kind::Duplicate) {
-            return Error::with_params(pick(ErrorType::DocumentAlreadyExists, ErrorType::RowAlreadyExists), &[self.document_id]);
+            return Error::with_params(
+                pick(ErrorType::DocumentAlreadyExists, ErrorType::RowAlreadyExists),
+                &[self.document_id],
+            );
         }
         if error.is_a(Kind::NotFound) {
             let catalog = format!("database_{}", self.parents.database_sequence());
-            let read = self.db.authorization().skip(self.db.get_document(&catalog, self.collection_id, Vec::new(), false)).await;
+            let read = self
+                .db
+                .authorization()
+                .skip(self.db.get_document(&catalog, self.collection_id, Vec::new(), false))
+                .await;
             if read.map(|collection| collection.is_empty()).unwrap_or(true) {
                 return api.parent_not_found(self.collection_id);
             }
@@ -578,9 +603,9 @@ pub(crate) fn request_timestamp(context: &Context) -> Result<Option<php_std::dat
     if header.is_empty() {
         return Ok(None);
     }
-    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc())
-        .map(Some)
-        .map_err(|_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"))
+    php_std::datetime::DateTime::new(header.as_bytes(), None, &php_std::datetime::TzInfo::utc()).map(Some).map_err(
+        |_| Error::with_message(ErrorType::GeneralArgumentInvalid, "Invalid X-Appwrite-Timestamp header value"),
+    )
 }
 
 /// The keys of the collection's relationships: what realtime leaves out of the payload

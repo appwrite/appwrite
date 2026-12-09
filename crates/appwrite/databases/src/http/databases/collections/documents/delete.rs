@@ -75,8 +75,9 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
     let hook = recorder.hook();
     databases_db.add_hook(hook.clone())?;
     let timestamp = write::request_timestamp(context)?;
-    let deleted =
-        databases_db.with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id)).await;
+    let deleted = databases_db
+        .with_request_timestamp(timestamp, databases_db.delete_document(&parents.table, &document_id))
+        .await;
     databases_db.remove_hook(&hook);
     let related = recorder.take();
     if let Err(error) = deleted {
@@ -106,7 +107,13 @@ pub(crate) async fn delete(context: &mut Context, api: Api) -> Result<Response> 
 
 /// `triggerRelationshipUpdates()`: an update for each related document the delete changed, sent
 /// to realtime now, with the document as its collection's model renders it.
-async fn related_updates(context: &Context, api: Api, db: &utopia_database::Database, parents: &Parents, related: Vec<Document>) {
+async fn related_updates(
+    context: &Context,
+    api: Api,
+    db: &utopia_database::Database,
+    parents: &Parents,
+    related: Vec<Document>,
+) {
     if related.is_empty() {
         return;
     }
@@ -171,8 +178,11 @@ async fn related_updates(context: &Context, api: Api, db: &utopia_database::Data
         let sensitive = write::sensitive(collection);
         let trimmed = match &payload {
             Json::Object(fields) => {
-                let kept: serde_json::Map<String, Json> =
-                    fields.iter().filter(|(k, _)| !sensitive.contains(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let kept: serde_json::Map<String, Json> = fields
+                    .iter()
+                    .filter(|(k, _)| !sensitive.contains(k))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
                 if kept.is_empty() { Json::Array(Vec::new()) } else { Json::Object(kept) }
             }
             other => other.clone(),

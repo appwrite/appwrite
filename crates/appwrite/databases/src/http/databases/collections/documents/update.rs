@@ -115,7 +115,8 @@ pub(crate) async fn update(context: &mut Context, api: Api) -> Result<Response> 
     let updated = databases_db
         .with_request_timestamp(
             timestamp,
-            databases_db.with_preserve_dates(true, databases_db.update_document(&parents.table, document.id(), new_document)),
+            databases_db
+                .with_preserve_dates(true, databases_db.update_document(&parents.table, document.id(), new_document)),
         )
         .await;
     if let Some(lists) = &lists {

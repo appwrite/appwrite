@@ -19,8 +19,7 @@ pub enum Unported {
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 4] =
-    [Unported::Transaction, Unported::DedicatedDatabase, Unported::Join, Unported::Bulk];
+pub const ALL: [Unported; 4] = [Unported::Transaction, Unported::DedicatedDatabase, Unported::Join, Unported::Bulk];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {

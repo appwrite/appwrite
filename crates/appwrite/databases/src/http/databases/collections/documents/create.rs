@@ -144,11 +144,14 @@ pub(crate) async fn create(context: &mut Context, api: Api) -> Result<Response> 
                         let (databases_db, table, created) = (&databases_db, &table, &created);
                         async move {
                             let mut written: Vec<Document> = Vec::new();
-                            let mut collect = |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
-                                written.push(document);
-                                Ok(())
-                            };
-                            databases_db.create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect)).await?;
+                            let mut collect =
+                                |(document, _): (Document, Option<Document>)| -> utopia_database::Result<()> {
+                                    written.push(document);
+                                    Ok(())
+                                };
+                            databases_db
+                                .create_documents(table, vec![document], BATCH_SIZE, Some(&mut collect))
+                                .await?;
                             *created.lock().unwrap_or_else(|e| e.into_inner()) = written;
                             Ok(())
                         }

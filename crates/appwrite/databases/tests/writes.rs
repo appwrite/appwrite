@@ -7,7 +7,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use support::{ADA, BOB, Answer, Stack, key, messages, remove_databases, send_json, settle, stack};
+use support::{ADA, Answer, BOB, Stack, key, messages, remove_databases, send_json, settle, stack};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
@@ -122,13 +122,8 @@ async fn bulk_and_staged_writes_are_left_to_php() {
     assert_eq!(bulk.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
     let rows = keyed(&stack, "POST", PEOPLE, json!({"rows": [{"$id": "r8", "name": "Ada"}]})).await;
     assert_eq!(rows.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("bulk"));
-    let staged = keyed(
-        &stack,
-        "PATCH",
-        &format!("{BOOKS}/b1"),
-        json!({"data": {"title": "Dune"}, "transactionId": "t1"}),
-    )
-    .await;
+    let staged =
+        keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"data": {"title": "Dune"}, "transactionId": "t1"})).await;
     assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
     remove_databases("create-bulk");
 }
@@ -227,7 +222,10 @@ async fn a_user_grants_only_roles_they_hold() {
     support::grant(&stack.seeded, "notes", &["create(\"users\")"]).await;
     let created = call(&stack, "POST", NOTES, &[ADA], json!({"documentId": "n9", "data": {"text": "mine"}})).await;
     assert_eq!(created.status, 201, "{}", created.raw);
-    assert_eq!(created.body["$permissions"], json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"]));
+    assert_eq!(
+        created.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
     let refused = call(
         &stack,
         "POST",
@@ -252,7 +250,10 @@ async fn a_user_grants_only_roles_they_hold() {
     )
     .await;
     assert_eq!(written.status, 200, "{}", written.raw);
-    assert_eq!(written.body["$permissions"], json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"]));
+    assert_eq!(
+        written.body["$permissions"],
+        json!(["read(\"user:u1\")", "update(\"user:u1\")", "delete(\"user:u1\")"])
+    );
     remove_databases("user-permissions");
 }
 

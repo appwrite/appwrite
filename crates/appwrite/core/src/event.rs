@@ -452,8 +452,18 @@ fn suffix_action<'a>(parts: &[&'a str]) -> Option<&'a str> {
 /// names a resource (`RESOURCE_LEAF_NAMES`), or that is keyed by an account, team or membership
 /// ID, gains `<channel>.<action>`.
 fn suffixed(channels: Vec<String>, action: Option<&str>) -> Vec<String> {
-    const LEAVES: [&str; 10] =
-        ["documents", "rows", "files", "executions", "functions", "account", "teams", "memberships", "presences", "videos"];
+    const LEAVES: [&str; 10] = [
+        "documents",
+        "rows",
+        "files",
+        "executions",
+        "functions",
+        "account",
+        "teams",
+        "memberships",
+        "presences",
+        "videos",
+    ];
     let Some(action) = action.filter(|_| !channels.is_empty()) else { return channels };
     let mut augmented = channels.clone();
     for channel in &channels {
@@ -738,6 +748,93 @@ mod tests {
 
     fn p(items: &[(&str, &str)]) -> Vec<(String, String)> {
         items.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    fn document_params() -> Vec<(String, String)> {
+        p(&[("databaseId", "db"), ("collectionId", "c"), ("tableId", "c"), ("documentId", "d"), ("rowId", "d")])
+    }
+
+    const DOCUMENT_UPDATE: &str = "databases.[databaseId].collections.[collectionId].documents.[documentId].update";
+
+    #[test]
+    fn a_legacy_document_event_is_paired_with_its_row_event() {
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("legacy")).unwrap();
+        assert_eq!(
+            events[..4],
+            [
+                "databases.db.collections.c.documents.d.update",
+                "databases.db.tables.c.rows.d.update",
+                "databases.*.collections.*.documents.*.update",
+                "databases.*.tables.*.rows.*.update",
+            ]
+        );
+        assert!(events.contains(&"databases.db.tables.c.rows.d".to_owned()), "{events:?}");
+        assert!(events.contains(&"databases.db".to_owned()), "{events:?}");
+        let unique: std::collections::HashSet<&String> = events.iter().collect();
+        assert_eq!(unique.len(), events.len());
+        // Without a database the pairing is the same: it depends on the pattern alone.
+        assert_eq!(generate_events(DOCUMENT_UPDATE, &document_params()).unwrap(), events);
+    }
+
+    #[test]
+    fn a_tablesdb_database_names_its_events_as_tablesdb_does() {
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("tablesdb")).unwrap();
+        assert_eq!(
+            events[..3],
+            [
+                "tablesdb.db.tables.c.rows.d.update",
+                "databases.db.collections.c.documents.d.update",
+                "databases.db.tables.c.rows.d.update",
+            ]
+        );
+        // DocumentsDB is named for its type, unpaired.
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("documentsdb")).unwrap();
+        assert_eq!(events[0], "documentsdb.db.collections.c.documents.d.update");
+        assert!(events.iter().all(|e| !e.contains("tables")), "{events:?}");
+    }
+
+    #[test]
+    fn other_events_are_not_paired() {
+        let events = generate_events("users.[userId].update.name", &p(&[("userId", "u1")])).unwrap();
+        assert!(events.iter().all(|e| e.starts_with("users.")), "{events:?}");
+    }
+
+    #[test]
+    fn a_document_reaches_both_apis_channels_and_its_readers() {
+        let payload =
+            json!({"$id": "d", "$collectionId": "c", "$permissions": ["read(\"user:u1\")", "update(\"user:u1\")"]});
+        let target = database_realtime_target(
+            "databases.db.collections.c.documents.d.create",
+            "db",
+            &payload,
+            &["any".to_owned()],
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            target.channels[..8],
+            [
+                "documents",
+                "databases.db.collections.c.documents",
+                "databases.db.collections.c.documents.d",
+                "rows",
+                "databases.db.tables.c.rows",
+                "databases.db.tables.c.rows.d",
+                "tablesdb.db.tables.c.rows",
+                "tablesdb.db.tables.c.rows.d",
+            ]
+        );
+        assert_eq!(target.channels.len(), 16);
+        assert!(target.channels.iter().skip(8).all(|c| c.ends_with(".create")));
+        assert_eq!(target.roles, ["any", "user:u1"]);
+        assert!(!target.permissions_changed);
+        // Without document security the collection's readers alone.
+        let target =
+            database_realtime_target("databases.db.collections.c.documents.d.create", "db", &payload, &[], false)
+                .unwrap();
+        assert!(target.roles.is_empty());
+        assert!(database_realtime_target("databases.db.collections.c.update", "db", &payload, &[], false).is_none());
+        assert!(database_realtime_target("users.u1.create", "db", &payload, &[], false).is_none());
     }
 
     fn body(json: &str) -> String {
