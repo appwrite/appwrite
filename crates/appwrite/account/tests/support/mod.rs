@@ -486,6 +486,7 @@ async fn user_collections(db: &Database) {
                 Attribute::datetime("expire"),
             ],
         ),
+        ("qrTokens", vec![Attribute::boolean("mfa"), Attribute::datetime("expire")]),
         ("authenticators", authenticators),
         ("memberships", memberships),
         ("identities", identities),

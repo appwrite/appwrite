@@ -416,6 +416,14 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
     stack.db.create_document("tokens", token.clone()).await.unwrap();
+    // A second one, approved from a session that had completed MFA.
+    token.put("$id", Value::from("qt2"));
+    stack.db.create_document("tokens", token).await.unwrap();
+    let mut qr_token = utopia_database::Document::default();
+    qr_token.put("$id", Value::from("qt2"));
+    qr_token.put("mfa", Value::Bool(true));
+    qr_token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+    stack.db.create_document("qrTokens", qr_token).await.unwrap();
     stack.db.purge_cached_document("users", "u1").await.unwrap();
 
     let redeem = json!({"tokenId": "qt1", "secret": "qr-secret"});
@@ -428,15 +436,6 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
         refused(&stack.send("POST", "/v1/account/sessions/token", &[], redeem).await),
         (401, "user_invalid_token")
     );
-
-    let mut qr_token = utopia_database::Document::default();
-    qr_token.put("$id", Value::from("qt2"));
-    qr_token.put("mfa", Value::Bool(true));
-    qr_token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
-    stack.db.create_document("qrTokens", qr_token).await.unwrap();
-    token.put("$id", Value::from("qt2"));
-    stack.db.create_document("tokens", token).await.unwrap();
-    stack.db.purge_cached_document("users", "u1").await.unwrap();
 
     let redeem = json!({"tokenId": "qt2", "secret": "qr-secret"});
     let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
