@@ -9,7 +9,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   dedicatedDatabaseCapacityBannerId,
-  DEDICATED_DB_CAPACITY_DESCRIPTIONS,
+  describeDedicatedDatabaseCapacitySignal,
 } from '@/lib/databases/dedicated-database-capacity'
 import { useT } from '@/lib/i18n/translate'
 import { mysqlNav } from '@/lib/mysql-database-routes'
@@ -33,9 +33,9 @@ type DedicatedDatabaseCapacityBannerProps = {
 
 /**
  * Prompts a compute upgrade on a ready PostgreSQL or MySQL database whose CPU
- * or connections ran close to the tier's limits over the last 24 hours, or a
- * plan upgrade when it is already on the plan's largest tier. Shown on every
- * screen of the database until dismissed.
+ * stayed busy over the last 24 hours, or a plan upgrade when it is already on
+ * the plan's largest tier. Shown on every screen of the database until
+ * dismissed.
  */
 export function DedicatedDatabaseCapacityBanner({
   projectId,
@@ -116,7 +116,7 @@ export function DedicatedDatabaseCapacityBanner({
       </p>
       <p className="mt-1 font-normal text-[12px] opacity-90">
         {signals
-          .map((signal) => t(DEDICATED_DB_CAPACITY_DESCRIPTIONS[signal]))
+          .map((signal) => describeDedicatedDatabaseCapacitySignal(signal, t))
           .join(' ')}
       </p>
     </HeaderAlertBar>

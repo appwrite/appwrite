@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import {
   dedicatedDatabaseCapacityBannerId,
-  DEDICATED_DB_CAPACITY_CONNECTION_LIMIT_SHARE,
   DEDICATED_DB_CAPACITY_CPU_BUSY_PERCENT,
   DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE,
+  describeDedicatedDatabaseCapacitySignal,
   getDedicatedDatabaseCapacitySignals,
   getDedicatedDatabaseCapacityUpgrade,
+  hasDedicatedDatabaseCapacityPlanUpgrade,
   isDedicatedDatabaseCpuSaturated,
-  isDedicatedDatabaseNearConnectionLimit,
 } from '@/lib/databases/dedicated-database-capacity'
 
 const ONE_CORE = 1000
@@ -28,7 +28,20 @@ describe('thresholds', () => {
   test('are the documented values', () => {
     expect(DEDICATED_DB_CAPACITY_CPU_BUSY_PERCENT).toBe(90)
     expect(DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE).toBe(0.2)
-    expect(DEDICATED_DB_CAPACITY_CONNECTION_LIMIT_SHARE).toBe(0.8)
+  })
+})
+
+describe('describeDedicatedDatabaseCapacitySignal', () => {
+  test('fills the thresholds in from the constants', () => {
+    expect(describeDedicatedDatabaseCapacitySignal('cpu', (text) => text)).toBe(
+      'CPU was at 90% or more for at least 20% of the last 24 hours.',
+    )
+  })
+
+  test('fills the thresholds into the translated text', () => {
+    expect(
+      describeDedicatedDatabaseCapacitySignal('cpu', () => '{share}/{busy}'),
+    ).toBe('20/90')
   })
 })
 
@@ -75,61 +88,61 @@ describe('isDedicatedDatabaseCpuSaturated', () => {
   })
 })
 
-describe('isDedicatedDatabaseNearConnectionLimit', () => {
-  test('fires when the peak reaches exactly 80% of the limit', () => {
-    expect(isDedicatedDatabaseNearConnectionLimit([10, 80, 20], 100)).toBe(true)
-  })
-
-  test('stays quiet just under 80% of the limit', () => {
-    expect(isDedicatedDatabaseNearConnectionLimit([10, 79, 20], 100)).toBe(
-      false,
-    )
-  })
-
-  test('says nothing without samples or a limit', () => {
-    expect(isDedicatedDatabaseNearConnectionLimit([], 100)).toBe(false)
-    expect(isDedicatedDatabaseNearConnectionLimit([99], null)).toBe(false)
-    expect(isDedicatedDatabaseNearConnectionLimit([99], 0)).toBe(false)
-  })
-})
-
 describe('getDedicatedDatabaseCapacitySignals', () => {
-  const limits = { millicores: ONE_CORE, connectionLimit: 100 }
-
   test('reports nothing for a quiet database', () => {
     expect(
-      getDedicatedDatabaseCapacitySignals(
-        { cpu: samples(0, 24, 0), connections: [5, 6, 7] },
-        limits,
-      ),
+      getDedicatedDatabaseCapacitySignals({ cpu: samples(0, 24, 0) }, ONE_CORE),
     ).toEqual([])
   })
 
-  test('memory at 100% triggers nothing', () => {
-    const metrics = {
-      cpu: samples(0, 24, 0, 20),
-      connections: [5, 6, 7],
-      memory: samples(24, 24, 100),
-    }
-    expect(getDedicatedDatabaseCapacitySignals(metrics, limits)).toEqual([])
-  })
-
-  test('reports both signals in banner order', () => {
+  test('reports a busy CPU', () => {
     expect(
       getDedicatedDatabaseCapacitySignals(
-        { cpu: samples(24, 24, 95), connections: [90] },
-        limits,
-      ),
-    ).toEqual(['cpu', 'connections'])
-  })
-
-  test('drops the connections signal when the engine limit is unknown', () => {
-    expect(
-      getDedicatedDatabaseCapacitySignals(
-        { cpu: samples(24, 24, 95), connections: [90] },
-        { millicores: ONE_CORE, connectionLimit: null },
+        { cpu: samples(24, 24, 95) },
+        ONE_CORE,
       ),
     ).toEqual(['cpu'])
+  })
+
+  test('memory at 100% triggers nothing', () => {
+    const memory = samples(24, 24, 100)
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        // @ts-expect-error memory is not a capacity input
+        { cpu: samples(0, 24, 0, 20), memory },
+        ONE_CORE,
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('hasDedicatedDatabaseCapacityPlanUpgrade', () => {
+  const pro = { order: 1, selfService: true }
+  const scale = { order: 2, selfService: true }
+  const enterprise = { order: 3, selfService: false }
+
+  test('finds a larger self-service plan', () => {
+    expect(hasDedicatedDatabaseCapacityPlanUpgrade(pro, [pro, scale])).toBe(
+      true,
+    )
+  })
+
+  test('has nothing above the top self-service plan', () => {
+    expect(
+      hasDedicatedDatabaseCapacityPlanUpgrade(scale, [pro, scale, enterprise]),
+    ).toBe(false)
+  })
+
+  test('has nothing for a plan the organization cannot change itself', () => {
+    expect(
+      hasDedicatedDatabaseCapacityPlanUpgrade(enterprise, [pro, scale]),
+    ).toBe(false)
+  })
+
+  test('has nothing without a plan', () => {
+    expect(hasDedicatedDatabaseCapacityPlanUpgrade(null, [pro, scale])).toBe(
+      false,
+    )
   })
 })
 
@@ -140,42 +153,73 @@ describe('getDedicatedDatabaseCapacityUpgrade', () => {
     { slug: 's-2vcpu-4gb', enabled: false },
     { slug: 's-4vcpu-8gb', enabled: false },
   ]
+  const pro = { order: 1 }
+  const scale = { order: 2 }
+  const plans = [pro, scale]
 
   test('sends a database with a larger tier on its plan to compute', () => {
     expect(
-      getDedicatedDatabaseCapacityUpgrade(specifications, 's-1vcpu-1gb'),
+      getDedicatedDatabaseCapacityUpgrade({
+        specifications,
+        current: 's-1vcpu-1gb',
+        plan: pro,
+        plans,
+      }),
     ).toBe('compute')
   })
 
   test('sends a database on the plan largest tier to the plan', () => {
     expect(
-      getDedicatedDatabaseCapacityUpgrade(specifications, 's-2vcpu-2gb'),
+      getDedicatedDatabaseCapacityUpgrade({
+        specifications,
+        current: 's-2vcpu-2gb',
+        plan: pro,
+        plans,
+      }),
     ).toBe('plan')
   })
 
-  test('sends the largest tier overall to the plan', () => {
+  test('offers nothing on the top plan when larger tiers stay locked', () => {
     expect(
-      getDedicatedDatabaseCapacityUpgrade(
-        [{ slug: 's-1vcpu-1gb', enabled: true }],
-        's-1vcpu-1gb',
-      ),
-    ).toBe('plan')
+      getDedicatedDatabaseCapacityUpgrade({
+        specifications,
+        current: 's-2vcpu-2gb',
+        plan: scale,
+        plans,
+      }),
+    ).toBeNull()
+  })
+
+  test('offers nothing on the largest tier overall', () => {
+    expect(
+      getDedicatedDatabaseCapacityUpgrade({
+        specifications: [{ slug: 's-1vcpu-1gb', enabled: true }],
+        current: 's-1vcpu-1gb',
+        plan: pro,
+        plans,
+      }),
+    ).toBeNull()
   })
 
   test('falls back to compute for an unlisted tier', () => {
-    expect(getDedicatedDatabaseCapacityUpgrade(specifications, 'custom')).toBe(
-      'compute',
-    )
+    expect(
+      getDedicatedDatabaseCapacityUpgrade({
+        specifications,
+        current: 'custom',
+        plan: pro,
+        plans,
+      }),
+    ).toBe('compute')
   })
 })
 
 describe('dedicatedDatabaseCapacityBannerId', () => {
   test('is keyed by database and signals', () => {
-    expect(
-      dedicatedDatabaseCapacityBannerId('db1', ['cpu', 'connections']),
-    ).toBe('dedicated-db-capacity-db1-cpu.connections')
+    expect(dedicatedDatabaseCapacityBannerId('db1', ['cpu'])).toBe(
+      'dedicated-db-capacity-db1-cpu',
+    )
     expect(dedicatedDatabaseCapacityBannerId('db1', ['cpu'])).not.toBe(
-      dedicatedDatabaseCapacityBannerId('db1', ['connections']),
+      dedicatedDatabaseCapacityBannerId('db2', ['cpu']),
     )
   })
 })

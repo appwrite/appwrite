@@ -4,10 +4,8 @@ import { expect, test } from './fixtures'
 
 /**
  * Capacity prompts for dedicated PostgreSQL and MySQL databases: when the last
- * 24 hours of CPU or connections show a database has outgrown its compute
- * tier, the database screens prompt an upgrade. Memory never prompts, and
- * connections are measured against the engine's own limit, not the pooler's
- * client ceiling.
+ * 24 hours of CPU show a database has outgrown its compute tier, the database
+ * screens prompt an upgrade. Memory never prompts.
  *
  * The API is mocked at the network layer so the real pages run, and the
  * assertions are made on what the page shows.
@@ -45,7 +43,7 @@ const ORGANIZATION = {
   status: 'active',
 } satisfies Partial<Models.Organization<Models.Preferences>>
 
-const PLAN = {
+const PRO = {
   $id: 'tier-1',
   name: 'Pro',
   order: 1,
@@ -54,6 +52,16 @@ const PLAN = {
   supportsDedicatedDatabases: true,
   backupPolicies: 1,
 }
+
+const SCALE = {
+  ...PRO,
+  $id: 'tier-2',
+  name: 'Scale',
+  order: 2,
+  price: 599,
+}
+
+const PLANS = [PRO, SCALE]
 
 const SERVICES = ['account', 'databases', 'tablesdb', 'project', 'storage']
 
@@ -95,16 +103,13 @@ const SPECIFICATIONS = [
   specification('s-8vcpu-16gb', 8, false),
 ]
 
-/** What the gauges and the status probe report for a database. */
+/** What the gauges report for a database. */
 type Load = {
   /** CPU as a percent of one core, as the gauge stores it. */
   cpu: number
   /** How many of the most recent hours run at `cpu`; the rest idle at 10. */
   busyHours: number
   memory: number
-  connections: number
-  /** The engine's own max_connections, from the status endpoint. */
-  connectionLimit: number
 }
 
 type MockDatabase = Partial<Models.DedicatedDatabase> & {
@@ -118,8 +123,6 @@ const QUIET: Load = {
   cpu: 10,
   busyHours: 0,
   memory: 40,
-  connections: 5,
-  connectionLimit: 100,
 }
 
 function dedicatedDatabase(
@@ -164,10 +167,10 @@ function dedicatedDatabase(
 const BUSY = 'ordersprod00000000000001'
 const MEMORY = 'cachewarm000000000000001'
 const CROWDED = 'legacyshop0000000000001'
-const POOLED = 'pooledapi00000000000001'
 
-function createState() {
+function createState(plan = PRO) {
   return {
+    plan,
     postgres: [
       // 2 cores pegged (190% of one core) for 8 of the last 24 hours.
       dedicatedDatabase(BUSY, 'orders-prod', 'postgresql', 's-2vcpu-4gb', {
@@ -177,17 +180,12 @@ function createState() {
       dedicatedDatabase(MEMORY, 'cache-warm', 'postgresql', 's-2vcpu-4gb', {
         memory: 100,
       }),
-      // 85 busy backends against a pooler ceiling of 100, but the engine
-      // allows 500, so it has headroom.
-      dedicatedDatabase(POOLED, 'pooled-api', 'postgresql', 's-2vcpu-4gb', {
-        connections: 85,
-        connectionLimit: 500,
-      }),
     ],
-    // On the plan's largest tier, with connections at 85 of 100.
+    // On Pro's largest tier, with 4 cores pegged for 8 of the last 24 hours.
     mysql: [
       dedicatedDatabase(CROWDED, 'legacy-shop', 'mysql', 's-4vcpu-8gb', {
-        connections: 85,
+        cpu: 380,
+        busyHours: 8,
       }),
     ],
     prefs: {} as Record<string, unknown>,
@@ -231,8 +229,6 @@ function gauges(url: URL, databases: readonly MockDatabase[]) {
     if (metric === 'dedicatedDatabases.cpu')
       return newest < load.busyHours ? load.cpu : 10
     if (metric === 'dedicatedDatabases.memory') return load.memory
-    if (metric === 'dedicatedDatabases.connections')
-      return newest === 0 ? load.connections : 1
     return 0
   }
 
@@ -306,9 +302,9 @@ async function mockAppwriteApi(page: Page, state: MockState) {
     )
       return json(200, ORGANIZATION)
     if (apiPath === `/organizations/${ORGANIZATION.$id}/plan`)
-      return json(200, PLAN)
+      return json(200, state.plan)
     if (apiPath === '/console/plans')
-      return json(200, { total: 1, plans: { [PLAN.$id]: PLAN } })
+      return json(200, { total: PLANS.length, plans: PLANS })
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
     if (apiPath === '/projects' || apiPath === '/organization/projects')
@@ -370,19 +366,6 @@ async function mockAppwriteApi(page: Page, state: MockState) {
         return json(404, { message: 'Database not found', code: 404 })
       const sub = rest.join('/')
       if (sub === '') return json(200, database)
-      if (sub === 'status')
-        return json(200, {
-          health: 'healthy',
-          ready: true,
-          engine,
-          version: database.version,
-          uptime: 86_400,
-          connections: {
-            current: database.load.connections,
-            max: database.load.connectionLimit,
-          },
-          syncMode: 'async',
-        })
       if (sub === 'backups/policies')
         return json(200, {
           total: 1,
@@ -423,18 +406,17 @@ function capacityBanner(page: Page) {
   return page.getByRole('region', { name: 'Database capacity' })
 }
 
-/**
- * The status probe follows the 24 hour gauges, so once it has answered the
- * banner has everything it decides on.
- */
-function statusProbe(
-  page: Page,
-  engine: 'postgresql' | 'mysql',
-  databaseId: string,
-) {
+/** Once the 24 hour CPU gauge has answered, the banner has what it decides on. */
+function cpuGauge(page: Page, databaseId: string) {
   return page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === `/v1/${engine}/${databaseId}/status`,
+    (response) => {
+      const url = new URL(response.url())
+      return (
+        url.pathname === '/v1/usage/gauges' &&
+        searchParams(url, 'metrics').includes('dedicatedDatabases.cpu') &&
+        searchParams(url, 'queries').some((query) => query.includes(databaseId))
+      )
+    },
     { timeout: 30_000 },
   )
 }
@@ -464,8 +446,9 @@ test.describe('dedicated database capacity (mocked API)', () => {
     await expect(banner).toContainText(
       'This database is running out of compute',
     )
-    await expect(banner).toContainText('CPU was at 90% or more')
-    await expect(banner).not.toContainText('Connections reached')
+    await expect(banner).toContainText(
+      'CPU was at 90% or more for at least 20% of the last 24 hours.',
+    )
     await expect(
       banner.getByRole('link', { name: 'Upgrade compute' }),
     ).toHaveAttribute(
@@ -476,20 +459,9 @@ test.describe('dedicated database capacity (mocked API)', () => {
 
   test('says nothing when only memory is full', async ({ page }) => {
     await mockAppwriteApi(page, createState())
-    const probed = statusProbe(page, 'postgresql', MEMORY)
+    const measured = cpuGauge(page, MEMORY)
     await openDatabase(page, 'postgres', MEMORY)
-    await probed
-
-    await expect(capacityBanner(page)).toHaveCount(0)
-  })
-
-  test('measures connections against the engine limit, not the pooler ceiling', async ({
-    page,
-  }) => {
-    await mockAppwriteApi(page, createState())
-    const probed = statusProbe(page, 'postgresql', POOLED)
-    await openDatabase(page, 'postgres', POOLED)
-    await probed
+    await measured
 
     await expect(capacityBanner(page)).toHaveCount(0)
   })
@@ -503,15 +475,31 @@ test.describe('dedicated database capacity (mocked API)', () => {
     await expect(banner).toContainText(
       'This database has outgrown the largest compute tier on your plan',
     )
-    await expect(banner).toContainText(
-      'Connections reached 80% of the database connection limit',
-    )
+    await expect(banner).toContainText('CPU was at 90% or more')
     await expect(
       banner.getByRole('link', { name: 'Upgrade compute' }),
     ).toHaveCount(0)
     await expect(
       banner.getByRole('link', { name: 'Upgrade plan' }),
     ).toHaveAttribute('href', `/upgrade?orgId=${ORGANIZATION.$id}`)
+  })
+
+  test('offers no upgrade on the top plan when larger tiers stay locked', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, createState(SCALE))
+    await openDatabase(page, 'mysql', CROWDED)
+
+    const banner = capacityBanner(page)
+    await expect(banner).toBeVisible({ timeout: 30_000 })
+    await expect(banner).toContainText(
+      'This database is running out of compute',
+    )
+    await expect(banner).toContainText('CPU was at 90% or more')
+    await expect(banner.getByRole('link')).toHaveCount(0)
+    await expect(
+      banner.getByRole('button', { name: 'Dismiss banner' }),
+    ).toBeVisible()
   })
 
   test('follows every screen of the database and stays dismissed', async ({

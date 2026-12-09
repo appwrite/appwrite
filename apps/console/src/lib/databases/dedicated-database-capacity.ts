@@ -1,5 +1,5 @@
 /** Reasons a database has outgrown its compute tier, in banner order. */
-export type DedicatedDatabaseCapacitySignal = 'cpu' | 'connections'
+export type DedicatedDatabaseCapacitySignal = 'cpu'
 
 /** Where the upgrade prompt sends people. */
 export type DedicatedDatabaseCapacityUpgrade = 'compute' | 'plan'
@@ -10,34 +10,34 @@ export const DEDICATED_DB_CAPACITY_CPU_BUSY_PERCENT = 90
 /** The share of the last 24 hours of CPU samples that must be busy. */
 export const DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE = 0.2
 
-/** The share of the engine's connection limit the 24 hour peak must reach. */
-export const DEDICATED_DB_CAPACITY_CONNECTION_LIMIT_SHARE = 0.8
-
 const MILLICORES_PER_CORE = 1000
 
-export const DEDICATED_DB_CAPACITY_DESCRIPTIONS: Record<
+const PERCENT = 100
+
+const DEDICATED_DB_CAPACITY_DESCRIPTIONS: Record<
   DedicatedDatabaseCapacitySignal,
   string
 > = {
-  cpu: 'CPU was at 90% or more for at least a fifth of the last 24 hours.',
-  connections:
-    'Connections reached 80% of the database connection limit in the last 24 hours.',
+  cpu: 'CPU was at {busy}% or more for at least {share}% of the last 24 hours.',
 }
 
+/** The banner line for a signal, with the thresholds filled in. */
+export function describeDedicatedDatabaseCapacitySignal(
+  signal: DedicatedDatabaseCapacitySignal,
+  translate: (text: string) => string,
+): string {
+  return translate(DEDICATED_DB_CAPACITY_DESCRIPTIONS[signal])
+    .replace('{busy}', String(DEDICATED_DB_CAPACITY_CPU_BUSY_PERCENT))
+    .replace(
+      '{share}',
+      String(Math.round(DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE * PERCENT)),
+    )
+}
+
+/** The gauges a capacity decision reads. Memory is never one of them. */
 type CapacitySamples = {
+  /** CPU as a percent of one core, as the gauge stores it. */
   cpu: readonly number[]
-  connections: readonly number[]
-}
-
-type CapacityLimits = {
-  /** CPU allocated to the database, in millicores. */
-  millicores: number | null | undefined
-  /**
-   * The engine's own `max_connections`. The connections gauge counts the
-   * engine's busy backends, so it is compared with this, never with the
-   * pooler's client ceiling (`networkMaxConnections`).
-   */
-  connectionLimit: number | null | undefined
 }
 
 /**
@@ -57,35 +57,12 @@ export function isDedicatedDatabaseCpuSaturated(
   return busy / samples.length >= DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE
 }
 
-export function isDedicatedDatabaseNearConnectionLimit(
-  samples: readonly number[],
-  connectionLimit: number | null | undefined,
-): boolean {
-  if (samples.length === 0 || !connectionLimit || connectionLimit <= 0) {
-    return false
-  }
-  const peak = samples.reduce((highest, sample) => Math.max(highest, sample), 0)
-  return peak >= connectionLimit * DEDICATED_DB_CAPACITY_CONNECTION_LIMIT_SHARE
-}
-
-/** What a database is running out of. Memory is never a signal. */
+/** What a database is running out of. */
 export function getDedicatedDatabaseCapacitySignals(
   samples: CapacitySamples,
-  limits: CapacityLimits,
+  millicores: number | null | undefined,
 ): DedicatedDatabaseCapacitySignal[] {
-  const signals: DedicatedDatabaseCapacitySignal[] = []
-  if (isDedicatedDatabaseCpuSaturated(samples.cpu, limits.millicores)) {
-    signals.push('cpu')
-  }
-  if (
-    isDedicatedDatabaseNearConnectionLimit(
-      samples.connections,
-      limits.connectionLimit,
-    )
-  ) {
-    signals.push('connections')
-  }
-  return signals
+  return isDedicatedDatabaseCpuSaturated(samples.cpu, millicores) ? ['cpu'] : []
 }
 
 type ListedSpecification = {
@@ -93,29 +70,56 @@ type ListedSpecification = {
   enabled: boolean
 }
 
+type RankedPlan = {
+  order: number
+  selfService?: boolean
+}
+
+type CapacityUpgradeInput = {
+  /** Listed smallest first, as the compute settings page shows them. */
+  specifications: readonly ListedSpecification[]
+  current: string | null | undefined
+  plan: RankedPlan | null | undefined
+  plans: readonly RankedPlan[]
+}
+
+/** Whether the organization can move itself to a larger plan. */
+export function hasDedicatedDatabaseCapacityPlanUpgrade(
+  plan: RankedPlan | null | undefined,
+  plans: readonly RankedPlan[],
+): boolean {
+  if (!plan || plan.selfService === false) return false
+  return plans.some(
+    (candidate) =>
+      candidate.selfService !== false && candidate.order > plan.order,
+  )
+}
+
 /**
- * A larger tier the plan allows means a compute upgrade. On the plan's
- * largest tier only a plan change helps. Specifications are listed smallest
- * first, as the compute settings page shows them.
+ * A larger tier the plan allows means a compute upgrade. A larger tier only a
+ * larger plan unlocks means a plan upgrade, when there is a larger plan to
+ * move to. On the largest tier there is, there is nothing to upgrade.
  */
-export function getDedicatedDatabaseCapacityUpgrade(
-  specifications: readonly ListedSpecification[],
-  current: string | null | undefined,
-): DedicatedDatabaseCapacityUpgrade {
+export function getDedicatedDatabaseCapacityUpgrade({
+  specifications,
+  current,
+  plan,
+  plans,
+}: CapacityUpgradeInput): DedicatedDatabaseCapacityUpgrade | null {
   const index = specifications.findIndex(
     (specification) => specification.slug === current,
   )
   if (index === -1) return 'compute'
-  return specifications
-    .slice(index + 1)
-    .some((specification) => specification.enabled)
-    ? 'compute'
-    : 'plan'
+  const larger = specifications.slice(index + 1)
+  if (larger.some((specification) => specification.enabled)) return 'compute'
+  if (larger.length > 0 && hasDedicatedDatabaseCapacityPlanUpgrade(plan, plans))
+    return 'plan'
+  return null
 }
 
 /**
- * Dismissal is per set of signals: dismissing a CPU prompt does not hide a
- * later connections prompt.
+ * Dismissal is per set of signals: dismissing one prompt does not hide a
+ * later prompt for a different signal.
  */
 export function dedicatedDatabaseCapacityBannerId(
   databaseId: string,

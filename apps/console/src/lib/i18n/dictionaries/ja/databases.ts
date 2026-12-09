@@ -2308,8 +2308,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'このデータベースのコンピュートが不足しています',
   'This database has outgrown the largest compute tier on your plan':
     'このデータベースはプランで利用できる最大のコンピュートティアを超えています',
-  'CPU was at 90% or more for at least a fifth of the last 24 hours.':
-    '過去 24 時間のうち少なくとも 5 分の 1 の時間、CPU 使用率が 90% 以上でした。',
-  'Connections reached 80% of the database connection limit in the last 24 hours.':
-    '過去 24 時間に、接続数がデータベースの接続上限の 80% に達しました。',
+  'CPU was at {busy}% or more for at least {share}% of the last 24 hours.':
+    '過去 24 時間のうち少なくとも {share}% の時間、CPU 使用率が {busy}% 以上でした。',
 }
