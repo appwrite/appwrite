@@ -218,12 +218,13 @@ export function useSandboxPorts(
     sandboxPortsQueryOptions(projectId, sandboxId),
   )
   // 409 means another command was running in the sandbox: keep the last list
-  // and let the next poll read it again instead of flashing an error.
+  // and let the next poll read it again instead of flashing an error. With no
+  // list yet, stay loading rather than claim that nothing listens.
   const busy = (error as { code?: number } | null)?.code === 409
 
   return {
     ports: data?.ports ?? [],
-    isLoading,
+    isLoading: isLoading || (busy && !data),
     isFetching,
     error: busy ? null : error,
     refetch,
