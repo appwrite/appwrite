@@ -175,7 +175,7 @@ Use **cursor pagination** for large tables and tables that change often: a feed,
 
 Appwrite Databases lets you store any text-based data that needs to be shared across your users. You can create multiple tables and store multiple rows in each. Each table has columns that give your dataset a proper schema. You can also configure indexes to make your queries more performant. When reading your data, you can use powerful queries, filter them, sort them, limit the number of results, and paginate over them.
 
-Appwrite's pagination supports both offset and cursor pagination. Let's imagine you have a table with ID `articles`. You can get rows from this table with either offset or cursor pagination:
+Appwrite's pagination supports both offset and cursor pagination. Let's imagine you have a `posts` table, like the one in our example. You can get rows from this table with either offset or cursor pagination:
 
 ```jsx
 import { Client, TablesDB, Query } from "appwrite";
@@ -188,7 +188,7 @@ const tablesDB = new TablesDB(client);
 // Offset pagination
 tablesDB.listRows({
     databaseId: 'main',
-    tableId: 'articles',
+    tableId: 'posts',
     queries: [
 	    Query.limit(10), // Limit, total rows in the response
 	    Query.offset(500), // Offset, amount of rows to skip
@@ -200,7 +200,7 @@ tablesDB.listRows({
 // Cursor pagination
 tablesDB.listRows({
     databaseId: 'main',
-    tableId: 'articles',
+    tableId: 'posts',
     queries: [
 	    Query.limit(10), // Limit, total rows in the response
 	    Query.cursorAfter('61d6eb2281fce3650c2c'), // ID of row I want to paginate after
