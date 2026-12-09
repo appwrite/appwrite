@@ -229,6 +229,33 @@ export function clampAIChatConversationsSidebarWidthPx(px: number): number {
   )
 }
 
+/**
+ * Admin explorer (`/admin`): the explorer rail, then a section column beside
+ * the open pane. Same sizes as the partners workspace columns.
+ */
+export const ADMIN_RAIL_MIN_WIDTH_PX = 200
+export const ADMIN_RAIL_MAX_WIDTH_PX = 420
+export const ADMIN_RAIL_DEFAULT_WIDTH_PX = 280
+export const ADMIN_RAIL_COLLAPSED_WIDTH_PX = 48
+export const ADMIN_NAV_MIN_WIDTH_PX = 220
+export const ADMIN_NAV_MAX_WIDTH_PX = 420
+export const ADMIN_NAV_DEFAULT_WIDTH_PX = 280
+export const ADMIN_PANE_MIN_WIDTH_PX = 320
+
+export function clampAdminRailWidthPx(px: number): number {
+  return Math.min(
+    ADMIN_RAIL_MAX_WIDTH_PX,
+    Math.max(ADMIN_RAIL_MIN_WIDTH_PX, Math.round(px)),
+  )
+}
+
+export function clampAdminNavWidthPx(px: number): number {
+  return Math.min(
+    ADMIN_NAV_MAX_WIDTH_PX,
+    Math.max(ADMIN_NAV_MIN_WIDTH_PX, Math.round(px)),
+  )
+}
+
 /** Postgres SQL workbench: resizable editor container height (toolbar + editor). */
 export const POSTGRES_SQL_EDITOR_MIN_HEIGHT_PX = 120
 export const POSTGRES_SQL_EDITOR_MAX_HEIGHT_PX = 720

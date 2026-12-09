@@ -90,6 +90,7 @@ export const jaCatalog: EnCatalog = {
         docs: 'ドキュメント',
         changelog: '変更履歴',
         admin: '管理',
+        explorer: 'Explorer',
         cache: 'Cache',
         blocks: 'Blocks',
         generator: 'Generator',

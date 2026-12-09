@@ -218,10 +218,10 @@ test.describe('upgrade page analytics', () => {
     await page.goto(`/upgrade?orgId=${ORG_ID}`)
     await waitForEvent(page, 'Upgrade Page Viewed')
 
-    // Pro is preselected as the recommended plan; picking it again still counts.
+    // Pro's card opens the checkout, where the saved card is already picked.
     await page.locator('[data-analytics="upgrade-select-pro"]').click()
     await waitForEvent(page, 'Upgrade Page Estimate Failed')
-    await page.getByRole('button', { name: 'Change plan' }).click()
+    await page.locator('[data-analytics="upgrade-submit"]').click()
     await waitForEvent(page, 'Upgrade Page Completed')
 
     const events = await capturedEvents(page)
@@ -300,7 +300,7 @@ test.describe('upgrade page analytics', () => {
       link.dataset.analytics = 'header-upgrade'
       document.body.append(link)
     }, ORG_ID)
-    // The wizard covers the page, so click the link the way a script would.
+    // The page covers the Console, so click the link the way a script would.
     await page.evaluate(() =>
       document
         .querySelector<HTMLAnchorElement>('[data-analytics="header-upgrade"]')
@@ -308,7 +308,7 @@ test.describe('upgrade page analytics', () => {
     )
     await waitForEvent(page, 'Upgrade Page Viewed')
 
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Close wizard' }).click()
     // The first visit left when the link reloaded the page; then this one.
     await expect
       .poll(
@@ -325,10 +325,11 @@ test.describe('upgrade page analytics', () => {
     expect(propsOf(events, 'Upgrade Cancel Clicked')).toContainEqual(
       expect.objectContaining({ source: 'header-upgrade' }),
     )
+    // Both left at the plan cards, before picking a plan.
     const left = {
       action: 'upgrade-page-left',
-      stage: 'ready',
-      blocker: 'none',
+      stage: 'viewed',
+      blocker: 'no_plan',
       duration: '<30s',
     }
     expect(propsOf(events, 'Upgrade Page Left')).toEqual([

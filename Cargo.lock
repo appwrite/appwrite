@@ -5530,7 +5530,9 @@ dependencies = [
 name = "utopia-image"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "fast_image_resize",
+ "flate2",
  "gif",
  "image",
  "image-webp",
@@ -5538,6 +5540,7 @@ dependencies = [
  "kamadak-exif",
  "libheif-rs",
  "png",
+ "serde_json",
  "skrifa",
  "thiserror 2.0.21",
  "utopia-php-std",

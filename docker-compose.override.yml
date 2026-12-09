@@ -221,16 +221,8 @@ services:
   appwrite-worker-functions:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-functions/Dockerfile
+    image: appwrite-worker-functions-dev
   appwrite-worker-maintenance:
     build:
       context: .
@@ -873,7 +865,6 @@ services:
       - _APP_CONNECTIONS_STORAGE
       - _APP_IMAGES_RESOURCE_LIMIT_MEMORY
       - _APP_AUTOGRAVITY_HOST
-      - _APP_EXIFTOOL_HOST
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
       - _APP_DOMAIN_SITES
