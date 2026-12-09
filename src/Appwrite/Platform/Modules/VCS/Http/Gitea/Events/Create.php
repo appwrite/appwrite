@@ -13,7 +13,6 @@ use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
 use Appwrite\Vcs\RepositoryPath;
-use Appwrite\Vcs\RepositoryPullRequestCleanup;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -282,23 +281,14 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_UNKNOWN, \implode("\n", $errors));
             }
         } elseif ($action === 'closed') {
-            $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
-            $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
-            $providerBranch = $parsedPayload['branch'] ?? '';
-            $external = $parsedPayload['external'] ?? true;
-
             $repositories = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
+                Query::equal('providerRepositoryId', [$parsedPayload['repositoryId'] ?? '']),
                 Query::orderDesc('$createdAt'),
                 Query::limit(100),
             ]));
             $repositories = \array_values(\array_filter($repositories, fn (Document $repository) => $this->resolveGiteaInstallation($repository, $dbForPlatform, $authorization) !== null));
 
-            if ($external) {
-                (new RepositoryPullRequestCleanup())->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
-            }
-
-            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

@@ -280,19 +280,9 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_UNKNOWN, \implode("\n", $errors));
             }
         } elseif ($action === 'closed') {
-            $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
-            $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
-            $providerBranch = $parsedPayload['branch'] ?? '';
-            $external = $parsedPayload['external'] ?? true;
+            $repositories = (new RepositoryPullRequestCleanup())->repositories($dbForPlatform, $authorization, 'gitlab', $parsedPayload['repositoryId'] ?? '');
 
-            $cleanup = new RepositoryPullRequestCleanup();
-            $repositories = $cleanup->repositories($dbForPlatform, $authorization, 'gitlab', $providerRepositoryId);
-
-            if ($external) {
-                $cleanup->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
-            }
-
-            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

@@ -12,7 +12,7 @@ use Utopia\Database\Validator\Authorization;
 
 final class RepositoryPullRequestCleanupTest extends TestCase
 {
-    public function testRemoveOnlyUpdatesGitlabRepositories(): void
+    public function testUntrackOnlyUpdatesRepositoriesOfTheProvider(): void
     {
         // A GitHub repo and a GitLab repo can share the same numeric
         // providerRepositoryId since each is scoped to its own server.
@@ -58,7 +58,7 @@ final class RepositoryPullRequestCleanupTest extends TestCase
         $cleanup->untrack($dbForPlatform, $authorization, $cleanup->repositories($dbForPlatform, $authorization, 'gitlab', '5'), 5);
     }
 
-    public function testRemoveReindexesRemainingPullRequestIds(): void
+    public function testUntrackReindexesRemainingPullRequestIds(): void
     {
         $repository = new Document([
             '$id' => 'repo-gitlab',

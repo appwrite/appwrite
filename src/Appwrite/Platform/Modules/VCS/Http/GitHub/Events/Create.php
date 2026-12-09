@@ -13,7 +13,6 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
-use Appwrite\Vcs\RepositoryPullRequestCleanup;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -466,21 +465,9 @@ class Create extends Action
 
             $this->createGitDeployments($vcs, $providerInstallationId, $repositories, $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthor, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, $providerPullRequestId, $providerAffectedFiles, $external, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory);
         } elseif ($action == "closed") {
-            // Allowed external contributions cleanup
+            $repositories = $this->findRepositories($parsedPayload["repositoryId"] ?? '', $parsedPayload["installationId"] ?? '', [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
 
-            $providerRepositoryId = $parsedPayload["repositoryId"] ?? '';
-            $providerInstallationId = $parsedPayload["installationId"] ?? '';
-            $providerPullRequestId = $parsedPayload["pullRequestNumber"] ?? '';
-            $providerBranch = $parsedPayload["branch"] ?? '';
-            $external = $parsedPayload["external"] ?? true;
-
-            $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
-
-            if ($external) {
-                (new RepositoryPullRequestCleanup())->untrack($dbForPlatform, $authorization, $repositories, $providerPullRequestId);
-            }
-
-            $this->closePullRequest($repositories, $providerBranch, $dbForPlatform, $getProjectDB, $authorization);
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 
