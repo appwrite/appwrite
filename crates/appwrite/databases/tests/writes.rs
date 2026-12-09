@@ -329,3 +329,32 @@ async fn a_nested_related_document_is_created_with_its_parent() {
     );
     remove_databases("nested-create");
 }
+
+/// `Delete.php`'s `triggerRelationshipUpdates()`: deleting a post changes its author on the other
+/// side of their two-way relationship, and the author's subscribers get an update of it, after
+/// which the delete's own event goes out.
+#[utopia_async::test]
+async fn a_delete_tells_the_two_way_related_documents_subscribers() {
+    let stack = stack("delete-related").await;
+    realtime(&stack);
+    let deleted = keyed(&stack, "DELETE", "/v1/databases/legacy/collections/posts/documents/p1", json!({})).await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    settle().await;
+    let published = realtime(&stack);
+    let first: Vec<&str> = published.iter().filter_map(|m| m["data"]["events"][0].as_str()).collect();
+    let update = published
+        .iter()
+        .find(|m| m["data"]["events"][0] == "databases.legacy.collections.authors.documents.a1.update")
+        .unwrap_or_else(|| panic!("no update of the author: {first:?}"));
+    let data = &update["data"];
+    assert_eq!(data["payload"]["$id"], "a1");
+    assert_eq!(data["payload"]["$collectionId"], "authors");
+    assert_eq!(data["payload"]["$databaseId"], "legacy");
+    // The author's relationships are left out of what its subscribers get.
+    assert!(data["payload"].get("posts").is_none() && data["payload"].get("publisher").is_none(), "{data}");
+    let channels: Vec<&str> = data["channels"].as_array().unwrap().iter().filter_map(Json::as_str).collect();
+    assert!(channels.contains(&"databases.legacy.collections.authors.documents.a1.update"), "{channels:?}");
+    assert_eq!(update["roles"], json!(["any"]));
+    assert_eq!(first.last(), Some(&"databases.legacy.collections.posts.documents.p1.delete"), "{first:?}");
+    remove_databases("delete-related");
+}
