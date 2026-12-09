@@ -2,10 +2,10 @@
 layout: post
 title: "Appwrite 2.8 is now available for self-hosting"
 description: Self-hosted Appwrite 2.8 brings Monitors, Reviews and Videos to your server, runs email and execution logs on Rust, and replaces ImageMagick with Rust.
-date: 2026-12-09
+date: 2026-12-10
 cover: /images/blog/appwrite-2-8-self-hosted/cover.avif
 timeToRead: 7
-author: aditya-oberai
+author: chirag-aggarwal
 category: self-hosting, announcements
 featured: false
 faqs:
