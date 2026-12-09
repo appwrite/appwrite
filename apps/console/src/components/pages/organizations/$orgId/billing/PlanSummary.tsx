@@ -58,6 +58,7 @@ import {
   useOrganizationPlan,
   organizationInvoiceQueryOptions,
   fetchOrganizationProjects,
+  organizationProjectsQueryOptions,
   organizationBillingAggregationQueryOptions,
   useOrganizationScopes,
   canSeeOrganizationBilling,
@@ -120,22 +121,37 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       !!organization?.billingAggregationId &&
       usageFromAggregation,
   })
-  const { data: organizationProjects } = useQuery({
-    queryKey: ['organization-projects', 'all', orgId],
+  const { data: firstProjects } = useQuery({
+    ...organizationProjectsQueryOptions(orgId),
+    enabled: canReadInvoice && !!orgId && usageFromItems,
+  })
+  const listedProjects = firstProjects?.projects.length ?? 0
+  const { data: moreProjects } = useQuery({
+    queryKey: ['organization-projects', orgId, 'after', listedProjects],
     queryFn: async () => {
       const projects: Models.Project[] = []
-      for (let page = 0; ; page++) {
+      for (let page = 1; ; page++) {
         const result = await fetchOrganizationProjects(orgId!, page)
         projects.push(...result.projects)
         if (
           result.projects.length === 0 ||
-          projects.length >= (result.total ?? projects.length)
+          listedProjects + projects.length >= (firstProjects?.total ?? 0)
         )
-          return { projects }
+          return projects
       }
     },
-    enabled: canReadInvoice && !!orgId && usageFromItems,
+    enabled:
+      canReadInvoice &&
+      !!orgId &&
+      usageFromItems &&
+      (firstProjects?.total ?? 0) > listedProjects,
   })
+  const organizationProjects = useMemo(
+    () => ({
+      projects: [...(firstProjects?.projects ?? []), ...(moreProjects ?? [])],
+    }),
+    [firstProjects?.projects, moreProjects],
+  )
   const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])
   // Environments are billed under their parent project's lines.
   const projectNames = useMemo(
