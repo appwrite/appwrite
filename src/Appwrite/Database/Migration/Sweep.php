@@ -25,8 +25,6 @@ final readonly class Sweep
 {
     public const int PAGE = 1000;
 
-    private const string SUBQUERY = 'subQuery';
-
     /**
      * @param array<string> $system the project's system collection ids
      * @param int $page the most rows read per query
@@ -92,7 +90,6 @@ final readonly class Sweep
     private function reference(Database $destination, Collection $definition, Reference $reference, array &$warned): int
     {
         $collection = $definition->getId();
-        $subqueries = self::subqueries($definition);
         $columns = [Document::ID, Document::SEQUENCE, Document::UPDATED_AT, $reference->idColumn, $reference->internalIdColumn];
         if ($reference->typeColumn !== null) {
             $columns[] = $reference->typeColumn;
@@ -111,7 +108,7 @@ final readonly class Sweep
                 $queries[] = Query::cursorAfter($last);
             }
 
-            $rows = $this->read($destination, $subqueries, static fn (): array => $destination->find($collection, $queries));
+            $rows = $this->read($destination, $collection, static fn (): array => $destination->find($collection, $queries));
             $last = $rows === [] ? null : $rows[\array_key_last($rows)];
 
             $pointers = $this->pointers($collection, $reference, $rows, $warned);
@@ -123,7 +120,7 @@ final readonly class Sweep
                     continue;
                 }
 
-                $this->write($destination, $subqueries, static fn (): Document => $destination->updateDocument(
+                $this->write($destination, $collection, static fn (): Document => $destination->updateDocument(
                     $collection,
                     $row->getId(),
                     new Document([
@@ -202,11 +199,10 @@ final readonly class Sweep
                 continue;
             }
 
-            $subqueries = self::subqueries($definition);
             $chunks = \array_chunk(\array_map(\strval(...), \array_keys($wanted)), \max(1, $destination->getMaxQueryValues()));
 
             foreach ($chunks as $chunk) {
-                $parents = $this->read($destination, $subqueries, static fn (): array => $destination->find($target, [
+                $parents = $this->read($destination, $target, static fn (): array => $destination->find($target, [
                     Query::equal(Document::ID, $chunk),
                     Query::select([Document::ID, Document::SEQUENCE]),
                     Query::limit(\count($chunk)),
@@ -230,14 +226,13 @@ final readonly class Sweep
 
     /**
      * @template T
-     * @param list<string> $subqueries
      * @param callable(): T $callback
      * @return T
      */
-    private function read(Database $destination, array $subqueries, callable $callback): mixed
+    private function read(Database $destination, string $collection, callable $callback): mixed
     {
         return $destination->getAuthorization()->skip(
-            fn (): mixed => $this->withoutSubqueries($destination, $subqueries, $callback),
+            static fn (): mixed => Copy::withoutSubqueries($destination, $collection, $callback),
         );
     }
 
@@ -246,11 +241,10 @@ final readonly class Sweep
      * null, and no structure check on a row the destination already accepted.
      *
      * @template T
-     * @param list<string> $subqueries
      * @param callable(): T $callback
      * @return T
      */
-    private function write(Database $destination, array $subqueries, callable $callback): mixed
+    private function write(Database $destination, string $collection, callable $callback): mixed
     {
         $verbatim = $destination instanceof Verbatim
             ? static fn (): mixed => $destination->verbatim($callback)
@@ -258,46 +252,12 @@ final readonly class Sweep
 
         return $this->read(
             $destination,
-            $subqueries,
+            $collection,
             static fn (): mixed => $destination->withPreserveDates(
                 true,
                 static fn (): mixed => $destination->skipValidation($verbatim),
             ),
         );
-    }
-
-    /**
-     * Runs $callback with the filters that fill a virtual attribute by querying another
-     * collection turned off and every other filter, encryption among them, left on.
-     * `skipFilters()` with an empty list would turn every filter off, so a collection
-     * without one runs as it is.
-     *
-     * @template T
-     * @param list<string> $subqueries
-     * @param callable(): T $callback
-     * @return T
-     */
-    private function withoutSubqueries(Database $destination, array $subqueries, callable $callback): mixed
-    {
-        return $subqueries === [] ? $callback() : $destination->skipFilters($callback, $subqueries);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function subqueries(Collection $definition): array
-    {
-        $filters = [];
-
-        foreach ($definition->attributes() as $attribute) {
-            foreach ($attribute->filters as $filter) {
-                if (\str_starts_with($filter, self::SUBQUERY)) {
-                    $filters[$filter] = true;
-                }
-            }
-        }
-
-        return \array_map(\strval(...), \array_keys($filters));
     }
 
     /**
