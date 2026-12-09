@@ -1523,6 +1523,8 @@ class ClickHouse extends SQL
      */
     private const INSERTED_AT_DEFINITION = "`insertedAt` DateTime64(3, 'UTC') DEFAULT time CODEC(Delta(4), LZ4)";
 
+    private const INSERTED_AT_SWITCHED_DEFAULT = 'now64(3)';
+
     /**
      * Store `insertedAt` in the parts written before the column existed, as a
      * mutation that rewrites them. One partition (`202611`) at a time keeps
@@ -1583,6 +1585,122 @@ class ClickHouse extends SQL
         }
 
         return $backlog;
+    }
+
+    /**
+     * The parts without `insertedAt` on every replica of the cluster the
+     * server's `{cluster}` macro names, by replica and partition. A replica
+     * still without the column lists every part it holds. Null when the
+     * server has no such macro and the table isn't replicated, so the replica
+     * that answers is all there is.
+     *
+     * @return list<array{replica: string, partition: string, parts: int, rows: int}>|null
+     * @throws Exception
+     */
+    public function getInsertedAtBacklogAllReplicas(string $type): ?array
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $cluster = $this->getClusterMacro();
+        if ($cluster === null) {
+            if ($this->isReplicatedTable($tableName)) {
+                throw new Exception("{$tableName} is replicated, but the server has no {cluster} macro to reach its other replicas by");
+            }
+
+            return null;
+        }
+
+        $database = $this->quoteString($this->database);
+        $table = $this->quoteString($tableName);
+        $rows = $this->decodeRows($this->query(
+            'SELECT replica, partition, parts, total FROM clusterAllReplicas(' . $this->quoteString($cluster) . ', view('
+            . 'SELECT hostName() AS replica, partition, count() AS parts, sum(rows) AS total FROM system.parts '
+            . "WHERE database = {$database} AND table = {$table} AND active AND rows > 0 "
+            . "AND name NOT IN (SELECT name FROM system.parts_columns WHERE database = {$database} AND table = {$table} AND active AND column = 'insertedAt') "
+            . 'GROUP BY partition)) ORDER BY replica, partition FORMAT JSON'
+        ));
+
+        $backlog = [];
+        foreach ($rows as $row) {
+            $backlog[] = [
+                'replica' => is_string($row['replica'] ?? null) ? $row['replica'] : '',
+                'partition' => is_string($row['partition'] ?? null) ? $row['partition'] : '',
+                'parts' => self::toInt($row['parts'] ?? 0),
+                'rows' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $backlog;
+    }
+
+    /**
+     * Switch `insertedAt`'s default from `time` to `now64(3)`, so rows record
+     * when they reached the table. Metadata only: no part is rewritten.
+     *
+     * Refuses while any part, on this replica or another of the cluster,
+     * doesn't store the column: such a part reads the default, and the next
+     * merge or mutation writes the switch time into every one of its rows,
+     * for good. Returns false when the default is already `now64(3)`.
+     *
+     * @throws Exception
+     */
+    public function switchInsertedAtDefault(string $type): bool
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $backlog = $this->getInsertedAtBacklog($type);
+        if ($backlog === null) {
+            throw new Exception("{$tableName} has no insertedAt column; migrate() adds it");
+        }
+        if ($this->getInsertedAtDefault($tableName) === self::INSERTED_AT_SWITCHED_DEFAULT) {
+            return false;
+        }
+        if ($backlog !== []) {
+            throw new Exception("{$tableName} still has parts without insertedAt in " . count($backlog) . ' partitions; materializeInsertedAt() first');
+        }
+        $replicas = $this->getInsertedAtBacklogAllReplicas($type);
+        if ($replicas !== null && $replicas !== []) {
+            $where = array_values(array_unique(array_column($replicas, 'replica')));
+            throw new Exception("{$tableName} still has parts without insertedAt on " . implode(', ', $where) . '; materializeInsertedAt() and wait for every replica first');
+        }
+
+        $this->setOperationContext('switchInsertedAtDefault()');
+        $this->query('ALTER TABLE ' . $this->buildTableReference($tableName) . ' MODIFY COLUMN `insertedAt` DEFAULT ' . self::INSERTED_AT_SWITCHED_DEFAULT);
+
+        return true;
+    }
+
+    private function getInsertedAtDefault(string $tableName): string
+    {
+        $rows = $this->decodeRows($this->query(
+            'SELECT default_expression AS expression FROM system.columns '
+            . "WHERE database = {database:String} AND table = {table:String} AND name = 'insertedAt' FORMAT JSON",
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+
+        return str_replace(' ', '', is_string($rows[0]['expression'] ?? null) ? $rows[0]['expression'] : '');
+    }
+
+    private function getClusterMacro(): ?string
+    {
+        $rows = $this->decodeRows($this->query("SELECT substitution FROM system.macros WHERE macro = 'cluster' FORMAT JSON"));
+        $cluster = $rows[0]['substitution'] ?? null;
+
+        return is_string($cluster) && $cluster !== '' ? $cluster : null;
+    }
+
+    private function isReplicatedTable(string $tableName): bool
+    {
+        $rows = $this->decodeRows($this->query(
+            'SELECT engine FROM system.tables WHERE database = {database:String} AND name = {table:String} FORMAT JSON',
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+        $engine = $rows[0]['engine'] ?? null;
+
+        return is_string($engine) && str_starts_with($engine, 'Replicated');
+    }
+
+    private function quoteString(string $value): string
+    {
+        return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
     }
 
     private function getInsertedAtTableName(string $type): string
