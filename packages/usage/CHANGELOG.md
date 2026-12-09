@@ -31,6 +31,16 @@
 
 ### Fixed
 
+- The ClickHouse adapter sends a read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`,
+  `EXISTS`, `EXPLAIN`) once more, on a new request, when its connection was
+  dropped (reset, refused, closed, broken pipe, empty reply). A read that
+  timed out is not sent again, so a heavy query does not double the load on a
+  server that is already slow.
+  A pooled keep-alive connection that the server closed while idle fails its
+  next request with "Connection reset by peer"; a caller that polls (such as
+  cloud's `task-usage-inserted-at`, every 30 s) met it on the first read after
+  each pause. Writes are still sent once, because a failed `INSERT` or `ALTER`
+  may have run.
 - `migrate()` no longer rebuilds a skip index over the whole table when it
   drops another index that duplicates it. An extra index with the same column
   and type as a defined one (such as an old `index-resource` beside
