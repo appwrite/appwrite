@@ -79,8 +79,9 @@ pub struct Database {
 pub struct Redis {
     #[key(env = "_APP_CONNECTIONS_CACHE", path = "cache.dsn")]
     pub cache_dsn: Option<Secret<String>>,
-    #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace", default = "")]
-    pub cache_namespace: String,
+    /// Cache key prefix (defaults to `v2:` when `_APP_EDITION=cloud`, else empty).
+    #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace")]
+    pub cache_namespace: Option<String>,
     #[key(env = "_APP_CONNECTIONS_PUBSUB", path = "pubsub.dsn")]
     pub pubsub_dsn: Option<Secret<String>>,
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
@@ -342,10 +343,21 @@ impl Config {
     /// Platform database table namespace (`_APP_DATABASE_PLATFORM_NAMESPACE`, else `console15x` on
     /// Cloud and `_console` on self-hosted CE).
     pub fn platform_namespace(&self) -> String {
-        if let Some(ns) = self.database.platform_namespace.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(ns) =
+            self.database.platform_namespace.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != "0")
+        {
             return ns.to_owned();
         }
         if self.is_cloud() { "console15x".to_owned() } else { "_console".to_owned() }
+    }
+
+    /// Database cache key namespace (`_APP_CACHE_NAMESPACE`, else `v2:` on Cloud to match
+    /// `Appwrite\Cloud\Database\Factory`'s `$cache->withNamespace('v2:')`, and empty on CE).
+    pub fn cache_namespace(&self) -> String {
+        if let Some(ns) = self.redis.cache_namespace.as_deref().map(str::trim).filter(|s| !s.is_empty() && *s != "0") {
+            return ns.to_owned();
+        }
+        if self.is_cloud() { "v2:".to_owned() } else { String::new() }
     }
 
     /// Default SQL schema name (`_APP_DB_SCHEMA`, default `appwrite`).
@@ -513,5 +525,36 @@ mod tests {
         keys.versions.insert("1".to_owned(), "old-secret".to_owned());
         keys.versions.insert("2".to_owned(), "new-secret".to_owned());
         assert_eq!(keys.current_key().unwrap(), "new-secret");
+    }
+
+    #[test]
+    fn resolves_edition_cache_and_platform_namespaces() {
+        let ce = Config::load(&[&Environment::from_iter([("_APP_EDITION", "community")])]).unwrap();
+        assert_eq!(ce.platform_namespace(), "_console");
+        assert_eq!(ce.cache_namespace(), "");
+
+        let cloud = Config::load(&[&Environment::from_iter([("_APP_EDITION", "cloud")])]).unwrap();
+        assert_eq!(cloud.platform_namespace(), "console15x");
+        assert_eq!(cloud.cache_namespace(), "v2:");
+
+        for unset in ["", "0"] {
+            let cloud_unset = Config::load(&[&Environment::from_iter([
+                ("_APP_EDITION", "cloud"),
+                ("_APP_DATABASE_PLATFORM_NAMESPACE", unset),
+                ("_APP_CACHE_NAMESPACE", unset),
+            ])])
+            .unwrap();
+            assert_eq!(cloud_unset.platform_namespace(), "console15x");
+            assert_eq!(cloud_unset.cache_namespace(), "v2:");
+        }
+
+        let overridden = Config::load(&[&Environment::from_iter([
+            ("_APP_EDITION", "cloud"),
+            ("_APP_DATABASE_PLATFORM_NAMESPACE", "_custom"),
+            ("_APP_CACHE_NAMESPACE", "v3:"),
+        ])])
+        .unwrap();
+        assert_eq!(overridden.platform_namespace(), "_custom");
+        assert_eq!(overridden.cache_namespace(), "v3:");
     }
 }

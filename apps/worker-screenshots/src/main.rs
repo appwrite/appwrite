@@ -577,6 +577,12 @@ fn main() -> ExitCode {
     code
 }
 
+pub(crate) fn configure_cache(raw: Cache, config: &Config) -> Arc<Cache> {
+    let cache_ns = config.cache_namespace();
+    let cache = if cache_ns.is_empty() { raw } else { raw.with_namespace(&cache_ns) };
+    Arc::new(cache)
+}
+
 async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), SpanFailure> {
     let start_err = |message: String| SpanFailure::new("process.start", message);
 
@@ -587,13 +593,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary)));
-            let cache = if config.redis.cache_namespace.is_empty() {
-                raw
-            } else {
-                raw.with_namespace(&config.redis.cache_namespace)
-            };
-            Arc::new(cache)
+            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary))), &config)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
