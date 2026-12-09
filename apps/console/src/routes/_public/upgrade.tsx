@@ -15,7 +15,7 @@ import {
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { ChangePlanWizardFullscreen } from '@/components/pages/organizations/$orgId/billing/ChangePlanWizardFullscreen'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 
 const upgradeSearchSchema = z.object({
   orgId: z.string().optional(),

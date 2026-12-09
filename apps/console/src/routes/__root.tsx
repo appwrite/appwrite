@@ -18,8 +18,7 @@ import { getLocalePrefetchScript } from '@/lib/locale/prefetch-locale'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
-import { Toaster } from '@/components/ui/sonner'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ThemeProvider, useTheme } from 'next-themes'
 import {
   applyFaviconHref,
@@ -27,25 +26,18 @@ import {
   getDefaultFaviconVariant,
 } from '@/lib/favicon'
 import { isLegacyTheme, LEGACY_ICON_SRC } from '@/lib/legacy-theme-assets'
-import { AgentChatProvider } from '@/components/global/providers/AgentChat'
+import { AgentChatStateProvider } from '@/components/global/providers/AgentChatContext'
 import { DocsPreviewProvider } from '@/components/global/providers/DocsPreviewProvider'
 import { DocsContentHmrRefresh } from '@/lib/docs/DocsContentHmrRefresh'
 import '@/lib/docs/docs-content-hmr-runtime'
-import {
-  ConsoleRightPane,
-  ConsoleRightPaneProvider,
-} from '@/components/global/providers/ConsoleRightPane'
+import { ConsoleRightPaneProvider } from '@/components/global/providers/ConsoleRightPaneContext'
 import { DebugDemoNavigatorMount } from '@/components/global/providers/DebugDemoNavigatorMount'
 import { DebugMenuMount } from '@/components/global/providers/DebugMenuMount'
 import { PromoBannerProvider } from '@/components/global/providers/PromoBanner'
 import { CookieConsentProvider } from '@/components/global/providers/CookieConsent'
-import { CommunitySupportPromptProvider } from '@/components/global/providers/CommunitySupportPromptProvider'
-import { GithubStarPromptProvider } from '@/components/global/providers/GithubStarPromptProvider'
-import { PasswordBreachCurtain } from '@/components/global/shared/PasswordBreachCurtain'
 import { DebugModeProvider } from '@/components/global/providers/DebugMode'
 import { ScreenshotModeProvider } from '@/components/global/providers/ScreenshotMode'
 import { AnalyticsSessionPropsSync } from '@/components/global/providers/AnalyticsSessionPropsSync'
-import { SentryContextProvider } from '@/components/global/providers/SentryContext'
 import { RootShellCatchBoundary } from '@/components/global/providers/RootShellCatchBoundary'
 import { NavigationHistoryProvider } from '@/components/global/providers/NavigationHistoryProvider'
 import { ErrorComponent } from '@/components/error/Component'
@@ -72,7 +64,7 @@ import {
   PRE_LAUNCH_BOOT_SCRIPT,
 } from '@/lib/pre-launch'
 import { STALE_CHUNK_BOOT_SCRIPT } from '@/lib/stale-chunk-error'
-import { isEmbedPlayerPath } from '@/lib/videos/embed-player-url'
+import { isEmbedPlayerPath } from '@/lib/videos/embed-player-path'
 import { getStatusBannerParts } from '@/lib/cloud-status-copy'
 import { useDebugOverrides } from '@/lib/debug-overrides'
 import {
@@ -83,11 +75,8 @@ import {
 } from '@/lib/screenshot-mode'
 import { PageDirectionProvider } from '@/lib/layout/page-direction'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
-import { useAppwriteCloudStatus } from '@/lib/react-query/hooks'
-import { consoleProjectScopesQueryOptions } from '@/lib/react-query/hooks/console-project-scopes'
+import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { DynamicFavicon } from '@/components/global/shared/DynamicFavicon'
-import { UploadWarning } from '@/components/global/providers/UploadWarning'
-import { GlobalUploadProgress } from '@/components/global/shared/GlobalUploadProgress'
 import { useLocation, useMatches, useRouterState } from '@tanstack/react-router'
 import { useGlobalAnalyticsTracker } from '@/hooks/use-global-analytics-tracker'
 import {
@@ -99,6 +88,7 @@ import { getSeoRobotsMetaTags, NOINDEX_ROBOTS_META } from '@/lib/seo/indexing'
 import { isSearchNonIndexablePath } from '@/lib/seo/non-indexable-paths'
 import { I18nProvider } from '@/lib/i18n'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
 import { MarketingSiteLayoutGate } from '@/lib/marketing/MarketingSiteLayoutGate'
 import { DevConstructionStripe } from '@/components/global/layout/DevConstructionStripe'
 import {
@@ -106,6 +96,24 @@ import {
   isRootHomeMatch,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
+
+const ConsoleRightPaneLazy = lazy(() =>
+  import('@/components/global/providers/ConsoleRightPane').then((m) => ({
+    default: m.ConsoleRightPane,
+  })),
+)
+
+const ConsoleRootMountsLazy = lazy(() =>
+  import('@/components/global/providers/ConsoleRootMounts').then((m) => ({
+    default: m.ConsoleRootMounts,
+  })),
+)
+
+const ToasterLazy = lazy(() =>
+  import('@/components/ui/sonner').then((m) => ({
+    default: m.Toaster,
+  })),
+)
 
 interface MyRouterContext {
   queryClient: QueryClient
@@ -411,15 +419,9 @@ function ContextualDocumentTitle() {
   return null
 }
 
-/** When true, upload progress is shown by the project layout unified panel instead of root */
-function isProjectRoute(pathname: string) {
-  const parts = pathname.split('/').filter(Boolean)
-  return parts[0] === 'projects' && parts.length >= 2
-}
-
 /** Full-viewport shell: construction stripe spans main column + right pane. */
 function RootAppShell({ children }: { children: React.ReactNode }) {
-  // Use the rendered location, not the pending one. During `/` → org the
+  // Use the rendered location, not the pending one. During `/` -> org the
   // desired path can already be the destination while the outlet is still
   // the blank hop; wrapping that hop would flash the footer.
   const renderedPathname = useRouterState({
@@ -428,6 +430,8 @@ function RootAppShell({ children }: { children: React.ReactNode }) {
   const rootHome = useRouterState({
     select: (s) => isRootHomeMatch(s.matches),
   })
+  const marketingRoute =
+    rootHome || isMarketingPage({ pathname: renderedPathname })
   if (
     isEmbedPlayerPath(renderedPathname) ||
     (isConsoleRedirectHopPath(renderedPathname) && !rootHome)
@@ -447,7 +451,13 @@ function RootAppShell({ children }: { children: React.ReactNode }) {
         <div className="root-scroll-container h-full min-h-0 min-w-0 flex-1 overflow-hidden">
           <MarketingSiteLayoutGate>{children}</MarketingSiteLayoutGate>
         </div>
-        <ConsoleRightPane />
+        {!marketingRoute ? (
+          <ClientOnly>
+            <Suspense fallback={null}>
+              <ConsoleRightPaneLazy />
+            </Suspense>
+          </ClientOnly>
+        ) : null}
       </div>
     </div>
   )
@@ -613,33 +623,17 @@ function RootAnalyticsTracker() {
   return null
 }
 
-function RootConsoleScopesPrefetch() {
-  const queryClient = useQueryClient()
-  const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
-  })
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    if (isMarketingPage({ pathname })) return
-    void queryClient
-      .prefetchQuery(consoleProjectScopesQueryOptions())
-      .catch(() => {})
-  }, [pathname, queryClient])
-
-  return null
-}
-
-function RootUploadProgress() {
-  const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
-  })
-  if (isProjectRoute(pathname)) return null
-  return <GlobalUploadProgress />
+function RootConsoleRuntimeGate() {
+  const isMarketing = useIsMarketingPage()
+  if (isMarketing) return null
+  return (
+    <Suspense fallback={null}>
+      <ConsoleRootMountsLazy />
+    </Suspense>
+  )
 }
 
 function RootAppProviders({ children }: { children: React.ReactNode }) {
-  const { features } = useConsoleProfile()
   const shell = (
     <>
       <RootAppShell>{children}</RootAppShell>
@@ -650,20 +644,12 @@ function RootAppProviders({ children }: { children: React.ReactNode }) {
     </>
   )
 
-  if (features.agent) {
-    return (
-      <AgentChatProvider>
-        <DocsPreviewProvider>
-          <PromoBannerProvider>{shell}</PromoBannerProvider>
-        </DocsPreviewProvider>
-      </AgentChatProvider>
-    )
-  }
-
   return (
-    <DocsPreviewProvider>
-      <PromoBannerProvider>{shell}</PromoBannerProvider>
-    </DocsPreviewProvider>
+    <AgentChatStateProvider>
+      <DocsPreviewProvider>
+        <PromoBannerProvider>{shell}</PromoBannerProvider>
+      </DocsPreviewProvider>
+    </AgentChatStateProvider>
   )
 }
 
@@ -708,7 +694,6 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
   return (
     <>
       <DynamicFavicon />
-      <UploadWarning />
       <ContextualDocumentTitle />
       {/* I18n and the loader sit outside the theme provider. */}
       <I18nProvider>
@@ -717,7 +702,6 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
           <RootBrowserApi />
           <RootAnalyticsTracker />
           <RootAcquisitionSource />
-          <RootConsoleScopesPrefetch />
           <RootThemeProvider>
             <PreLaunchRedirect />
             <MarketingDisabledRedirect />
@@ -727,34 +711,27 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
               <CookieConsentProvider>
                 <NavigationHistoryProvider>
                   <RecentResourcesProvider>
-                    <SentryContextProvider>
-                      <RootShellCatchBoundary>
-                        <DebugModeProvider>
-                          <ScreenshotModeProvider>
-                            <ConsoleRightPaneProvider>
-                              <RootAppProviders>{children}</RootAppProviders>
+                    <RootShellCatchBoundary>
+                      <DebugModeProvider>
+                        <ScreenshotModeProvider>
+                          <ConsoleRightPaneProvider>
+                            <RootAppProviders>
+                              {children}
                               <ClientOnly>
-                                <CommunitySupportPromptProvider />
+                                <RootConsoleRuntimeGate />
                               </ClientOnly>
-                              <ClientOnly>
-                                <GithubStarPromptProvider />
-                              </ClientOnly>
-                              <ClientOnly>
-                                <PasswordBreachCurtain />
-                              </ClientOnly>
-                            </ConsoleRightPaneProvider>
-                          </ScreenshotModeProvider>
-                        </DebugModeProvider>
-                      </RootShellCatchBoundary>
-                    </SentryContextProvider>
+                            </RootAppProviders>
+                          </ConsoleRightPaneProvider>
+                        </ScreenshotModeProvider>
+                      </DebugModeProvider>
+                    </RootShellCatchBoundary>
                     <ClientOnly>
                       <DocsContentHmrRefresh />
                     </ClientOnly>
                     <ClientOnly>
-                      <Toaster />
-                    </ClientOnly>
-                    <ClientOnly>
-                      <RootUploadProgress />
+                      <Suspense fallback={null}>
+                        <ToasterLazy />
+                      </Suspense>
                     </ClientOnly>
                   </RecentResourcesProvider>
                 </NavigationHistoryProvider>

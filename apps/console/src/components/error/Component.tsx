@@ -15,15 +15,16 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { AuthFlowHeaderIcon } from '@/components/global/auth/AuthFlowHeaderIcon'
-import { captureExceptionWithContext } from '@/components/global/providers/SentryContext'
-import { extractRouteContext } from '@/lib/sentry/report-error'
+import {
+  captureExceptionWithContext,
+  extractRouteContext,
+} from '@/lib/sentry/report-error'
 import {
   formatError,
   formatResourceNotFoundError,
 } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { toast } from 'sonner'
 import { useConfirmedOffline } from '@/lib/network-connectivity'
 import {
   forceReloadForStaleChunk,
@@ -313,6 +314,7 @@ export function ErrorComponent({
 
     await navigator.clipboard.writeText(errorText)
     setCopied(true)
+    const { toast } = await import('sonner')
     toast.success(t('Error details copied to clipboard'))
     setTimeout(() => setCopied(false), 2000)
   }

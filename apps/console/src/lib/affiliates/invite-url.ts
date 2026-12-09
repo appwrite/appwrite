@@ -1,4 +1,4 @@
-import { getApiEndpoint } from '@/lib/appwrite/sdk'
+import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 
 /** Short share path on the console domain: `/i/{linkId}`. */
 export const AFFILIATE_INVITE_PATH_PREFIX = '/i'

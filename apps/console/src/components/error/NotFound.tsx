@@ -6,14 +6,13 @@ import {
   useRouter,
   type AnyRouteMatch,
 } from '@tanstack/react-router'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, FileQuestion, Home } from 'lucide-react'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { StandaloneCommandCenterScope } from '@/components/global/providers/StandaloneCommandCenterScope'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isMarketingPagePath } from '@/lib/marketing/is-marketing-page'
-import { getLegacyRedirectTarget } from '@/lib/seo/legacy-redirects'
 import { MarketingPageShell } from '@/lib/marketing/MarketingPageShell'
 import { getMarketingPageUrl } from '@/lib/marketing/urls'
 import { openInNewWindow } from '@/lib/utils/context-menu'
@@ -245,17 +244,28 @@ function NotFoundBody({ unmatched }: { unmatched: boolean }) {
   const docsExternal = !features.marketing
 
   // Legacy website URLs (client-side navigation; server middleware 301s full
-  // page loads before they ever reach this view).
-  const legacyTarget = getLegacyRedirectTarget(location.pathname)
+  // page loads before they ever reach this view). Loaded lazily so the
+  // redirect table (and docs manifest) stay out of the root entry chunk.
+  const [legacyTarget, setLegacyTarget] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!legacyTarget) return
-    const hashIndex = legacyTarget.indexOf('#')
-    const pathname =
-      hashIndex === -1 ? legacyTarget : legacyTarget.slice(0, hashIndex)
-    const hash = hashIndex === -1 ? undefined : legacyTarget.slice(hashIndex + 1)
-    void router.navigate({ to: pathname as never, hash, replace: true })
-  }, [legacyTarget, router])
+    let cancelled = false
+    void import('@/lib/seo/legacy-redirects').then(
+      ({ getLegacyRedirectTarget }) => {
+        if (cancelled) return
+        const target = getLegacyRedirectTarget(location.pathname)
+        setLegacyTarget(target)
+        if (!target) return
+        const hashIndex = target.indexOf('#')
+        const pathname = hashIndex === -1 ? target : target.slice(0, hashIndex)
+        const hash = hashIndex === -1 ? undefined : target.slice(hashIndex + 1)
+        void router.navigate({ to: pathname as never, hash, replace: true })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [location.pathname, router])
 
   useEffect(() => {
     if (typeof document === 'undefined') return
