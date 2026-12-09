@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ID } from '@appwrite.io/console'
-import { Copy, SquareTerminal, Trash2 } from 'lucide-react'
+import { Copy, Trash2 } from 'lucide-react'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -177,7 +178,7 @@ export function View() {
                           params={{ projectId, sandboxId: sandbox.$id }}
                           className="flex min-w-0 items-center gap-2"
                         >
-                          <SquareTerminal className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <SANDBOXES_PRODUCT_ICON className="h-4 w-4 shrink-0 text-muted-foreground" />
                           <span className="truncate font-mono text-[13px] font-medium text-foreground">
                             {sandbox.$id}
                           </span>
@@ -243,7 +244,7 @@ export function View() {
           </>
         ) : (
           <EmptyState
-            icon={SquareTerminal}
+            icon={SANDBOXES_PRODUCT_ICON}
             variant="card"
             title={t('Run code in a sandbox')}
             description={t(

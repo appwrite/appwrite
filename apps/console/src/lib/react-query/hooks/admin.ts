@@ -788,6 +788,8 @@ export function adminUserQueryOptions(userId: string) {
 /** An organization a console user belongs to, with their roles in it. */
 export type AdminUserOrganization = {
   $id: string
+  /** The user's membership; missing when it could not be read. */
+  membershipId?: string
   name: string
   members: number
   roles: string[]
@@ -820,6 +822,7 @@ export function adminUserOrganizationsQueryOptions(
             .catch(() => undefined)
           return {
             $id: team.$id,
+            membershipId: membership?.$id,
             name: team.name,
             members: team.total,
             roles: membership?.roles ?? [],

@@ -21,6 +21,7 @@ import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { ServiceHeader } from '../../shared/ServiceHeader'
 import { Files } from '../_components/Files'
+import { Ports } from '../_components/Ports'
 import { Terminal } from '../_components/Terminal'
 import { SandboxStatusBadge } from '../SandboxStatusBadge'
 import { imageName } from '../View'
@@ -148,6 +149,9 @@ export function View({ initialSandbox }: ViewProps = {}) {
                 <TabsTrigger value="files" className="text-[13px]">
                   {t('Files')}
                 </TabsTrigger>
+                <TabsTrigger value="ports" className="text-[13px]">
+                  {t('Ports')}
+                </TabsTrigger>
               </TabsList>
               {/* The terminal stays mounted so switching tabs keeps its shell. */}
               <div className={tab === 'terminal' ? 'mt-4' : 'hidden'}>
@@ -167,6 +171,10 @@ export function View({ initialSandbox }: ViewProps = {}) {
                   sandboxId={sandbox.$id}
                   canWrite={canWrite}
                 />
+              </TabsContent>
+              {/* Mounted only while open, so the sandbox is polled only while someone looks. */}
+              <TabsContent value="ports" className="mt-4">
+                <Ports projectId={projectId} sandboxId={sandbox.$id} />
               </TabsContent>
             </Tabs>
           ) : (

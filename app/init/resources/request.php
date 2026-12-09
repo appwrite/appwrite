@@ -271,8 +271,14 @@ return function (Container $context): void {
     $context->set('allowedHostnames', function (array $platform, Document $project, Document $rule, Request $request, string $mode): array {
         $allowed = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowed = Platform::getConsoleHostnames($allowed, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         if (! empty($consoleHostname)) {
             $allowed[] = $consoleHostname;
         }
