@@ -28,6 +28,8 @@ final class HandlerTest extends TestCase
 
     private RecordingGauge $stage;
 
+    private RecordingHistogram $stageDuration;
+
     private Realtime $realtime;
 
     private RecordingAdapter $adapter;
@@ -41,6 +43,7 @@ final class HandlerTest extends TestCase
         $this->dropped = new RecordingCounter();
         $this->failed = new RecordingCounter();
         $this->stage = new RecordingGauge();
+        $this->stageDuration = new RecordingHistogram();
         $this->realtime = new Realtime();
         $this->adapter = new RecordingAdapter();
         $this->handler = $this->makeHandler($this->received);
@@ -67,6 +70,7 @@ final class HandlerTest extends TestCase
             eventsDropped: $this->dropped,
             eventsFailed: $this->failed,
             eventStage: $this->stage,
+            stageDuration: $this->stageDuration,
             subscriptions: new SilentUpDownCounter(),
             workerAttributes: ['workerId' => '0'],
             unauthorized: new AppwriteException(AppwriteException::USER_UNAUTHORIZED),
@@ -176,6 +180,28 @@ final class HandlerTest extends TestCase
         }
 
         $this->assertSame([[0.0, ['workerId' => '0', 'stage' => 'idle']]], $observed);
+    }
+
+    public function testRecordsHowLongEachStageTook(): void
+    {
+        $this->handler->handle(null, 'realtime', $this->payload(\date(DATE_ATOM)));
+
+        $this->assertSame(
+            [['stage' => 'decode'], ['stage' => 'arrival'], ['stage' => 'permissions'], ['stage' => 'match'], ['stage' => 'deliver'], ['stage' => 'close'], ['stage' => 'tail']],
+            $this->stageDuration->attributes,
+        );
+        foreach ($this->stageDuration->recorded as $milliseconds) {
+            $this->assertGreaterThanOrEqual(0, $milliseconds);
+        }
+    }
+
+    public function testRecordsTheStageAnEventFailedIn(): void
+    {
+        $handler = $this->makeHandler(new ThrowingCounter());
+
+        $handler->handle(null, 'realtime', $this->payload(\date(DATE_ATOM)));
+
+        $this->assertSame([['stage' => 'decode']], $this->stageDuration->attributes);
     }
 
     public function testDeletingAProjectTeamEndsOnlyItsMemberSockets(): void
