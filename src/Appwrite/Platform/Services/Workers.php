@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Services;
 
 use Appwrite\Platform\Workers\Certificates;
 use Appwrite\Platform\Workers\Deletes;
+use Appwrite\Platform\Workers\Functions;
 use Appwrite\Platform\Workers\Maintenance;
 use Appwrite\Platform\Workers\Messaging;
 use Appwrite\Platform\Workers\Migrations;
@@ -19,6 +20,7 @@ class Workers extends Service
         $this
             ->addAction('certificates', Certificates::class)
             ->addAction('deletes', Deletes::class)
+            ->addAction('functions', Functions::class)
             ->addAction('maintenance', Maintenance::class)
             ->addAction('messaging', Messaging::class)
             ->addAction('notifications', Notifications::class)

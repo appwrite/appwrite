@@ -47,6 +47,12 @@ export type ConsoleProfileFeatures = {
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
+  /**
+   * Project Agents page (`/projects/:projectId/agents`) and the MCP connection
+   * status on its sidebar entry. The status reads the account's OAuth2
+   * consents, a Cloud-only API, so it is off on self-hosted.
+   */
+  agents: boolean
   /** Console notifications center (header bell and inbox popover). On for Cloud and self-hosted. */
   notifications: boolean
   /** Account browser alerts and build-completion desktop notifications */
@@ -159,6 +165,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   compliance: 'Compliance',
   orgApiKeys: 'Partners keys',
   agent: 'Agent',
+  agents: 'Agents',
   notifications: 'Notifications',
   browserAlerts: 'Browser alerts',
   databaseBackups: 'Database backups',
@@ -218,6 +225,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: true,
       orgApiKeys: false,
       agent: false,
+      agents: true,
       notifications: true,
       browserAlerts: false,
       databaseBackups: true,
@@ -266,6 +274,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: false,
       orgApiKeys: false,
       agent: false,
+      agents: false,
       notifications: true,
       browserAlerts: false,
       databaseBackups: false,

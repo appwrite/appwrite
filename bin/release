@@ -18,7 +18,13 @@ final class Release
     private const string CONSOLE_SUFFIX = '-self-hosted';
     private const string IMAGE = 'appwrite/appwrite';
     private const string CONSTANTS = 'app/init/constants.php';
-    private const string CRATE = 'crates/appwrite/core/src/lib.rs'; // the Rust API's copy of APP_VERSION_STABLE, from 3.0
+    /**
+     * Rust copies of APP_VERSION_STABLE, as the line that holds the version.
+     */
+    private const array CRATES = [
+        'crates/appwrite/core/src/lib.rs' => 'pub const VERSION: &str = "%s";', // the Rust API
+        'apps/worker-functions/src/runtimes.rs' => 'pub const APP_VERSION_STABLE: &str = "%s";', // the Rust functions worker
+    ];
     private const string COMPOSE = 'docker-compose.yml';
     private const string MIGRATION = 'src/Appwrite/Migration/Migration.php';
     private const array READMES = ['README.md', 'README-CN.md'];
@@ -109,9 +115,11 @@ final class Release
         $current = $this->stable();
         $this->replace(self::CONSTANTS, "const APP_VERSION_STABLE = '{$current}';", "const APP_VERSION_STABLE = '{$version}';");
         $this->out("APP_VERSION_STABLE {$current} → {$version}");
-        if (is_file(self::CRATE)) {
-            $this->replace(self::CRATE, "pub const VERSION: &str = \"{$current}\";", "pub const VERSION: &str = \"{$version}\";");
-            $this->out(self::CRATE . " VERSION {$current} → {$version}");
+        foreach (self::CRATES as $crate => $line) {
+            if (is_file($crate)) {
+                $this->replace($crate, sprintf($line, $current), sprintf($line, $version));
+                $this->out("{$crate} {$current} → {$version}");
+            }
         }
 
         foreach (self::READMES as $readme) {
@@ -145,7 +153,7 @@ final class Release
             $this->warn($problem);
         }
 
-        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES, ...(is_file(self::CRATE) ? [self::CRATE] : [])])));
+        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES, ...array_filter(array_keys(self::CRATES), is_file(...))])));
         $this->sh('git commit --quiet -m ' . escapeshellarg($this->title($version)));
 
         $draft = $this->draft($version);
@@ -634,9 +642,11 @@ final class Release
             $problems[] = 'APP_VERSION_STABLE is ' . $this->stable($commit) . ", expected {$version}";
         }
 
-        $crate = $commit === null ? is_file(self::CRATE) : $this->sh('git ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg(self::CRATE)) !== '';
-        if ($crate && !str_contains($this->read(self::CRATE, $commit), "pub const VERSION: &str = \"{$version}\";")) {
-            $problems[] = self::CRATE . " VERSION is not {$version}";
+        foreach (self::CRATES as $crate => $line) {
+            $exists = $commit === null ? is_file($crate) : $this->sh('git ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg($crate)) !== '';
+            if ($exists && !str_contains($this->read($crate, $commit), sprintf($line, $version))) {
+                $problems[] = "{$crate} version is not {$version}";
+            }
         }
 
         foreach (self::READMES as $readme) {

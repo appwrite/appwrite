@@ -2,6 +2,8 @@
 
 namespace Appwrite\Installer;
 
+use Utopia\Analytics\Event;
+
 /**
  * Usage report for a self-hosted install or upgrade.
  *
@@ -19,6 +21,8 @@ final readonly class Report
     public const string SOURCE_CLI_HEADLESS = 'cli-headless';
 
     public const string ENVIRONMENT_PRODUCTION = 'production';
+
+    private const string EVENT_URL = 'https://appwrite.io/self-hosted/';
 
     public function __construct(
         public string $action,
@@ -114,5 +118,30 @@ final readonly class Report
             'cpus' => $this->cpus,
             'ram' => $this->ram,
         ], fn (string|int|null $value): bool => $value !== null && $value !== '');
+    }
+
+    /**
+     * Analytics event for the report, named after its action. Its props carry
+     * no name, email, domain or IP: those stay in the installations payload.
+     * Appwrite Analytics still sees the sending host's address, from which it
+     * derives the location and a daily-salted visitor hash without storing it.
+     */
+    public function event(): Event
+    {
+        return (new Event())
+            ->setType($this->action)
+            ->setUrl(self::EVENT_URL . $this->action)
+            ->setProps(\array_filter([
+                'version' => $this->version,
+                'source' => $this->source,
+                'channel' => $this->channel,
+                'topology' => $this->topology,
+                'database' => $this->database,
+                'started' => $this->started,
+                'os' => $this->os,
+                'arch' => $this->arch,
+                'cpus' => $this->cpus,
+                'ram' => $this->ram,
+            ], fn (string|int|bool|null $value): bool => $value !== null && $value !== ''));
     }
 }

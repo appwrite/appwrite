@@ -48,12 +48,12 @@ export function canShowConnectSection(
   return whenOrgRoles(access, features, access.isOwner || access.isDeveloper)
 }
 
-/** Persistent MCP install CTA: same audience as Connect (owners and developers). */
+/** Persistent MCP install CTA: same audience as Connect (owners and developers), on profiles with the Agents page. */
 export function canShowAgentMcpConnectCta(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
-  return canShowConnectSection(access, features)
+  return Boolean(features.agents) && canShowConnectSection(access, features)
 }
 
 /** Built-in project CLI terminal: owners and developers only. */

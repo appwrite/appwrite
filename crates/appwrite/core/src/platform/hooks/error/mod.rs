@@ -56,7 +56,9 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
 
 /// Logs and reports a server error ([`crate::span`]); a client error is neither.
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
-    if error.status() >= 500 {
+    // A shadow request whose long read was shed is answered as shed, and the read was counted
+    // and logged ([`crate::shadow::Shadow::shed`]): the failure it led to is not reported.
+    if error.status() >= 500 && !crate::shadow::was_shed() {
         if crate::span::carries_stored_rows(context) {
             tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
         } else {
