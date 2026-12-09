@@ -1842,6 +1842,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'Function frameworks',
+                'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
+                'functionFrameworks',
+                profileId,
+                features.functionFrameworks,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Appwrite push',
                 'Show the Appwrite push provider in messaging (create wizard and QoS/expiry settings).',
                 'appwritePush',
@@ -2198,6 +2206,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.beep,
     features.alerts,
     features.sandboxes,
+    features.functionFrameworks,
     features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,

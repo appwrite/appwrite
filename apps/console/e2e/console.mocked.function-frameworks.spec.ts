@@ -151,6 +151,7 @@ async function mockAppwriteApi(
     creates: [] as Request[],
     updates: [] as Request[],
     rules: [] as Request[],
+    lists: [] as Request[],
   }
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
@@ -171,8 +172,10 @@ async function mockAppwriteApi(
         body: JSON.stringify(body),
       })
 
-    if (apiPath === '/functions/frameworks')
+    if (apiPath === '/functions/frameworks') {
+      calls.lists.push(request)
       return json(200, { total: frameworks.length, frameworks })
+    }
     if (apiPath === '/functions/runtimes')
       return json(200, { total: RUNTIMES.length, runtimes: RUNTIMES })
     if (apiPath === '/functions/templates')
@@ -298,14 +301,24 @@ async function mockAppwriteApi(
   return calls
 }
 
-/** Pins the console profile. */
-async function useProfile(page: Page) {
-  await page.addInitScript(() => {
+/** Pins the console profile, with the function frameworks feature flag on unless told otherwise. */
+async function useProfile(page: Page, functionFrameworks = true) {
+  await page.addInitScript((enabled) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: {} }),
+      JSON.stringify({
+        id: 'cloud',
+        features: { functionFrameworks: enabled },
+      }),
     )
-  })
+  }, functionFrameworks)
+}
+
+async function openRuntimeSettings(page: Page) {
+  await page.goto(
+    `/projects/${PROJECT_ID}/functions/${FUNCTION_ID}/settings/runtime`,
+    { waitUntil: 'domcontentloaded' },
+  )
 }
 
 async function openManualCreate(page: Page) {
@@ -362,6 +375,52 @@ async function fillAndDeploy(page: Page) {
   await deploy.click()
 }
 
+test.describe('function frameworks behind their feature flag (mocked API)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await useProfile(page, false)
+  })
+
+  test('creates a classic function, with no picker and no frameworks asked for, while the flag is off', async ({
+    page,
+  }) => {
+    const calls = await mockAppwriteApi(page)
+    await openManualCreate(page)
+
+    await expect(page.locator('#entrypoint')).toBeVisible()
+    await expect(frameworkSelect(page)).toHaveCount(0)
+
+    await choose(
+      runtimeSelect(page),
+      page.getByRole('option', { name: /Node\.js 22/ }),
+    )
+    await page.locator('#entrypoint').fill('src/main.js')
+    await fillAndDeploy(page)
+
+    await expect.poll(() => calls.creates.length).toBe(1)
+    expect(calls.creates[0].postDataJSON().framework ?? '').toBe('')
+    expect(calls.lists).toHaveLength(0)
+  })
+
+  test('shows no Framework card in settings while the flag is off, even for a function with one', async ({
+    page,
+  }) => {
+    const calls = await mockAppwriteApi(page, {
+      func: { framework: 'express' },
+    })
+    await openRuntimeSettings(page)
+
+    await expect(page.locator('#function-timeout')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(frameworkSelect(page)).toHaveCount(0)
+    await expect(
+      page.getByText('No framework runs on this runtime yet.'),
+    ).toHaveCount(0)
+    expect(calls.lists).toHaveLength(0)
+  })
+})
+
 test.describe('function framework picker (mocked API)', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -386,7 +445,7 @@ test.describe('function framework picker (mocked API)', () => {
     await pickFramework(page, 'Express')
 
     await expect(
-      page.getByText(/Deploy your existing Express app/),
+      page.getByText(/Express: Deploy your existing app as is\./),
     ).toBeVisible()
     await expect(page.locator('#entrypoint')).toHaveValue('server.js')
     await expect(page.locator('#commands')).toHaveValue('npm install')
@@ -467,13 +526,6 @@ test.describe('function framework settings (mocked API)', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await useProfile(page)
   })
-
-  async function openRuntimeSettings(page: Page) {
-    await page.goto(
-      `/projects/${PROJECT_ID}/functions/${FUNCTION_ID}/settings/runtime`,
-      { waitUntil: 'domcontentloaded' },
-    )
-  }
 
   test('updates the framework and keeps the Git connection', async ({
     page,

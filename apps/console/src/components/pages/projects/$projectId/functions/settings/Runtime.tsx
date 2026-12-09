@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useParams } from '@tanstack/react-router'
 import {
   useOrganizationPlan,
@@ -33,6 +34,7 @@ import { useT } from '@/lib/i18n/translate'
 
 export function View() {
   const t = useT()
+  const { features } = useConsoleProfile()
   const { projectId, functionId } = useParams({ strict: false })
   const queryClient = useQueryClient()
   const { project } = useProject(projectId)
@@ -113,20 +115,24 @@ export function View() {
         />
       ),
     },
-    {
-      id: 'framework',
-      search: {
-        title: 'Framework',
-        keywords: ['express', 'web framework', 'server', 'app'],
-      },
-      node: (
-        <FunctionFrameworkCard
-          projectId={projectId}
-          functionId={functionId}
-          func={func}
-        />
-      ),
-    },
+    ...(features.functionFrameworks
+      ? [
+          {
+            id: 'framework',
+            search: {
+              title: 'Framework',
+              keywords: ['express', 'web framework', 'server', 'app'],
+            },
+            node: (
+              <FunctionFrameworkCard
+                projectId={projectId}
+                functionId={functionId}
+                func={func}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: 'timeout',
       search: { title: 'Timeout', keywords: ['execute', 'seconds', 'limit'] },

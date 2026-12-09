@@ -25,6 +25,7 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isFeatureEnabled } from '@/lib/console-profiles'
 import { SpecificationType } from '@/lib/specifications'
 import {
@@ -1486,10 +1487,6 @@ export function useProjectRuntimes(projectId: string | null | undefined) {
   return useQuery(projectRuntimesQueryOptions(projectId))
 }
 
-/**
- * The web frameworks functions can run on this server (Express, …), with the
- * runtimes each one supports.
- */
 export function functionFrameworksQueryOptions(
   projectId: string | null | undefined,
 ) {
@@ -1507,10 +1504,16 @@ export function functionFrameworksQueryOptions(
 }
 
 export function useFunctionFrameworks(projectId: string | null | undefined) {
-  const { data, isLoading } = useQuery(
-    functionFrameworksQueryOptions(projectId),
-  )
-  return { frameworks: data?.frameworks ?? [], isLoading }
+  // While the feature flag is off the list is empty, which hides every framework UI.
+  const { features } = useConsoleProfile()
+  const { data, isLoading } = useQuery({
+    ...functionFrameworksQueryOptions(projectId),
+    enabled: features.functionFrameworks && !!projectId,
+  })
+  return {
+    frameworks: features.functionFrameworks ? (data?.frameworks ?? []) : [],
+    isLoading,
+  }
 }
 
 /**
