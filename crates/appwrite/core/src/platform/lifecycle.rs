@@ -297,7 +297,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
-    session_active::session_active(context)?;
+    session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
     auth_methods::auth_methods(context).await?;
