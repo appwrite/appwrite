@@ -16,6 +16,7 @@ import {
   databaseBranchesRefetchInterval,
   databaseBranchesView,
   describeDatabaseBranchPricing,
+  describeExpiredDatabaseBranches,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
@@ -99,6 +100,11 @@ describe('database branch names', () => {
     expect(isValidDatabaseBranchName('a'.repeat(36))).toBe(true)
   })
 
+  test('accepts a single letter or digit', () => {
+    expect(isValidDatabaseBranchName('a')).toBe(true)
+    expect(isValidDatabaseBranchName('7')).toBe(true)
+  })
+
   test('rejects names the API refuses', () => {
     expect(isValidDatabaseBranchName('')).toBe(false)
     expect(isValidDatabaseBranchName('-leading')).toBe(false)
@@ -106,6 +112,13 @@ describe('database branch names', () => {
     expect(isValidDatabaseBranchName('feat/a')).toBe(false)
     expect(isValidDatabaseBranchName('a'.repeat(37))).toBe(false)
   })
+
+  test.each(['trailing.', 'trailing_', 'trailing-', '.', '_', '-'])(
+    'rejects %p, which does not end with a letter or digit',
+    (name) => {
+      expect(isValidDatabaseBranchName(name)).toBe(false)
+    },
+  )
 })
 
 describe('database branch status', () => {
@@ -325,6 +338,32 @@ describe('pending database branches', () => {
         now,
       ),
     ).toEqual({ waiting: [], expired: [] })
+  })
+
+  test('tells the user which branches never appeared', () => {
+    expect(
+      describeExpiredDatabaseBranches([
+        pending('feature-a'),
+        pending('feature-b'),
+      ]),
+    ).toBe(
+      'feature-a, feature-b did not appear in the list within 10 minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.',
+    )
+  })
+
+  test('a given up branch that appears later is no longer overdue', () => {
+    const overdue = settlePendingDatabaseBranches(
+      [pending('slow', now - DATABASE_BRANCH_PENDING_TIMEOUT_MS)],
+      [],
+      now,
+    ).expired
+
+    expect(overdue).toHaveLength(1)
+    expect(
+      unlistedDatabaseBranches(overdue, [
+        { branchId: 'slow', branchName: 'slow' },
+      ]),
+    ).toEqual([])
   })
 
   test('waits until the oldest pending branch gives up', () => {

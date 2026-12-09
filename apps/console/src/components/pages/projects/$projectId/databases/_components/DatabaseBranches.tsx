@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
-import { AlertCircle, GitBranch, Plus, Trash2 } from 'lucide-react'
+import { AlertCircle, Clock, GitBranch, Plus, Trash2 } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -39,6 +39,7 @@ import {
   databaseBranchStatus,
   databaseBranchesView,
   describeDatabaseBranchPricing,
+  describeExpiredDatabaseBranches,
   estimateDatabaseBranchCost,
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
@@ -264,6 +265,7 @@ export function DatabaseBranches({
   )
 
   const [pending, setPending] = useState<PendingDatabaseBranch[]>([])
+  const [expired, setExpired] = useState<PendingDatabaseBranch[]>([])
   const {
     branches,
     data,
@@ -283,12 +285,23 @@ export function DatabaseBranches({
     const deadline = pendingDatabaseBranchesDeadline(pending)
     if (deadline === null) return
     const settle = () => {
-      const { waiting } = settlePendingDatabaseBranches(
+      const settled = settlePendingDatabaseBranches(
         pending,
         data?.branches ?? [],
         Date.now(),
       )
-      if (waiting.length !== pending.length) setPending(waiting)
+      if (settled.waiting.length !== pending.length) {
+        setPending(settled.waiting)
+      }
+      if (settled.expired.length > 0) {
+        setExpired((current) => [
+          ...current.filter(
+            (branch) =>
+              !settled.expired.some((overdue) => overdue.name === branch.name),
+          ),
+          ...settled.expired,
+        ])
+      }
     }
     settle()
     const timer = window.setTimeout(settle, Math.max(0, deadline - Date.now()))
@@ -298,6 +311,10 @@ export function DatabaseBranches({
   const creating = useMemo(
     () => unlistedDatabaseBranches(pending, branches),
     [branches, pending],
+  )
+  const overdue = useMemo(
+    () => unlistedDatabaseBranches(expired, branches),
+    [branches, expired],
   )
   const view = databaseBranchesView({
     isLoading,
@@ -339,6 +356,9 @@ export function DatabaseBranches({
         ...current.filter((branch) => branch.name !== input.name),
         pendingDatabaseBranch(input.name, input.ttl, Date.now()),
       ])
+      setExpired((current) =>
+        current.filter((branch) => branch.name !== input.name),
+      )
       toast.success(t('Branch creation started'))
       onCreateOpenChange(false)
     } catch (error) {
@@ -358,6 +378,31 @@ export function DatabaseBranches({
     }
   }
 
+  const overdueNotice =
+    overdue.length > 0 ? (
+      <div className="shrink-0 px-4 pt-4 sm:px-6">
+        <Alert>
+          <Clock className="h-4 w-4" />
+          <AlertTitle>
+            {t('Branch creation is taking longer than expected')}
+          </AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-[13px]">
+              {describeExpiredDatabaseBranches(overdue, t)}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setExpired([])}
+            >
+              {t('Dismiss')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    ) : null
+
   const createDialog = (
     <CreateDatabaseBranchDialog
       open={createOpen}
@@ -370,17 +415,20 @@ export function DatabaseBranches({
   if (view === DatabaseBranchesView.Error) {
     return (
       <>
-        <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
-          <div className="w-full max-w-sm">
-            <EmptyState
-              variant="centered"
-              icon={AlertCircle}
-              iconSize="md"
-              title={t('Could not load branches')}
-              description={errorMessage ?? undefined}
-              className="w-full"
-              action={retryButton}
-            />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {overdueNotice}
+          <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
+            <div className="w-full max-w-sm">
+              <EmptyState
+                variant="centered"
+                icon={AlertCircle}
+                iconSize="md"
+                title={t('Could not load branches')}
+                description={errorMessage ?? undefined}
+                className="w-full"
+                action={retryButton}
+              />
+            </div>
           </div>
         </div>
         {createDialog}
@@ -391,27 +439,30 @@ export function DatabaseBranches({
   if (view === DatabaseBranchesView.Empty) {
     return (
       <>
-        <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
-          <div className="w-full max-w-sm">
-            <EmptyState
-              variant="centered"
-              icon={GitBranch}
-              iconSize="md"
-              title={t('No branches yet')}
-              description={t(
-                'Create a branch to test schema changes or run experiments on a full copy of this database.',
-              )}
-              isEmpty
-              className="w-full"
-              action={
-                canWrite ? (
-                  <Button size="sm" onClick={() => onCreateOpenChange(true)}>
-                    <Plus className="me-1.5 h-3.5 w-3.5" />
-                    {t('Create branch')}
-                  </Button>
-                ) : undefined
-              }
-            />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {overdueNotice}
+          <div className="flex min-h-0 flex-1 w-full items-center justify-center px-4 py-8">
+            <div className="w-full max-w-sm">
+              <EmptyState
+                variant="centered"
+                icon={GitBranch}
+                iconSize="md"
+                title={t('No branches yet')}
+                description={t(
+                  'Create a branch to test schema changes or run experiments on a full copy of this database.',
+                )}
+                isEmpty
+                className="w-full"
+                action={
+                  canWrite ? (
+                    <Button size="sm" onClick={() => onCreateOpenChange(true)}>
+                      <Plus className="me-1.5 h-3.5 w-3.5" />
+                      {t('Create branch')}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
           </div>
         </div>
         {createDialog}
@@ -422,6 +473,7 @@ export function DatabaseBranches({
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {overdueNotice}
         {errorMessage ? (
           <div className="shrink-0 px-4 pt-4 sm:px-6">
             <Alert variant="destructive">

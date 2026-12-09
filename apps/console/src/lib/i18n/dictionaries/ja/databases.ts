@@ -2308,8 +2308,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'ブランチはこのデータベースの完全なコピーです。アイドル状態になるとスリープし、接続すると起動します。',
   'Branch name':
     'ブランチ名',
-  'Use letters, numbers, periods, hyphens and underscores. Start with a letter or number.':
-    '英字、数字、ピリオド、ハイフン、アンダースコアを使用できます。先頭は英字または数字にしてください。',
+  'Use letters, numbers, periods, hyphens and underscores. Start and end with a letter or number.':
+    '英字、数字、ピリオド、ハイフン、アンダースコアを使用できます。先頭と末尾は英字または数字にしてください。',
   'Estimated cost':
     '推定コスト',
   'Sleeping':
@@ -2354,4 +2354,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'まだ接続できません',
   'Not connectable until the branch is created':
     'ブランチの作成が完了するまで接続できません',
+  'Branch creation is taking longer than expected':
+    'ブランチの作成に予想以上の時間がかかっています',
+  '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
+    '{names} は{minutes}分以内に一覧に表示されませんでした。作成がまだ完了する可能性も、失敗した可能性もあります。後でもう一度確認するか、ブランチを作成し直してください。',
 }

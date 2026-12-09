@@ -104,7 +104,7 @@ export function CreateDatabaseBranchDialog({
               )}
             >
               {t(
-                'Use letters, numbers, periods, hyphens and underscores. Start with a letter or number.',
+                'Use letters, numbers, periods, hyphens and underscores. Start and end with a letter or number.',
               )}
             </p>
           </div>

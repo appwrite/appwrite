@@ -2374,8 +2374,8 @@ export const heDatabasesDictionary: Record<string, string> = {
     'Branch הוא עותק מלא של מסד הנתונים. הוא נכנס למצב שינה כשאין בו פעילות ומתעורר כשמתחברים אליו.',
   'Branch name':
     'שם Branch',
-  'Use letters, numbers, periods, hyphens and underscores. Start with a letter or number.':
-    'השתמשו באותיות, מספרים, נקודות, מקפים וקווים תחתונים. התחילו באות או במספר.',
+  'Use letters, numbers, periods, hyphens and underscores. Start and end with a letter or number.':
+    'השתמשו באותיות, מספרים, נקודות, מקפים וקווים תחתונים. התחילו וסיימו באות או במספר.',
   'Estimated cost':
     'עלות משוערת',
   'Sleeping':
@@ -2418,4 +2418,8 @@ export const heDatabasesDictionary: Record<string, string> = {
     'עדיין לא ניתן להתחבר',
   'Not connectable until the branch is created':
     'לא ניתן להתחבר עד שיצירת ה-Branch תסתיים',
+  'Branch creation is taking longer than expected':
+    'יצירת ה-Branch נמשכת יותר מהצפוי',
+  '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
+    '{names} לא הופיע ברשימה תוך {minutes} דקות. ייתכן שהיצירה עוד תסתיים, או שהיא נכשלה. בדקו שוב מאוחר יותר, או צרו את ה-Branch מחדש.',
 }

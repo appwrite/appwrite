@@ -9,13 +9,16 @@ import { translate, type Translator } from '@/lib/i18n/translate'
 
 export const DATABASE_BRANCH_NAME_MAX_LENGTH = 36
 
-const DATABASE_BRANCH_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+const DATABASE_BRANCH_NAME_PATTERN =
+  /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
 
 export const DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS = 5_000
 
 export const DATABASE_BRANCH_STATUS_POLL_INTERVAL_MS = 30_000
 
-export const DATABASE_BRANCH_PENDING_TIMEOUT_MS = 10 * 60 * 1_000
+const MS_PER_MINUTE = 60 * 1_000
+
+export const DATABASE_BRANCH_PENDING_TIMEOUT_MS = 10 * MS_PER_MINUTE
 
 export const DatabaseBranchExpiry = {
   Hour: '1h',
@@ -271,6 +274,20 @@ export function pendingDatabaseBranchesDeadline(
     Math.min(...pending.map((branch) => branch.createdAt)) +
     DATABASE_BRANCH_PENDING_TIMEOUT_MS
   )
+}
+
+export function describeExpiredDatabaseBranches(
+  expired: readonly PendingDatabaseBranch[],
+  t: Translator = translate,
+): string {
+  return t(
+    '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.',
+  )
+    .replace('{names}', expired.map((branch) => branch.name).join(', '))
+    .replace(
+      '{minutes}',
+      String(DATABASE_BRANCH_PENDING_TIMEOUT_MS / MS_PER_MINUTE),
+    )
 }
 
 export function databaseBranchesRefetchInterval(pending: boolean): number {

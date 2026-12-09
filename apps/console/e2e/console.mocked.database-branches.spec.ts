@@ -531,6 +531,10 @@ test.describe('dedicated database branches (mocked API)', () => {
     await expect(
       dialog.getByRole('button', { name: 'Create branch' }),
     ).toBeDisabled()
+    await dialog.getByLabel('Branch name').fill('invalid-')
+    await expect(
+      dialog.getByRole('button', { name: 'Create branch' }),
+    ).toBeDisabled()
     await dialog.getByLabel('Branch name').fill('load-test')
     await dialog.getByRole('button', { name: '7 days' }).click()
     await dialog.getByRole('button', { name: 'Create branch' }).click()
@@ -540,6 +544,44 @@ test.describe('dedicated database branches (mocked API)', () => {
       databaseId: ORDERS,
       body: { branchId: 'load-test', ttl: WEEK_SECONDS },
     })
+  })
+
+  test('tells the user when a created branch never appears', async ({
+    page,
+  }) => {
+    await page.clock.install()
+    const state = createState()
+    await mockAppwriteApi(page, state)
+
+    await page.goto(branchesPath('postgres', ORDERS), {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(
+      page.getByRole('row').filter({ hasText: 'feature-checkout' }),
+    ).toBeVisible({ timeout: 30_000 })
+
+    await page.getByRole('button', { name: 'Create branch' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Create branch' })
+    await dialog.getByLabel('Branch name').fill('lost-branch')
+    await dialog.getByRole('button', { name: 'Create branch' }).click()
+    await expect.poll(() => state.created).toHaveLength(1)
+    state.hiddenFor['lost-branch'] = Number.MAX_SAFE_INTEGER
+
+    const row = page.getByRole('row').filter({ hasText: 'lost-branch' })
+    await expect(row).toContainText('Creating')
+
+    await page.clock.fastForward('10:01')
+
+    const notice = page
+      .getByRole('alert')
+      .filter({ hasText: 'Branch creation is taking longer than expected' })
+    await expect(notice).toContainText(
+      'lost-branch did not appear in the list within 10 minutes.',
+    )
+    await expect(row).toHaveCount(0)
+
+    await notice.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(notice).toHaveCount(0)
   })
 
   test('deletes a branch only after confirming', async ({ page }) => {
