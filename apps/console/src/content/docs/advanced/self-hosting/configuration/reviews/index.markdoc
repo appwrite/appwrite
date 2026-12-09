@@ -40,7 +40,7 @@ To double-check findings with a different model of the same provider, also set `
 
 # Apply configuration {% #apply-configuration %}
 
-The installer adds the review service to `docker-compose.yml` only when `_APP_REVIEWS_SECRET` is set. Run the upgrade command from the directory that contains your `appwrite` directory, so it rewrites `docker-compose.yml` with the service and keeps your `.env`. Use the version you already run, and at least 3.0.0: older images write a review service that cannot start.
+The installer adds the review service to `docker-compose.yml` only when `_APP_REVIEWS_SECRET` is set. Run the upgrade command from the directory that contains your `appwrite` directory, so it rewrites `docker-compose.yml` with the service and keeps your `.env`. Use the version you already run, and at least 2.8.0: older images write a review service that cannot start.
 
 ```sh
 docker run -it --rm \
@@ -76,6 +76,6 @@ The logs end with `queue consumer started`.
 
 - If `appwrite-reviews` keeps restarting with `invalid environment`, its log names the variable to fix. A model must be written as `provider:model`, such as `openai:gpt-5`.
 - If a pull request gets no review, check that your instance is publicly reachable so the Git provider can deliver webhooks, and that the GitHub App has the permissions and events listed above.
-- Installs that set `_APP_REVIEWS_AI_GATEWAY_KEY` before 3.0.0 must set `_APP_REVIEWS_AI_KEY` instead and run the upgrade with a 3.0.0 or later image. The review service never read the old variable.
+- Installs that set `_APP_REVIEWS_AI_GATEWAY_KEY` before 2.8.0 must set `_APP_REVIEWS_AI_KEY` instead and run the upgrade with a 2.8.0 or later image. The review service never read the old variable.
 
 {% partial file="update-variables.md" /%}

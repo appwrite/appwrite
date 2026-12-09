@@ -8,7 +8,7 @@ mod support;
 use appwrite_core::config::Config;
 use appwrite_core::database::documents::Attributes;
 use serde_json::json;
-use support::{ADA, Answer, DEVICE, Stack, get, key, refused, remove_databases, stack, stack_configured, user};
+use support::{ADA, Answer, CY, DEVICE, Stack, get, key, refused, remove_databases, stack, stack_configured, user};
 use utopia_database::Value;
 
 /// SMTP and an SMS provider, so the token routes send.
@@ -133,6 +133,24 @@ async fn a_session_joins_the_device_the_browser_holds() {
 }
 
 #[utopia_async::test]
+async fn a_signed_in_caller_adds_an_anonymous_account_to_the_device() {
+    let stack = stack("device_adds_anonymous", "{}").await;
+    // The browser holds Cy's session and the device: the device lets another account join it.
+    let both = format!("{}; {}", CY.1, DEVICE.1);
+    let answer = stack.send("POST", "/v1/account/sessions/anonymous", &[("cookie", both.as_str())], json!({})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let user_id = answer.body["userId"].as_str().unwrap().to_owned();
+    assert_ne!(user_id, "u3");
+    // The anonymous account starts empty: nothing of Cy's carries over.
+    let stored = stack.document("users", &user_id).await;
+    assert_eq!(stored.string("email"), None);
+    assert_ne!(stored.boolean("impersonator"), Some(true));
+    let device = stack.document("devices", "d1").await;
+    assert_eq!(device.string("activeSessionId"), answer.body["$id"].as_str().map(str::to_owned));
+    remove_databases("device_adds_anonymous");
+}
+
+#[utopia_async::test]
 async fn a_password_signs_in() {
     let stack = stack("password", r#"{"sessionAlerts": true}"#).await;
     sign_up(&stack, "neo", "neo@example.com").await;
@@ -248,15 +266,17 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!(stack.audits().await, [("session.create".to_owned(), "user/otp".to_owned(), String::new())]);
     stack.events().await;
 
-    // FAILURE: a wrong code, and `userId` from a client that sends no older response format.
+    // FAILURE: a wrong code, whether the client names the token `tokenId` or `userId`.
     let wrong = json!({"tokenId": token_id, "secret": "000000"});
     assert_eq!(
         refused(&stack.send("POST", "/v1/account/sessions/token", &[], wrong).await),
         (401, "user_invalid_token")
     );
-    let renamed = json!({"userId": token_id, "secret": code});
-    let answer = stack.send("POST", "/v1/account/sessions/token", &[], renamed).await;
-    assert_eq!(refused(&answer), (400, "general_argument_invalid"));
+    let renamed = json!({"userId": token_id, "secret": "000000"});
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], renamed).await),
+        (401, "user_invalid_token")
+    );
 
     let redeem = json!({"tokenId": token_id, "secret": code});
     let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem.clone()).await;

@@ -108,7 +108,7 @@ pub(in crate::platform) async fn rule_document(
 
 /// PHP's `rule` resource, of the rule [`rule_document`] read for the request's origin (or
 /// referer): the custom domain rule when it serves `project` or a trusted project.
-pub(in crate::platform) fn rule_for(state: &State, project: &Project, rule: Document) -> Option<Rule> {
+pub(in crate::platform) fn rule_for(state: &State, project: &Project, rule: &Document) -> Option<Rule> {
     if rule.is_empty() {
         return None;
     }

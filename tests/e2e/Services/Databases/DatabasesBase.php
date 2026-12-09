@@ -2859,6 +2859,105 @@ trait DatabasesBase
         }
     }
 
+    public function testUpdateIntegerAttributeWidensRange(): void
+    {
+        if (!$this->getSupportForAttributes()) {
+            $this->markTestSkipped('Attributes are not supported by this database adapter');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Widened integers',
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'integer', [
+            'key' => 'count',
+            'required' => false,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+        $this->waitForAttribute($databaseId, $collectionId, 'count');
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -3000000000,
+            'max' => 3000000000,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-3000000000, $attribute['body']['min']);
+        $this->assertEquals(3000000000, $attribute['body']['max']);
+
+        $documentIds = [];
+
+        foreach ([2147483648, -2147483649] as $value) {
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['count' => $value],
+            ]);
+            $this->assertEquals(201, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+            $documentIds[$value] = $document['body']['$id'];
+        }
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        $attribute = $this->client->call(Client::METHOD_PATCH, $this->getSchemaUrl($databaseId, $collectionId, 'integer', 'count'), $headers, [
+            'required' => false,
+            'default' => null,
+            'min' => -2147483648,
+            'max' => 2147483647,
+        ]);
+        $this->assertEquals(200, $attribute['headers']['status-code']);
+        $this->assertEquals(-2147483648, $attribute['body']['min']);
+        $this->assertEquals(2147483647, $attribute['body']['max']);
+
+        foreach ($documentIds as $value => $documentId) {
+            $document = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $headers);
+            $this->assertEquals(200, $document['headers']['status-code']);
+            $this->assertEquals($value, $document['body']['count']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['count' => 2147483648],
+        ]);
+        $this->assertEquals(400, $document['headers']['status-code']);
+    }
+
     public function testUpdateAttributeClearsDefault(): void
     {
         if (!$this->getSupportForAttributes()) {
@@ -3257,6 +3356,59 @@ trait DatabasesBase
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('relationship', $response['body']['key']);
         $this->assertEquals('plain', $response['body']['default']);
+    }
+
+    public function testCreateRelationshipAttributeDefaultTwoWayKeyConflict(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported by this database adapter');
+        }
+
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Books',
+        ]);
+
+        $this->assertEquals(201, $books['headers']['status-code']);
+        $booksId = $books['body']['$id'];
+
+        $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Authors',
+        ]);
+
+        $this->assertEquals(201, $authors['headers']['status-code']);
+        $authorsId = $authors['body']['$id'];
+
+        $author = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'author',
+        ]);
+
+        $this->assertEquals(202, $author['headers']['status-code']);
+        $this->assertSame($booksId, $author['body']['twoWayKey']);
+
+        $this->waitForAttribute($databaseId, $booksId, 'author');
+
+        $editor = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $headers, [
+            $this->getRelatedIdParam() => $authorsId,
+            'type' => RelationshipType::OneToOne->value,
+            'key' => 'editor',
+        ]);
+
+        $this->assertEquals(409, $editor['headers']['status-code']);
+        $this->assertSame($this->getRecordResource() === 'rows' ? Exception::COLUMN_ALREADY_EXISTS : Exception::ATTRIBUTE_ALREADY_EXISTS, $editor['body']['type']);
+        $this->assertStringContainsString("'{$booksId}'", $editor['body']['message']);
+        $this->assertStringContainsString('twoWayKey', $editor['body']['message']);
     }
 
     /**

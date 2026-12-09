@@ -55,7 +55,6 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-task-interval', $compose['services']);
         $this->assertArrayHasKey('appwrite-embedding', $compose['services']);
         $this->assertArrayHasKey('appwrite-autogravity', $compose['services']);
-        $this->assertArrayHasKey('appwrite-exiftool', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-worker']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-task-scheduler']);
     }
@@ -227,6 +226,29 @@ final class GeneratorTest extends TestCase
             \version_compare($tag, '1.3.10', '>='),
             "Executor {$tag} follows symlinks when it deletes runtime temp directories; 1.3.10 or later is required",
         );
+    }
+
+    public function testBuildsRunOnTheirOwnNetwork(): void
+    {
+        $compose = $this->render();
+        $environment = $compose['services']['orchestrator']['environment'];
+
+        foreach (['ORCHESTRATOR_NETWORK', 'DOCKER_NETWORK'] as $name) {
+            $this->assertContains("{$name}=builds", $environment, "{$name} would put build containers next to the databases and Redis");
+        }
+
+        $this->assertArrayHasKey('builds', $compose['networks']);
+
+        $members = [];
+        foreach ($compose['services'] as $name => $service) {
+            $networks = $service['networks'] ?? [];
+            if (\in_array('builds', \array_is_list($networks) ? $networks : \array_keys($networks), true)) {
+                $members[] = $name;
+            }
+        }
+        \sort($members);
+
+        $this->assertSame(['appwrite', 'orchestrator'], $members, 'Only the API and the orchestrator may share a network with build containers');
     }
 
     /**

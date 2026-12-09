@@ -178,6 +178,7 @@ dependencies = [
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
+ "mimalloc",
  "pprof",
  "rustls",
  "serde",
@@ -309,9 +310,6 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "tracing",
- "tracing-subscriber",
- "utopia-async",
- "utopia-http",
 ]
 
 [[package]]
@@ -400,6 +398,19 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
 ]
 
 [[package]]
@@ -5519,7 +5530,9 @@ dependencies = [
 name = "utopia-image"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "fast_image_resize",
+ "flate2",
  "gif",
  "image",
  "image-webp",
@@ -5527,6 +5540,7 @@ dependencies = [
  "kamadak-exif",
  "libheif-rs",
  "png",
+ "serde_json",
  "skrifa",
  "thiserror 2.0.21",
  "utopia-php-std",
@@ -5641,6 +5655,18 @@ dependencies = [
  "tokio",
  "utopia-dsn",
  "xxhash-rust",
+]
+
+[[package]]
+name = "utopia-schedule"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-telemetry",
 ]
 
 [[package]]

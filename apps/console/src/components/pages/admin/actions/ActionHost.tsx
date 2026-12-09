@@ -1,0 +1,83 @@
+import { Fragment, type ReactNode } from 'react'
+import { useParams } from '@tanstack/react-router'
+import { useAdminSearch } from '../_components/use-admin-search'
+import { CreditAction, PlanAction, RefundAction } from './BillingActions'
+import {
+  OrganizationStatusAction,
+  ResourceBlockAction,
+  ResourceUnblockAction,
+  UserStatusAction,
+  type ActionTarget,
+} from './BlockActions'
+import { AggregateAction, CacheAction, RoleAction, StaffAction } from './PlatformActions'
+import { ThreatAction } from './ThreatAction'
+
+/**
+ * Opens the action named in the URL (`?action=`) for the page's entity. On a
+ * user page `block` blocks the user, on an organization page the
+ * organization, and anywhere else a project or its resources.
+ */
+export function AdminActionHost() {
+  const { search, closeAction } = useAdminSearch()
+  const params = useParams({ strict: false }) as {
+    userId?: string
+    organizationId?: string
+    projectId?: string
+  }
+
+  if (!search.action) return null
+
+  const target: ActionTarget = {
+    // A row on the Staff page names its user in the URL (`?userId=`).
+    userId: params.userId ?? search.userId,
+    // A row action names its project in the URL (`?projectId=`).
+    projectId: params.projectId ?? search.projectId,
+    organizationId: params.organizationId ?? search.organizationId,
+  }
+  const props = {
+    search,
+    target,
+    onClose: closeAction,
+  }
+  // A new action remounts its dialog, so no field carries over.
+  return <Fragment key={search.action}>{actionDialog()}</Fragment>
+
+  function actionDialog(): ReactNode {
+    const onUser = !!params.userId
+    // A project named in the URL wins: a project row on an organization page
+    // opens `block` for that project, not for the organization.
+    const onOrganization = !!params.organizationId && !search.projectId
+
+    switch (search.action) {
+      case 'block':
+        if (onUser) return <UserStatusAction {...props} status={false} />
+        if (onOrganization)
+          return <OrganizationStatusAction {...props} status={false} />
+        return <ResourceBlockAction {...props} />
+      case 'unblock':
+        if (onUser) return <UserStatusAction {...props} status />
+        if (onOrganization)
+          return <OrganizationStatusAction {...props} status />
+        return <ResourceUnblockAction {...props} />
+      case 'threat':
+        return <ThreatAction {...props} />
+      case 'credit':
+        return <CreditAction {...props} />
+      case 'plan':
+        return <PlanAction {...props} />
+      case 'refund':
+        return <RefundAction {...props} />
+      case 'cache':
+        return <CacheAction {...props} />
+      case 'aggregate':
+        return <AggregateAction {...props} />
+      case 'admin':
+      case 'impersonator':
+        return <RoleAction {...props} role={search.action} />
+      case 'staff':
+        return <StaffAction {...props} />
+      default:
+        return null
+    }
+  }
+}

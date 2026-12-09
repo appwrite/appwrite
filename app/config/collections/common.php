@@ -343,11 +343,13 @@ return [
             Attribute::string(key: 'labels', size: 128, array: true),
             Attribute::string(key: 'photoId'),
             Attribute::integer(key: 'photoSize', width: IntegerWidth::Bits64, default: 0),
+            Attribute::datetime(key: 'accessedAt'),
         ],
         'indexes' => [
             Index::fulltext(key: '_key_search', attributes: ['search']),
             Index::key(key: '_key_name', attributes: ['name'], lengths: [128], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_total', attributes: ['total'], orders: [OrderDirection::Asc]),
+            Index::key(key: '_key_accessedAt', attributes: ['accessedAt']),
         ],
     ],
 

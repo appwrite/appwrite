@@ -29,10 +29,12 @@ import {
   ArrowUpCircle,
   ArrowLeft,
   DatabaseZap,
+  PanelsTopLeft,
   ShieldAlert,
   TriangleAlert,
   Sparkles,
   Eye,
+  EyeOff,
   Home,
   LayoutDashboard,
   BookOpen,
@@ -59,7 +61,11 @@ import { ProjectSelector } from '@/components/pages/projects/$projectId/shared/P
 import { analyticsAttrs, type AnalyticsActionId } from '@/lib/analytics-actions'
 import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { useProject, useOrganizationScopes } from '@/lib/react-query/hooks'
+import {
+  useDismissConsoleBanner,
+  useProject,
+  useOrganizationScopes,
+} from '@/lib/react-query/hooks'
 import {
   canShowConnectSection,
   canCreateProject,
@@ -125,7 +131,22 @@ import { useTheme } from 'next-themes'
 import { getConsoleHeaderLogoClass } from '@/lib/html-theme'
 import { ConsoleHeaderLogo } from '@/components/global/shared/ConsoleHeaderLogo'
 import { HalloweenCobwebs } from '@/components/global/shared/HalloweenCobwebs'
+import { ChristmasLights } from '@/components/global/shared/ChristmasLights'
+import { HanukkahOrnaments } from '@/components/global/shared/HanukkahOrnaments'
+import { FourthOfJulyBunting } from '@/components/global/shared/FourthOfJulyBunting'
 import { useHalloween } from '@/hooks/use-halloween'
+import { useChristmas } from '@/hooks/use-christmas'
+import { useHanukkah } from '@/hooks/use-hanukkah'
+import { useFourthOfJuly } from '@/hooks/use-fourth-of-july'
+import {
+  CHRISTMAS_BANNER_ID,
+  FOURTH_OF_JULY_BANNER_ID,
+  getConsoleBannerById,
+  HALLOWEEN_BANNER_ID,
+  HANUKKAH_BANNER_ID,
+  isConsoleBannerScheduled,
+  setDebugConsoleBannerPreviewEnabled,
+} from '@/lib/console-banners'
 import { AppwriteWordmark } from '@/components/global/shared/AppwriteWordmark'
 import { resolveInitHeaderNavCta } from '@/lib/init/events'
 import { resolveInitHref } from '@/lib/init/links'
@@ -753,6 +774,27 @@ export function ConsoleHeader({
   )
   const logoColumnWidth = showMarketingNav ? 158 : 60
   const halloween = useHalloween()
+  const christmas = useChristmas()
+  const hanukkah = useHanukkah()
+  const fourthOfJuly = useFourthOfJuly()
+  const holidayBannerIds = [
+    halloween && HALLOWEEN_BANNER_ID,
+    christmas && CHRISTMAS_BANNER_ID,
+    hanukkah && HANUKKAH_BANNER_ID,
+    fourthOfJuly && FOURTH_OF_JULY_BANNER_ID,
+  ].filter((id) => id !== false)
+  const dismissBanner = useDismissConsoleBanner()
+  const hideHolidayDecorations = () => {
+    for (const id of holidayBannerIds) {
+      // A debug preview ignores dismissal, so turn it off; dismissing a
+      // previewed holiday would also hide it when it comes around for real.
+      setDebugConsoleBannerPreviewEnabled(id, false)
+      // Schedules never overlap, so at most one dismissal is sent.
+      if (isConsoleBannerScheduled(getConsoleBannerById(id)!)) {
+        dismissBanner.mutate(id)
+      }
+    }
+  }
 
   return (
     <div className="@container relative w-full overflow-visible">
@@ -2156,6 +2198,13 @@ export function ConsoleHeader({
                       </DropdownMenuLabel>
 
                       <DropdownMenuItem asChild>
+                        <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
+                          <PanelsTopLeft className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.explorer}</span>
+                        </Link>
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem asChild>
                         <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <DatabaseZap className="h-4 w-4" />
                           <span>{headerCopy.accountMenu.cache}</span>
@@ -2209,6 +2258,16 @@ export function ConsoleHeader({
 
                   <ThemeToggle />
 
+                  {holidayBannerIds.length > 0 && (
+                    <DropdownMenuItem
+                      onClick={hideHolidayDecorations}
+                      className={ACCOUNT_MENU_ITEM_CLASS}
+                    >
+                      <EyeOff className="h-4 w-4" />
+                      <span>{headerCopy.accountMenu.hideHolidayDecorations}</span>
+                    </DropdownMenuItem>
+                  )}
+
                   <DropdownMenuSeparator className="my-1 bg-border" />
 
                   <DropdownMenuItem
@@ -2234,7 +2293,10 @@ export function ConsoleHeader({
           )}
         </div>
       </header>
-      {halloween && !showMarketingNav && <HalloweenCobwebs />}
+      {halloween && <HalloweenCobwebs />}
+      {christmas && <ChristmasLights />}
+      {hanukkah && <HanukkahOrnaments />}
+      {fourthOfJuly && <FourthOfJulyBunting />}
     </div>
   )
 }

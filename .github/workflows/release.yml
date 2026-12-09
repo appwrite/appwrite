@@ -7,22 +7,29 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE: appwrite/appwrite
+  # Read by both metadata steps, so the labels a leg builds with and the tags the manifest
+  # publishes come from one list.
+  TAGS: |
+    type=semver,pattern={{major}}.{{minor}}.{{patch}}
+    type=semver,pattern={{major}}.{{minor}}
+    type=semver,pattern={{major}}
+
+# Every image builds once per architecture on a native runner: under QEMU the Rust extension and
+# ffmpeg take hours to compile for arm64. The legs push by digest only, so nothing is tagged until
+# all of them have built; the manifest jobs then tag one multi-arch index per image.
 jobs:
-  tests:
-    name: Release
+  version:
+    name: Version
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.meta.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
 
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        fetch-depth: 2
-        submodules: recursive
-        persist-credentials: false
-
+    # Untagged digests do not count, so a run that failed before its manifest jobs can be rerun.
     - name: Ensure this version was not already published
+      id: version
       env:
         TAG: ${{ github.event.release.tag_name }}
       run: |
@@ -30,67 +37,47 @@ jobs:
         version="${TAG#v}"
         status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
           --retry 3 --retry-all-errors --max-time 30 \
-          "https://hub.docker.com/v2/repositories/appwrite/appwrite/tags/${version}" || true)
+          "https://hub.docker.com/v2/repositories/${IMAGE}/tags/${version}" || true)
         case "$status" in
           404)
-            echo "appwrite/appwrite:${version} has not been published yet, proceeding."
+            echo "${IMAGE}:${version} has not been published yet, proceeding."
             ;;
           200)
-            echo "::error::appwrite/appwrite:${version} already exists on Docker Hub. Published versions are immutable — ship a new patch version instead of re-tagging ${TAG}."
+            echo "::error::${IMAGE}:${version} already exists on Docker Hub. Published versions are immutable — ship a new patch version instead of re-tagging ${TAG}."
             exit 1
             ;;
           *)
-            echo "::error::Unexpected response ${status} from Docker Hub while checking appwrite/appwrite:${version}. Refusing to publish."
+            echo "::error::Unexpected response ${status} from Docker Hub while checking ${IMAGE}:${version}. Refusing to publish."
             exit 1
             ;;
         esac
+        echo "version=$version" >> "$GITHUB_OUTPUT"
 
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
-
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-
-    - name: Login to Docker Hub
-      uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-      with:
-        username: ${{ vars.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-    - name: Extract metadata (tags, labels) for Docker
-      id: meta
-      uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0
-      with:
-        images: appwrite/appwrite
-        tags: |
-          type=semver,pattern={{major}}.{{minor}}.{{patch}}
-          type=semver,pattern={{major}}.{{minor}}
-          type=semver,pattern={{major}}
-
-    - name: Build and push
-      uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-      with:
-        context: .
-        platforms: linux/amd64,linux/arm64
-        target: production
-        # The extension reports the release too, as appwrite/utopia-extension:<version> does.
-        build-args: |
-          VERSION=${{ steps.meta.outputs.version }}
-          UTOPIA_EXTENSION_VERSION=${{ steps.meta.outputs.version }}
-        push: true
-        tags: ${{ steps.meta.outputs.tags }}
-        labels: ${{ steps.meta.outputs.labels }}
-
-  rust-apps:
-    name: Release / ${{ matrix.app }}
-    needs: tests
-    runs-on: ubuntu-24.04
+  build:
+    name: Build / ${{ matrix.image }} (${{ matrix.platform.arch }})
+    needs: version
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 90
     strategy:
+      # A failed leg leaves the others' digests in place, so "Re-run failed jobs" builds only it.
       fail-fast: false
       matrix:
-        app:
+        image:
+          - appwrite
           - worker-executions
+          - worker-functions
           - worker-mails
+          - worker-screenshots
+          - worker-webhooks
+        platform:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      # The Rust workers publish as appwrite/appwrite:<tag>-<worker>, latest included.
+      FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
+
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -99,8 +86,13 @@ jobs:
         submodules: recursive
         persist-credentials: false
 
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@ce360397dd3f832beb865e1373c09c0e9f86d70a # v4.0.0
+    - name: Extract metadata (tags, labels) for Docker
+      id: meta
+      uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0
+      with:
+        images: ${{ env.IMAGE }}
+        flavor: ${{ env.FLAVOR }}
+        tags: ${{ env.TAGS }}
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
@@ -111,27 +103,96 @@ jobs:
         username: ${{ vars.DOCKERHUB_USERNAME }}
         password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+    - name: Build and push by digest
+      id: build
+      uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+      with:
+        context: .
+        file: ${{ matrix.image == 'appwrite' && 'Dockerfile' || format('apps/{0}/Dockerfile', matrix.image) }}
+        platforms: linux/${{ matrix.platform.arch }}
+        target: production
+        # The extension reports the release too, as appwrite/utopia-extension:<version> does.
+        build-args: |
+          VERSION=${{ needs.version.outputs.version }}
+          ${{ matrix.image == 'appwrite' && format('UTOPIA_EXTENSION_VERSION={0}', needs.version.outputs.version) || '' }}
+        labels: ${{ steps.meta.outputs.labels }}
+        # Each leg's digest is an index of its image and provenance attestation; imagetools
+        # flattens them, so the release keeps the attestations it published before.
+        outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+    # Matrix outputs cannot be keyed by image, so each leg hands its digest on as an artifact.
+    - name: Record the digest
+      env:
+        DIGEST: ${{ steps.build.outputs.digest }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/digests"
+        touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+    - name: Upload the digest
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: digest-${{ matrix.image }}-${{ matrix.platform.arch }}
+        path: ${{ runner.temp }}/digests/*
+        if-no-files-found: error
+        retention-days: 1
+
+  manifest:
+    name: Release / ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - appwrite
+          - worker-executions
+          - worker-functions
+          - worker-mails
+          - worker-webhooks
+    env:
+      FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
+
+    steps:
+    - name: Download the digests
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: digest-${{ matrix.image }}-*
+        path: ${{ runner.temp }}/digests
+        merge-multiple: true
+
     - name: Extract metadata (tags, labels) for Docker
       id: meta
       uses: docker/metadata-action@030e881283bb7a6894de51c315a6bfe6a94e05cf # v6.0.0
       with:
-        images: appwrite/appwrite
-        flavor: |
-          suffix=-${{ matrix.app }},onlatest=true
-        tags: |
-          type=semver,pattern={{major}}.{{minor}}.{{patch}}
-          type=semver,pattern={{major}}.{{minor}}
-          type=semver,pattern={{major}}
+        images: ${{ env.IMAGE }}
+        flavor: ${{ env.FLAVOR }}
+        tags: ${{ env.TAGS }}
 
-    - name: Build and push
-      uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+    - name: Login to Docker Hub
+      uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
       with:
-        context: .
-        file: apps/${{ matrix.app }}/Dockerfile
-        platforms: linux/amd64,linux/arm64
-        target: production
-        build-args: |
-          VERSION=${{ needs.tests.outputs.version }}
-        push: true
-        tags: ${{ steps.meta.outputs.tags }}
-        labels: ${{ steps.meta.outputs.labels }}
+        username: ${{ vars.DOCKERHUB_USERNAME }}
+        password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+    - name: Tag the per-arch digests as one multi-arch manifest
+      working-directory: ${{ runner.temp }}/digests
+      env:
+        PUBLISH: ${{ steps.meta.outputs.tags }}
+      run: |
+        set -euo pipefail
+        tags=()
+        while IFS= read -r tag; do
+          if [ -n "$tag" ]; then tags+=(--tag "$tag"); fi
+        done <<< "$PUBLISH"
+        [ "${#tags[@]}" -gt 0 ] || { echo "::error::metadata-action produced no tags"; exit 1; }
+        sources=()
+        for digest in *; do
+          sources+=("$IMAGE@sha256:$digest")
+        done
+        docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+        docker buildx imagetools inspect "${tags[1]}" --raw \
+          | jq -e '([.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort) == ["linux/amd64", "linux/arm64"]'

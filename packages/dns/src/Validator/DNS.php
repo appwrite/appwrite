@@ -167,7 +167,8 @@ class DNS extends Validator
      */
     private function query(string $value): array
     {
-        $dns = new Client($this->dnsServer, $this->port, timeout: self::TIMEOUT);
+        // A second try, so one lost packet does not read as a failed lookup
+        $dns = new Client($this->dnsServer, $this->port, timeout: self::TIMEOUT, attempts: 2);
         $query = Message::query(new Question($value, $this->type), recursionDesired: true);
         $response = $dns->query($query);
 

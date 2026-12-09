@@ -65,6 +65,8 @@ pub struct Probe {
     pub checkouts: AtomicUsize,
     mutation: Mutex<Option<Mutation>>,
     pause: Mutex<Option<Pause>>,
+    /// How long each `find` and `count` takes before it runs ([`Probe::slow_reads`]).
+    slow_reads: Mutex<std::time::Duration>,
 }
 
 impl Probe {
@@ -83,6 +85,7 @@ impl Probe {
             checkouts: AtomicUsize::new(0),
             mutation: Mutex::new(None),
             pause: Mutex::new(None),
+            slow_reads: Mutex::new(std::time::Duration::ZERO),
         }
     }
 
@@ -140,6 +143,18 @@ impl Probe {
         pause: impl FnOnce() -> futures_util::future::BoxFuture<'static, ()> + Send + 'static,
     ) {
         *self.pause.lock().unwrap() = Some(Box::new(pause));
+    }
+
+    /// Makes every `find` and `count` take `duration` before it runs, as a slow list does.
+    pub fn slow_reads(&self, duration: std::time::Duration) {
+        *self.slow_reads.lock().unwrap() = duration;
+    }
+
+    async fn slow(&self) {
+        let duration = *self.slow_reads.lock().unwrap();
+        if !duration.is_zero() {
+            utopia_async::sleep(duration).await;
+        }
     }
 
     pub fn set_own_schemaless(&self, schemaless: bool) {
@@ -455,11 +470,13 @@ impl Adapter for Probe {
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
         self.log("find");
+        self.slow().await;
         self.inner.find(collection, queries, options).await
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
         self.log("count");
+        self.slow().await;
         self.inner.count(collection, queries, max).await
     }
 

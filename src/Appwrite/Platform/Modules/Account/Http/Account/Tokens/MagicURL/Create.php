@@ -289,9 +289,7 @@ class Create extends Action
             $url = "{$callbackBase}/auth/magic-url";
         }
 
-        $url = Template::parseURL($url);
-        $url['query'] = Template::mergeQuery(((isset($url['query'])) ? $url['query'] : ''), ['userId' => $recipient->getId(), 'tokenId' => $token->getId(), 'secret' => $tokenSecret, 'expire' => $expire, 'project' => $project->getId()]);
-        $url = Template::unParseURL($url);
+        $url = Template::mergeURL($url, ['userId' => $recipient->getId(), 'tokenId' => $token->getId(), 'secret' => $tokenSecret, 'expire' => $expire, 'project' => $project->getId()]);
 
         $subject = $locale->getText("emails.magicSession.subject");
         $preview = $locale->getText("emails.magicSession.preview");

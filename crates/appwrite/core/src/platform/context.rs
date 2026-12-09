@@ -34,6 +34,16 @@ pub enum Mode {
     Admin,
 }
 
+impl Mode {
+    /// The mode as `X-Appwrite-Mode` names it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Default => "default",
+            Mode::Admin => "admin",
+        }
+    }
+}
+
 /// The session store a request carries (`Utopia\Auth\Store` as the `user`
 /// resource decodes it from the cookie, `X-Appwrite-Session` or
 /// `X-Fallback-Cookies`).
@@ -144,6 +154,10 @@ pub struct Context {
     pub geo: Option<Arc<Geo>>,
     db: Option<Database>,
     platform_db: OnceLock<Database>,
+    /// The `authDevice` resource once resolved: PHP resolves a resource once per request, so
+    /// the session guard and the action see the same device even when a concurrent sign-in
+    /// rotates its secret in between.
+    auth_device: Option<Box<Option<Device>>>,
 }
 
 impl Context {
@@ -214,6 +228,7 @@ impl Context {
             response_headers: Vec::new(),
             db: None,
             platform_db: OnceLock::new(),
+            auth_device: None,
         }
     }
 
@@ -262,9 +277,14 @@ impl Context {
     }
 
     /// The `authDevice` resource: the account switching device the request
-    /// carries, when it verifies.
+    /// carries, when it verifies. Resolved on first use and kept for the request.
     pub async fn auth_device(&mut self) -> Result<Option<Device>> {
-        super::hooks::resources::auth_device::resolve(self).await
+        if let Some(device) = &self.auth_device {
+            return Ok(device.as_ref().clone());
+        }
+        let device = super::hooks::resources::auth_device::resolve(self).await?;
+        self.auth_device = Some(Box::new(device.clone()));
+        Ok(device)
     }
 
     /// The `geo` resource: where the request looks IPs up.

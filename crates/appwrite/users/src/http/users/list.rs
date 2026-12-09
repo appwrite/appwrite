@@ -1,5 +1,7 @@
 //! `GET /v1/users`: `Modules/Users/Http/Users/XList.php`.
 
+use std::collections::HashMap;
+
 use utopia_database::PermissionType;
 use utopia_database::Query;
 use utopia_http::Response;
@@ -52,13 +54,17 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let targets = authorization
             .skip(db.find(
                 "targets",
-                vec![Query::equal("userInternalId", sequences), Query::limit(i64::MAX)],
+                vec![Query::equal("userInternalId", sequences.as_slice()), Query::limit(i64::MAX)],
                 PermissionType::Read,
             ))
             .await?;
+        let mut positions: HashMap<&str, usize> = HashMap::with_capacity(sequences.len());
+        for (position, sequence) in sequences.iter().enumerate() {
+            positions.entry(sequence.as_str()).or_insert(position);
+        }
         for target in documents::all::<Target>(&targets) {
-            if let Some(u) = users.iter_mut().find(|u| u.sequence.to_string() == target.user_internal_id) {
-                u.targets.push(target);
+            if let Some(&position) = positions.get(target.user_internal_id.as_str()) {
+                users[position].targets.push(target);
             }
         }
     }

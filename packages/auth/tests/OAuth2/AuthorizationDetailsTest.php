@@ -52,7 +52,7 @@ final class AuthorizationDetailsTest extends TestCase
     #[DataProvider('grants')]
     public function testGrants(mixed $raw, string $type, string $value, string $field, ?string $wildcard, bool $expected): void
     {
-        $this->assertSame($expected, (new AuthorizationDetails($raw))->grants($type, $value, $field, $wildcard));
+        $this->assertSame($expected, new AuthorizationDetails($raw)->grants($type, $value, $field, $wildcard));
     }
 
     /**
@@ -102,7 +102,7 @@ final class AuthorizationDetailsTest extends TestCase
             default => null,
         };
 
-        $this->assertSame($expected, (new AuthorizationDetails($raw))->restrict('identifiers', $resolver)->toArray());
+        $this->assertSame($expected, new AuthorizationDetails($raw)->restrict('identifiers', $resolver)->toArray());
     }
 
     public function testRestrictDoesNotModifyTheReceiver(): void

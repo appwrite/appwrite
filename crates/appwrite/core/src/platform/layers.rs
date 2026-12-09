@@ -3,6 +3,7 @@
 //! ordered steps sharing the [`super::Context`] stay in [`super::lifecycle`].
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -124,6 +125,88 @@ where
         }
         Either::Right(self.inner.call(request))
     }
+}
+
+/// In shadow mode, answers a request a long read of which was shed
+/// ([`crate::shadow::shedding`]) with [`shed`], whatever the route made of the failure. Inside
+/// [`TelemetryLayer`], so the request metrics record the status sent.
+#[derive(Clone)]
+pub(super) struct ShedLayer {
+    shadow: bool,
+}
+
+impl ShedLayer {
+    pub(super) fn new(shadow: bool) -> Self {
+        Self { shadow }
+    }
+}
+
+impl<S> Layer<S> for ShedLayer {
+    type Service = Shed<S>;
+
+    fn layer(&self, inner: S) -> Shed<S> {
+        Shed { inner, shadow: self.shadow }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Shed<S> {
+    inner: S,
+    shadow: bool,
+}
+
+impl<S> Service<Request> for Shed<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        if !self.shadow {
+            return Either::Left(self.inner.call(request));
+        }
+        Either::Right(Box::pin(unless_shed(self.inner.call(request))))
+    }
+}
+
+/// A shadow request's `response`, unless a long read of it was shed while it ran: then [`shed`]
+/// of it, whatever the route made of the failure.
+async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response: F) -> Result<Response, Infallible> {
+    match crate::shadow::shedding(response).await {
+        (Ok(response), true) => Ok(shed(response)),
+        (response, _) => response,
+    }
+}
+
+/// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
+/// without a body, which the API counts as an `overload` and does not compare. It keeps the
+/// headers of the route's `response` (CORS, security) and the route telemetry reads
+/// ([`Matched`]), and is never cached. Nothing else of the response is kept: a dry run's pending
+/// effects and shutdown job are dropped with it.
+pub(super) fn shed(mut response: Response) -> Response {
+    let mut shed = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        shed.extensions_mut().insert(matched);
+    }
+    for (name, values) in response.headers().iter() {
+        if name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("content-type") {
+            continue;
+        }
+        for value in values {
+            shed.add_header(name, value.clone());
+        }
+    }
+    shed.set("cache-control", "no-cache, no-store, must-revalidate");
+    shed.set("expires", "0");
+    shed.set("pragma", "no-cache");
+    shed
 }
 
 /// Shadow mode's 405 for a request it does not serve.
@@ -314,8 +397,8 @@ where
             };
             http.ended(&served);
             drop(active);
-            let project = matched.as_ref().map(|m| m.project.as_str()).unwrap_or("");
-            telemetry::log_if_slow(slow, &served, project, &pools);
+            let matched = matched.unwrap_or_default();
+            telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
             Ok(response)
         })
     }
@@ -404,6 +487,50 @@ mod tests {
 
     use super::*;
 
+    /// A shadow request whose long read was shed is answered with the server's busy answer, a
+    /// 503 without a body, whatever the route made of the failure (here a 500, or a 200 that
+    /// swallowed it): the API counts that as an `overload`. One with nothing shed keeps its
+    /// answer, and the shed is counted.
+    #[utopia_async::test]
+    async fn a_shadow_request_whose_long_read_was_shed_is_answered_as_shed() {
+        let shadow = Arc::new(crate::shadow::Shadow::default());
+        for status in [http::StatusCode::INTERNAL_SERVER_ERROR, http::StatusCode::OK] {
+            let shadow = shadow.clone();
+            let response = unless_shed(async move {
+                shadow.shed("database_db_main", "find");
+                let mut response = Response::json_bytes(status, "{}");
+                response.set("access-control-allow-origin", "https://example.com");
+                response
+                    .extensions_mut()
+                    .insert(Matched { route: Some("/v1/storage/buckets/:bucketId/files"), ..Matched::default() });
+                // Anything else the route left (a dry run's pending effects, a shutdown job).
+                response.extensions_mut().insert(7_u32);
+                Ok(response)
+            })
+            .await
+            .unwrap();
+            assert_eq!(response.status_code(), 503, "after a {status}");
+            assert_eq!(response.staged().map(|b| b.len()), Some(0), "after a {status}");
+            assert_eq!(
+                response.header_line("access-control-allow-origin").as_deref(),
+                Some("https://example.com"),
+                "the route's headers are kept"
+            );
+            assert_eq!(response.header_line("cache-control").as_deref(), Some("no-cache, no-store, must-revalidate"));
+            assert_eq!(
+                response.extensions().get::<Matched>().and_then(|m| m.route),
+                Some("/v1/storage/buckets/:bucketId/files"),
+                "telemetry still sees the route"
+            );
+            assert!(response.extensions().get::<u32>().is_none(), "nothing else of the route's response is kept");
+        }
+        assert_eq!(shadow.shed_total(), 2);
+
+        let response = unless_shed(async { Ok(Response::json_bytes(http::StatusCode::OK, "{}")) }).await.unwrap();
+        assert_eq!(response.status_code(), 200);
+        assert!(!crate::shadow::was_shed(), "the mark stays with its request");
+    }
+
     /// Answers once `answer` is set; until then, its future is pending.
     #[derive(Clone)]
     struct Inner {
@@ -444,7 +571,7 @@ mod tests {
             Box::pin(async move {
                 let mut response = Response::with_body(http::StatusCode::METHOD_NOT_ALLOWED, "application/json", "{}");
                 response.add_header(crate::fallback::HEADER, reason);
-                response.extensions_mut().insert(Matched { route: Some("/v1/users"), project: String::new() });
+                response.extensions_mut().insert(Matched { route: Some("/v1/users"), ..Matched::default() });
                 Ok(response)
             })
         }

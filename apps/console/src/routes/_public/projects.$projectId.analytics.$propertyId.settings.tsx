@@ -32,6 +32,7 @@ export const Route = createFileRoute(
 
 function PropertySettingsPage() {
   const { projectId, propertyId } = Route.useParams()
+  const { query } = Route.useSearch()
   const loaderData = Route.useLoaderData()
   const navigate = useNavigate()
 
@@ -44,6 +45,7 @@ function PropertySettingsPage() {
         navigate({ to: '/projects/$projectId/analytics', params: { projectId } })
       }
       initialProperty={loaderData?.property}
+      filterQuery={query}
     />
   )
 }
