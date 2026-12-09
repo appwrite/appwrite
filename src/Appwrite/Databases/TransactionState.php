@@ -744,8 +744,10 @@ class TransactionState
     private function replay(iterable $operations): array
     {
         $state = [];
-        /** @var array<string, list<array<Query>>> $bulkDeletes */
-        $bulkDeletes = [];
+        /** @var array<string, list<array{action: string, filters: array<Query>, data?: array<string, mixed>}>> $bulkOps */
+        $bulkOps = [];
+        /** @var array<string, bool> $hasBulkDelete */
+        $hasBulkDelete = [];
 
         foreach ($operations as $operation) {
             $databaseInternalId = $operation['databaseInternalId'];
@@ -805,7 +807,7 @@ class TransactionState
                     if (!$docId) {
                         break;
                     }
-                    $this->replayUpsert($state, $collectionId, (string) $docId, $data, $bulkDeletes[$collectionId] ?? []);
+                    $this->replayUpsert($state, $collectionId, (string) $docId, $data, !empty($hasBulkDelete[$collectionId]) ? $bulkOps[$collectionId] : []);
                     break;
 
                 case 'delete':
@@ -859,7 +861,13 @@ class TransactionState
                 case 'bulkUpdate':
                     if (isset($data['queries']) && isset($data['data'])) {
                         $queries = Query::parseQueries($data['queries'] ?? []);
+                        $filters = $this->extractFilters($queries);
                         $updateData = $data['data'];
+                        $bulkOps[$collectionId][] = [
+                            'action' => 'bulkUpdate',
+                            'filters' => $filters,
+                            'data' => $updateData,
+                        ];
 
                         foreach ($state[$collectionId] ?? [] as $docId => $entry) {
                             if (!$entry['exists']) {
@@ -867,7 +875,6 @@ class TransactionState
                             }
 
                             $document = $entry['document'];
-                            $filters = $this->extractFilters($queries);
 
                             if ($this->documentMatchesFilters($document, $filters)) {
                                 foreach ($updateData as $key => $value) {
@@ -898,7 +905,7 @@ class TransactionState
                                 continue;
                             }
 
-                            $this->replayUpsert($state, $collectionId, (string) $docId, $doc, $bulkDeletes[$collectionId] ?? []);
+                            $this->replayUpsert($state, $collectionId, (string) $docId, $doc, !empty($hasBulkDelete[$collectionId]) ? $bulkOps[$collectionId] : []);
                         }
                     }
                     break;
@@ -907,7 +914,11 @@ class TransactionState
                     if (isset($data['queries'])) {
                         $queries = Query::parseQueries($data['queries'] ?? []);
                         $filters = $this->extractFilters($queries);
-                        $bulkDeletes[$collectionId][] = $filters;
+                        $bulkOps[$collectionId][] = [
+                            'action' => 'bulkDelete',
+                            'filters' => $filters,
+                        ];
+                        $hasBulkDelete[$collectionId] = true;
 
                         foreach ($state[$collectionId] ?? [] as $docId => $entry) {
                             if (!$entry['exists']) {
@@ -936,15 +947,15 @@ class TransactionState
      * A live entry merges the upserted attributes into its staged document,
      * preserving a prior create action and untouched increments. A deleted entry
      * starts fresh with action 'create' so reads do not merge attributes from
-     * the deleted committed row. Any bulkDeletes that ran earlier in the
-     * collection are recorded on fresh upserts so reads can promote matching
-     * committed rows to 'create' without merging their deleted attributes.
+     * the deleted committed row. Any bulk history containing a bulkDelete that
+     * ran earlier in the collection is recorded on fresh upserts so reads can
+     * promote deleted committed rows to 'create'.
      *
      * @param array<string, array<string, array<string, mixed>>> $state
      * @param array<string, mixed> $data
-     * @param list<array<Query>> $precedingBulkDeletes
+     * @param list<array{action: string, filters: array<Query>, data?: array<string, mixed>}> $bulkHistory
      */
-    private function replayUpsert(array &$state, string $collectionId, string $docId, array $data, array $precedingBulkDeletes = []): void
+    private function replayUpsert(array &$state, string $collectionId, string $docId, array $data, array $bulkHistory = []): void
     {
         $data['$id'] = $docId;
 
@@ -979,36 +990,60 @@ class TransactionState
             'document' => new Document($data),
             'exists' => true,
         ];
-        if ($precedingBulkDeletes !== []) {
-            $entry['deletedBefore'] = $precedingBulkDeletes;
+        if ($bulkHistory !== []) {
+            $entry['bulkHistory'] = $bulkHistory;
         }
         $state[$collectionId][$docId] = $entry;
     }
 
     /**
      * Promote a staged upsert to 'create' if a preceding bulkDelete in the same
-     * transaction matched the committed row, so reads do not merge deleted
-     * committed attributes into the replacement.
+     * transaction matched the committed row (accounting for earlier bulkUpdates),
+     * so reads do not merge deleted committed attributes into the replacement.
      *
      * @param array<string, mixed> $docState
      * @return array<string, mixed>
      */
     private function resolveBulkDeletedUpsert(Database $dbForDatabases, string $collectionId, string $docId, array $docState): array
     {
-        if (($docState['action'] ?? null) !== 'upsert' || empty($docState['deletedBefore'])) {
+        if (($docState['action'] ?? null) !== 'upsert' || empty($docState['bulkHistory'])) {
             return $docState;
         }
 
-        foreach ($docState['deletedBefore'] as $filters) {
-            $matched = $this->authorization->skip(fn (): array => $dbForDatabases->find(
-                $collectionId,
-                [...$filters, Query::equal('$id', [$docId]), Query::limit(1)],
-            ));
-            if ($matched !== []) {
+        $stored = $this->authorization->skip(fn (): Document => $dbForDatabases->getDocument($collectionId, $docId));
+        if ($stored->isEmpty()) {
+            return $docState;
+        }
+
+        $row = clone $stored;
+        $modified = [];
+
+        foreach ($docState['bulkHistory'] as $step) {
+            $filters = $step['filters'];
+            $touched = $modified !== [] && \array_intersect($this->filterAttributes($filters), $modified) !== [];
+            $matched = $touched
+                ? $this->documentMatchesFilters($row, $filters)
+                : $this->authorization->skip(fn (): array => $dbForDatabases->find(
+                    $collectionId,
+                    [...$filters, Query::equal('$id', [$docId]), Query::limit(1)],
+                )) !== [];
+
+            if (!$matched) {
+                continue;
+            }
+
+            if ($step['action'] === 'bulkDelete') {
                 $docState['action'] = 'create';
                 $docState['document'] = $this->increment(new Document($docState['document']->getArrayCopy()), $docState);
-                unset($docState['increments'], $docState['deletedBefore']);
+                unset($docState['increments'], $docState['bulkHistory']);
                 break;
+            }
+
+            foreach ($step['data'] ?? [] as $key => $value) {
+                if ($key !== '$id') {
+                    $row->setAttribute($key, $value);
+                    $modified[] = (string) $key;
+                }
             }
         }
 
