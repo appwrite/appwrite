@@ -13,10 +13,6 @@
 - The Database adapter's collection appends the gauge-only column and index
   after `type`, so a collection created by an earlier release keeps its order.
 
-Every gauge insert names the column from this release on, so a ClickHouse
-gauges table without it refuses the whole insert. Run `migrate()` (or
-`setup()`) against each existing gauges table before deploying it.
-
 ## 0.18.0 — insertedAt
 
 ### Added

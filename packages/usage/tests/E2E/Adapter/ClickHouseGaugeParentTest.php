@@ -37,11 +37,22 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         $this->queryRaw($adapter, "ALTER TABLE `{$this->databaseName($adapter)}`.`{$gauges}` DROP INDEX `index-parentInternalId`, DROP COLUMN `parentInternalId`");
 
         $this->assertContains("{$gauges} column.missing parentInternalId", $this->summarize($usage->inspect()));
+        $refused = null;
         try {
-            $this->gauge($usage, '9', ['parentInternalId' => '7']);
-            $this->fail('An insert naming a column the table lacks was accepted');
-        } catch (\Exception) {
+            $stored = $usage->addBatch([[
+                'tenant' => '9',
+                'metric' => 'storage',
+                'value' => 1,
+                'time' => '2026-11-03 10:00:00',
+                'tags' => ['parentInternalId' => '7'],
+            ]], Usage::TYPE_GAUGE);
+        } catch (\Exception $e) {
+            $refused = $e;
         }
+        $this->assertNotNull($refused, 'An insert naming a column the table lacks was accepted: ' . \var_export($stored ?? null, true));
+        $this->assertStringContainsString('parentInternalId', $refused->getMessage());
+        $count = json_decode($this->queryRaw($adapter, "SELECT count() AS total FROM `{$this->databaseName($adapter)}`.`{$gauges}` FORMAT JSON"), true);
+        $this->assertSame('0', (string) ($count['data'][0]['total'] ?? ''), 'Nothing of the refused insert was stored');
 
         $usage->migrate();
 
@@ -56,6 +67,7 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         $usage = new Usage($adapter);
         $usage->migrate();
 
+        $refused = null;
         try {
             $usage->addBatch([[
                 'tenant' => '9',
@@ -64,10 +76,11 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
                 'time' => '2026-11-03 10:00:00',
                 'tags' => ['parentInternalId' => '7'],
             ]], Usage::TYPE_EVENT);
-            $this->fail('An event accepted parentInternalId');
         } catch (\Exception $e) {
-            $this->assertStringContainsString("Unknown column 'parentInternalId'", $e->getMessage());
+            $refused = $e;
         }
+        $this->assertNotNull($refused, 'An event accepted parentInternalId');
+        $this->assertStringContainsString("Unknown column 'parentInternalId'", $refused->getMessage());
     }
 
     /**
