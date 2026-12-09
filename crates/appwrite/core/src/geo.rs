@@ -50,11 +50,12 @@ impl Geo {
     /// lookup fails (`Appwrite\Geo\Client::lookup()` returns `null`). An invalid IP is looked
     /// up as `0.0.0.0`, as `Geo::get()` does.
     pub async fn record(&self, ip: &str) -> Option<Record> {
-        let address = ip.parse::<IpAddr>().ok();
-        match &self.source {
-            Source::Embedded => Record::lookup(address?),
-            Source::Service(client) => client.as_ref()?.lookup(if address.is_some() { ip } else { "0.0.0.0" }).await,
-        }
+        let client = match &self.source {
+            Source::Embedded => return Record::lookup(ip.parse().ok()?),
+            Source::Service(client) => client.as_ref()?,
+        };
+        let ip = if ip.parse::<IpAddr>().is_ok() { ip } else { "0.0.0.0" };
+        client.lookup(ip).await
     }
 
     /// Upper-case ISO country code, or `--` when unknown.
