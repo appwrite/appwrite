@@ -216,6 +216,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             .then_some(context.route.path),
         project: context.project.id.clone(),
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
+        mode: context.mode.name(),
     };
     let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);

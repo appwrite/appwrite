@@ -271,6 +271,10 @@ async fn queries_select_attributes() {
     assert!(answer.body.get("pages").is_none(), "{}", answer.raw);
     let answer = stack.get(&format!("{B1}?queries[]=nope"), &[ADA]).await;
     assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+    // Keyed as a map (`queries[2]=`), the select still applies.
+    let answer = stack.get(&format!("{B1}?queries[2]={}", urlencode(select)), &[ADA]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert!(answer.body.get("pages").is_none(), "{}", answer.raw);
     remove_databases("select");
 }
 

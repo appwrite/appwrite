@@ -721,3 +721,33 @@ async fn a_list_counts_its_total_while_it_reads_the_page() {
         remove_databases(&test);
     }
 }
+
+/// `queries` as any PHP array: keys out of order, with gaps or not numbers make a map, not a
+/// list, and every query in it still applies, in the order PHP's `foreach` reads them.
+#[utopia_async::test]
+async fn queries_keyed_as_a_map_shape_the_list() {
+    let stack = stack("mapped").await;
+    let equal = urlencode(&Query::equal("title", ["Emma"]).to_json().unwrap());
+    let limit = urlencode(&Query::limit(1).to_json().unwrap());
+    for keys in [["1", "0"], ["1", "2"], ["filter", "page"], ["0", "x"]] {
+        let target = format!("{BOOKS}?queries[{}]={equal}&queries[{}]={limit}", keys[0], keys[1]);
+        let answer = keyed(&stack, &target).await;
+        assert_eq!(answer.status, 200, "{keys:?}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), ["b2"], "{keys:?}");
+        assert_eq!(answer.body["total"], 1, "{keys:?}");
+    }
+
+    let order = |direction: &str| urlencode(&format!(r#"{{"method":"{direction}","attribute":"pages"}}"#));
+    let target = format!("{BOOKS}?queries[9]={}&queries[3]={}", order("orderDesc"), order("orderAsc"));
+    assert_eq!(ids(&keyed(&stack, &target).await, "documents"), ["b2", "b1"], "the first key read first");
+
+    let key = key(&["rows.read"]);
+    let nobody = urlencode(&Query::equal("name", ["Nobody"]).to_json().unwrap());
+    let answer = stack.get(&format!("{PEOPLE}?queries[1]={nobody}"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["total"], 0, "{}", answer.raw);
+
+    let answer = keyed(&stack, &format!("{BOOKS}?queries=nope")).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("mapped");
+}

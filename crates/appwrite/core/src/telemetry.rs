@@ -52,6 +52,8 @@ pub struct Matched {
     pub project: String,
     /// The request's user, for the slow-request log.
     pub user: UserSize,
+    /// `default` or `admin` (`X-Appwrite-Mode`); empty before the mode is resolved.
+    pub mode: &'static str,
 }
 
 /// A request's user as the slow-request log names it: its ID and how many
@@ -140,6 +142,7 @@ pub fn log_if_slow(
     threshold: Duration,
     served: &Served<'_>,
     project: &str,
+    request_mode: &str,
     user: &UserSize,
     pools: &utopia_pools::Timings,
 ) {
@@ -155,6 +158,7 @@ pub fn log_if_slow(
         method = served.method,
         route = served.route.unwrap_or(""),
         project,
+        request_mode,
         user = user.id,
         user_sessions = user.sessions,
         user_targets = user.targets,
