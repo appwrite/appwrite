@@ -9,6 +9,7 @@ use CBOR\Normalizable;
 use CBOR\StringStream;
 use Cose\Algorithm\Manager;
 use Cose\Algorithm\Signature\Signature;
+use Cose\Key\AkpKey;
 use Cose\Key\Key;
 use Symfony\Component\Serializer\Encoder\JsonEncode;
 use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
@@ -42,27 +43,35 @@ class Ceremony
      */
     public const int TIMEOUT = 300;
 
+    /** @var array<Algorithm> */
+    public readonly array $algorithms;
+
     private readonly SerializerInterface $serializer;
 
     private readonly CeremonyStepManagerFactory $steps;
 
     /**
-     * @param array<Algorithm> $algorithms offered at registration, most preferred first
+     * @param array<Algorithm>|null $algorithms offered at registration, most preferred first
      */
     public function __construct(
         public readonly RelyingParty $relyingParty,
-        public readonly array $algorithms = [Algorithm::ES256, Algorithm::RS256],
+        ?array $algorithms = null,
     ) {
+        $supported = \array_filter(Algorithm::cases(), fn (Algorithm $algorithm): bool => $algorithm->isSupported());
+        $algorithms ??= \array_values($supported);
+
         // An empty list would let the library fall back to its own defaults
         if ($algorithms === []) {
             throw new \InvalidArgumentException('At least one algorithm is required.');
         }
 
         foreach ($algorithms as $algorithm) {
-            if (!$algorithm->isSupported()) {
+            if (!\in_array($algorithm, $supported, true)) {
                 throw new \InvalidArgumentException($algorithm->name . ' is unavailable on this platform.');
             }
         }
+
+        $this->algorithms = $algorithms;
 
         $attestation = new AttestationStatementSupportManager();
 
@@ -74,7 +83,7 @@ class Ceremony
         // Verify every supported algorithm so dropping one from the offered list doesn't lock out existing passkeys
         $this->steps->setAlgorithmManager(Manager::create()->add(...\array_map(
             fn (Algorithm $algorithm): Signature => $algorithm->getSignature(),
-            \array_filter(Algorithm::cases(), fn (Algorithm $algorithm): bool => $algorithm->isSupported()),
+            $supported,
         )));
     }
 
@@ -285,7 +294,21 @@ class Ceremony
         }
 
         /** @var array<int|string, mixed> $data */
-        return Algorithm::from(Key::create($data)->alg());
+        $key = Key::create($data);
+        $algorithm = Algorithm::from($key->alg());
+
+        // TODO: Remove this check once our minimum webauthn-lib version includes web-auth/webauthn-framework#1058.
+        if (\in_array($algorithm, [Algorithm::MLDSA44, Algorithm::MLDSA65, Algorithm::MLDSA87], true)) {
+            try {
+                AkpKey::create($data);
+            } catch (\InvalidArgumentException $exception) {
+                throw new Exception('Invalid ML-DSA public key.', previous: $exception);
+            }
+        } elseif (\in_array($key->type(), [7, '7', 'AKP'], true)) {
+            throw new Exception('Invalid algorithm for an AKP public key.');
+        }
+
+        return $algorithm;
     }
 
     /**
