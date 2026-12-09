@@ -20,7 +20,7 @@ Use cases:
 
 # How it works {% #how %}
 
-Creating a branch takes a fast `CHECKPOINT` on the parent, snapshots the parent's storage volume with a near-instant copy-on-write operation, and provisions a branch instance from the snapshot on the same engine version with its own isolated storage. Branch compute is fixed and lightweight, enough to validate a change rather than carry production load, and is not configurable. The parent and the branch share storage at the moment of branching; storage cost grows as the two diverge.
+Creating a branch takes a fast `CHECKPOINT` on the parent, snapshots the parent's storage volume with a near-instant copy-on-write operation, and provisions a branch instance from the snapshot on the same engine version with its own isolated storage. Branch compute is fixed and lightweight, enough to validate a change rather than carry production load, and is not configurable. The branch is billed for the parent's full provisioned storage, whatever it writes. See [billing](#billing).
 
 # Create a branch {% #create %}
 
@@ -675,11 +675,11 @@ curl -X DELETE \
 
 # Sleep and wake {% #sleep %}
 
-A branch that has had no connections for about 15 minutes goes to sleep. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
+A branch is put to sleep only after it has been idle for the full idle window, about 15 minutes without connections. A branch that is still in use is never put to sleep. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
 
 You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically. That first connection waits while the branch starts, which can take up to about 2 minutes, then proceeds as normal. Set your client's connect timeout above 2 minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
 
-The `status` field in the list response shows whether a branch is `running` or `sleeping`.
+The `status` field in the list response shows where a branch is in its lifecycle. A new branch reports `creating` until it can accept connections, then `running`. A branch that is asleep reports `sleeping`, and returns to `running` when the next connection wakes it.
 
 # Billing {% #billing %}
 
@@ -690,7 +690,7 @@ A branch is billed for its storage and for the hours it runs:
 | Branch storage  | The [storage overage rate](/docs/products/databases/mysql#specifications), $0.25 per GB per month |
 | Branch compute  | $0.01 per running hour                                        |
 
-Compute hours are counted across all branches in your organization. Each billing period includes 750 branch hours on the Pro plan and 2,250 on the Scale plan, and only hours beyond that allowance are charged. A sleeping branch accrues no compute hours, so a branch that is only used during working hours costs a fraction of one that runs around the clock.
+Compute hours are counted across all branches in a project. Each project includes 750 branch hours per month on the Pro plan and 2,250 on the Scale plan, and only hours beyond that allowance are charged, at $0.01 for each started hour. A sleeping branch accrues no compute hours, so a branch that is only used during working hours costs a fraction of one that runs around the clock.
 
 Branch storage is the parent's full provisioned storage, pro-rated for how long the branch exists. Divergence is not measured, so a branch you never write to costs the same as one you rewrite completely. Branch storage and compute appear on your invoice alongside your other database usage.
 
