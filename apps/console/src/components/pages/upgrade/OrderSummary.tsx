@@ -4,7 +4,6 @@ import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { CouponExpirationNotice } from '@/components/pages/organizations/$orgId/billing/CouponExpirationNotice'
@@ -21,6 +20,7 @@ import {
   normalizeEstimationPayload,
 } from '@/lib/billing/plan-estimation'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 
 const DEFAULT_BUDGET_CAP_USD = 200
@@ -128,7 +128,7 @@ export function OrderSummary({
         item.label.length > 0 && item.label.toLowerCase() !== planLine,
     )
   const discounts = data ? getEstimationDiscountLines(data) : []
-  const showSkeleton = estimationLoading && !data && !awaitingCard
+  const estimating = estimationLoading && !data && !awaitingCard
   const isPaid = planPrice > 0
 
   return (
@@ -190,14 +190,7 @@ export function OrderSummary({
 
         {isPaid ? (
           <div className="space-y-2 border-t border-border px-4 py-3.5">
-            {showSkeleton ? (
-              [0, 1].map((row) => (
-                <div key={row} className="flex justify-between gap-4">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-4 w-14" />
-                </div>
-              ))
-            ) : estimationError && !data ? (
+            {estimating ? null : estimationError && !data ? (
               <EstimationError
                 error={estimationError}
                 onRetry={onRetryEstimation}
@@ -252,13 +245,16 @@ export function OrderSummary({
               </p>
             ) : null}
           </div>
-          {showSkeleton ? (
-            <Skeleton className="h-6 w-20" />
-          ) : (
-            <p className="font-aeonik-pro text-[24px] leading-none tracking-tight text-foreground">
-              {formatCurrency(totals.dueToday ?? planPrice, totals.currency)}
-            </p>
-          )}
+          {/* The list price, muted, until the estimate says what is due. */}
+          <p
+            aria-busy={estimating}
+            className={cn(
+              'font-aeonik-pro text-[24px] leading-none tracking-tight transition-colors',
+              estimating ? 'text-muted-foreground' : 'text-foreground',
+            )}
+          >
+            {formatCurrency(totals.dueToday ?? planPrice, totals.currency)}
+          </p>
         </div>
       </div>
 

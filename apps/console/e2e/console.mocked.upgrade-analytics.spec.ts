@@ -221,8 +221,26 @@ test.describe('upgrade page analytics', () => {
     // Pro's card opens the checkout, where the saved card is already picked.
     await page.locator('[data-analytics="upgrade-select-pro"]').click()
     await waitForEvent(page, 'Upgrade Page Estimate Failed')
+    // The plan cards must not come back once the plan changes.
+    await page.evaluate(() => {
+      const state = window as Window & { __plansShown?: boolean }
+      state.__plansShown = false
+      new MutationObserver(() => {
+        if (document.querySelector('[data-analytics^="upgrade-select-"]')) {
+          state.__plansShown = true
+        }
+      }).observe(document.body, { childList: true, subtree: true })
+    })
     await page.locator('[data-analytics="upgrade-submit"]').click()
     await waitForEvent(page, 'Upgrade Page Completed')
+    await expect(
+      page.getByRole('heading', { name: `${ORGANIZATION.name} is on Pro` }),
+    ).toBeVisible()
+    expect(
+      await page.evaluate(
+        () => (window as Window & { __plansShown?: boolean }).__plansShown,
+      ),
+    ).toBe(false)
 
     const events = await capturedEvents(page)
     const context = {
@@ -281,9 +299,15 @@ test.describe('upgrade page analytics', () => {
       }),
     ])
 
+    // The completion screen waits for a choice, then opens it.
+    await page.getByRole('link', { name: 'Go to billing' }).click()
     await page.waitForURL(`**/organizations/${ORG_ID}/settings/billing`)
     await page.waitForTimeout(500)
-    expect(propsOf(await capturedEvents(page), 'Upgrade Page Left')).toEqual([])
+    const after = await capturedEvents(page)
+    expect(propsOf(after, 'Upgrade Done Billing Clicked')).toContainEqual(
+      expect.objectContaining({ source: 'external', mode: 'change' }),
+    )
+    expect(propsOf(after, 'Upgrade Page Left')).toEqual([])
   })
 
   test('a tagged button is the source, and leaving says how far the visit got', async ({
@@ -336,5 +360,39 @@ test.describe('upgrade page analytics', () => {
       expect.objectContaining({ ...left, source: 'external' }),
       expect.objectContaining({ ...left, source: 'header-upgrade' }),
     ])
+  })
+})
+
+test.describe('upgrade page close', () => {
+  test.beforeEach(async ({ page }) => {
+    await captureAnalytics(page)
+    await mockAppwriteApi(page)
+  })
+
+  // Without an organization the close goes back in the Console, and the
+  // plan cards and the checkout are both /upgrade: it must leave the page,
+  // never step between them.
+  test('closing a new organization checkout leaves the page', async ({
+    page,
+  }) => {
+    const leftUpgrade = (url: URL) => url.pathname !== '/upgrade'
+    const close = page.getByRole('button', { name: 'Close wizard' })
+    const pro = page.locator('[data-analytics="upgrade-select-pro"]')
+
+    // Test for SUCCESS: closed from the checkout.
+    await page.goto('/upgrade')
+    await pro.click()
+    await page.waitForURL(/step=checkout/)
+    await close.click()
+    await page.waitForURL(leftUpgrade)
+
+    // Test for SUCCESS: closed from the plan cards, back from the checkout.
+    await page.goto('/upgrade')
+    await pro.click()
+    await page.waitForURL(/step=checkout/)
+    await page.getByRole('button', { name: 'Back to plans' }).click()
+    await expect(pro).toBeVisible()
+    await close.click()
+    await page.waitForURL(leftUpgrade)
   })
 })

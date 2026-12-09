@@ -1944,4 +1944,11 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Confirming payment...': 'מאשר את התשלום...',
   'Activating {plan}...': 'מפעיל את {plan}...',
   'Finishing up...': 'מסיים...',
+  'Upgrade complete': 'השדרוג הושלם',
+  'Organization created': 'הארגון נוצר',
+  '{organization} is on {plan}': '{organization} בתוכנית {plan}',
+  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
+  'Now included': 'כלול בתוכנית',
+  'Go to organization': 'מעבר לארגון',
 }
