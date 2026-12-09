@@ -358,3 +358,30 @@ async fn a_delete_tells_the_two_way_related_documents_subscribers() {
     assert_eq!(first.last(), Some(&"databases.legacy.collections.posts.documents.p1.delete"), "{first:?}");
     remove_databases("delete-related");
 }
+
+/// `withPermissionPurge()`: an update that sets permissions on a collection with document
+/// security purges the collection's cached list responses before and after the write; one that
+/// keeps them, or on a collection without document security, purges none.
+#[utopia_async::test]
+async fn a_permission_update_purges_the_cached_lists_of_a_secured_collection() {
+    let cache = std::sync::Arc::new(support::CountingCache::default());
+    let stack = support::stack_with_cache("permission-purge", cache.clone()).await;
+    let lists = |purged: &[String], collection: &str| {
+        let suffix = format!(":collection:{collection}");
+        purged.iter().filter(|key| key.ends_with(&suffix)).count()
+    };
+    cache.take_purged();
+    let granted =
+        keyed(&stack, "PATCH", &format!("{NOTES}/n2"), json!({"permissions": ["read(\"any\")", "update(\"any\")"]}))
+            .await;
+    assert_eq!(granted.status, 200, "{}", granted.raw);
+    let purged = cache.take_purged();
+    assert_eq!(lists(&purged, "notes"), 2, "{purged:?}");
+    let kept = keyed(&stack, "PATCH", &format!("{NOTES}/n2"), json!({"data": {"text": "still anyone's"}})).await;
+    assert_eq!(kept.status, 200, "{}", kept.raw);
+    assert_eq!(lists(&cache.take_purged(), "notes"), 0);
+    let unsecured = keyed(&stack, "PATCH", &format!("{BOOKS}/b1"), json!({"permissions": ["read(\"any\")"]})).await;
+    assert_eq!(unsecured.status, 200, "{}", unsecured.raw);
+    assert_eq!(lists(&cache.take_purged(), "books"), 0);
+    remove_databases("permission-purge");
+}
