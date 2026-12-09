@@ -75,17 +75,19 @@ final class V20Test extends TestCase
 
     public function testOpensProjectDatabaseOnce(): void
     {
-        $opened = 0;
-        $filter = new V20(function () use (&$opened): Database {
-            $opened++;
+        $opened = new \ArrayObject();
+        $filter = new V20(function () use ($opened): Database {
+            $database = $this->createStub(Database::class);
+            $opened->append($database);
 
-            return $this->createStub(Database::class);
+            return $database;
         });
 
-        $database = $filter->getDbForProject();
+        $first = $filter->getDbForProject();
+        $second = $filter->getDbForProject();
 
-        $this->assertInstanceOf(Database::class, $database);
-        $this->assertSame($database, $filter->getDbForProject(), 'The opened project database must be reused.');
-        $this->assertSame(1, $opened, 'The project database must be opened once per request.');
+        $this->assertCount(1, $opened, 'The project database must be opened once per request.');
+        $this->assertSame($opened[0], $first, 'The getter must return the database the factory opened.');
+        $this->assertSame($opened[0], $second, 'The opened project database must be reused.');
     }
 }
