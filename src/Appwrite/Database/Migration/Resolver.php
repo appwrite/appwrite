@@ -8,12 +8,6 @@ use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Query;
 
-/**
- * Maps source sequences onto destination sequences through the uid both sides share:
- * a dedicated source numbers each project's rows from 1 while a shared destination
- * assigns one sequence per table across every tenant. Both handles are scoped to the
- * project, so a uid lookup always matches on the tenant as well as the uid.
- */
 final class Resolver
 {
     /**
@@ -22,18 +16,12 @@ final class Resolver
     private array $forward = [];
 
     /**
-     * @var array<string, array<string, string>> collection => destination sequence => source sequence
-     */
-    private array $backward = [];
-
-    /**
-     * @var array<string, array<string, true>> collection => source sequence of a row found gone
+     * @var array<string, array<string, true>> collection => source sequence => true
      */
     private array $vanished = [];
 
     /**
-     * @param \Closure(string, Document): Document $prepare rewrites a source row for the destination
-     * @param bool $preserve whether a placed row keeps its source `$sequence`
+     * @param \Closure(string, Document): Document $prepare
      */
     public function __construct(
         private readonly Database $source,
@@ -44,9 +32,6 @@ final class Resolver
     }
 
     /**
-     * The destination sequence of the source row at $sequence, copying the row across
-     * when the destination does not hold it yet.
-     *
      * @throws Vanished when the source row is gone
      */
     public function destination(string $collection, string $sequence): string
@@ -67,46 +52,10 @@ final class Resolver
             throw new Vanished("{$collection} row {$sequence} no longer exists on the source");
         }
 
-        $resolved = (string) $this->place($collection, $row)->getSequence();
-        $this->remember($collection, $sequence, $resolved);
-
-        return $resolved;
+        return $this->forward[$collection][$sequence] = (string) $this->place($collection, $row)->getSequence();
     }
 
     /**
-     * The source sequence of the destination row at $sequence.
-     *
-     * @throws Vanished when either side no longer holds the row
-     */
-    public function source(string $collection, string $sequence): string
-    {
-        if (isset($this->backward[$collection][$sequence])) {
-            return $this->backward[$collection][$sequence];
-        }
-
-        $row = $this->find($this->destination, $collection, $sequence);
-
-        if ($row->isEmpty()) {
-            throw new Vanished("{$collection} row {$sequence} no longer exists on the destination");
-        }
-
-        $original = $this->read($this->source, $collection, $row->getId());
-
-        if ($original->isEmpty()) {
-            throw new Vanished("{$collection}/{$row->getId()} no longer exists on the source");
-        }
-
-        $resolved = (string) $original->getSequence();
-        $this->remember($collection, $resolved, $sequence);
-
-        return $resolved;
-    }
-
-    /**
-     * Resolve the destination sequences of the source rows at $sequences in one read of
-     * each side rather than one per row. A row either side lacks is left for
-     * {@see destination()}, which places it or reports it vanished.
-     *
      * @param array<string> $sequences
      */
     public function preload(string $collection, array $sequences): void
@@ -128,7 +77,7 @@ final class Resolver
         $ids = \array_map(\strval(...), \array_keys($sources));
 
         foreach ($this->rows($this->destination, $collection, Document::ID, $ids) as $row) {
-            $this->remember($collection, $sources[$row->getId()], (string) $row->getSequence());
+            $this->forward[$collection][$sources[$row->getId()]] = (string) $row->getSequence();
         }
     }
 
@@ -138,9 +87,6 @@ final class Resolver
     }
 
     /**
-     * Of $sequences, those $database holds a row of $collection at, in one read rather
-     * than one per row; none when $database has no such collection.
-     *
      * @param array<string> $sequences
      * @return list<string>
      */
@@ -159,12 +105,6 @@ final class Resolver
         return $database->getAuthorization()->skip(
             fn (): Document => $database->getDocument($collection, $documentId),
         );
-    }
-
-    private function remember(string $collection, string $source, string $destination): void
-    {
-        $this->forward[$collection][$source] = $destination;
-        $this->backward[$collection][$destination] = $source;
     }
 
     private function place(string $collection, Document $row): Document

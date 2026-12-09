@@ -53,7 +53,6 @@ final class ResolverTest extends TestCase
         $this->assertSame('Eight', $this->destinationRow($this->eight, 'main')->getAttribute('name'));
         $this->assertSame($eight, $this->destinationRow($this->eight, 'main')->getSequence());
 
-        $this->assertSame('1', $resolver->source(self::DATABASES, $seven));
         $this->assertSame($seven, $this->resolver($this->seven)->destination(self::DATABASES, '1'), 'A later resolver finds the placed row by its uid rather than copying it again');
         $this->assertCount(1, $this->fixture->find($this->fixture->destination($this->seven), self::DATABASES));
     }
@@ -119,23 +118,6 @@ final class ResolverTest extends TestCase
         $this->assertSame(2, $vanished, 'Every attempt must report the source row as vanished, the remembered one included');
 
         $this->assertSame([], $this->fixture->find($this->fixture->destination($this->seven), self::DATABASES), 'Nothing is placed for a vanished row');
-    }
-
-    public function testADestinationRowWithoutASourceVanishesBackwards(): void
-    {
-        $orphan = $this->fixture->create($this->fixture->destination($this->seven), self::DATABASES, ['$id' => 'orphan', 'name' => 'Orphan']);
-        $resolver = $this->resolver($this->seven);
-
-        $this->expectException(Vanished::class);
-
-        $resolver->source(self::DATABASES, (string) $orphan->getSequence());
-    }
-
-    public function testADestinationSequenceNoRowHoldsVanishesBackwards(): void
-    {
-        $this->expectException(Vanished::class);
-
-        $this->resolver($this->seven)->source(self::DATABASES, '99');
     }
 
     public function testPreloadResolvesTheRowsBothSidesHoldWithoutPlacingTheRest(): void

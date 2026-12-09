@@ -7,6 +7,7 @@ use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
+use Utopia\Database\Adapter\Feature\Schemaless;
 use Utopia\Database\Adapter\Pool as DatabasePool;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -15,13 +16,6 @@ use Utopia\Database\Hook\Tenancy;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Group;
 
-/**
- * The database handles a project move reads and writes through. Each writes rows as
- * given: validation is off, dates are kept, and unknown attributes are dropped. None
- * carries the relationship or unique id hooks: the copy moves relationship columns and
- * junction rows as they are, and creating a relationship is schema work on the handle,
- * not the hook's. Callers run reads and writes inside an authorization skip.
- */
 final readonly class Handles
 {
     public function __construct(
@@ -31,12 +25,9 @@ final readonly class Handles
     ) {
     }
 
-    /**
-     * The project's legacy dedicated tables on $host, under the `_{sequence}` namespace.
-     */
-    public function source(Document $project, string $host): Database
+    public function source(Document $project, string $host, bool $schemaless = false): Database
     {
-        $database = $this->configure(new Database($this->adapter($host), $this->cache));
+        $database = $this->configure(new Database($this->adapter($host), $this->cache), $schemaless);
 
         $database
             ->setSharedTables(false)
@@ -46,15 +37,9 @@ final readonly class Handles
         return $database->addHook(new Permissions());
     }
 
-    /**
-     * The project's tenant of the shared tables under $namespace on $host. Every table
-     * the move creates for the project, user tables, database and bucket tables and
-     * junctions alike, is created through this handle, so its `_metadata` row carries
-     * the tenant.
-     */
-    public function destination(Document $project, string $host, string $namespace): Verbatim
+    public function destination(Document $project, string $host, string $namespace, bool $schemaless = false): Verbatim
     {
-        $database = $this->configure(new Verbatim($this->adapter($host), $this->cache));
+        $database = $this->configure(new Verbatim($this->adapter($host), $this->cache), $schemaless);
 
         $database
             ->setSharedTables(true)
@@ -70,10 +55,8 @@ final readonly class Handles
     }
 
     /**
-     * The shared tables under $namespace on $host with no tenant, for creating the global
-     * system collections every tenant shares. Never use it for a project's own tables:
-     * their `_metadata` rows would carry no tenant, which makes them visible to, and
-     * deletable by, every other project.
+     * Only for the global system collections: a project table created through it carries no
+     * tenant, which makes it visible to, and deletable by, every other project.
      */
     public function setup(string $host, string $namespace): Database
     {
@@ -92,15 +75,19 @@ final readonly class Handles
      * @param T $database
      * @return T
      */
-    private function configure(Database $database): Database
+    private function configure(Database $database, bool $schemaless = false): Database
     {
         $database
             ->setAuthorization($this->authorization)
             ->setValidation(false)
             ->setPreserveDates(true)
-            ->setDropUnknownAttributes(true)
+            ->setDropUnknownAttributes(!$schemaless)
             ->setDocumentType('users', User::class)
             ->setDocumentType('projects', Project::class);
+
+        if ($database->getAdapter()->hasFeature(Schemaless::class)) {
+            $database->setSchemaless($schemaless);
+        }
 
         return $database;
     }

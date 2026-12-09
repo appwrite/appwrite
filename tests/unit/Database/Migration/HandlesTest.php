@@ -9,6 +9,7 @@ use Appwrite\Database\Migration\Verbatim;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use PHPUnit\Framework\TestCase;
+use Utopia\Config\Config;
 use Utopia\Database\Adapter\Pool as DatabasePool;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -51,8 +52,7 @@ final class HandlesTest extends TestCase
         $this->assertSame('7', (string) $destination->getTenant());
         $this->assertSame(Fixture::NAMESPACE, $destination->getNamespace());
         $this->assertSame(Factory::projectGlobalCollections(), $destination->getGlobalCollections());
-        $this->assertContains(Permissions::class, $this->writeHooks($destination));
-        $this->assertContains(Tenancy::class, $this->writeHooks($destination));
+        $this->assertSame([Permissions::class, Tenancy::class], $this->writeHooks($destination));
         $this->assertWritesRowsAsGiven($destination);
     }
 
@@ -64,7 +64,7 @@ final class HandlesTest extends TestCase
         $this->assertTrue($setup->hasSharedTables());
         $this->assertNull($setup->getTenant());
         $this->assertSame(Fixture::NAMESPACE, $setup->getNamespace());
-        $this->assertContains(Permissions::class, $this->writeHooks($setup));
+        $this->assertSame([Permissions::class], $this->writeHooks($setup));
         $this->assertWritesRowsAsGiven($setup);
     }
 
@@ -89,6 +89,25 @@ final class HandlesTest extends TestCase
 
         $this->assertSame(Fixture::VECTORS, $this->hostname($source));
         $this->assertSame(Fixture::MAIN, $this->hostname($destination));
+    }
+
+    public function testAMongoHostKeepsItsDataInTheDatabaseItsDsnNames(): void
+    {
+        $this->assertSame(APP_DATABASE, $this->fixture->handles->source($this->project, Fixture::VECTORS)->getDatabase());
+
+        Config::setParam('mongodb-databases', [Fixture::VECTORS => 'documents']);
+
+        try {
+            $this->assertSame('documents', $this->fixture->handles->source($this->project, Fixture::VECTORS)->getDatabase());
+            $this->assertSame('documents', $this->fixture->handles->destination($this->project, Fixture::VECTORS, Fixture::NAMESPACE)->getDatabase());
+            $this->assertSame('documents', $this->fixture->handles->setup(Fixture::VECTORS, Fixture::NAMESPACE)->getDatabase());
+            $this->assertSame(APP_DATABASE, $this->fixture->handles->source($this->project, Fixture::MAIN)->getDatabase(), 'Only the host the map names keeps its own database');
+
+            Config::setParam('mongodb-databases', [Fixture::VECTORS => '0']);
+            $this->assertSame('0', $this->fixture->handles->source($this->project, Fixture::VECTORS)->getDatabase());
+        } finally {
+            Config::setParam('mongodb-databases', []);
+        }
     }
 
     private function assertWritesRowsAsGiven(Database $database): void

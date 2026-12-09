@@ -52,6 +52,9 @@ final class ProjectScopeTest extends TestCase
         $this->seven = $this->fixture->project('7');
         $this->eight = $this->fixture->project('8');
 
+        $this->fixture->legacy($this->seven);
+        $this->fixture->legacy($this->eight);
+
         $this->occupy($this->fixture->project('3'));
         $this->seed($this->seven, 'Seven');
         $this->seed($this->eight, 'Eight');
