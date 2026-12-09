@@ -955,12 +955,7 @@ mod tests {
         let backing = Arc::new(MemoryCache::new());
         let api_cache = Arc::new(Cache::from_dyn(backing.clone()).with_namespace("v2:"));
         let cfg = Config::load(&[&Environment::from_iter([("_APP_EDITION", "cloud")])]).unwrap();
-        let worker_ns = cfg.cache_namespace();
-        let worker_cache = if worker_ns.is_empty() {
-            Arc::new(Cache::from_dyn(backing))
-        } else {
-            Arc::new(Cache::from_dyn(backing).with_namespace(&worker_ns))
-        };
+        let worker_cache = crate::configure_cache(Cache::from_dyn(backing), &cfg);
         let adapter: Arc<dyn Adapter> = Arc::new(MemoryAdapter::new());
 
         let api_db = build_database(adapter.clone(), api_cache, "appwrite", "_42", None).unwrap();
