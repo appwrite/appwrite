@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Workers;
 
 use Appwrite\Alert\Monitors;
 use Appwrite\Bus\Events\RuleDeleted;
+use Appwrite\Database\Factory;
 use Appwrite\Deletes\Identities;
 use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
@@ -31,7 +32,6 @@ use Utopia\Cache\Adapter\Filesystem;
 use Utopia\Cache\Adapter\Storage;
 use Utopia\Cache\Cache;
 use Utopia\Cdn\Certificates\Provider;
-use Utopia\Config\Config;
 use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -41,7 +41,6 @@ use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Exception\Restricted;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Query;
-use Utopia\DSN\DSN;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention as LockContention;
 use Utopia\Platform\Action;
@@ -474,32 +473,35 @@ class Deletes extends Action
         ], $dbForPlatform);
     }
 
+    /**
+     * @param array<string> $projectCollectionIds
+     */
     private function cleanDatabase(
-        Document $databaseDoc,
+        Document $databaseDocument,
         callable $executionActionPerDatabase,
-        bool $projectTables,
         array $projectCollectionIds
     ): void {
         $executionActionPerDatabase(
-            $databaseDoc,
+            $databaseDocument,
             fn (Database $dbForDatabases) => $this->cleanDatabaseCollections(
                 $dbForDatabases,
-                $projectTables,
                 $projectCollectionIds
             )
         );
     }
 
+    /**
+     * @param array<string> $projectCollectionIds
+     */
     private function cleanDatabaseCollections(
         Database $dbForDatabases,
-        bool $projectTables,
         array $projectCollectionIds
     ): void {
         foreach ($dbForDatabases->cursor(Database::METADATA, batchSize: 25) as $collection) {
             $collectionId = $collection->getId();
 
             try {
-                if ($projectTables || !\in_array($collectionId, $projectCollectionIds, true)) {
+                if (!\in_array($collectionId, $projectCollectionIds, true)) {
                     $dbForDatabases->deleteCollection($collectionId);
                     continue;
                 }
@@ -1369,13 +1371,6 @@ class Deletes extends Action
             Console::error("Failed to delete logs of project {$projectId}: " . $th->getMessage());
         }
 
-        try {
-            $dsn = new DSN($document->getAttribute('database', 'console'));
-        } catch (\InvalidArgumentException) {
-            // TODO: Temporary until all projects are using shared tables
-            $dsn = new DSN('mysql://' . $document->getAttribute('database', 'console'));
-        }
-
         // Delete Platforms
         try {
             $this->deleteByGroup('platforms', [
@@ -1533,13 +1528,9 @@ class Deletes extends Action
 
 
             $projectCollectionIds = [
-                ...\array_keys(Config::getParam('collections', [])['projects']),
+                ...Factory::projectGlobalCollections(),
                 AbuseDatabase::COLLECTION,
             ];
-
-            $sharedTables = \explode(',', System::getEnv('_APP_DATABASE_SHARED_TABLES', ''));
-
-            $projectTables = !\in_array($dsn->getHost(), $sharedTables);
 
             $allDatabases = [
                 new Document([
@@ -1562,63 +1553,44 @@ class Deletes extends Action
 
             $databasesToClean = array_values($databasesToClean);
 
-            $executionActionPerDatabase = function (Document $databaseDoc, $callback) use ($getDatabasesDB, $document) {
+            $executionActionPerDatabase = function (Document $databaseDocument, callable $callback) use ($getDatabasesDB, $document) {
                 /**
                 * @var Database $dbForDatabases
                 */
-                $dbForDatabases = $getDatabasesDB($databaseDoc, $document);
+                $dbForDatabases = $getDatabasesDB($databaseDocument, $document);
                 $callback($dbForDatabases);
             };
 
             batch(array_map(
-                fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase, $projectTables, $projectCollectionIds) {
+                fn (Document $databaseDocument) => function () use ($databaseDocument, $executionActionPerDatabase, $projectCollectionIds) {
                     try {
                         $this->cleanDatabase(
-                            $databaseDoc,
+                            $databaseDocument,
                             $executionActionPerDatabase,
-                            $projectTables,
                             $projectCollectionIds
                         );
                     } catch (Throwable $th) {
-                        Console::error('Failed to delete database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
+                        Console::error('Failed to delete database ' . $databaseDocument->getAttribute('database') . ': ' . $th->getMessage());
                     }
                 },
                 $databasesToClean
             ));
 
-            // Delete metadata table
-            if ($projectTables) {
-                batch(array_map(
-                    fn ($databaseDoc) => function () use ($databaseDoc, $executionActionPerDatabase) {
-                        try {
-                            $executionActionPerDatabase(
-                                $databaseDoc,
-                                fn (Database $dbForDatabases) =>
-                                    $dbForDatabases->deleteCollection(Database::METADATA)
-                            );
-                        } catch (Throwable $th) {
-                            Console::error('Failed to delete metadata table for database ' . $databaseDoc->getAttribute('database') . ': ' . $th->getMessage());
-                        }
-                    },
-                    $databasesToClean
-                ));
-            } else {
-                $queries = \array_map(
-                    fn ($id) => Query::notEqual('$id', $id),
-                    $projectCollectionIds
+            $queries = \array_map(
+                fn (string $id) => Query::notEqual('$id', $id),
+                $projectCollectionIds
+            );
+
+            $queries[] = Query::orderAsc();
+
+            try {
+                $this->deleteByGroup(
+                    Database::METADATA,
+                    $queries,
+                    $dbForProject
                 );
-
-                $queries[] = Query::orderAsc();
-
-                try {
-                    $this->deleteByGroup(
-                        Database::METADATA,
-                        $queries,
-                        $dbForProject
-                    );
-                } catch (Throwable $th) {
-                    Console::error('Failed to delete metadata documents: ' . $th->getMessage());
-                }
+            } catch (Throwable $th) {
+                Console::error('Failed to delete metadata documents: ' . $th->getMessage());
             }
 
             // Delete all storage directories
@@ -2479,10 +2451,7 @@ class Deletes extends Action
     ): void {
         $start = \microtime(true);
 
-        $message = 'collection:'.$database->getNamespace().'_'.$collection;
-        if ($database->hasSharedTables()) {
-            $message .= ' Tenant:'.$database->getTenant();
-        }
+        $message = $this->describe($database, $collection);
 
         /**
          * deleteDocuments uses a cursor, we need to add a unique order by field or use default
@@ -2495,7 +2464,6 @@ class Deletes extends Action
                 onNext: $callback
             );
         } catch (Throwable $th) {
-            $tenant = $database->hasSharedTables() ? 'Tenant:'. $database->getTenant() : '';
             Console::error("Failed to delete documents for {$message} :{$th->getMessage()}");
             return;
         }
@@ -2526,12 +2494,20 @@ class Deletes extends Action
 
         $end = \microtime(true);
 
-        $message = 'collection:'.$database->getNamespace().'_'.$collection;
-        if ($database->hasSharedTables()) {
-            $message .= ' Tenant:'.$database->getTenant();
-        }
+        $message = $this->describe($database, $collection);
 
         Console::info("Listed {$count} documents by group in " . ($end - $start) . " seconds {$message}");
+    }
+
+    private function describe(Database $database, string $collection): string
+    {
+        $message = 'collection:' . $database->getNamespace() . '_' . $collection;
+
+        if ($database->hasSharedTables()) {
+            $message .= ' Tenant:' . $database->getTenant();
+        }
+
+        return $message;
     }
 
     /**
