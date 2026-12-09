@@ -576,7 +576,7 @@ test.describe('dedicated database branches (mocked API)', () => {
       timeout: 30_000,
     })
     await expect(
-      page.getByText('Branches are temporarily unavailable'),
+      page.getByText('An error occurred on the server.', { exact: false }),
     ).toBeVisible()
     await expect(page.getByText('No branches yet')).toHaveCount(0)
 
