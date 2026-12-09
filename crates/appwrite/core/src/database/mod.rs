@@ -1,8 +1,7 @@
 //! Appwrite's databases on `utopia-database`.
 //!
-//! * [`Databases`]: the platform database and per-project databases
-//!   (dedicated namespaces or shared tables), configured as
-//!   `Appwrite\Database\Factory` configures them.
+//! * [`Databases`]: the platform database and per-project databases on
+//!   shared tables, configured as `Appwrite\Database\Factory` configures them.
 //! * [`filters`]: the attribute filters of `app/init/database/filters.php`.
 //! * [`documents`]: typed views of the documents the Rust services read.
 //! * [`collections`]: the `Queries\*` validators of list endpoints.
@@ -359,6 +358,7 @@ impl Databases {
                 409,
             ));
         }
+        let tenant = project.tenant()?;
         let buffer = run.map(|run| run.buffer());
         let database = self.database(dsn.host(), authorization, &project.id, buffer)?;
         let namespace = match dsn.param("namespace") {
@@ -368,7 +368,7 @@ impl Databases {
         database
             .set_shared_tables(true)
             .set_global_collections(&collections::project_global_collections())
-            .set_tenant(Value::Int(project.sequence_i64()));
+            .set_tenant(Value::Int(tenant));
         database.set_namespace(&namespace);
         self.project_hooks(self.hooks(database)?)
     }
@@ -934,8 +934,9 @@ mod tests {
         });
     }
 
-    /// Every project is a tenant on shared tables, under the namespace its DSN names, `''`
-    /// when it names none. A database of the project takes the namespace of its own DSN, the
+    /// Every project is a tenant (its sequence) on shared tables, whose global collections
+    /// are the project collections and `audit`, under the namespace its DSN names, `''` when
+    /// it names none. A database of the project takes the namespace of its own DSN, the
     /// project's when it has none, and never the project's when its own names no namespace.
     #[test]
     fn a_project_is_a_tenant_under_its_dsns_namespace() {
@@ -945,9 +946,16 @@ mod tests {
             project.id = "p1".to_owned();
             project.sequence = "7".to_owned();
             project.database = "mysql://database_db_main?namespace=_projects".to_owned();
+            let scoped = |db: &Database, label: &str| {
+                assert!(db.shared_tables(), "{label}");
+                assert_eq!(db.tenant(), Value::Int(7), "{label}");
+                let globals = db.global_collections();
+                assert!(globals.iter().any(|c| c == "audit"), "{label}: {globals:?}");
+                assert!(globals.iter().any(|c| c == "users"), "{label}: {globals:?}");
+            };
 
             let db = databases.project(&project, Databases::unchecked()).unwrap();
-            assert!(db.shared_tables());
+            scoped(&db, "project");
             assert_eq!(db.namespace(), "_projects");
 
             for (dsn, namespace) in [
@@ -959,14 +967,35 @@ mod tests {
                     .tenant(dsn, &project, Databases::unchecked())
                     .unwrap()
                     .unwrap_or_else(|| panic!("{dsn} is on the project's server"));
-                assert!(db.shared_tables(), "{dsn}");
+                scoped(&db, dsn);
                 assert_eq!(db.namespace(), namespace, "{dsn}");
             }
 
             project.database = "database_db_main".to_owned();
             let db = databases.project(&project, Databases::unchecked()).unwrap();
-            assert!(db.shared_tables());
+            scoped(&db, "a DSN without a namespace");
             assert_eq!(db.namespace(), "", "a DSN without a namespace");
+        });
+    }
+
+    /// A project whose sequence is not an integer has no tenant: its databases are refused,
+    /// not scoped to tenant 0, which would read and write another project's rows.
+    #[test]
+    fn a_project_without_an_integer_sequence_is_refused() {
+        filters::tests::serial(async {
+            let databases = databases().await;
+            for sequence in ["", "0195f5e4-8f2a-7c3b-9d1e-4a5b6c7d8e9f", "7x"] {
+                let mut project = Project::empty();
+                project.id = "p1".to_owned();
+                project.sequence = sequence.to_owned();
+                project.database = "database_db_main".to_owned();
+
+                let expected = format!("Invalid project sequence: '{sequence}'");
+                let error = databases.project(&project, Databases::unchecked()).err();
+                assert_eq!(error.map(|e| e.message.into_owned()), Some(expected.clone()), "project");
+                let error = databases.tenant("", &project, Databases::unchecked()).err();
+                assert_eq!(error.map(|e| e.message.into_owned()), Some(expected), "tenant");
+            }
         });
     }
 
