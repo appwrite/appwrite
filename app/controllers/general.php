@@ -1521,7 +1521,6 @@ Http::error()
         try {
             $dsn = new DSN($project->getAttribute('database', 'console'));
         } catch (\InvalidArgumentException) {
-            // TODO: Temporary until all projects are using shared tables
             $dsn = new DSN('mysql://' . $project->getAttribute('database', 'console'));
         }
         Span::add('database.host', $dsn->getHost());

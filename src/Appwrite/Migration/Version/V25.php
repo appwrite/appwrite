@@ -545,12 +545,10 @@ class V25 extends Migration
 
                 case 'devices':
                     // Added in 2.8.0 for account switching.
-                    // On shared tables the collection is global: created with a project's tenant, its
-                    // metadata row would belong to that project only and be missing for every other one.
+                    // The collection is global: created with a project's tenant, its metadata row
+                    // would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
-                    if ($this->dbForProject->hasSharedTables()) {
-                        $this->dbForProject->setTenant(null);
-                    }
+                    $this->dbForProject->setTenant(null);
                     try {
                         $this->createCollection('devices');
                     } catch (Throwable $th) {
@@ -624,12 +622,10 @@ class V25 extends Migration
                     // Videos are new in 2.6.0, reviews in 2.7.0. Both are created even when the
                     // feature is disabled, so turning it on later needs no migration, and the
                     // document pass visits them regardless.
-                    // On shared tables the collection is global: created with a project's tenant, its
-                    // metadata row would belong to that project only and be missing for every other one.
+                    // The collection is global: created with a project's tenant, its metadata row
+                    // would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
-                    if ($this->dbForProject->hasSharedTables()) {
-                        $this->dbForProject->setTenant(null);
-                    }
+                    $this->dbForProject->setTenant(null);
                     try {
                         // An install already on 2.7 has the collection, and gets the attributes
                         // added to it since created on their own.
