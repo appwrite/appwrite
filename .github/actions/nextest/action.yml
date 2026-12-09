@@ -1,0 +1,36 @@
+name: cargo-nextest
+description: Install a static (musl) cargo-nextest from its GitHub release, checksum verified, for mounting into a Rust container.
+
+inputs:
+  version:
+    description: cargo-nextest version without the leading "v"
+    required: false
+    default: '0.9.152'
+  sha256:
+    description: SHA-256 of the x86_64 musl release tarball of that version
+    required: false
+    default: '521c5f790ed07ee69d0a88403d9d86a8c8ab27977f12fc73f22aa4e7e14a0f71'
+
+outputs:
+  path:
+    description: Path to the cargo-nextest binary
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        file="cargo-nextest-${VERSION}-x86_64-unknown-linux-musl.tar.gz"
+        curl -fsSL --retry 5 --retry-all-errors --max-time 120 -o "$RUNNER_TEMP/$file" \
+          "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${VERSION}/${file}"
+        echo "${SHA256}  $RUNNER_TEMP/$file" | sha256sum -c -
+        mkdir -p "$RUNNER_TEMP/nextest"
+        tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP/nextest" cargo-nextest
+        "$RUNNER_TEMP/nextest/cargo-nextest" nextest --version
+        echo "path=$RUNNER_TEMP/nextest/cargo-nextest" >> "$GITHUB_OUTPUT"
