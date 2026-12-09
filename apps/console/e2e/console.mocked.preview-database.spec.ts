@@ -382,6 +382,9 @@ test.describe('preview database setting (mocked API)', () => {
         ),
       ).toBeVisible()
       await expect(
+        page.getByText('Pull requests from forks do not get a preview branch.'),
+      ).toBeVisible()
+      await expect(
         page.getByText('Branch storage and running hours are billed.'),
       ).toBeVisible()
 

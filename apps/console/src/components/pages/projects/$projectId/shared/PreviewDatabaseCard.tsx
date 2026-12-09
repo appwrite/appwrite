@@ -98,6 +98,7 @@ export function PreviewDatabaseCard({
               'The branch is deleted when its pull request closes, or after 7 days without a push.',
             )}
           </li>
+          <li>{t('Pull requests from forks do not get a preview branch.')}</li>
           <li>{t('Branch storage and running hours are billed.')}</li>
         </ul>
       </div>

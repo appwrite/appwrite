@@ -704,4 +704,6 @@ export const jaSitesDictionary: Record<string, string> = {
   'Preview database turned off': 'プレビュー用データベースをオフにしました',
   'Failed to update preview database':
     'プレビュー用データベースを更新できませんでした',
+  'Pull requests from forks do not get a preview branch.':
+    'フォークからのプルリクエストにはプレビュー用ブランチは作成されません。',
 }
