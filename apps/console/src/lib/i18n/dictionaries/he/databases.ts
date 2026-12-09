@@ -2366,4 +2366,14 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Database capacity':
+    'קיבולת מסד הנתונים',
+  'This database is running out of compute':
+    'למסד הנתונים הזה נגמרים משאבי המחשוב',
+  'This database has outgrown the largest compute tier on your plan':
+    'מסד הנתונים הזה גדל מעבר לרמת המחשוב הגדולה ביותר בתוכנית שלכם',
+  'CPU was at 90% or more for at least a fifth of the last 24 hours.':
+    'ניצול ה-CPU עמד על 90% ומעלה לפחות בחמישית מ-24 השעות האחרונות.',
+  'Connections reached 80% of the database connection limit in the last 24 hours.':
+    'החיבורים הגיעו ל-80% ממגבלת החיבורים של מסד הנתונים ב-24 השעות האחרונות.',
 }
