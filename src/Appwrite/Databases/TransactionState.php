@@ -763,6 +763,9 @@ class TransactionState
 
                 case 'update':
                     if (isset($state[$collectionId][$documentId])) {
+                        if (!$state[$collectionId][$documentId]['exists']) {
+                            break;
+                        }
                         $existingDocument = $state[$collectionId][$documentId]['document'];
                         foreach ($data as $key => $value) {
                             if ($key !== '$id') {
@@ -789,11 +792,7 @@ class TransactionState
                     if (!$docId) {
                         break;
                     }
-                    $state[$collectionId][$docId] = [
-                        'action' => 'upsert',
-                        'document' => new Document($data),
-                        'exists' => true
-                    ];
+                    $this->replayUpsert($state, $collectionId, (string) $docId, $data);
                     break;
 
                 case 'delete':
@@ -886,19 +885,7 @@ class TransactionState
                                 continue;
                             }
 
-                            if (isset($state[$collectionId][$docId])) {
-                                $existingDocument = $state[$collectionId][$docId]['document'];
-                                foreach ($doc as $key => $value) {
-                                    $existingDocument->setAttribute($key, $value);
-                                    unset($state[$collectionId][$docId]['increments'][$key]);
-                                }
-                            } else {
-                                $state[$collectionId][$docId] = [
-                                    'action' => 'upsert',
-                                    'document' => new Document($doc),
-                                    'exists' => true
-                                ];
-                            }
+                            $this->replayUpsert($state, $collectionId, (string) $docId, $doc);
                         }
                     }
                     break;
@@ -927,6 +914,56 @@ class TransactionState
         }
 
         return $state;
+    }
+
+    /**
+     * Replay a single upsert or bulkUpsert document onto the transaction state.
+     *
+     * A live entry merges the upserted attributes into its staged document,
+     * preserving a prior create action and untouched increments. A deleted entry
+     * starts fresh with action 'create' so reads do not merge attributes from
+     * the deleted committed row.
+     *
+     * @param array<string, array<string, array<string, mixed>>> $state
+     * @param array<string, mixed> $data
+     */
+    private function replayUpsert(array &$state, string $collectionId, string $docId, array $data): void
+    {
+        if (!isset($data['$id'])) {
+            $data['$id'] = $docId;
+        }
+
+        if (isset($state[$collectionId][$docId])) {
+            if (!$state[$collectionId][$docId]['exists']) {
+                $state[$collectionId][$docId] = [
+                    'action' => 'create',
+                    'document' => new Document($data),
+                    'exists' => true,
+                ];
+                return;
+            }
+
+            $existingDocument = $state[$collectionId][$docId]['document'];
+            if (!$existingDocument->offsetExists('$id')) {
+                $existingDocument->setAttribute('$id', $docId);
+            }
+            foreach ($data as $key => $value) {
+                if ($key !== '$id') {
+                    $existingDocument->setAttribute($key, $value);
+                    unset($state[$collectionId][$docId]['increments'][$key]);
+                }
+            }
+            if ($state[$collectionId][$docId]['action'] !== 'create') {
+                $state[$collectionId][$docId]['action'] = 'upsert';
+            }
+            return;
+        }
+
+        $state[$collectionId][$docId] = [
+            'action' => 'upsert',
+            'document' => new Document($data),
+            'exists' => true,
+        ];
     }
 
     /**
