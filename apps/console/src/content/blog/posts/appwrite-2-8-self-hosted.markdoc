@@ -1,0 +1,157 @@
+---
+layout: post
+title: "Appwrite 2.8 is now available for self-hosting"
+description: Self-hosted Appwrite 2.8 brings Monitors, Reviews and Videos to your server, runs email and execution logs on Rust, and replaces ImageMagick with Rust.
+date: 2026-12-09
+cover: /images/blog/appwrite-2-8-self-hosted/cover.avif
+timeToRead: 7
+author: aditya-oberai
+category: self-hosting, announcements
+featured: false
+faqs:
+  - question: "What is new in self-hosted Appwrite 2.8?"
+    answer: "Usage monitors and alerts, AI code reviews with a model you choose, adaptive video streaming, two Rust workers for email and execution logs, a Rust extension that replaces ImageMagick, and random database passwords for every new install. It also brings account switching, about 20 new OAuth2 providers, streaming responses for Functions and Sites, segmented storage encryption and signed webhooks."
+  - question: "Can I upgrade to Appwrite 2.8 straight from 1.9.6?"
+    answer: "Yes. Appwrite 2.8.0 upgrades from 1.9.6 or any later version in one step. Back up your data, run the installer with the `upgrade` entrypoint and the `2.8.0` tag, then run `docker compose exec appwrite migrate` from your `appwrite` directory. See [Updates and migrations](/docs/advanced/self-hosting/production/updates#upgrading-to-latest)."
+  - question: "What breaking changes are in Appwrite 2.8?"
+    answer: "Passwordless sign-in returns a token ID and needs the new major SDK versions. The project ID is read only from the `X-Appwrite-Project` header or the query string. With `_APP_OPTIONS_FORCE_HTTPS` enabled, plain `http://` origins are refused. MFA rules are stricter, new functions start with logging off, and MongoDB and Traefik move to 8.3 and 3.8. The [2.8.0 release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0) list every change."
+  - question: "How do I turn on AI code reviews on self-hosted Appwrite?"
+    answer: "Set `_APP_REVIEWS_SECRET`, `_APP_REVIEWS_MODEL` (written as `provider:model`) and `_APP_REVIEWS_AI_KEY` in your `.env` file, then run the upgrade command so the installer adds the `appwrite-reviews` service. The [code reviews guide](/docs/advanced/self-hosting/configuration/reviews) covers supported providers, models you host yourself and troubleshooting."
+  - question: "Which monitors work on self-hosted Appwrite?"
+    answer: "Usage monitors, which watch project and resource metrics such as outbound bandwidth, database reads and storage used. Appwrite checks them every 60 seconds by default. HTTP, DNS, TCP and SMTP endpoint checks are available on paid Appwrite Cloud plans."
+  - question: "Do I need to edit my docker-compose.yml for the new Rust workers?"
+    answer: "Not if you upgrade with the installer. The upgrade command adds `appwrite-worker-mails` and `appwrite-worker-executions` and generates `_APP_JOBS_SECRET`. If you maintain your own compose file, Helm chart, or Coolify or Dokploy template, add both containers and set `_APP_JOBS_SECRET` yourself."
+---
+
+Appwrite 2.8 is available for self-hosting today. It is the first release where [Appwrite's move from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust) reaches your own server, and it brings three products we launched at [Init 5](/blog/post/appwrite-init-5-recap) to self-hosted instances: Monitors, Reviews and Videos.
+
+It also changes more defaults than any release since 2.0. Existing projects keep working, but passwordless sign-in, origin checks and MFA all get stricter. Read the breaking changes section below before you upgrade.
+
+# Rust runs on your server
+
+Last month we explained why we are rewriting Appwrite's server in Rust, one verified piece at a time, behind the same API, the same SDKs and the same data. In 2.8, two background queues move to new workers written in Rust:
+
+- `appwrite-worker-mails` sends Appwrite's own emails, such as verification links, password recovery and team invitations.
+- `appwrite-worker-executions` writes function execution logs to ClickHouse.
+
+Each one idles at a few MiB of memory. The PHP worker it replaces used around 100 MiB. Both read the same Redis and SMTP settings as the rest of your install, including external and password-protected Redis. They run as their own containers in both [worker topologies](/docs/advanced/self-hosting/configuration/topologies), and the upgrade command adds them for you.
+
+Inside the PHP server, a native Rust extension now handles image previews and transformations, password hashing, query parsing, routing and validation. It replaces ImageMagick, and in our benchmarks its calls match or beat the PHP code they replace. Previews also gain [`output=auto`](/docs/products/storage/images#automatic-output-format), which returns AVIF or WebP when the browser's `Accept` header lists them and the original format otherwise.
+
+Function executions still run on the PHP functions worker in this release.
+
+# Monitors on self-hosted Appwrite
+
+[Appwrite Monitors](/blog/post/introducing-appwrite-monitors) watches your project and opens an alert when something needs attention. On a self-hosted instance you get usage monitors. Each one watches a project or resource metric, such as outbound bandwidth, database reads or storage used, and fires when its condition is met.
+
+Every monitor has a severity, from **Info** to **Critical**. The people you pick get an email when an alert fires and again when it resolves, and an escalation keeps reaching more people until someone acknowledges it. Alert events are also [project events](/docs/products/monitors/alerts#use-project-events), so they can trigger a function.
+
+Appwrite checks each usage monitor every 60 seconds. Set `_APP_ALERTS_INTERVAL` to change that interval in seconds. Usage monitors read the stats that `_APP_USAGE_STATS` turns on, which it does by default. HTTP, DNS, TCP and SMTP endpoint checks stay on paid Appwrite Cloud plans.
+
+# AI code reviews with your own model
+
+[Appwrite Reviews](/blog/post/introducing-appwrite-reviews) reviews every pull request on the repositories you connect from GitHub, GitLab, Gitea or Bitbucket. Each review posts a summary, inline findings and a verdict on the pull request. The **Reviews** screen in the Console shows finding counts and a performance tab with analytics per author.
+
+On self-hosted Appwrite you bring the model and the API key. Reviews work with OpenAI, Anthropic, xAI, Google and OpenRouter, or with any OpenAI-compatible API, so a model you run on your own hardware with Ollama works too. The review service reads the code. It never runs it.
+
+Reviews are off until you configure them. Add three variables to the `.env` file in your `appwrite` directory:
+
+```sh
+_APP_REVIEWS_SECRET=<random secret>
+_APP_REVIEWS_MODEL=anthropic:claude-sonnet-4-5
+_APP_REVIEWS_AI_KEY=<your provider's API key>
+```
+
+Generate the secret with `openssl rand -hex 32`. Then run the upgrade command. The installer adds the `appwrite-reviews` service to `docker-compose.yml` only when `_APP_REVIEWS_SECRET` is set. The [code reviews guide](/docs/advanced/self-hosting/configuration/reviews) lists the GitHub App permissions Reviews needs and shows how to point it at a self-hosted model.
+
+# Video streaming encoded on your own workers
+
+[Appwrite Videos](/blog/post/introducing-appwrite-videos) turns an uploaded video into adaptive HLS, DASH and CMAF streams, with encoding profiles, captions, timelines and thumbnails. On a self-hosted instance, ffmpeg runs on your own workers, and the embeddable player is served from your own Console domain at `/player/<VIDEO_ID>`.
+
+In the combined topology, encoding runs on the videos queue inside `appwrite-worker`. In the separate topology it gets its own `appwrite-worker-videos` container. Encoding is CPU-heavy, so if your users upload a lot of video, the separate topology lets you give that one container its own CPU and memory limits.
+
+Three [environment variables](/docs/advanced/self-hosting/configuration/environment-variables#videos) tune the worker:
+
+- `_APP_VIDEOS_THREADS` sets the ffmpeg threads per job. The default is `4`.
+- `_APP_VIDEOS_SPECIFICATION` names the compute specification each encode is measured against, such as `s-4vcpu-4gb`. Set it to match the worker's CPU and memory limits.
+- `_APP_VIDEOS_ENCODE_TIMEOUT` caps one ffmpeg run. The default is 6 hours.
+
+[Joins and aggregations in TablesDB](/blog/post/announcing-tablesdb-joins-and-aggregations), also announced at Init 5, have been in self-hosted Appwrite since 2.6.0.
+
+# Safer defaults for new installs and projects
+
+Fresh installs used to start with the same default database and ClickHouse passwords unless you changed them. From 2.8, the installer generates random `_APP_DB_PASS`, `_APP_DB_ROOT_PASS` and `_APP_USAGE_PASS` values for every install. The web installer shows them on the **Secure your app** step, where you can keep them, regenerate them or type your own, and your password manager can save them. Upgrades keep the passwords you already have.
+
+New projects also stop allowing every origin. The Console used to create each project with a `*` web platform, so any website could make credentialed requests to it. New projects now start with `localhost` only. Projects created before 2.8 keep their `*` platform, so replace it with your real hostnames under the project's platforms.
+
+# Also in this release
+
+- **Account switching.** Users can [stay signed in to several accounts](/docs/products/auth/account-switching) in one browser or app and switch between them.
+- **About 20 new OAuth2 providers.** They include Vercel, WorkOS, Atlassian, LINE, Linear, Reddit, Roblox, Railway, Instagram, Patreon, Strava, VK, Netlify, Supabase and Clerk.
+- **Streaming responses for Functions and Sites.** [Responses stream](/blog/post/announcing-streaming-responses) to the client as they are produced, so server-sent events, AI token streams and large downloads start right away. Set `_APP_COMPUTE_STREAMING=disabled` to buffer them as before.
+- **Leaner storage encryption.** Files are [encrypted with segmented AES-256-GCM](/blog/post/announcing-encryption-for-every-file-size), which adds about 0.04% to their size instead of 33%. The `encryption` task re-encrypts existing files.
+- **Signed webhooks.** Every delivery carries an `X-Appwrite-Webhook-Signature-256` header, an HMAC-SHA256 over the delivery ID, a timestamp and the body, so receivers can [verify it and reject replays](/docs/apis/webhooks#verification).
+- **Clearer domain verification.** DNS verification checks each record separately and tells you what to change. You get an email when a domain goes live, and the Console shows when each certificate expires. Behind a reverse proxy that already handles TLS, set `_APP_CERTIFICATES_PROVIDER=external`.
+- **Deployment controls.** Commits with `[skip appwrite]` in the message don't trigger a deployment, and silent mode has separate settings for comments and checks.
+- **Smaller additions.** Teams can have a photo, APNs push notifications support images and `mutableContent`, Bird joins the SMS and email providers, and `_APP_RESEND_API_KEY` sends Appwrite's own emails through Resend.
+
+# Breaking changes to check before you upgrade
+
+Read these before you run the upgrade. The [release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0) link the pull request behind each one.
+
+- **Two new containers.** `appwrite-worker-mails` and `appwrite-worker-executions` replace the PHP mails and executions workers. The upgrade command adds them. If you maintain your own compose file, Helm chart, or Coolify or Dokploy template, add both.
+- **`_APP_JOBS_SECRET` is required** by the 5.0.0 orchestrator. The upgrade command generates it.
+- **MongoDB moves to 8.3 and Traefik to 3.8**, since MongoDB 8.2 and Traefik 3.6 are past end of life. After the upgrade, MongoDB raises its feature compatibility version to 8.3, so rolling back to 2.7.x needs your pre-upgrade backup.
+- **Passwordless sign-in no longer reveals whether an account exists.** Email OTP, magic URL and phone token responses return the token ID in `userId`, and `createSession` and `updateRecovery` take `tokenId`. Unknown users get `401 user_invalid_token` instead of `404`. Update to the new major SDK versions, which also put `secret` first.
+- **The project ID comes only from the `X-Appwrite-Project` header or the query string**, never from the request body.
+- **`_APP_OPTIONS_FORCE_HTTPS=enabled` refuses plain `http://` origins and redirects**, except loopback. Native app IDs are no longer trusted as web origins. Realtime follows the same rules.
+- **MFA is stricter.** The last verified factor can't be removed while MFA is on, recovery codes need a recent challenge, and only a verified authenticator can answer a challenge.
+- **New functions start with logging off.** Turn it on per function.
+- **Oversized images** return `storage_image_resolution_exceeded`.
+- **From 1.9.6**, executions recorded before 2.2.0 are no longer shown, because executions now live only in ClickHouse.
+
+# Install Appwrite 2.8
+
+Run the installer, then open `http://localhost:20080` and follow the wizard.
+
+```bash
+docker run -it --rm \
+    --publish 20080:20080 \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="install" \
+    appwrite/appwrite:2.8.0
+```
+
+If you would rather write the Compose files yourself, the [installation guide](/docs/advanced/self-hosting/installation) has a generator that produces `docker-compose.yml` and `.env` for your database and topology. On Kubernetes, version 2.4.0 of the [Appwrite Helm chart](/docs/advanced/self-hosting/platforms/kubernetes) installs Appwrite 2.8.0.
+
+# Upgrade to Appwrite 2.8
+
+Back up your data first. Appwrite 2.8.0 upgrades from 1.9.6 or any later version in one step.
+
+From the directory that contains your `appwrite` directory:
+
+```bash
+docker run -it --rm \
+    --publish 20080:20080 \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="upgrade" \
+    appwrite/appwrite:2.8.0
+```
+
+Then run the migration from inside the `appwrite` directory:
+
+```bash
+cd appwrite/
+docker compose exec appwrite migrate
+```
+
+The migration now reads only the collections it changes, instead of every row in every project, so it finishes much sooner on large instances. The upgrade keeps your database, ClickHouse data, storage, passwords and worker topology.
+
+# Self-hosting resources for Appwrite 2.8
+
+- [Updates and migrations](/docs/advanced/self-hosting/production/updates)
+- [Code reviews on self-hosted Appwrite](/docs/advanced/self-hosting/configuration/reviews)
+- [Worker topologies](/docs/advanced/self-hosting/configuration/topologies)
+- [Appwrite 2.8.0 release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0)

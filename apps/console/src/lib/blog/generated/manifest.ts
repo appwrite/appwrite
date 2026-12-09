@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-2-8-self-hosted",
+    "href": "/blog/post/appwrite-2-8-self-hosted",
+    "title": "Appwrite 2.8 is now available for self-hosting",
+    "description": "Self-hosted Appwrite 2.8 brings Monitors, Reviews and Videos to your server, runs email and execution logs on Rust, and replaces ImageMagick with Rust.",
+    "date": "2026-12-09",
+    "lastUpdated": "2026-12-09",
+    "timeToRead": 7,
+    "author": "aditya-oberai",
+    "category": "self-hosting, announcements",
+    "featured": false,
+    "cover": "/images/blog/appwrite-2-8-self-hosted/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-init-5-recap",
     "href": "/blog/post/appwrite-init-5-recap",
     "title": "Appwrite Init 5.0 recap: Everything we shipped",
