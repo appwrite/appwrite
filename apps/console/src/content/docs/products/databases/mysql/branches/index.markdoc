@@ -22,6 +22,8 @@ Use cases:
 
 Creating a branch takes a fast `CHECKPOINT` on the parent, snapshots the parent's storage volume with a near-instant copy-on-write operation, and provisions a branch instance from the snapshot on the same engine version with its own isolated storage. Branch compute is fixed and lightweight, enough to validate a change rather than carry production load, and is not configurable. The branch is billed for the parent's full provisioned storage, whatever it writes. See [billing](#billing).
 
+MySQL needs a running database to create a branch, because the checkpoint runs on it. Resume a paused database before you branch it.
+
 # Create a branch {% #create %}
 
 {% multicode %}
@@ -677,9 +679,9 @@ curl -X DELETE \
 
 A branch sleeps after about 15 minutes without traffic. Activity is recorded when traffic reaches the branch, so an open connection that sends nothing does not keep it awake. Idle pooled connections are closed when the branch sleeps, so let your pool reconnect. A sleeping branch keeps its storage and its data, but releases its compute, so it accrues no compute hours.
 
-You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically. That connection may wait up to about two minutes while the branch starts, then proceeds as normal. Set your client's connect timeout above two minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
+You do not need to wake a branch yourself. The next connection to the branch's hostname wakes it automatically, as long as its database is not paused or suspended. That connection may wait up to about two minutes while the branch starts, then proceeds as normal. Set your client's connect timeout above two minutes if it connects to branches that may be asleep. Once the branch is running, later connections are not delayed.
 
-Branches of a paused database can still be deleted. Connecting to a branch wakes it unless its database is suspended; a suspended database's branches stay asleep until the suspension is lifted.
+While a database is paused, you can still list and delete its branches, but you cannot connect to them or wake them. Resume the database first. Pausing a database makes its running branches unreachable right away. They go to sleep after the idle window, and their storage keeps billing until you delete them. A database that is only asleep or idle is different: its branches wake on connect as usual. A suspended database's branches cannot be woken until the suspension is lifted.
 
 The `status` field in the list response shows where a branch is in its lifecycle. A branch reports `creating` until it can accept connections, then `running`. A branch that is asleep reports `sleeping`, and returns to `running` when the next connection wakes it.
 

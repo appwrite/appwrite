@@ -1978,7 +1978,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Branches",
     "description": "Spin up an isolated copy of your MySQL database in seconds from a storage snapshot. Use branches for previews, migrations, and testing.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/databases/mysql/concepts/access-control",
@@ -2251,7 +2251,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Branches",
     "description": "Create an isolated copy of your PostgreSQL database from a storage snapshot. Use branches for previews, migrations, and testing.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/databases/postgresql/concepts/access-control",
