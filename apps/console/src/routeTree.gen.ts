@@ -142,6 +142,7 @@ import { Route as PublicAgentAgentIdRouteImport } from './routes/_public/agent.$
 import { Route as PublicAgentAutomationsRouteImport } from './routes/_public/agent.automations'
 import { Route as PublicAgentSettingsRouteImport } from './routes/_public/agent.settings'
 import { Route as PublicAuthPreviewRouteImport } from './routes/_public/auth.preview'
+import { Route as PublicBlocksApplyRouteImport } from './routes/_public/blocks_.apply'
 import { Route as PublicDebugAuthorizeContributorPreviewRouteImport } from './routes/_public/debug.authorize-contributor-preview'
 import { Route as PublicDebugCodeEditorPreviewRouteImport } from './routes/_public/debug.code-editor-preview'
 import { Route as PublicDebugCommunityShareExamplesRouteImport } from './routes/_public/debug.community-share-examples'
@@ -1222,6 +1223,11 @@ const PublicAgentSettingsRoute = PublicAgentSettingsRouteImport.update({
 const PublicAuthPreviewRoute = PublicAuthPreviewRouteImport.update({
   id: '/auth/preview',
   path: '/auth/preview',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicBlocksApplyRoute = PublicBlocksApplyRouteImport.update({
+  id: '/blocks_/apply',
+  path: '/blocks/apply',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicDebugAuthorizeContributorPreviewRoute =
@@ -4007,6 +4013,7 @@ export interface FileRoutesByFullPath {
   '/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/auth/preview': typeof PublicAuthPreviewRoute
+  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -4539,6 +4546,7 @@ export interface FileRoutesByTo {
   '/account/sessions': typeof PublicAccountSessionsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/auth/preview': typeof PublicAuthPreviewRoute
+  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -5029,6 +5037,7 @@ export interface FileRoutesById {
   '/_public/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/_public/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/_public/auth/preview': typeof PublicAuthPreviewRoute
+  '/_public/blocks_/apply': typeof PublicBlocksApplyRoute
   '/_public/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/_public/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/_public/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -5569,6 +5578,7 @@ export interface FileRouteTypes {
     | '/agent/automations'
     | '/agent/settings'
     | '/auth/preview'
+    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -6101,6 +6111,7 @@ export interface FileRouteTypes {
     | '/account/sessions'
     | '/agent/$agentId'
     | '/auth/preview'
+    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -6590,6 +6601,7 @@ export interface FileRouteTypes {
     | '/_public/agent/automations'
     | '/_public/agent/settings'
     | '/_public/auth/preview'
+    | '/_public/blocks_/apply'
     | '/_public/debug/authorize-contributor-preview'
     | '/_public/debug/code-editor-preview'
     | '/_public/debug/community-share-examples'
@@ -7998,6 +8010,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/preview'
       fullPath: '/auth/preview'
       preLoaderRoute: typeof PublicAuthPreviewRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/blocks_/apply': {
+      id: '/_public/blocks_/apply'
+      path: '/blocks/apply'
+      fullPath: '/blocks/apply'
+      preLoaderRoute: typeof PublicBlocksApplyRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/debug/authorize-contributor-preview': {
@@ -12961,6 +12980,7 @@ interface PublicRouteChildren {
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
   PublicAuthPreviewRoute: typeof PublicAuthPreviewRoute
+  PublicBlocksApplyRoute: typeof PublicBlocksApplyRoute
   PublicDebugAuthorizeContributorPreviewRoute: typeof PublicDebugAuthorizeContributorPreviewRoute
   PublicDebugCodeEditorPreviewRoute: typeof PublicDebugCodeEditorPreviewRoute
   PublicDebugCommunityShareExamplesRoute: typeof PublicDebugCommunityShareExamplesRoute
@@ -13002,6 +13022,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
   PublicAuthPreviewRoute: PublicAuthPreviewRoute,
+  PublicBlocksApplyRoute: PublicBlocksApplyRoute,
   PublicDebugAuthorizeContributorPreviewRoute:
     PublicDebugAuthorizeContributorPreviewRoute,
   PublicDebugCodeEditorPreviewRoute: PublicDebugCodeEditorPreviewRoute,
@@ -13172,7 +13193,6 @@ const rootRouteChildren: RootRouteChildren = {
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>()
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
