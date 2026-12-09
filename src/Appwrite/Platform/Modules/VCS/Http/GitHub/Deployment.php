@@ -783,6 +783,10 @@ trait Deployment
             return;
         }
 
+        // Set while the provider is asked about the commit: a transient failure there fails the
+        // delivery so it is redelivered, as on the deploy path, rather than losing the check.
+        $lookingUp = false;
+
         try {
             $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
                 Query::equal('resourceInternalId', [$resource->getSequence()]),
@@ -797,6 +801,7 @@ trait Deployment
             $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
             $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
 
+            $lookingUp = true;
             if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
                 return;
             }
@@ -814,6 +819,7 @@ trait Deployment
                     return;
                 }
             }
+            $lookingUp = false;
 
             $vcs->updateCheck(
                 $owner,
@@ -828,6 +834,9 @@ trait Deployment
                 suiteKey: $project->getId(),
             );
         } catch (\Throwable $e) {
+            if ($lookingUp && DeliveredCommit::isTransient($e)) {
+                throw $e;
+            }
             Console::warning("Failed to report skipped deployment for '{$resource->getId()}': " . $e->getMessage());
         }
     }
