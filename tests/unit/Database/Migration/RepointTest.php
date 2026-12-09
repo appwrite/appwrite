@@ -7,6 +7,7 @@ namespace Tests\Unit\Database\Migration;
 use Appwrite\Database\Migration\PlatformReference;
 use Appwrite\Database\Migration\Repoint;
 use PDO;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
@@ -23,6 +24,7 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Query\Schema\ColumnType;
 
+#[Group('relocation')]
 final class RepointTest extends TestCase
 {
     private const string TENANT = '5';

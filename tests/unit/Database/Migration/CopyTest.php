@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Copy;
 use Appwrite\Database\Migration\Verbatim;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -15,6 +16,7 @@ use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
 
+#[Group('relocation')]
 final class CopyTest extends TestCase
 {
     private const string ORDERS = 'orders';

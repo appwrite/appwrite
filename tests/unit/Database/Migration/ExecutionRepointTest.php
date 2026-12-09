@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\ExecutionRepoint;
 use PDO;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
@@ -25,6 +26,7 @@ use Utopia\Database\Validator\Authorization;
  * history disappears from its list, its executions 404 on get and delete, and
  * deleting the function leaves them orphaned in ClickHouse.
  */
+#[Group('relocation')]
 final class ExecutionRepointTest extends TestCase
 {
     private const int TENANT = 5;

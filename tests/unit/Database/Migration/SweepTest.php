@@ -7,12 +7,14 @@ namespace Tests\Unit\Database\Migration;
 use Appwrite\Database\Migration\Sweep;
 use Appwrite\Database\Migration\Verbatim;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 
+#[Group('relocation')]
 final class SweepTest extends TestCase
 {
     private const string SENTINEL = '999';

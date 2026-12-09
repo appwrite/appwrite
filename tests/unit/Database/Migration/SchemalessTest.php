@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\ProjectScope;
 use PDO;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Capability;
@@ -19,6 +20,7 @@ use Utopia\Pools\Pool;
  * reach the shared tables with every one of them, or the legacy source is dropped with
  * the only copy.
  */
+#[Group('relocation')]
 final class SchemalessTest extends TestCase
 {
     private const string DOCUMENTS = 'documentsdb_db_main';

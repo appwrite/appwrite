@@ -8,6 +8,7 @@ use Appwrite\Database\Migration\Counter;
 use ArrayObject;
 use PDO;
 use PDOStatement;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -18,6 +19,7 @@ use Utopia\Database\Database;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Pool;
 
+#[Group('relocation')]
 final class CounterTest extends TestCase
 {
     private const string NAMESPACE = '_projects';

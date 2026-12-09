@@ -7,6 +7,7 @@ namespace Tests\Unit\Database\Migration;
 use Appwrite\Database\Migration\CollectionKind;
 use Appwrite\Database\Migration\ProjectScope;
 use Appwrite\Database\Migration\Vanished;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -20,6 +21,7 @@ use Utopia\Database\Relationship;
  * land on a destination name of its own, resolved through the uid of the row that owns
  * the sequence.
  */
+#[Group('relocation')]
 final class ProjectScopeTest extends TestCase
 {
     private const string DATABASES = 'databases';

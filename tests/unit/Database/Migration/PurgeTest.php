@@ -7,6 +7,7 @@ namespace Tests\Unit\Database\Migration;
 use Appwrite\Database\Migration\Drop;
 use Appwrite\Database\Migration\Purge;
 use Appwrite\Database\Migration\Verbatim;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -19,6 +20,7 @@ use Utopia\Database\Query;
  * one restarts its move from nothing; the other tenant and the global system tables
  * every tenant reads must come through untouched.
  */
+#[Group('relocation')]
 final class PurgeTest extends TestCase
 {
     private const array SYSTEM_ROWS = [

@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Resolver;
 use Appwrite\Database\Migration\Vanished;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
@@ -14,6 +15,7 @@ use Utopia\Database\Query;
  * Two legacy projects number their rows from 1 and share uids; on the shared tables
  * each row has to resolve to its own tenant's copy through its uid.
  */
+#[Group('relocation')]
 final class ResolverTest extends TestCase
 {
     private const string DATABASES = 'databases';

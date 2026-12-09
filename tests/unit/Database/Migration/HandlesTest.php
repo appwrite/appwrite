@@ -8,6 +8,7 @@ use Appwrite\Database\Factory;
 use Appwrite\Database\Migration\Verbatim;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter\Pool as DatabasePool;
@@ -19,6 +20,7 @@ use Utopia\Database\Hook\Permissions;
 use Utopia\Database\Hook\Tenancy;
 use Utopia\Database\Hook\Write;
 
+#[Group('relocation')]
 final class HandlesTest extends TestCase
 {
     private Fixture $fixture;

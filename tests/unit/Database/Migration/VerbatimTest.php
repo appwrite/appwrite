@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Verbatim;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -13,6 +14,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 
+#[Group('relocation')]
 final class VerbatimTest extends TestCase
 {
     private const string COLLECTION = 'orders';

@@ -9,6 +9,7 @@ use Appwrite\Database\Factory;
 use Appwrite\Database\Migration\Drop;
 use Appwrite\Database\Migration\Relocation;
 use Appwrite\Database\Migration\Unverified;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 use Utopia\Database\Attribute;
@@ -19,6 +20,7 @@ use Utopia\Database\Permission;
 use Utopia\Database\Relationship;
 use Utopia\Database\Role;
 
+#[Group('relocation')]
 final class RelocationTest extends TestCase
 {
     private const string SEVEN = 'Seven';

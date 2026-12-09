@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Drop;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
+#[Group('relocation')]
 final class DropTest extends TestCase
 {
     private const string COLLECTION = 'database_1_collection_1';

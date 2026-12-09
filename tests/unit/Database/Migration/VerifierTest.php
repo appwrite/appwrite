@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Verbatim;
 use Appwrite\Database\Migration\Verifier;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
@@ -17,6 +18,7 @@ use Utopia\Database\Document;
  * second tenant holding rows of the same uids first so no destination sequence equals
  * its source one. A clean move verifies; a lost, surplus or wrongly-linked row does not.
  */
+#[Group('relocation')]
 final class VerifierTest extends TestCase
 {
     private const string TENANT = '7';

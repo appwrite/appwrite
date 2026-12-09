@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\Migration;
 
 use Appwrite\Database\Migration\Reference;
 use PDO;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Audit\Adapter\Database as AuditDatabase;
 use Utopia\Cache\Adapter\None as NoCache;
@@ -14,6 +15,7 @@ use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
 
+#[Group('relocation')]
 final class ReferenceTest extends TestCase
 {
     private const array SYSTEM = [

@@ -9,6 +9,7 @@ use Appwrite\Database\Migration\Structure;
 use Appwrite\Database\Migration\Verbatim;
 use PDO;
 use PDOException;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
 use Utopia\Cache\Cache;
@@ -36,6 +37,7 @@ use Utopia\Query\Schema\IndexType;
  * Builds a legacy dedicated project's tables on the shared destination under the
  * names its scope translates them to, on real SQLite schemas for both sides.
  */
+#[Group('relocation')]
 final class StructureTest extends TestCase
 {
     private const string SEQUENCE = '7';

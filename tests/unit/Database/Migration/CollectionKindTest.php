@@ -7,8 +7,10 @@ namespace Tests\Unit\Database\Migration;
 use Appwrite\Database\Migration\CollectionKind;
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
+#[Group('relocation')]
 final class CollectionKindTest extends TestCase
 {
     private const array SYSTEM = ['audit', 'users', 'databases', 'buckets'];
