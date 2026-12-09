@@ -103,6 +103,8 @@ function AdminWorkspace() {
 
   return (
     <ConsoleLayout
+      showFooter
+      footer={{ separator: false }}
       fixedLayout
       containerClassName="org-layout-container"
       header={{ headerTitleSuffix: 'Admin' }}
