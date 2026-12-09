@@ -339,6 +339,23 @@ final class LegacyPermissionsMemberTest extends Scope
                 $this->assertEmpty($write['body']['$permissions'] ?? [], $name . ' must not return the document permissions');
             }
 
+            // Staged writes answer before the write runs; they must not echo the stored document or its permissions either.
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getApiBasePath() . '/transactions', $session);
+            $this->assertSame(201, $transaction['headers']['status-code'], \json_encode($transaction['body']) ?: '');
+            $staged = [
+                'staged update' => $this->client->call(Client::METHOD_PATCH, $url, $session, ['data' => ['count' => 5], 'transactionId' => $transaction['body']['$id']]),
+                'staged upsert' => $this->client->call(Client::METHOD_PUT, $url, $session, ['data' => ['count' => 6], 'transactionId' => $transaction['body']['$id']]),
+            ];
+            foreach ($staged as $name => $write) {
+                $this->assertContains($write['headers']['status-code'], [200, 201], $name . ': ' . (\json_encode($write['body']) ?: ''));
+                $this->assertSame($document['body']['$id'], $write['body']['$id'], $name);
+                $this->assertArrayNotHasKey('title', $write['body'], $name . ' must not return attributes the caller cannot read');
+                $this->assertArrayNotHasKey('count', $write['body'], $name . ' must not return attributes the caller cannot read');
+                $this->assertEmpty($write['body']['$permissions'] ?? [], $name . ' must not return the document permissions');
+            }
+            $rollback = $this->client->call(Client::METHOD_PATCH, $this->getApiBasePath() . '/transactions/' . $transaction['body']['$id'], $session, ['rollback' => true]);
+            $this->assertSame(200, $rollback['headers']['status-code']);
+
             $stored = $this->client->call(Client::METHOD_GET, $url, $this->getServerHeader());
             $this->assertSame('secret', $stored['body']['title']);
             $this->assertSame(2, $stored['body']['count'], 'Every write was applied');
