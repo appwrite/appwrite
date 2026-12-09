@@ -1250,8 +1250,12 @@ final class SitesCustomServerTest extends Scope
         $this->assertStringContainsString('SECRET_FOR_TESTS=***', (string) $buildLogs);
         $this->assertStringNotContainsString($secret, (string) $buildLogs);
 
-        $this->assertEquals(1, \preg_match('/KEY_CLAIMS_FOR_TESTS=([A-Za-z0-9_-]+)/', $buildLogs, $matches));
-        $claims = \json_decode(\base64_decode(\strtr($matches[1], '-_', '+/')), true);
+        $marker = 'KEY_CLAIMS_FOR_TESTS=';
+        $start = \strpos((string) $buildLogs, $marker);
+        $this->assertNotFalse($start, 'The build must print the key claims');
+        $rest = \substr((string) $buildLogs, $start + \strlen($marker));
+        $encoded = \substr($rest, 0, \strspn($rest, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'));
+        $claims = \json_decode(\base64_decode(\strtr($encoded, '-_', '+/')), true);
         $granted = Config::getParam('computeScopes', [])['sites'] ?? [];
         $this->assertEquals($this->getProject()['$id'], $claims['projectId'] ?? null);
         $this->assertEquals(\array_values(\array_unique(\array_merge(['users.read'], $granted))), $claims['scopes'] ?? null);
