@@ -89,6 +89,7 @@ export const heCatalog: EnCatalog = {
         docs: 'דוקומנטציה',
         changelog: 'יומן שינויים',
         admin: 'ניהול',
+        explorer: 'Explorer',
         cache: 'Cache',
         blocks: 'Blocks',
         generator: 'Generator',

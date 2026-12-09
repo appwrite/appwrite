@@ -13,6 +13,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'projects',
   'organizations',
   'account',
+  'admin',
   'blocks',
   'impersonate',
   'init',

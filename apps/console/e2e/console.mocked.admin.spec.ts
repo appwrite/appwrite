@@ -1,0 +1,213 @@
+import type { Page, Route } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { env } from './config/env'
+
+/**
+ * `/admin` explorer. The Admin API answers only to staff accounts, so the
+ * Appwrite API is mocked at the network layer, in every region: Admin calls
+ * go to the manager region's host.
+ */
+
+const OPERATOR = { $id: 'operator000000000001', name: 'Ops Operator', email: 'operator@appwrite.io' }
+const ORG = 'phishorg000000000001'
+const PROJECT = 'phishproject00000001'
+const OWNER = 'phishowner0000000001'
+
+const now = new Date().toISOString()
+
+function user(overrides: Record<string, unknown>) {
+  return {
+    $createdAt: now,
+    $updatedAt: now,
+    registration: now,
+    status: true,
+    labels: [],
+    passwordUpdate: now,
+    phone: '',
+    emailVerification: true,
+    phoneVerification: false,
+    mfa: false,
+    prefs: {},
+    targets: [],
+    accessedAt: now,
+    ...overrides,
+  }
+}
+
+const organization = {
+  $id: ORG,
+  $createdAt: now,
+  $updatedAt: now,
+  name: 'Personal projects',
+  total: 1,
+  prefs: {},
+  billingPlan: 'tier-0',
+  status: 'active',
+  projects: [PROJECT],
+  markedForDeletion: false,
+}
+
+const owner = {
+  $id: 'membership1',
+  $createdAt: now,
+  $updatedAt: now,
+  userId: OWNER,
+  userName: 'Mallory Phisher',
+  userEmail: 'mallory@example.com',
+  teamId: ORG,
+  teamName: 'Personal projects',
+  invited: now,
+  joined: now,
+  confirm: true,
+  mfa: false,
+  roles: ['owner'],
+}
+
+const project = {
+  $id: PROJECT,
+  $createdAt: now,
+  $updatedAt: now,
+  name: 'Secure login portal',
+  teamId: ORG,
+  region: 'fra',
+  status: 'active',
+  labels: [],
+  blocks: [],
+}
+
+type Call = {
+  method: string
+  path: string
+  body: Record<string, unknown>
+  project: string
+  impersonate: string
+}
+
+function corsHeaders(route: Route): Record<string, string> {
+  const request = route.request()
+  return {
+    'access-control-allow-origin': request.headers()['origin'] ?? '*',
+    'access-control-allow-credentials': 'true',
+    'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+    'access-control-allow-headers':
+      request.headers()['access-control-request-headers'] ?? '*',
+  }
+}
+
+async function mockAppwriteApi(page: Page, calls: Call[]) {
+  const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
+  await page.route(
+    (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
+    async (route) => {
+      const request = route.request()
+      const headers = corsHeaders(route)
+      if (request.method() === 'OPTIONS') {
+        await route.fulfill({ status: 204, headers })
+        return
+      }
+      const json = (status: number, body: unknown) =>
+        route.fulfill({
+          status,
+          headers: { ...headers, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+
+      const url = new URL(request.url())
+      const path = url.pathname.replace(/^\/v1/, '')
+      const method = request.method()
+      calls.push({
+        method,
+        path,
+        body: JSON.parse(request.postData() || '{}'),
+        project: request.headers()['x-appwrite-project'] ?? '',
+        impersonate: request.headers()['x-appwrite-impersonate-user-id'] ?? '',
+      })
+
+      const account = user({ ...OPERATOR, impersonator: true })
+      if (path === '/account') return json(200, account)
+      // A prefs update answers with the whole account, or the Console asks to
+      // verify the email again.
+      if (path === '/account/prefs') return json(200, method === 'GET' ? {} : account)
+      if (path === '/admin/threats') return json(200, { total: 0, threats: [] })
+      if (path === `/admin/organizations/${ORG}`) return json(200, organization)
+      if (path === `/admin/organizations/${ORG}/memberships`) {
+        return json(200, { total: 1, memberships: [owner] })
+      }
+      if (path === `/admin/organizations/${ORG}/projects`) {
+        return json(200, { total: 1, projects: [project] })
+      }
+      if (path === '/admin/credits' && method === 'POST') {
+        return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
+      }
+      if (path === '/admin/blocks' && method === 'POST') {
+        return json(201, { $id: 'block1', projectId: PROJECT, resourceType: 'sites' })
+      }
+      if (path === '/sites' && method === 'GET') {
+        return json(200, {
+          total: 1,
+          sites: [{ $id: 'bank-login', $createdAt: now, name: 'Bank login', framework: 'other', enabled: true }],
+        })
+      }
+      return json(404, {
+        message: 'Not found',
+        code: 404,
+        type: 'general_route_not_found',
+        version: '1.0',
+      })
+    },
+  )
+}
+
+test.describe('admin explorer (mocked API)', () => {
+  test('a link opens Grant credits prefilled and grants on confirm', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(
+      `/admin/organizations/${ORG}?action=credit&amount=50&reason=${encodeURIComponent('Outage on Dec 8')}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Grant credits' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Amount (USD)')).toHaveValue('50')
+    await expect(dialog.getByLabel('Reason')).toHaveValue('Outage on Dec 8')
+
+    await dialog.getByRole('button', { name: 'Grant $50.00' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page).not.toHaveURL(/action=/)
+    const grant = calls.find((c) => c.method === 'POST' && c.path === '/admin/credits')
+    expect(grant?.body).toMatchObject({ teamId: ORG, credits: 50, reason: 'Outage on Dec 8' })
+    expect(grant?.impersonate).toBe('')
+  })
+
+  test("lists a project's sites as its owner and blocks one", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(
+      `/admin/projects/${PROJECT}?organizationId=${ORG}&section=resources&kind=sites`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    await expect(page.getByRole('cell', { name: /Bank login/ })).toBeVisible()
+    const list = calls.find((c) => c.method === 'GET' && c.path === '/sites')
+    expect(list).toMatchObject({ project: PROJECT, impersonate: OWNER })
+
+    await page.getByRole('button', { name: 'site actions' }).click()
+    await page.getByRole('menuitem', { name: 'Block site' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Block resources' })
+    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    await dialog.getByRole('button', { name: 'Block', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    const block = calls.find((c) => c.method === 'POST' && c.path === '/admin/blocks')
+    expect(block?.body).toMatchObject({
+      projectId: PROJECT,
+      resourceType: 'sites',
+      resourceId: 'bank-login',
+    })
+  })
+})
