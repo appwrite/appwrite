@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 use Swoole\Table;
 use Utopia\Database\Role;
 use Utopia\Telemetry\Counter;
+use Utopia\Telemetry\Histogram;
 use Utopia\WebSocket\Server;
 
 final class HandlerTest extends TestCase
@@ -49,7 +50,7 @@ final class HandlerTest extends TestCase
         $this->handler = $this->makeHandler($this->received);
     }
 
-    private function makeHandler(Counter $eventsReceived): Handler
+    private function makeHandler(Counter $eventsReceived, ?Histogram $stageDuration = null): Handler
     {
         $stats = new Table(16);
         $stats->column('messages', Table::TYPE_INT);
@@ -70,7 +71,7 @@ final class HandlerTest extends TestCase
             eventsDropped: $this->dropped,
             eventsFailed: $this->failed,
             eventStage: $this->stage,
-            stageDuration: $this->stageDuration,
+            stageDuration: $stageDuration ?? $this->stageDuration,
             subscriptions: new SilentUpDownCounter(),
             workerAttributes: ['workerId' => '0'],
             unauthorized: new AppwriteException(AppwriteException::USER_UNAUTHORIZED),
@@ -202,6 +203,17 @@ final class HandlerTest extends TestCase
         $handler->handle(null, 'realtime', $this->payload(\date(DATE_ATOM)));
 
         $this->assertSame([['stage' => 'decode']], $this->stageDuration->attributes);
+    }
+
+    public function testHandlesTheEventWhenStageDurationFails(): void
+    {
+        $handler = $this->makeHandler($this->received, new ThrowingHistogram());
+
+        $outcome = $handler->handle(null, 'realtime', $this->payload(\date(DATE_ATOM)));
+
+        $this->assertSame('no_subscriber', $outcome['result']);
+        $this->assertNull($outcome['error']);
+        $this->assertSame([], $this->failed->added);
     }
 
     public function testDeletingAProjectTeamEndsOnlyItsMemberSockets(): void

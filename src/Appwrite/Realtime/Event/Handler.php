@@ -26,7 +26,8 @@ class Handler
 {
     // The step the event being handled is in, and since when.
     private string $stage = 'idle';
-    private float $stageSince;
+    // Monotonic, in nanoseconds (hrtime).
+    private int $stageSince;
 
     // Connections the event being handled was sent to.
     private int $delivered = 0;
@@ -57,9 +58,9 @@ class Handler
         private readonly int $workerId,
         private readonly string $traceProjectId = '',
     ) {
-        $this->stageSince = \microtime(true);
+        $this->stageSince = \hrtime(true);
         $eventStage->observe(fn (callable $observe) => $observe(
-            $this->stage === 'idle' ? 0.0 : \microtime(true) - $this->stageSince,
+            $this->stage === 'idle' ? 0.0 : (\hrtime(true) - $this->stageSince) / 1e9,
             $this->workerAttributes + ['stage' => $this->stage],
         ));
     }
@@ -150,9 +151,13 @@ class Handler
 
     private function enter(string $stage): void
     {
-        $now = \microtime(true);
+        $now = \hrtime(true);
         if ($this->stage !== 'idle') {
-            $this->stageDuration->record(($now - $this->stageSince) * 1000, ['stage' => $this->stage]);
+            try {
+                $this->stageDuration->record(($now - $this->stageSince) / 1e6, ['stage' => $this->stage]);
+            } catch (\Throwable) {
+                // A telemetry failure must not stop the event or escape handle().
+            }
         }
         $this->stage = $stage;
         $this->stageSince = $now;
