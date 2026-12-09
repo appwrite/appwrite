@@ -1300,7 +1300,7 @@ class ClickHouse extends SQL
             array_push(
                 $findings,
                 ...$this->inspectDimColumns($events, Metric::EVENT_COLUMNS, 'event'),
-                ...$this->inspectInsertedAt($events),
+                ...$this->inspectInsertedAt(Usage::TYPE_EVENT),
                 ...$this->inspectIndexes($events, $this->getEventIndexes()),
                 ...$this->inspectProjections($events, $eventProjections),
             );
@@ -1309,7 +1309,7 @@ class ClickHouse extends SQL
             array_push(
                 $findings,
                 ...$this->inspectDimColumns($gauges, Metric::GAUGE_COLUMNS, 'gauge'),
-                ...$this->inspectInsertedAt($gauges),
+                ...$this->inspectInsertedAt(Usage::TYPE_GAUGE),
                 ...$this->inspectIndexes($gauges, $this->getGaugeIndexes()),
                 ...$this->inspectProjections($gauges, $gaugeProjections),
             );
@@ -1532,11 +1532,7 @@ class ClickHouse extends SQL
      */
     public function materializeInsertedAt(string $type, ?string $partition = null): void
     {
-        $tableName = match ($type) {
-            Usage::TYPE_EVENT => $this->getEventsTableName(),
-            Usage::TYPE_GAUGE => $this->getGaugesTableName(),
-            default => throw new Exception("Invalid type '{$type}'. Allowed: " . Usage::TYPE_EVENT . ', ' . Usage::TYPE_GAUGE),
-        };
+        $tableName = $this->getInsertedAtTableName($type);
         $month = $partition === null ? null : DateTime::createFromFormat('!Ym', $partition);
         if ($partition !== null && ($month === false || $month?->format('Ym') !== $partition)) {
             throw new Exception("Invalid partition '{$partition}'. Expected YYYYMM");
@@ -1555,12 +1551,18 @@ class ClickHouse extends SQL
     }
 
     /**
-     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     * The parts that don't store `insertedAt` yet, by partition, oldest first:
+     * what materializeInsertedAt() still has to rewrite. Null when the table
+     * lacks the column. Read on the replica that answers.
+     *
+     * @return list<array{partition: string, parts: int, rows: int}>|null
+     * @throws Exception
      */
-    private function inspectInsertedAt(string $tableName): array
+    public function getInsertedAtBacklog(string $type): ?array
     {
+        $tableName = $this->getInsertedAtTableName($type);
         if (!isset($this->getColumnShapes($tableName)['insertedAt'])) {
-            return [['table' => $tableName, 'kind' => 'column.missing', 'name' => 'insertedAt', 'detail' => 'expected ' . self::INSERTED_AT_DEFINITION]];
+            return null;
         }
 
         $rows = $this->decodeRows($this->query(
@@ -1570,21 +1572,50 @@ class ClickHouse extends SQL
             . 'GROUP BY partition ORDER BY partition FORMAT JSON',
             ['database' => $this->database, 'table' => $tableName],
         ));
-        if ($rows === []) {
-            return [];
+
+        $backlog = [];
+        foreach ($rows as $row) {
+            $backlog[] = [
+                'partition' => is_string($row['partition'] ?? null) ? $row['partition'] : '',
+                'parts' => self::toInt($row['parts'] ?? 0),
+                'rows' => self::toInt($row['total'] ?? 0),
+            ];
         }
 
-        $partitions = [];
-        foreach ($rows as $row) {
-            $partition = is_string($row['partition'] ?? null) ? $row['partition'] : '';
-            $partitions[] = "{$partition} (" . self::toInt($row['parts'] ?? 0) . ' parts, ' . self::toInt($row['total'] ?? 0) . ' rows)';
+        return $backlog;
+    }
+
+    private function getInsertedAtTableName(string $type): string
+    {
+        return match ($type) {
+            Usage::TYPE_EVENT => $this->getEventsTableName(),
+            Usage::TYPE_GAUGE => $this->getGaugesTableName(),
+            default => throw new Exception("Invalid type '{$type}'. Allowed: " . Usage::TYPE_EVENT . ', ' . Usage::TYPE_GAUGE),
+        };
+    }
+
+    /**
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectInsertedAt(string $type): array
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $backlog = $this->getInsertedAtBacklog($type);
+        if ($backlog === null) {
+            return [['table' => $tableName, 'kind' => 'column.missing', 'name' => 'insertedAt', 'detail' => 'expected ' . self::INSERTED_AT_DEFINITION]];
+        }
+        if ($backlog === []) {
+            return [];
         }
 
         return [[
             'table' => $tableName,
             'kind' => 'column.unmaterialized',
             'name' => 'insertedAt',
-            'detail' => 'parts without it, by partition: ' . implode(', ', $partitions),
+            'detail' => 'parts without it, by partition: ' . implode(', ', array_map(
+                static fn (array $entry): string => "{$entry['partition']} ({$entry['parts']} parts, {$entry['rows']} rows)",
+                $backlog,
+            )),
         ]];
     }
 

@@ -47,8 +47,13 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
             "{$eventsName} column.missing insertedAt",
             "{$gaugesName} column.missing insertedAt",
         ], $this->summarize($usage->inspect()));
+        $this->assertNull($adapter->getInsertedAtBacklog(Usage::TYPE_EVENT));
 
         $usage->migrate();
+        $this->assertSame([
+            ['partition' => '202610', 'parts' => 1, 'rows' => 1],
+            ['partition' => '202611', 'parts' => 1, 'rows' => 1],
+        ], $adapter->getInsertedAtBacklog(Usage::TYPE_EVENT));
 
         $findings = $usage->inspect();
         $this->assertSame([
@@ -71,11 +76,14 @@ class ClickHouseInsertedAtTest extends ClickHouseTestCase
         $adapter->materializeInsertedAt(Usage::TYPE_EVENT, '202610');
         $this->waitForMutations($adapter, [$eventsName]);
         $this->assertSame('parts without it, by partition: 202611 (1 parts, 1 rows)', $this->detailFor($usage->inspect(), $eventsName));
+        $this->assertSame([['partition' => '202611', 'parts' => 1, 'rows' => 1]], $adapter->getInsertedAtBacklog(Usage::TYPE_EVENT));
 
         $adapter->materializeInsertedAt(Usage::TYPE_EVENT);
         $adapter->materializeInsertedAt(Usage::TYPE_GAUGE);
         $this->waitForMutations($adapter, [$eventsName, $gaugesName]);
         $this->assertSame([], $usage->inspect());
+        $this->assertSame([], $adapter->getInsertedAtBacklog(Usage::TYPE_EVENT));
+        $this->assertSame([], $adapter->getInsertedAtBacklog(Usage::TYPE_GAUGE));
 
         foreach ([$eventsName, $gaugesName] as $table) {
             $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$table}` MODIFY COLUMN `insertedAt` DateTime64(3, 'UTC') DEFAULT now64(3) SETTINGS mutations_sync = 2");
