@@ -6,6 +6,8 @@ namespace Utopia\Video\Tests\E2E;
 
 use Utopia\Video\Adapter\FFmpeg;
 use Utopia\Video\Encoder;
+use Utopia\Video\Exception\Input;
+use Utopia\Video\Exception\Runtime;
 use Utopia\Video\Exception\Unsupported;
 use Utopia\Video\Format\VP9;
 use Utopia\Video\Output\Cmaf;
@@ -164,5 +166,31 @@ final class FFmpegTest extends Adapters
 
         $this->assertCount(1, $pictures, 'only the rung asked for this time');
         $this->assertSame(320, $pictures[0]->width);
+    }
+
+    /**
+     * A source that exists but is not media fails its probe. That ends the job
+     * it began, so the next source opened is probed and packed on its own.
+     */
+    public function testASourceThatCannotBeProbedLeavesNothingForTheNextJob(): void
+    {
+        $broken = $this->dir.'/broken.mp4';
+        \file_put_contents($broken, 'not a video');
+        $packager = $this->packager();
+
+        try {
+            $packager->open($broken)->add(new Representation(320, 240, 400, 64))->output(new Hls())->pack($this->dir.'/broken');
+            $this->fail('a text file cannot be probed');
+        } catch (Runtime|Input) {
+        }
+
+        $package = $packager
+            ->open($this->source())
+            ->format($this->format())
+            ->add(new Representation(320, 240, 400, 64))
+            ->output(new Hls()->segment(2))
+            ->pack($this->dir.'/after-broken');
+
+        $this->assertNotEmpty($package->segments());
     }
 }

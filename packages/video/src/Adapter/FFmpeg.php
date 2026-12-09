@@ -63,8 +63,16 @@ class FFmpeg extends Adapter implements Encoder, Packager
         $this->register($path, $as);
 
         if ($first) {
-            // One probe per job, on the first input only.
-            $this->details = $this->prober()->read($path);
+            // One probe per job, on the first input only. A source that cannot
+            // be read ends the job it began, so the next open() starts afresh.
+            try {
+                $this->details = $this->prober()->read($path);
+            } catch (\Throwable $error) {
+                $this->details = null;
+                $this->done();
+
+                throw $error;
+            }
         }
 
         return $this;
