@@ -24,6 +24,7 @@ class ClickHouseReadRetryTest extends TestCase
         $adapter = $this->adapter($server);
 
         $this->assertSame([], $adapter->getInsertedAtBacklog(Usage::TYPE_EVENT));
+        $this->assertSame(3, $adapter->getConnectionStats()['request_count'], 'The retried send is counted as a request');
 
         $this->assertSame(1, $server->resets);
         $this->assertSame(3, \count($server->bodies), 'The reset read is sent again, then the backlog read follows');

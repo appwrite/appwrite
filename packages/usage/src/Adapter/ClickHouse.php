@@ -540,8 +540,6 @@ class ClickHouse extends SQL
             $url .= '?' . http_build_query(['query_id' => $queryId]);
         }
 
-        $this->requestCount++;
-
         // A read whose connection fails is sent once more on a new request: a
         // pooled keep-alive connection the server closed while idle fails the
         // first use with "Connection reset by peer", and a read changes nothing.
@@ -549,6 +547,7 @@ class ClickHouse extends SQL
         $attempts = self::isRead($sql) ? 2 : 1;
         for ($attempt = 1; ; $attempt++) {
             $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
+            $this->requestCount++;
             try {
                 $response = $this->client->sendRequest($request);
                 break;
