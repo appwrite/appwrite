@@ -113,19 +113,23 @@ async function mockBilling(page: Page, usagePerProject: boolean) {
       billingInvoiceId: invoiceId,
       billingAggregationId: aggregationId,
     }
+    const account = {
+      $id: 'owner',
+      name: 'Owner',
+      email: 'owner@example.com',
+      emailVerification: true,
+      status: true,
+      $createdAt: '2026-01-01T00:00:00.000+00:00',
+      prefs: {},
+      labels: [],
+      targets: [],
+    }
     const responses: Record<string, unknown> = {
-      '/account': {
-        $id: 'owner',
-        name: 'Owner',
-        email: 'owner@example.com',
-        emailVerification: true,
-        status: true,
-        $createdAt: '2026-01-01T00:00:00.000+00:00',
-        prefs: {},
-        labels: [],
-        targets: [],
-      },
-      '/account/prefs': {},
+      '/account': account,
+      '/account/prefs':
+        request.method() === 'PATCH'
+          ? { ...account, prefs: request.postDataJSON().prefs }
+          : {},
       '/health/version': { version: '1.9.0' },
       '/locale': { countryCode: 'US', eu: false },
       '/console/variables': {},

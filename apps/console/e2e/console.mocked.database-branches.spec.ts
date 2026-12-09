@@ -248,7 +248,11 @@ async function mockAppwriteApi(page: Page, state: MockState) {
       })
 
     if (apiPath === '/account') return json(200, ACCOUNT)
-    if (apiPath === '/account/prefs') return json(200, {})
+    if (apiPath === '/account/prefs') {
+      return method === 'PATCH'
+        ? json(200, { ...ACCOUNT, prefs: request.postDataJSON().prefs })
+        : json(200, {})
+    }
     if (apiPath === '/account/sessions')
       return json(200, { total: 0, sessions: [] })
     if (apiPath === '/health/version') return json(200, { version: '2.0.0' })
