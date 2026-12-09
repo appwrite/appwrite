@@ -48,6 +48,20 @@ cd appwrite/
 docker compose exec appwrite migrate
 ```
 
+Back up your data before you upgrade. On MongoDB, the upgrade moves to MongoDB 8.3 and raises its feature compatibility version to 8.3, so going back to 2.7.x afterwards needs your pre-upgrade backup.
+
+The upgrade command makes these changes to `docker-compose.yml` and `.env` for you. If you maintain your own Compose file, Helm values, or a Coolify or Dokploy template, make them yourself:
+
+- Add the `appwrite-worker-mails` and `appwrite-worker-executions` containers. They run the Rust mails and executions workers, which replace the PHP ones in both [worker topologies](/docs/advanced/self-hosting/configuration/topologies).
+- Set `_APP_JOBS_SECRET` to a random value if your `.env` doesn't have one. The orchestrator refuses to start without it.
+- Add the `appwrite-videos` and `appwrite-videos-tmp` volumes, mounted at `/storage/videos` and `/storage/videos-tmp` on `appwrite`, the combined `appwrite-worker`, and the `appwrite-worker-deletes` and `appwrite-worker-videos` containers.
+- Add a `builds` network, join `appwrite` and `orchestrator` to it, and set the orchestrator's `ORCHESTRATOR_NETWORK` and `DOCKER_NETWORK` to `builds`. Build containers run on this network, apart from your database, Redis and ClickHouse. If builds fetch from a Git server or S3 endpoint that you run next to Appwrite, join that service to the `builds` network too.
+- Use `mongo:8.3.17` and `traefik:3.8`.
+
+From `1.9.6`, executions recorded before 2.2.0 aren't shown after the upgrade, because executions are now stored only in ClickHouse.
+
+Passwordless sign-in, origin checks and MFA are stricter in 2.8.0, and apps that use email OTP, magic URL or phone sign-in need the new major SDK versions. Read the [2.8.0 release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0) before you upgrade.
+
 If you skip releases, also follow the upgrade notes of each release you skip: [`2.0.0`](https://github.com/appwrite/appwrite/releases/tag/2.0.0), [`2.1.0`](https://github.com/appwrite/appwrite/releases/tag/2.1.0), [`2.2.0`](https://github.com/appwrite/appwrite/releases/tag/2.2.0), [`2.3.0`](https://github.com/appwrite/appwrite/releases/tag/2.3.0), [`2.4.0`](https://github.com/appwrite/appwrite/releases/tag/2.4.0), [`2.5.0`](https://github.com/appwrite/appwrite/releases/tag/2.5.0), [`2.6.0`](https://github.com/appwrite/appwrite/releases/tag/2.6.0), [`2.6.1`](https://github.com/appwrite/appwrite/releases/tag/2.6.1), [`2.6.2`](https://github.com/appwrite/appwrite/releases/tag/2.6.2), [`2.7.0`](https://github.com/appwrite/appwrite/releases/tag/2.7.0), [`2.7.1`](https://github.com/appwrite/appwrite/releases/tag/2.7.1), [`2.7.2`](https://github.com/appwrite/appwrite/releases/tag/2.7.2), [`2.7.3`](https://github.com/appwrite/appwrite/releases/tag/2.7.3), [`2.7.4`](https://github.com/appwrite/appwrite/releases/tag/2.7.4), [`2.7.5`](https://github.com/appwrite/appwrite/releases/tag/2.7.5).
 
 # Upgrading within the 1.9 line {% #upgrading-1-9 %}

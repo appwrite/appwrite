@@ -93,7 +93,7 @@ Configure your Appwrite instance's basic settings.
 
 ## Step 2: Secure your app {% #wizard-secure %}
 
-A secret API key is automatically generated for your instance. This key is used to encrypt sensitive data.
+The wizard generates a secret key for your instance, which Appwrite uses to encrypt sensitive data. From 2.8.0, it also generates random passwords for the bundled database and ClickHouse, so no two installs share them.
 
 {% only_dark %}
 ![Secure your app](/images/docs/advanced/self-hosting/installation/dark/wizard-secure.avif)
@@ -106,7 +106,9 @@ A secret API key is automatically generated for your instance. This key is used 
 You won't be able to see this key again after proceeding. Copy it somewhere safe before continuing.
 {% /info %}
 
-You can use the **Copy** button to copy the key or **Regenerate** to create a new one.
+Each field has a **Copy** button and a **Regenerate** button. You can also type your own passwords: 16 to 128 letters, digits, `-`, `_`, `.` or `~`, not starting with `-`. The password fields work with password managers, so yours can offer to save them.
+
+The wizard writes the database password to `_APP_DB_PASS` and the ClickHouse password to `_APP_USAGE_PASS` in your `.env` file, and generates a random `_APP_DB_ROOT_PASS` as well. Upgrades keep the passwords you already have.
 
 ## Step 3: Create your account {% #wizard-account %}
 
@@ -129,6 +131,18 @@ Review all your configuration settings. If anything looks wrong, use the **Back*
 {% only_light %}
 ![Review your setup](/images/docs/advanced/self-hosting/installation/wizard-review.avif)
 {% /only_light %}
+
+# Install report {% #install-report %}
+
+When the installer finishes a fresh install with `_APP_ENV` set to `production`, it sends a report to Appwrite. Upgrades send nothing. The report contains:
+
+- the Appwrite version, the database, the domain, and the host's IP address
+- the host's operating system, CPU architecture, CPU count and memory
+- the name and email of the account you create in the setup wizard, unless the domain is `localhost` or a loopback address
+
+Appwrite also records an `install` event with the version, database, worker topology and host details. The event leaves out the name, email, domain and IP address.
+
+To send nothing, set `DO_NOT_TRACK=1` in the installer's environment: add `--env DO_NOT_TRACK=1` to the [installation command](#installation-commands), before `--entrypoint`.
 
 # Manual installation {% #manual-installation %}
 
