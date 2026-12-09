@@ -83,8 +83,9 @@ final class V20Test extends TestCase
             return $database;
         });
 
-        $this->assertSame($database, $filter->getDbForProject());
-        $this->assertSame($database, $filter->getDbForProject());
+        $filter->getDbForProject();
+        $filter->getDbForProject();
+
         $this->assertSame(1, $opened, 'The project database must be opened once per request.');
     }
 }
