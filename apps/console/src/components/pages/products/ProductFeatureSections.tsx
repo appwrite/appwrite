@@ -19,82 +19,49 @@ type ProductFeatureBundle = {
   companions?: Record<string, ComponentType>
 }
 
-function createProductFeatureSectionsComponent(
-  productId: ProductId,
-  loadBundle: () => Promise<ProductFeatureBundle>,
-): LazyExoticComponent<ComponentType> {
-  return lazy(async () => {
-    const { features, visuals, companions } = await loadBundle()
-    const { featureStyle } = getProductTheme(productId)
-
-    function ProductFeatureSectionsList() {
-      if (!features.length) return null
-      let renderedIndex = 0
-
-      return (
-        <>
-          {features.map((feature) => {
-            const Visual = visuals?.[feature.id]
-            const Companion = companions?.[feature.id]
-
-            if (!Visual && !Companion && !feature.hideVisual) return null
-
-            return (
-              <ProductFeatureSection
-                key={feature.id}
-                feature={feature}
-                index={renderedIndex++}
-                featureStyle={featureStyle}
-                visual={Visual ? <Visual /> : undefined}
-                companion={Companion ? <Companion /> : undefined}
-              />
-            )
-          })}
-        </>
-      )
-    }
-
-    return { default: ProductFeatureSectionsList }
-  })
-}
-
-const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
+const PRODUCT_FEATURE_BUNDLE_LOADERS: Record<
   ProductId,
-  LazyExoticComponent<ComponentType>
+  () => Promise<ProductFeatureBundle>
 > = {
-  analytics: createProductFeatureSectionsComponent('analytics', async () => {
-    const [{ analyticsProductFeatures }, { ANALYTICS_FEATURE_VISUALS }, { AnalyticsPrivacyCatalog }] =
-      await Promise.all([
-        import('@/lib/products/features/analytics'),
-        import('@/components/pages/products/features/analytics'),
-        import('@/components/pages/products/features/analytics/AnalyticsPrivacyCatalog'),
-      ])
+  analytics: async () => {
+    const [
+      { analyticsProductFeatures },
+      { ANALYTICS_FEATURE_VISUALS },
+      { AnalyticsPrivacyCatalog },
+    ] = await Promise.all([
+      import('@/lib/products/features/analytics'),
+      import('@/components/pages/products/features/analytics'),
+      import('@/components/pages/products/features/analytics/AnalyticsPrivacyCatalog'),
+    ])
     return {
       features: analyticsProductFeatures,
       visuals: ANALYTICS_FEATURE_VISUALS,
       companions: { privacy: AnalyticsPrivacyCatalog },
     }
-  }),
-  auth: createProductFeatureSectionsComponent('auth', async () => {
-    const [{ authProductFeatures }, { AUTH_FEATURE_VISUALS }] = await Promise.all([
-      import('@/lib/products/features/auth'),
-      import('@/components/pages/products/features/auth'),
-    ])
-    return { features: authProductFeatures, visuals: AUTH_FEATURE_VISUALS }
-  }),
-  beep: createProductFeatureSectionsComponent('beep', async () => {
-    const [{ beepProductFeatures }, { BEEP_FEATURE_VISUALS, BEEP_FEATURE_COMPANIONS }] =
+  },
+  auth: async () => {
+    const [{ authProductFeatures }, { AUTH_FEATURE_VISUALS }] =
       await Promise.all([
-        import('@/lib/products/features/beep'),
-        import('@/components/pages/products/features/beep'),
+        import('@/lib/products/features/auth'),
+        import('@/components/pages/products/features/auth'),
       ])
+    return { features: authProductFeatures, visuals: AUTH_FEATURE_VISUALS }
+  },
+  beep: async () => {
+    const [
+      { beepProductFeatures },
+      { BEEP_FEATURE_VISUALS, BEEP_FEATURE_COMPANIONS },
+    ] = await Promise.all([
+      import('@/lib/products/features/beep'),
+      import('@/components/pages/products/features/beep'),
+    ])
     return {
       features: beepProductFeatures,
       visuals: BEEP_FEATURE_VISUALS,
       companions: BEEP_FEATURE_COMPANIONS,
     }
-  }),
-  databases: createProductFeatureSectionsComponent('databases', async () => {
+  },
+  databases: async () => {
     const [
       { databasesProductFeatures },
       { DATABASES_FEATURE_VISUALS },
@@ -114,8 +81,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
         tooling: DatabasesOrmCatalog,
       },
     }
-  }),
-  firewall: createProductFeatureSectionsComponent('firewall', async () => {
+  },
+  firewall: async () => {
     const [
       { firewallProductFeatures },
       { FIREWALL_FEATURE_VISUALS },
@@ -135,8 +102,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
         monitor: FirewallMonitorSection,
       },
     }
-  }),
-  functions: createProductFeatureSectionsComponent('functions', async () => {
+  },
+  functions: async () => {
     const [{ functionsProductFeatures }, { FUNCTIONS_FEATURE_VISUALS }] =
       await Promise.all([
         import('@/lib/products/features/functions'),
@@ -146,8 +113,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       features: functionsProductFeatures,
       visuals: FUNCTIONS_FEATURE_VISUALS,
     }
-  }),
-  messaging: createProductFeatureSectionsComponent('messaging', async () => {
+  },
+  messaging: async () => {
     const [
       { messagingProductFeatures },
       { MESSAGING_FEATURE_VISUALS },
@@ -162,8 +129,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       visuals: MESSAGING_FEATURE_VISUALS,
       companions: { providers: MessagingProviderCatalog },
     }
-  }),
-  monitors: createProductFeatureSectionsComponent('monitors', async () => {
+  },
+  monitors: async () => {
     const [
       { monitorsProductFeatures },
       { MONITORS_FEATURE_VISUALS, MONITORS_FEATURE_COMPANIONS },
@@ -176,8 +143,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       visuals: MONITORS_FEATURE_VISUALS,
       companions: MONITORS_FEATURE_COMPANIONS,
     }
-  }),
-  postgres: createProductFeatureSectionsComponent('postgres', async () => {
+  },
+  postgres: async () => {
     const [
       { postgresProductFeatures },
       { POSTGRES_FEATURE_VISUALS },
@@ -200,8 +167,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
         specifications: PostgresSpecificationsTable,
       },
     }
-  }),
-  realtime: createProductFeatureSectionsComponent('realtime', async () => {
+  },
+  realtime: async () => {
     const [
       { realtimeProductFeatures },
       { REALTIME_FEATURE_VISUALS },
@@ -216,8 +183,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       visuals: REALTIME_FEATURE_VISUALS,
       companions: { channels: RealtimeChannelCatalog },
     }
-  }),
-  reviews: createProductFeatureSectionsComponent('reviews', async () => {
+  },
+  reviews: async () => {
     const [
       { reviewsProductFeatures },
       { REVIEWS_FEATURE_VISUALS, REVIEWS_FEATURE_COMPANIONS },
@@ -230,8 +197,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       visuals: REVIEWS_FEATURE_VISUALS,
       companions: REVIEWS_FEATURE_COMPANIONS,
     }
-  }),
-  sites: createProductFeatureSectionsComponent('sites', async () => {
+  },
+  sites: async () => {
     const [
       { sitesProductFeatures },
       { SITES_FEATURE_VISUALS },
@@ -257,8 +224,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
         network: SitesNetworkSection,
       },
     }
-  }),
-  storage: createProductFeatureSectionsComponent('storage', async () => {
+  },
+  storage: async () => {
     const [{ storageProductFeatures }, { STORAGE_FEATURE_VISUALS }] =
       await Promise.all([
         import('@/lib/products/features/storage'),
@@ -268,8 +235,8 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
       features: storageProductFeatures,
       visuals: STORAGE_FEATURE_VISUALS,
     }
-  }),
-  videos: createProductFeatureSectionsComponent('videos', async () => {
+  },
+  videos: async () => {
     const [
       { videosProductFeatures },
       { VIDEOS_FEATURE_VISUALS },
@@ -292,15 +259,88 @@ const LAZY_PRODUCT_FEATURE_SECTIONS: Record<
         performance: VideosPerformanceCatalog,
       },
     }
-  }),
+  },
+}
+
+function renderFeatureBundle(
+  productId: ProductId,
+  bundle: ProductFeatureBundle,
+) {
+  const { features, visuals, companions } = bundle
+  if (!features.length) return null
+  const { featureStyle } = getProductTheme(productId)
+  let renderedIndex = 0
+
+  return (
+    <>
+      {features.map((feature) => {
+        const Visual = visuals?.[feature.id]
+        const Companion = companions?.[feature.id]
+
+        if (!Visual && !Companion && !feature.hideVisual) return null
+
+        return (
+          <ProductFeatureSection
+            key={feature.id}
+            feature={feature}
+            index={renderedIndex++}
+            featureStyle={featureStyle}
+            visual={Visual ? <Visual /> : undefined}
+            companion={Companion ? <Companion /> : undefined}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+const resolvedFeatureBundles = new Map<ProductId, ProductFeatureBundle>()
+const lazyFeatureSectionCache = new Map<
+  ProductId,
+  LazyExoticComponent<ComponentType>
+>()
+
+/**
+ * Preload only the requested product's feature sections before render (called
+ * from the route's `beforeLoad`) so SSR and client hydration render
+ * synchronously with zero Suspense fallback or layout shift.
+ */
+export async function preloadProductFeatureSections(
+  productId: ProductId,
+): Promise<void> {
+  if (resolvedFeatureBundles.has(productId)) return
+  const bundle = await PRODUCT_FEATURE_BUNDLE_LOADERS[productId]()
+  resolvedFeatureBundles.set(productId, bundle)
+}
+
+function getLazyFeatureSections(
+  productId: ProductId,
+): LazyExoticComponent<ComponentType> {
+  let LazySections = lazyFeatureSectionCache.get(productId)
+  if (!LazySections) {
+    LazySections = lazy(async () => {
+      const bundle = await PRODUCT_FEATURE_BUNDLE_LOADERS[productId]()
+      resolvedFeatureBundles.set(productId, bundle)
+      return {
+        default: function LoadedProductFeatureSections() {
+          return renderFeatureBundle(productId, bundle)
+        },
+      }
+    })
+    lazyFeatureSectionCache.set(productId, LazySections)
+  }
+  return LazySections
 }
 
 export function ProductFeatureSections({
   productId,
 }: ProductFeatureSectionsProps) {
-  const Sections = LAZY_PRODUCT_FEATURE_SECTIONS[productId]
-  if (!Sections) return null
+  const loaded = resolvedFeatureBundles.get(productId)
+  if (loaded) {
+    return renderFeatureBundle(productId, loaded)
+  }
 
+  const Sections = getLazyFeatureSections(productId)
   return (
     <Suspense fallback={null}>
       <Sections />

@@ -3,6 +3,8 @@ import { ProductPageLayout } from '@/components/pages/products/ProductPageLayout
 import { isProductReleased } from '@/lib/products/availability'
 import { getProductPageFeatures } from '@/lib/products/availability-ssr'
 import { loadProductContent } from '@/lib/products/content/load'
+import { preloadProductHeroVisuals } from '@/lib/products/hero-visuals-lazy'
+import { preloadProductFeatureSections } from '@/components/pages/products/ProductFeatureSections'
 import { getProductSchema } from '@/lib/products/seo'
 import { isProductId, PRODUCT_REGISTRY } from '@/lib/products/registry'
 import {
@@ -22,13 +24,17 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  beforeLoad: ({ params }) => {
+  beforeLoad: async ({ params }) => {
     if (
       !isProductId(params.productId) ||
       !isProductReleased(params.productId, getProductPageFeatures())
     ) {
       throw notFound()
     }
+    await Promise.all([
+      preloadProductHeroVisuals(params.productId),
+      preloadProductFeatureSections(params.productId),
+    ])
   },
   loader: async ({ params, context }) => {
     if (!isProductId(params.productId)) throw notFound()

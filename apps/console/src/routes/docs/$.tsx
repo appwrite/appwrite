@@ -5,6 +5,7 @@ import { getProfileFeaturesForCookieHeader } from '@/lib/console-profiles'
 import { getDocsMarkdownExport, getDocsPage } from '@/lib/docs/content'
 import { isFeatureGatedDocsSlugHidden } from '@/lib/docs/feature-gated-docs'
 import { isMonitorsDocsSlug } from '@/lib/docs/monitors-docs-feature'
+import { preloadDocsLeftNav } from '@/lib/marketing/MarketingSiteLayout'
 import { getDocsRedirectTarget } from '@/lib/docs/redirects'
 import { getProductPageFeatures } from '@/lib/products/availability-ssr'
 import { respondWithPrebuiltOrRuntime } from '@/lib/seo/export-response'
@@ -87,7 +88,7 @@ export const Route = createFileRoute('/docs/$')({
       },
     },
   },
-  beforeLoad: ({ params }) => {
+  beforeLoad: async ({ params }) => {
     const splat = params._splat ?? ''
     if (splat === DOCS_LLMS_TXT_SPLAT || splat.endsWith('.md')) return
 
@@ -108,6 +109,7 @@ export const Route = createFileRoute('/docs/$')({
     if (isMonitorsDocsSlug(splat) && !getProductPageFeatures().alerts) {
       throw redirect({ to: '/docs', replace: true })
     }
+    await preloadDocsLeftNav()
   },
   loader: async ({ params }) => {
     const splat = params._splat ?? ''
