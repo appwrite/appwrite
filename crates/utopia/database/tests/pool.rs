@@ -1084,6 +1084,27 @@ async fn test_tasks_on_the_pinned_connection_keep_their_own_tenant() {
     assert_eq!(pings, [(Value::Int(1), Value::Int(1)), (Value::Int(2), Value::Int(2))]);
 }
 
+/// A pool with replicas takes its extra connection on both sides: a write that makes the reads
+/// sticky while a list runs sends them to a side whose leave is already taken.
+#[utopia_async::test]
+async fn test_an_extra_connection_of_a_replicated_pool_is_taken_on_both_sides() {
+    let (write, read) = (Arc::new(Probe::new("write")), Arc::new(Probe::new("read")));
+    let (write_side, read_side) = (connections(&write).0, connections(&read).0);
+    let pool = Pool::read_write(write_side.clone(), read_side.clone());
+    pool.set_sticky(true).set_sticky_duration(5000);
+    let lease = pool.extra_connection(1).unwrap();
+    pool.create_collection("posts", &[], &[]).await.unwrap();
+    assert!(write_side.extra(1).is_none());
+    assert!(read_side.extra(1).is_none());
+    assert!(pool.extra_connection(1).is_none());
+    drop(lease);
+    let held = read_side.extra(1).unwrap();
+    assert!(pool.extra_connection(1).is_none());
+    assert!(write_side.extra(1).is_some(), "a refused lease keeps nothing of the write side");
+    drop(held);
+    assert!(pool.extra_connection(1).is_some());
+}
+
 // ReadWritePoolTest (routing)
 
 fn read_write() -> (ReadWritePool<Backing>, Arc<Probe>, Arc<Probe>) {

@@ -1072,7 +1072,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         if self.pin().is_some() {
             return None;
         }
-        self.read_pool().extra(most).map(ExtraConnection::new)
+        let write = self.pool.extra(most)?;
+        match &self.replica {
+            Some(replica) => replica.read.extra(most).map(|read| ExtraConnection::new((write, read))),
+            None => Some(ExtraConnection::new(write)),
+        }
     }
 
     fn is_retryable(&self, failure: &Error) -> bool {
