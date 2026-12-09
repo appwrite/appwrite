@@ -5,6 +5,7 @@ import {
   fetchProjectUsageEventBreakdown,
   fetchProjectUsageMetricSeriesInWindow,
   fetchProjectUsageMetricTotals,
+  fetchProjectUsageMetricTotalsByResource,
   fetchProjectUsageMetricsOverview,
   type FetchUsageOverviewOptions,
   type UsageBreakdownItem,
@@ -558,6 +559,87 @@ export async function fetchProjectMessagingMessageTotals(
     failed: totals.get(MESSAGING_MESSAGES_FAILED_EVENT_METRIC) ?? 0,
     providers: providerDeliveryRows(totals, services),
   }
+}
+
+const PUSH_PROVIDER_SERVICES = MESSAGING_PROVIDER_SERVICES.filter(
+  (service) => service.channel === 'push',
+)
+
+/**
+ * Whether a message's push deliveries can be looked up: a push the worker has
+ * sent (not a draft, scheduled or still sending) whose send is inside the
+ * plan's usage retention. Pass a null floor when retention is unlimited.
+ */
+export function hasPushDeliveries(
+  message: Pick<
+    Models.Message,
+    'providerType' | 'status' | '$createdAt' | 'deliveredAt'
+  >,
+  retentionFloor: Date | null,
+  now: number,
+): boolean {
+  if (message.providerType !== 'push') return false
+  if (message.status !== 'sent' && message.status !== 'failed') return false
+  if (!message.deliveredAt) return false
+  return (
+    !retentionFloor ||
+    getMessageDeliveryTotalsRange(message, now).from.getTime() >=
+      retentionFloor.getTime()
+  )
+}
+
+/**
+ * Each message's push deliveries by provider service, busiest first, from
+ * per-message totals. Every message asked for gets a list, empty when nothing
+ * was recorded for it.
+ */
+export function getPushProviderRows(
+  totalsByMessage: ReadonlyMap<string, Map<string, number>>,
+  messageIds: readonly string[],
+): Map<string, MessagingDeliveryRow[]> {
+  return new Map(
+    messageIds.map((messageId) => [
+      messageId,
+      providerDeliveryRows(
+        totalsByMessage.get(messageId) ?? new Map(),
+        PUSH_PROVIDER_SERVICES,
+      ),
+    ]),
+  )
+}
+
+/**
+ * Push deliveries by provider service for every message given, from one
+ * request: from the oldest send to now, split by message.
+ */
+export async function fetchProjectMessagingPushProviderTotals(
+  projectId: string,
+  messages: readonly Pick<
+    Models.Message,
+    '$id' | '$createdAt' | 'deliveredAt'
+  >[],
+  logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
+): Promise<Map<string, MessagingDeliveryRow[]>> {
+  if (messages.length === 0) return new Map()
+  const now = Date.now()
+  const from = Math.min(
+    ...messages.map((message) =>
+      getMessageDeliveryTotalsRange(message, now).from.getTime(),
+    ),
+  )
+  const messageIds = messages.map((message) => message.$id)
+  const totals = await fetchProjectUsageMetricTotalsByResource(
+    projectId,
+    PUSH_PROVIDER_SERVICES.flatMap((service) => [
+      messagingProviderMetric('push', service.provider, 'sent'),
+      messagingProviderMetric('push', service.provider, 'failed'),
+    ]),
+    MESSAGING_MESSAGE_RESOURCE_TYPE,
+    messageIds,
+    { from: new Date(from), to: new Date(now) },
+    logRetentionHours,
+  )
+  return getPushProviderRows(totals, messageIds)
 }
 
 /** Messages that delivered to the most targets over the window. */
