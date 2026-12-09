@@ -3,11 +3,11 @@
 namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Appwrite\Bus\Events\RuleUpdated;
+use Appwrite\Deployment\BuildRedactor;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Deployment\Output;
-use Appwrite\Deployment\Redaction;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
@@ -121,9 +121,9 @@ class Jobs extends Action
     private array $gates = [];
 
     /**
-     * Secret values to mask in each deployment's build logs, keyed by deployment lock.
+     * The log redaction of each deployment's build, keyed by deployment lock.
      *
-     * @var array<string, array{refreshed: float, expires: float, values: list<string>, hidden: bool, noticed: bool}>
+     * @var array<string, array{refreshed: float, expires: float, redactor: BuildRedactor}>
      */
     private array $secrets = [];
 
@@ -432,39 +432,13 @@ class Jobs extends Action
     }
 
     /**
-     * The chunk with every secret of the build masked. When a secret changed
-     * between submission and the first read here, its submitted value, which
-     * the build may print, is unknown: the build's output is then withheld and
-     * one notice is stored in its place.
+     * The chunk with every secret of the build masked (see BuildRedactor). A
+     * build streams many log batches, so its function or site is reread once
+     * per SECRETS_REFRESH rather than per batch. The redactor is kept for the
+     * build timeout plus SECRETS_TTL from first use, so it outlives any build,
+     * however quiet.
      */
     private function redact(string $key, string $chunk, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): string
-    {
-        $entry = $this->secrets($key, $dbForProject, $dbForPlatform, $project, $deployment, $fingerprint);
-        if ($entry['hidden']) {
-            if ($entry['noticed']) {
-                return '';
-            }
-            $this->secrets[$key]['noticed'] = true;
-
-            return Redaction::HIDDEN;
-        }
-
-        return Redaction::redact($chunk, $entry['values']);
-    }
-
-    /**
-     * The secret variable values of the deployment's function or site. A build
-     * streams many log batches, so they are read once per SECRETS_REFRESH rather
-     * than per batch. A reread adds to the values already seen and never drops
-     * one: the build keeps the values it started with, so one rotated or deleted
-     * mid-build must stay masked. They are kept for the build timeout plus
-     * SECRETS_TTL from first use, so they outlive any build, however quiet.
-     * The first read is compared with the fingerprint the build was submitted
-     * with; a difference hides the build's output (see redact()).
-     *
-     * @return array{refreshed: float, expires: float, values: list<string>, hidden: bool, noticed: bool}
-     */
-    private function secrets(string $key, Database $dbForProject, Database $dbForPlatform, Document $project, Document $deployment, string $fingerprint): array
     {
         $now = \microtime(true);
         foreach ($this->secrets as $cached => $entry) {
@@ -473,21 +447,14 @@ class Jobs extends Action
             }
         }
 
-        $first = !isset($this->secrets[$key]);
-        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'values' => [], 'hidden' => false, 'noticed' => false];
+        $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'redactor' => new BuildRedactor($fingerprint)];
         if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
-            $resource = $dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', ''));
-            if ($first && $fingerprint !== '' && Redaction::fingerprint($resource) !== $fingerprint) {
-                $entry['hidden'] = true;
-            }
-            if (!$resource->isEmpty()) {
-                $entry['values'] = \array_values(\array_unique([...$entry['values'], ...Redaction::secrets($resource)]));
-            }
+            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')));
             $entry['refreshed'] = $now;
         }
         $this->secrets[$key] = $entry;
 
-        return $entry;
+        return $entry['redactor']->redact($chunk);
     }
 
     /**
