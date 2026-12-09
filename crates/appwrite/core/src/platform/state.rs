@@ -193,7 +193,7 @@ impl State {
         let _ = utopia_emails::Lists::global();
         let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
         let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
-        let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
+        let geo = Geo::embedded();
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
