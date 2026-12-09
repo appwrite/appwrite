@@ -13,11 +13,6 @@ use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 
-/**
- * A column added with a default leaves the rows that predate it null; only rows
- * written afterwards take the default. A copy that filled the default into every row
- * it wrote would change the data of every row older than the column.
- */
 final class VerbatimTest extends TestCase
 {
     private const string COLLECTION = 'orders';
@@ -79,12 +74,20 @@ final class VerbatimTest extends TestCase
         $this->assertSame(self::DEFAULT, $created->getAttribute('note'));
     }
 
+    public function testAFailingVerbatimCallbackRethrowsItsError(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('copy failed');
+
+        $this->destination->verbatim(static fn (): never => throw new \RuntimeException('copy failed'));
+    }
+
     public function testDefaultsReturnOnceTheVerbatimCallbackFails(): void
     {
         try {
             $this->destination->verbatim(static fn (): never => throw new \RuntimeException('copy failed'));
-        } catch (\RuntimeException $error) {
-            $this->assertSame('copy failed', $error->getMessage());
+        } catch (\RuntimeException) {
+            // Rethrowing is pinned by testAFailingVerbatimCallbackRethrowsItsError
         }
 
         $created = $this->fixture->create($this->destination, self::COLLECTION, ['$id' => 'after', 'item' => 'after']);

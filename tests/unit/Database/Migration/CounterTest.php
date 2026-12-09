@@ -13,11 +13,8 @@ use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Database\Adapter\Pool as DatabasePool;
 use Utopia\Database\Adapter\Postgres;
-use Utopia\Database\Attribute;
-use Utopia\Database\Collection;
+use Utopia\Database\Adapter\SQLite;
 use Utopia\Database\Database;
-use Utopia\Database\Permission;
-use Utopia\Database\Role;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Pool;
 
@@ -68,22 +65,31 @@ final class CounterTest extends TestCase
         $this->assertStringContainsString('FROM "appwrite"."_projects_users")', $this->statements[0]);
     }
 
-    public function testNothingHappensOnAnEngineThatMovesItsOwnCounter(): void
+    public function testNoStatementIsIssuedOnAnEngineThatMovesItsOwnCounter(): void
     {
-        $fixture = new Fixture();
-        $fixture->shared(system: false);
-        $project = $fixture->project('7');
-        $destination = $fixture->destination($project);
-        $destination->createCollection(Collection::create(
-            id: 'orders',
-            attributes: [Attribute::string('item', 64)],
-            permissions: [Permission::create(Role::any()), Permission::read(Role::any())],
-        ));
-        $fixture->create($destination, 'orders', ['$id' => 'kept', '$sequence' => '41', 'item' => 'kept']);
+        $database = (new Database(new SQLite($this->connection()), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace(self::NAMESPACE);
+        $this->statements->exchangeArray([]);
 
-        Counter::advance($destination, 'orders');
+        Counter::advance($database, 'orders');
 
-        $this->assertGreaterThan(41, (int) $fixture->create($destination, 'orders', ['$id' => 'next', 'item' => 'next'])->getSequence());
+        $this->assertSame([], $this->statements->getArrayCopy());
+    }
+
+    public function testNoStatementIsIssuedThroughAPooledConnectionOfAnEngineThatMovesItsOwnCounter(): void
+    {
+        $adapter = new SQLite($this->connection());
+        $pool = new Pool(new Stack(), 'sqlite', 1, static fn (): SQLite => $adapter, 1.0);
+
+        $database = (new Database(new DatabasePool($pool), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace(self::NAMESPACE);
+        $this->statements->exchangeArray([]);
+
+        Counter::advance($database, 'orders');
+
+        $this->assertSame([], $this->statements->getArrayCopy());
     }
 
     private function postgres(): Database
@@ -93,10 +99,6 @@ final class CounterTest extends TestCase
             ->setNamespace(self::NAMESPACE);
     }
 
-    /**
-     * A connection that records each statement it is asked to prepare and runs a stand-in
-     * taking the one binding in its place, as no Postgres server is at hand.
-     */
     private function connection(): PDO
     {
         return new class ($this->statements) extends PDO {
@@ -114,6 +116,22 @@ final class CounterTest extends TestCase
                 $this->statements->append($query);
 
                 return parent::prepare('SELECT ?', $options);
+            }
+
+            #[\Override]
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): PDOStatement|false
+            {
+                $this->statements->append($query);
+
+                return parent::query('SELECT 1');
+            }
+
+            #[\Override]
+            public function exec(string $statement): int
+            {
+                $this->statements->append($statement);
+
+                return 0;
             }
         };
     }

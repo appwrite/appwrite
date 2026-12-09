@@ -11,12 +11,8 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 
-/**
- * Two legacy projects number their rows from 1 and share uids, so once both sit in the
- * shared tables every copied `*InternalId` still holds a source sequence. The sweep
- * repoints each to the row its uid names in its own tenant.
- */
 final class SweepTest extends TestCase
 {
     private const string SENTINEL = '999';
@@ -26,6 +22,16 @@ final class SweepTest extends TestCase
     private const int MANY = 5;
 
     private const array SWEPT = ['functions', 'sessions', 'variables'];
+
+    private const string SECRET = 'session-secret';
+
+    private const array ENVIRONMENT = [
+        '_APP_OPENSSL_KEY_CURRENT' => '1',
+        '_APP_OPENSSL_KEY_V1' => 'sweep-test-key',
+    ];
+
+    /** @var array<string, string|false> */
+    private array $environment = [];
 
     private Fixture $fixture;
 
@@ -37,6 +43,11 @@ final class SweepTest extends TestCase
 
     protected function setUp(): void
     {
+        foreach (self::ENVIRONMENT as $variable => $value) {
+            $this->environment[$variable] = \getenv($variable);
+            \putenv($variable . '=' . $value);
+        }
+
         $this->fixture = new Fixture();
         $this->fixture->shared();
 
@@ -44,6 +55,13 @@ final class SweepTest extends TestCase
         $this->eight = $this->fixture->project('8');
 
         $this->destination = $this->fixture->destination($this->seven);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->environment as $variable => $value) {
+            \putenv($value === false ? $variable : $variable . '=' . $value);
+        }
     }
 
     public function testResolvesSimpleAndPolymorphicReferences(): void
@@ -157,10 +175,19 @@ final class SweepTest extends TestCase
         $this->assertSame('Safari', $after->getAttribute('clientName'));
     }
 
-    /**
-     * The sweep writes through the database layer, so a document cached before it must
-     * not keep serving the source sequence.
-     */
+    public function testARewrittenRowKeepsItsEncryptedSecretUnderExactlyOneLayerOfEncryption(): void
+    {
+        $sequences = $this->seed($this->destination);
+        $this->row($this->destination, 'sessions', 'session-secret', ['userId' => 'john', 'userInternalId' => self::SENTINEL, 'secret' => self::SECRET]);
+        $this->assertNotSame(self::SECRET, $this->ciphertext('session-secret'), 'The fixture must store the secret encrypted');
+
+        $this->sweep()->run($this->destination, self::SWEPT);
+
+        $this->assertSame($sequences['user'], $this->internalId('sessions', 'session-secret', 'userInternalId'), 'The sweep must rewrite the row that holds the secret');
+        $this->assertNotSame(self::SECRET, $this->ciphertext('session-secret'), 'The rewritten row must still store its secret encrypted');
+        $this->assertSame(self::SECRET, $this->fixture->read($this->destination, 'sessions', 'session-secret')->getAttribute('secret'), 'The rewritten secret must decrypt to its original value');
+    }
+
     public function testACachedDocumentServesTheResolvedReference(): void
     {
         $sequences = $this->seed($this->destination);
@@ -203,9 +230,7 @@ final class SweepTest extends TestCase
     }
 
     /**
-     * Rows as a copy leaves them: every pointer still holds a source sequence.
-     *
-     * @return array{database: string, bucket: string, user: string, function: string, deployment: string} sequences of the seeded parents
+     * @return array{database: string, bucket: string, user: string, function: string, deployment: string}
      */
     private function seed(Verbatim $destination): array
     {
@@ -237,8 +262,6 @@ final class SweepTest extends TestCase
     }
 
     /**
-     * A row with only the attributes a test names, as a verbatim copy may hold one.
-     *
      * @param array<string, mixed> $attributes
      */
     private function row(Verbatim $destination, string $collection, string $documentId, array $attributes = []): Document
@@ -262,6 +285,16 @@ final class SweepTest extends TestCase
             id: $collection,
             attributes: \array_map(static fn (string $key): Attribute => Attribute::string(key: $key), $attributes),
         ));
+    }
+
+    private function ciphertext(string $documentId): mixed
+    {
+        $rows = $this->destination->skipFilters(fn (): array => $this->fixture->find($this->destination, 'sessions', [
+            Query::equal(Document::ID, [$documentId]),
+        ]));
+        $this->assertCount(1, $rows);
+
+        return $rows[0]->getAttribute('secret');
     }
 
     private function internalId(string $collection, string $documentId, string $attribute, ?Verbatim $destination = null): string
