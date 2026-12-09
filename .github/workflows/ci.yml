@@ -1039,6 +1039,12 @@ jobs:
           -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT"
           appwrite test /usr/src/code/tests/unit
 
+      # Standalone package consumers may lack ML-DSA. The shipped image must provide it.
+      - name: Verify ML-DSA in the Appwrite image
+        run: >-
+          docker compose exec -T appwrite test packages/auth/tests/Passkeys/CeremonyTest.php
+          --filter testMlDsa --fail-on-skipped --fail-on-empty-test-suite --testdox
+
       - name: Run Package Tests
         timeout-minutes: 15
         run: docker compose exec appwrite test --testsuite packages
