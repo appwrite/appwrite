@@ -1098,8 +1098,7 @@ Http::init()
                 $request->addFilter(new RequestV19());
             }
             if (version_compare($requestFormat, '1.8.0', '<')) {
-                $dbForProject = $getProjectDB($project);
-                $request->addFilter(new RequestV20($dbForProject, $params));
+                $request->addFilter(new RequestV20(fn (): Database => $getProjectDB($project), $params));
             }
             if (version_compare($requestFormat, '1.9.0', '<')) {
                 $request->addFilter(new RequestV21());
