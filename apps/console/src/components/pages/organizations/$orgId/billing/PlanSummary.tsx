@@ -57,7 +57,7 @@ import {
   useOrganizationById,
   useOrganizationPlan,
   organizationInvoiceQueryOptions,
-  organizationProjectsQueryOptions,
+  fetchOrganizationProjects,
   organizationBillingAggregationQueryOptions,
   useOrganizationScopes,
   canSeeOrganizationBilling,
@@ -121,7 +121,19 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
       usageFromAggregation,
   })
   const { data: organizationProjects } = useQuery({
-    ...organizationProjectsQueryOptions(orgId),
+    queryKey: ['organization-projects', 'all', orgId],
+    queryFn: async () => {
+      const projects: Models.Project[] = []
+      for (let page = 0; ; page++) {
+        const result = await fetchOrganizationProjects(orgId!, page)
+        projects.push(...result.projects)
+        if (
+          result.projects.length === 0 ||
+          projects.length >= (result.total ?? projects.length)
+        )
+          return { projects }
+      }
+    },
     enabled: canReadInvoice && !!orgId && usageFromItems,
   })
   const lines = useMemo(() => invoice?.items ?? [], [invoice?.items])

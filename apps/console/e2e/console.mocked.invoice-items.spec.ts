@@ -54,7 +54,7 @@ async function mockBilling(
   currentInvoice: unknown,
   historyInvoice?: object,
   projectList: object[] | null = projects,
-  freeUsage?: object,
+  freeUsage?: object | number,
   invoicedWithoutProjectLines = false,
 ) {
   await page.context().addCookies([
@@ -144,7 +144,7 @@ async function mockBilling(
             users: 0, // A zero-cap resource remains visible; it is not an unset limit.
           },
       [`/organizations/${orgId}/aggregations/free-aggregation`]:
-        freeUsage ?? null,
+        typeof freeUsage === 'object' ? freeUsage : null,
       [`/organizations/${orgId}/invoices`]: {
         total: historyInvoice ? 1 : 0,
         invoices: historyInvoice ? [historyInvoice] : [],
@@ -156,6 +156,20 @@ async function mockBilling(
         ...(responses['/account'] as object),
         prefs: request.postDataJSON().prefs ?? {},
       }
+    if (
+      typeof freeUsage === 'number' &&
+      path === `/organizations/${orgId}/aggregations/free-aggregation`
+    ) {
+      return route.fulfill({
+        status: freeUsage,
+        headers,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          message: 'Usage temporarily unavailable',
+          code: freeUsage,
+        }),
+      })
+    }
     const found = path in responses && responses[path] !== null
     return route.fulfill({
       status: found ? 200 : 404,
@@ -469,4 +483,51 @@ test('an invoiced organization whose plan is not billed per project keeps its pr
   expect(
     requested.some((path) => path.endsWith('/aggregations/free-aggregation')),
   ).toBe(true)
+})
+
+test('an aggregation outage shows usage as unavailable and retries only usage', async ({
+  page,
+}) => {
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(page, null, undefined, projects, 503)
+  await expect(
+    summary.getByText('Usage unavailable', { exact: true }),
+  ).toBeVisible()
+  await page.route(
+    `${env.VITE_APPWRITE_ENDPOINT}/organizations/${orgId}/aggregations/free-aggregation**`,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin': 'http://localhost:4173',
+          'access-control-allow-credentials': 'true',
+          'access-control-allow-methods': 'GET,OPTIONS',
+          'access-control-allow-headers':
+            route.request().headers()['access-control-request-headers'] ?? '*',
+        },
+        contentType: 'application/json',
+        body: JSON.stringify({
+          $id: 'free-aggregation',
+          amount: 0,
+          resources: [bandwidth],
+          breakdown: [
+            {
+              $id: 'project-a',
+              name: 'Production API',
+              amount: 0,
+              resources: [bandwidth],
+            },
+          ],
+        }),
+      })
+    },
+  )
+  await summary.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(
+    summary.getByText('Usage unavailable', { exact: true }),
+  ).toBeHidden()
+  await expect(summary.getByText('1.5 GB / 5 GB').first()).toBeVisible()
+  await expect(
+    summary.getByRole('button', { name: /Production API/ }),
+  ).toBeVisible()
 })
