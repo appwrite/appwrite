@@ -160,7 +160,6 @@
       "runner": "e2e-large",
       "functional": false,
       "processes": 3,
-      "documentsdb": true,
       "embedding": true,
       "paths": [
         "src/Appwrite/Platform/Modules/Databases/",
@@ -272,7 +271,6 @@
       "runner": "e2e",
       "functional": true,
       "processes": null,
-      "documentsdb": true,
       "paths": [
         "src/Appwrite/Platform/Modules/Alerts/",
         "src/Appwrite/Alert/",
@@ -297,7 +295,6 @@
       "runner": "e2e",
       "functional": true,
       "processes": null,
-      "documentsdb": true,
       "paths": [
         "src/Appwrite/Platform/Modules/Projects/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
@@ -322,7 +319,6 @@
       "runner": "e2e",
       "functional": false,
       "processes": null,
-      "documentsdb": true,
       "paths": [
         "app/realtime.php",
         "src/Appwrite/Realtime/",
@@ -566,7 +562,6 @@
       "runner": "e2e",
       "functional": true,
       "processes": 1,
-      "documentsdb": true,
       "paths": [
         "src/Appwrite/Platform/Modules/Migrations/",
         "src/Appwrite/Platform/Modules/Databases/",

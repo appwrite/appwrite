@@ -184,7 +184,6 @@ const outputs = {
   databases: JSON.stringify(
     full ? ["MariaDB", "PostgreSQL", "MongoDB"] : ["PostgreSQL"],
   ),
-  modes: JSON.stringify(full ? ["dedicated", "shared"] : ["dedicated"]),
 };
 
 if (process.env.GITHUB_OUTPUT) {

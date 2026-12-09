@@ -73,7 +73,7 @@ return [
         'queueEnv' => '_APP_CERTIFICATES_QUEUE_NAME',
         'coroutines' => 8,
     ],
-    // Self-hosted consumes v1-functions here until the Rust worker supports MongoDB and shared tables.
+    // Self-hosted consumes v1-functions here until the Rust worker supports MongoDB.
     'functions' => [
         'queue' => Event::FUNCTIONS_QUEUE_NAME,
         'queueEnv' => '_APP_FUNCTIONS_QUEUE_NAME',

@@ -416,7 +416,7 @@
             accountName: (formState?.accountName || '').trim(),
             accountEmail: normalizedAccountEmail,
             accountPassword: normalizedAccountPassword,
-            migrate: formState?.migrate ?? false
+            migrate: formState?.migrate ?? true
         };
     };
 
