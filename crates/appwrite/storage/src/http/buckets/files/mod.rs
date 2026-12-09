@@ -1,7 +1,10 @@
 //! Files (`Http/Buckets/Files`).
 
+pub mod contents;
+pub mod download;
 pub mod get;
 pub mod list;
+pub mod view;
 
 use std::future::Future;
 

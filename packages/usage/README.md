@@ -144,6 +144,12 @@ column (see `Metric::EVENT_COLUMNS` and `Metric::GAUGE_COLUMNS`). Unknown
 keys throw at write time — there is no JSON catch-all. To add a new
 dimension, widen the schema and bump the library version.
 
+An insert names the dimension columns of its table, so a table that lacks
+one refuses the whole insert. The exception is a gauge column a batch leaves
+unset: `parentInternalId` is named only when a row in the batch sets it, so
+a version that knows it keeps writing to an older gauges table. Run
+`migrate()` (or `setup()`) before anything writes `parentInternalId`.
+
 ### Gauges (Point-in-Time)
 
 Gauges are resource snapshots like storage size, user count, file count. Last-write-wins semantics.
@@ -418,6 +424,8 @@ $usage->purge('project_123', [], Usage::TYPE_GAUGE);
 | teamInternalId | Nullable(String) | Internal team sequence |
 | resourceId | Nullable(String) | External resource id |
 | resourceInternalId | Nullable(String) | Internal resource sequence |
+| ordinal | LowCardinality(Nullable(String)) | Replica ordinal of a multi-node resource |
+| parentInternalId | Nullable(String) | Parent project's internal id when the tenant is an environment |
 | tenant | Nullable(String) | Tenant ID (shared tables) |
 
 ### Daily Table Schema

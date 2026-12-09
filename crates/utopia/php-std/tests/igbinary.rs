@@ -105,3 +105,102 @@ fn arrays_decode_as_in_php() {
         assert_eq!(String::from_utf8_lossy(&pushed(&v)), after_push, "{igb}");
     }
 }
+
+/// A small deterministic generator (xorshift64*), so failures reproduce.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// A value of the shapes cache entries hold: strings drawn from a small
+/// pool (so the string table is used), empty arrays (written as
+/// back-references), lists, maps, `stdClass` objects and every scalar type.
+fn arbitrary(rng: &mut Rng, depth: u32) -> Value {
+    use php_std::types::{Array, ArrayKey};
+    const POOL: [&str; 6] =
+        ["", "$id", "attributes", "read(\"any\")", "a fairly long string, long enough to share", "7"];
+    let container = depth < 6 && rng.below(3) == 0;
+    if !container {
+        return match rng.below(9) {
+            0 => Value::Null,
+            1 => Value::Bool(rng.below(2) == 0),
+            2 => Value::Int(rng.next() as i64 >> rng.below(64)),
+            3 => Value::Float(f64::from_bits(rng.next() & !(0x7ff << 52)) * if rng.below(2) == 0 { 1.0 } else { -1.0 }),
+            4 => Value::Int(rng.below(300) as i64 - 150),
+            _ => Value::from(POOL[rng.below(POOL.len() as u64) as usize]),
+        };
+    }
+    let n = rng.below(8);
+    let mut a = Array::new();
+    let object = rng.below(5) == 0;
+    for i in 0..n {
+        // Property names stay strings ("70" too, which an array key would
+        // turn into an integer), so they draw from names that are not numeric.
+        let key = if object {
+            ArrayKey::from(format!("p{}{}", POOL[rng.below(POOL.len() as u64) as usize], rng.below(3)).as_str())
+        } else if rng.below(2) == 0 {
+            ArrayKey::from(format!("{}{}", POOL[rng.below(POOL.len() as u64) as usize], rng.below(3)).as_str())
+        } else if rng.below(4) == 0 {
+            ArrayKey::Int(rng.next() as i64 >> rng.below(64))
+        } else {
+            ArrayKey::Int(i as i64)
+        };
+        a.set(key, arbitrary(rng, depth + 1));
+    }
+    if object { Value::Object(a) } else { Value::Array(a) }
+}
+
+/// Values written as PHP writes them read back to the same value, and are
+/// written again byte for byte.
+#[test]
+fn arbitrary_values_round_trip_byte_for_byte() {
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    for i in 0..20_000 {
+        let value = arbitrary(&mut rng, 0);
+        let written = Bytes::from(igbinary::serialize(&value));
+        let read = igbinary::unserialize(&written).unwrap_or_else(|e| panic!("{i}: {e}"));
+        assert!(read == value, "{i}: read back differently: {value:?} vs {read:?}");
+        assert_eq!(igbinary::serialize(&read), written.as_ref(), "{i}");
+    }
+}
+
+/// Damaged cache entries (bytes flipped, cut short, or spliced) read as a
+/// value or an error, never a panic, and within the limits.
+#[test]
+fn damaged_payloads_never_panic() {
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+    for Payload { name, igb, .. } in PAYLOADS {
+        for _ in 0..3_000 {
+            let mut b = igb.to_vec();
+            match rng.below(3) {
+                0 => {
+                    for _ in 0..1 + rng.below(4) {
+                        let at = 4 + rng.below(b.len() as u64 - 4) as usize;
+                        b[at] = rng.next() as u8;
+                    }
+                }
+                1 => b.truncate(4 + rng.below(b.len() as u64 - 4) as usize),
+                _ => {
+                    let (from, at) = (rng.below(b.len() as u64) as usize, 4 + rng.below(b.len() as u64 - 4) as usize);
+                    let piece = b[from..].to_vec();
+                    b.splice(at..at, piece.into_iter().take(64));
+                }
+            }
+            if let Ok(v) = igbinary::unserialize(&Bytes::from(b)) {
+                // What reads must also write.
+                let _ = igbinary::serialize(&v);
+            }
+        }
+        let _ = name;
+    }
+}
