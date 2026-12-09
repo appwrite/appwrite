@@ -131,6 +131,8 @@ return [
             // The user who approved the sign-in, empty until then
             Attribute::string(key: 'userInternalId'),
             Attribute::string(key: 'userId'),
+            // The session that approved had passed the user's MFA, which then counts for the new session too
+            Attribute::boolean(key: 'mfa', default: false),
             // The device asking to be signed in, shown to the user before they decide
             Attribute::string(key: 'userAgent', size: 16384),
             // https://stackoverflow.com/a/166157/2299554

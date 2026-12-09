@@ -15,6 +15,8 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Auth\Proofs\Token as ProofsToken;
+use Utopia\Auth\Store;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
@@ -52,7 +54,7 @@ class Update extends Base
                 group: 'tokens',
                 name: 'updateQRTokenStatus',
                 description: <<<EOT
-                Approve or reject a QR token as the signed-in user. Approving lets the device that created the token sign in as this user: it exchanges the token ID and its secret for a session with [Create session](/docs/references/cloud/client-web/account#createSession). Only a pending token that has not expired can be updated, and the first decision is final. Before approving, show the user the device details from [Get QR token](/docs/references/cloud/client-web/account#getQRToken).
+                Approve or reject a QR token as the signed-in user. Approving lets the device that created the token sign in as this user: it exchanges the token ID and its secret for a session with [Create session](/docs/references/cloud/client-web/account#createSession). If the user has MFA enabled, they can only approve from a session that completed it, and the new session does not ask for a second factor again. Only a pending token that has not expired can be updated, and the first decision is final. Before approving, show the user the device details from [Get QR token](/docs/references/cloud/client-web/account#getQRToken).
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::JWT],
                 responses: [
@@ -69,6 +71,8 @@ class Update extends Base
             ->inject('request')
             ->inject('response')
             ->inject('user')
+            ->inject('store')
+            ->inject('proofForToken')
             ->inject('project')
             ->inject('dbForProject')
             ->inject('locale')
@@ -84,6 +88,8 @@ class Update extends Base
         Request $request,
         Response $response,
         User $user,
+        Store $store,
+        ProofsToken $proofForToken,
         Document $project,
         Database $dbForProject,
         Locale $locale,
@@ -91,11 +97,16 @@ class Update extends Base
         Realtime $queueForRealtime,
         Authorization $authorization,
     ): void {
+        // MFA the approving session passed counts for the new session too. A JWT names a session without proving the
+        // caller holds it, so an approval made with one passes nothing on
+        $sessionId = $user->sessionVerify($store->getProperty('secret', ''), $proofForToken, $project->getAttribute('auths', [])['sessionsInvalidatedAt'] ?? null);
+        $mfa = $sessionId && $user->getMinimumFactors() > 1 && $user->sessionFactorsMet($sessionId);
+
         // Decide under a row lock: of concurrent decisions the first one wins, and the others find the token decided.
         // An approval issues the sign-in token in the same transaction, so a token is never approved without one.
         $issued = new Document();
         try {
-            $token = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $tokenId, $status, $request, $user, &$issued) {
+            $token = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $tokenId, $status, $request, $user, $mfa, &$issued) {
                 $issued = new Document(); // A retried attempt starts over
                 $current = $authorization->skip(fn () => $dbForProject->getDocument('qrTokens', $tokenId, forUpdate: true));
                 if ($current->isEmpty() || $this->getQRTokenStatus($current) !== QR_TOKEN_STATUS_PENDING) {
@@ -130,6 +141,7 @@ class Update extends Base
                     'status' => $status,
                     'userId' => $user->getId(),
                     'userInternalId' => $user->getSequence(),
+                    'mfa' => $mfa,
                 ])));
             });
         } catch (Duplicate) {

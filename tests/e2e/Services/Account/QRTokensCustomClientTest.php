@@ -585,34 +585,22 @@ final class QRTokensCustomClientTest extends Scope
     }
 
     /**
-     * Approving on another device proves nothing a second factor would: the new session still owes the challenge.
+     * The approving device already holds the second factor, so the new session does not owe the challenge again.
      */
-    public function testQRTokenDoesNotSatisfyMfa(): void
+    public function testQRTokenCarriesMfa(): void
     {
         $project = $this->getProject(true);
         [$user, $session] = $this->createUserWithSession($project);
         $headers = $this->getSessionHeaders($project, $session);
-
-        $codes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $headers);
-        $this->assertSame(201, $codes['headers']['status-code'], \json_encode($codes['body']));
-        // A verified email is a second factor the account can be asked for
-        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/verification', $this->getServerHeaders($project), [
-            'emailVerification' => true,
-        ]);
-        $this->assertSame(200, $response['headers']['status-code']);
-        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/mfa', $this->getServerHeaders($project), [
-            'mfa' => true,
-        ]);
-        $this->assertSame(200, $response['headers']['status-code']);
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
 
         [$tokenId, $secret] = $this->createToken($project);
-        $statusPath = '/account/tokens/qr/' . $tokenId . '/status';
 
         /**
          * Test for FAILURE
          */
         // A session that still owes its own second factor approves nothing
-        $response = $this->client->call(Client::METHOD_PATCH, $statusPath, $headers, ['status' => 'approved']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', $headers, ['status' => 'approved']);
 
         $this->assertSame(401, $response['headers']['status-code']);
         $this->assertSame('user_more_factors_required', $response['body']['type']);
@@ -620,25 +608,64 @@ final class QRTokensCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        $this->completeMfa($project, $session, $codes['body']['recoveryCodes'][0]);
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
         $this->updateStatus($project, $session, $tokenId, 'approved');
 
-        $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
-            'tokenId' => $tokenId,
-            'secret' => $secret,
-        ]);
+        $signedIn = $this->exchange($project, $tokenId, $secret);
+        $this->assertSame(['qr', 'mfa'], $signedIn['body']['factors']);
+        $newHeaders = $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]);
 
-        $this->assertSame(201, $signedIn['headers']['status-code'], \json_encode($signedIn['body']));
+        $account = $this->client->call(Client::METHOD_GET, '/account', $newHeaders);
+
+        $this->assertSame(200, $account['headers']['status-code'], \json_encode($account['body']));
+        $this->assertSame($user['$id'], $account['body']['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Nothing was verified on this device, so it cannot change how the account is protected
+        $this->assertSame('', $signedIn['body']['mfaUpdatedAt']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/mfa/recovery-codes', $newHeaders);
+
+        $this->assertSame(401, $response['headers']['status-code']);
+        $this->assertSame('user_challenge_required', $response['body']['type']);
+    }
+
+    /**
+     * MFA is carried over only from a session that passed it, and only by a caller that holds that session.
+     */
+    public function testQRTokenDoesNotCarryMfa(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createUserWithSession($project);
+
+        // Approved before the user turned MFA on: the new session owes the challenge like the approving one
+        [$tokenId, $secret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $tokenId, 'approved');
+        $signedIn = $this->exchange($project, $tokenId, $secret);
         $this->assertSame(['qr'], $signedIn['body']['factors']);
+
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
+        $this->assertOwesChallenge($project, $signedIn);
+
+        // A JWT names the session without holding it
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
+        $jwt = $this->client->call(Client::METHOD_POST, '/account/jwts', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $jwt['headers']['status-code'], \json_encode($jwt['body']));
+
+        [$tokenId, $secret] = $this->createToken($project);
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/tokens/qr/' . $tokenId . '/status', \array_merge($this->getGuestHeaders($project), [
+            'x-appwrite-jwt' => $jwt['body']['jwt'],
+        ]), ['status' => 'approved']);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $signedIn = $this->exchange($project, $tokenId, $secret);
+        $this->assertSame(['qr'], $signedIn['body']['factors']);
+        $this->assertOwesChallenge($project, $signedIn);
+
+        // The challenge still settles it
         $newSession = $signedIn['cookies']['a_session_' . $project['$id']];
-
-        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $newSession));
-
-        $this->assertSame(401, $account['headers']['status-code']);
-        $this->assertSame('user_more_factors_required', $account['body']['type']);
-
-        $this->completeMfa($project, $newSession, $codes['body']['recoveryCodes'][1]);
-
+        $this->completeMfa($project, $newSession, $recoveryCodes[1]);
         $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $newSession));
 
         $this->assertSame(200, $account['headers']['status-code']);
@@ -726,6 +753,48 @@ final class QRTokensCustomClientTest extends Scope
         ]);
         $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
         $this->assertSame($status, $response['body']['status']);
+    }
+
+    /**
+     * @return array<string, mixed> the response that creates the session
+     */
+    private function exchange(array $project, string $tokenId, string $secret): array
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
+            'tokenId' => $tokenId,
+            'secret' => $secret,
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+
+        return $response;
+    }
+
+    private function assertOwesChallenge(array $project, array $signedIn): void
+    {
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->getSessionHeaders($project, $signedIn['cookies']['a_session_' . $project['$id']]));
+        $this->assertSame(401, $account['headers']['status-code']);
+        $this->assertSame('user_more_factors_required', $account['body']['type']);
+    }
+
+    /**
+     * @return array<string> recovery codes, each of which completes one challenge
+     */
+    private function enableMfa(array $project, array $user, string $session): array
+    {
+        $codes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $this->getSessionHeaders($project, $session));
+        $this->assertSame(201, $codes['headers']['status-code'], \json_encode($codes['body']));
+
+        // A verified email is a second factor the account can be asked for
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/verification', $this->getServerHeaders($project), [
+            'emailVerification' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $user['$id'] . '/mfa', $this->getServerHeaders($project), [
+            'mfa' => true,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        return $codes['body']['recoveryCodes'];
     }
 
     private function completeMfa(array $project, string $session, string $recoveryCode): void

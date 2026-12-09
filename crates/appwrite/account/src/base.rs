@@ -308,6 +308,16 @@ pub(crate) async fn create_session(
         session.put("factors", documents::strings(&["passkey".to_owned(), "userVerification".to_owned()]));
         session.put("mfaUpdatedAt", Timestamp::now().into());
     }
+    // The device that approved holds the second factor already, so the user is not asked for it
+    // again. Nothing was verified on this device, so mfaUpdatedAt stays empty and changing MFA
+    // settings here still needs a challenge.
+    if kind == Some(proofs::TOKEN_TYPE_QR) {
+        let db = context.db()?;
+        let qr_token = db.authorization().skip(db.get_document("qrTokens", token.id(), Vec::new(), false)).await?;
+        if qr_token.boolean("mfa").unwrap_or(false) {
+            session.put("factors", documents::strings(&[factor.to_owned(), "mfa".to_owned()]));
+        }
+    }
     session.put("$permissions", owner_permissions(&user.id));
     context.authorization.add_role(&user_role(&user.id));
 

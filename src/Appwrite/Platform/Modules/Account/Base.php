@@ -292,6 +292,16 @@ abstract class Base extends Action
                 ->setAttribute('mfaUpdatedAt', DateTime::now());
         }
 
+        // The device that approved holds the second factor already, so the user is not asked for it again. Nothing was
+        // verified on this device, so mfaUpdatedAt stays empty and changing MFA settings here still needs a challenge
+        if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_QR) {
+            $qrToken = $authorization->skip(fn () => $dbForProject->getDocument('qrTokens', $verifiedToken->getId()));
+
+            if ($qrToken->getAttribute('mfa', false)) {
+                $session->setAttribute('factors', [$factor, 'mfa']);
+            }
+        }
+
         $authorization->addRole(Role::user($user->getId())->toString());
 
         // Magic URL and email OTP prove the email, a phone OTP proves the phone
