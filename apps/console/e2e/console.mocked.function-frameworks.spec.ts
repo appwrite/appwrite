@@ -452,9 +452,6 @@ test.describe('function framework picker (mocked API)', () => {
     ])
     await pickFramework(page, 'Express')
 
-    await expect(
-      page.getByText(/Express: Deploy your existing app as is\./),
-    ).toBeVisible()
     await expect(page.locator('#entrypoint')).toHaveValue('server.js')
     await expect(page.locator('#commands')).toHaveValue('npm install')
   })

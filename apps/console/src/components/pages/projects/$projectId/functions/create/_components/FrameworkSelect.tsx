@@ -1,4 +1,3 @@
-import { Info } from 'lucide-react'
 import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
 import { Label } from '@/components/ui/label'
 import {
@@ -43,8 +42,6 @@ export function FrameworkSelect({
   disabled?: boolean
 }) {
   const t = useT()
-  const selected = frameworks.find((f) => f.key === value)
-
   if (frameworks.length === 0) return null
 
   return (
@@ -76,21 +73,6 @@ export function FrameworkSelect({
           ))}
         </SelectContent>
       </Select>
-      {selected ? (
-        <p className="flex gap-1.5 text-[11px] text-muted-foreground">
-          <Info className="mt-0.5 size-3 shrink-0" aria-hidden />
-          <span>
-            {selected.name}: {t('Deploy your existing app as is.')}{' '}
-            {/* The list has no field for how an app starts: Python (WSGI) apps are served by the runtime. */}
-            {selected.runtimes.some((runtime) => runtime.startsWith('python-'))
-              ? t('The runtime serves it for you.')
-              : t('It must listen on process.env.PORT.')}{' '}
-            {t(
-              'Events and schedules arrive as POST /, with the x-appwrite-trigger header.',
-            )}
-          </span>
-        </p>
-      ) : null}
     </div>
   )
 }
