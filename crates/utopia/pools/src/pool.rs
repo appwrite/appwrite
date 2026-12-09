@@ -1,6 +1,7 @@
 //! [`Pool`] and the [`Connection`]s it lends.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -116,7 +117,20 @@ struct Inner<T, A> {
     book: Mutex<Book<T>>,
     wait_time: Histogram,
     use_time: Histogram,
+    /// Callers holding an [`Extra`] of this pool now.
+    extras: Arc<AtomicUsize>,
     me: Weak<Inner<T, A>>,
+}
+
+/// A caller's leave to take a second connection of a pool beside the one it uses
+/// ([`Pool::extra`]), given back when dropped.
+#[derive(Debug)]
+pub struct Extra(Arc<AtomicUsize>);
+
+impl Drop for Extra {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// A slot reserved for a resource being created: freed on drop unless kept.
@@ -303,6 +317,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             book: Mutex::new(Book { active: Vec::new(), reserved: 0, checked_out_at: Vec::new() }),
             wait_time,
             use_time,
+            extras: Arc::new(AtomicUsize::new(0)),
             me: me.clone(),
         });
         type Sample<T, A> = fn(&Inner<T, A>) -> i64;
@@ -535,6 +550,18 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let reserved = lock(&self.inner.book).reserved;
         let count = self.inner.adapter.count() as i64 + self.inner.size as i64 - reserved;
         usize::try_from(count).unwrap_or(0)
+    }
+
+    /// Leave to take a second connection beside the one the caller uses, while fewer than
+    /// `most` callers hold one; `None` when `most` already do. It bounds how many connections
+    /// callers running two statements at once add to the pool's demand, whatever each saw of
+    /// [`Pool::count`] when it decided.
+    ///
+    /// Not in PHP.
+    pub fn extra(&self, most: usize) -> Option<Extra> {
+        let extras = &self.inner.extras;
+        extras.try_update(Ordering::AcqRel, Ordering::Acquire, |held| (held < most).then_some(held + 1)).ok()?;
+        Some(Extra(extras.clone()))
     }
 
     /// No connection can be had until one is handed back.

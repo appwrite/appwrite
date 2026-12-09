@@ -234,6 +234,7 @@ export const enCatalog = {
         functions: 'Functions',
         messaging: 'Messaging',
         videos: 'Videos',
+        sandboxes: 'Sandboxes',
         reviews: 'Review',
         sites: 'Sites',
         distribution: 'Distribution',

@@ -19,7 +19,7 @@ mod state;
 
 pub mod pwned;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
@@ -616,6 +616,15 @@ pub trait Hooks: Send + Sync + 'static {
     fn project_hooks(&self, _config: &Config) -> Vec<utopia_database::database::Hook> {
         Vec::new()
     }
+
+    /// The hooks added to the project databases of one tenant on shared tables, by tenant (the
+    /// project's sequence), after the project hooks, made once at boot. CE adds none. Cloud's
+    /// `Database::applyOverrides()` rewrites a read only when `getTenant()` is one of a few
+    /// tenants; a [`utopia_database::database::Hook::Queries`] here is on that tenant's
+    /// databases alone, so every other project's reads run no hook for it.
+    fn tenant_hooks(&self, _config: &Config) -> HashMap<i64, Vec<utopia_database::database::Hook>> {
+        HashMap::new()
+    }
 }
 
 /// A list of a database's documents, as [`Hooks::after_query`] sees it.
@@ -757,7 +766,8 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent), metrics, PHP serving what it declines (never in
+    /// hooks (scheduled with the size sent), metrics, shadow mode's answer to a request whose long
+    /// read was shed ([`crate::shadow::shedding`]), PHP serving what it declines (never in
     /// shadow mode, [`crate::fallback`]),
     /// compression (never in shadow mode) and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
@@ -782,6 +792,7 @@ impl Platform {
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::ShedLayer::new(state.is_shadow()))
             .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)

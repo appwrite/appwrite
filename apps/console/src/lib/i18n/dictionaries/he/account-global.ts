@@ -1018,6 +1018,10 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'בחרו מתודה כדי לבדוק ולשלוח בקשה.',
   'Select a project user': 'בחרו משתמש בפרויקט',
   'Select a service': 'בחרו שירות',
+  'The {service} API is not available in client SDKs.':
+    'ה-API של {service} אינו זמין ב-SDK של לקוח.',
+  'Use a server SDK instead.': 'השתמשו ב-SDK של שרת במקום.',
+  'View server reference': 'צפייה בתיעוד לשרת',
   'Select a user to act as, or choose Guest.':
     'בחרו משתמש לפעול בשמו, או בחרו אורח.',
   'Select at least one scope for the ephemeral key.':

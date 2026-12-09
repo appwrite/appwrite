@@ -26,7 +26,7 @@ use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
 use crate::shadow::{DryRun, Outcome};
-use crate::telemetry::Matched;
+use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
@@ -92,7 +92,7 @@ fn disabled(state: &super::State, route: &Route) -> Response {
     let mut response =
         refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
+    response.extensions_mut().insert(Matched { route: Some(route.path), ..Matched::default() });
     response
 }
 
@@ -215,6 +215,8 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
             .then_some(context.route.path),
         project: context.project.id.clone(),
+        user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
+        mode: context.mode.name(),
     };
     let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);
@@ -246,7 +248,8 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     )
     .await;
     let supplied_project = supplied_project?;
-    context.rule = hostnames::rule_for(&state, &context.project, rule?);
+    let rule = rule?;
+    context.rule = hostnames::rule_for(&state, &context.project, &rule);
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's
@@ -267,6 +270,11 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
             found: &mut context.project_found,
         })
         .await?;
+    // PHP's `rule` resource reads the project the request acts in: a custom domain of the
+    // project served in place of the one named (a Cloud environment's site) is its origin.
+    if context.project.id != named {
+        context.rule = hostnames::rule_for(&state, &context.project, &rule);
+    }
     resources::mode::resolve(context, &supplied_project, &named);
     state.hooks.credentials(context, Credential::Mode).await?;
     admin_console::admin_console(context)?;

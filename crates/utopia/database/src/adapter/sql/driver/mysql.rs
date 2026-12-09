@@ -80,12 +80,18 @@ impl Conn {
     }
 
     /// One statement, its values written in, as text.
+    ///
+    /// A caller that stops waiting (its future dropped) closes the connection
+    /// ([`InFlight`]), and the next statement finds it gone.
     pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
-        let Some(conn) = self.conn.as_mut() else { return Err(gone()) };
+        let Some(conn) = self.conn.take() else { return Err(gone()) };
+        let mut flight = InFlight(Some(conn));
+        let conn = flight.0.as_mut().expect("the connection is in flight");
         let outcome = match conn.query_iter(sql).await {
             Ok(result) => read(result, &mut self.largest_row).await,
             Err(e) => Err(error_of(e)),
         };
+        self.conn = flight.0.take();
         self.settle();
         let rows = outcome?;
         self.last_insert_id = rows.last_insert_id;
@@ -113,6 +119,26 @@ impl Conn {
     pub(crate) async fn close(self) {
         if let Some(conn) = self.conn {
             let _ = conn.disconnect().await;
+        }
+    }
+}
+
+/// A connection whose statement is running. Dropped before the statement's
+/// result is read (its caller stopped waiting), it closes the socket at once,
+/// without reading the rest of the result: `mysql_async` would otherwise keep
+/// the connection with the result pending, so the next statement on it would
+/// wait for the abandoned one to finish and then read its rows or its error
+/// as its own. A proxy in front of the server (ProxySQL) kills the server's
+/// statement when its client leaves; a server reached directly stops it at
+/// the statement's timeout.
+struct InFlight(Option<Connection>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        if let Some(conn) = self.0.take() {
+            // `disconnect()` marks the connection disconnected on its first poll; dropped then,
+            // the connection closes its stream instead of draining the result in the background.
+            let _ = futures_util::FutureExt::now_or_never(conn.disconnect());
         }
     }
 }

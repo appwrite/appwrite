@@ -588,6 +588,34 @@ pub fn escape_wildcards(value: &str) -> String {
     out
 }
 
+/// What a pool can lend at once ([`Adapter::spare_connections`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spare {
+    /// Connections a caller could have without waiting: idle ones and those not opened yet.
+    pub free: usize,
+    /// The connections the pool holds at most.
+    pub size: usize,
+}
+
+/// A caller's leave to read on a second connection of a pool at once with its first
+/// ([`Adapter::extra_connection`]), given back when dropped.
+pub struct ExtraConnection {
+    _held: Box<dyn Send + Sync>,
+}
+
+impl ExtraConnection {
+    /// The leave `held` stands for, given back when `held` drops.
+    pub fn new(held: impl Send + Sync + 'static) -> Self {
+        ExtraConnection { _held: Box::new(held) }
+    }
+}
+
+impl std::fmt::Debug for ExtraConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("ExtraConnection").finish_non_exhaustive()
+    }
+}
+
 /// The storage engine under a database.
 ///
 /// PHP: `Utopia\Database\Adapter`. Its abstract methods are the required
@@ -895,6 +923,26 @@ pub trait Adapter: Send + Sync + 'static {
     /// `inTransaction()`.
     fn in_transaction(&self) -> bool {
         self.state().lock().in_transaction > 0
+    }
+
+    /// The connections a read could be lent right now without waiting, of how many the pool
+    /// holds: `None` for an adapter that is no pool (it has the one connection), none to spare
+    /// inside a transaction (its calls share the pinned one). A caller that would run reads at
+    /// once asks first, so it does not wait on a busy pool for a second connection. No PHP
+    /// counterpart: PHP never reads at once.
+    fn spare_connections(&self) -> Option<Spare> {
+        None
+    }
+
+    /// Leave to read on a second connection at once, while fewer than `most(size)` callers of a
+    /// pool of `size` hold one: `None` for an adapter that is no pool, inside a transaction, and
+    /// when that many callers already do. Callers that each saw the pool idle at once take their
+    /// second connections together; the leave bounds how many they add. A pool with replicas
+    /// leaves both its sides, each bounded by its own size, since a write can turn its reads
+    /// to the write side while they run. No PHP counterpart.
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
+        let _ = most;
+        None
     }
 
     /// Ends what the connection may still hold of a failed outermost

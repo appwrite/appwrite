@@ -7,6 +7,7 @@ use std::time::Duration;
 use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
+use crate::database::documents::User;
 
 /// utopia-php/http's `http.server.request.duration` buckets, in seconds.
 const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
@@ -44,11 +45,37 @@ pub struct HttpInstruments {
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Matched {
     /// `None` when no route matched: utopia-php/http then records no `http.route`.
     pub route: Option<&'static str>,
     pub project: String,
+    /// The request's user, for the slow-request log.
+    pub user: UserSize,
+    /// `default` or `admin` (`X-Appwrite-Mode`); empty before the mode is resolved.
+    pub mode: &'static str,
+}
+
+/// A request's user as the slow-request log names it: its ID and how many
+/// sub-query documents its cached document holds. Never their values.
+#[derive(Clone, Default)]
+pub struct UserSize {
+    pub id: String,
+    pub sessions: usize,
+    pub targets: usize,
+    pub memberships: usize,
+}
+
+impl From<&User> for UserSize {
+    /// Counted without typing the user's sessions or targets.
+    fn from(user: &User) -> Self {
+        Self {
+            id: user.id.clone(),
+            sessions: user.sessions.count(),
+            targets: user.targets.count(),
+            memberships: user.memberships.len(),
+        }
+    }
 }
 
 pub struct Served<'a> {
@@ -111,7 +138,14 @@ fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2
     [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
 }
 
-pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pools: &utopia_pools::Timings) {
+pub fn log_if_slow(
+    threshold: Duration,
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    user: &UserSize,
+    pools: &utopia_pools::Timings,
+) {
     if threshold.is_zero() || served.duration <= threshold {
         return;
     }
@@ -124,6 +158,11 @@ pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pool
         method = served.method,
         route = served.route.unwrap_or(""),
         project,
+        request_mode,
+        user = user.id,
+        user_sessions = user.sessions,
+        user_targets = user.targets,
+        user_memberships = user.memberships,
         status = served.status,
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
@@ -239,6 +278,29 @@ mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry};
 
     use super::*;
+
+    #[test]
+    fn the_slow_log_counts_a_loaded_users_documents_without_typing_them() {
+        use utopia_database::{Document, Value as Stored};
+
+        let nested = |id: &str| {
+            let mut d = Document::default();
+            d.put("$id", Stored::from(id));
+            Stored::from(d)
+        };
+        let mut document = Document::default();
+        document.put("$id", Stored::from("u1"));
+        document.put("sessions", utopia_database::value::list(["s1", "s2", "s3"].map(nested)));
+        document.put("targets", utopia_database::value::list(["t1", "t2"].map(nested)));
+        document.put("memberships", utopia_database::value::list(["m1"].map(nested)));
+        let user = User::from(&document);
+
+        let size = UserSize::from(&user);
+        assert_eq!((size.id.as_str(), size.sessions, size.targets, size.memberships), ("u1", 3, 2, 1));
+        // Typing the sessions changes no count.
+        assert_eq!(user.sessions.len(), 3);
+        assert_eq!(UserSize::from(&user).sessions, 3);
+    }
 
     fn served(route: Option<&'static str>) -> Served<'static> {
         Served {

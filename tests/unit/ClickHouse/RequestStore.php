@@ -8,8 +8,9 @@ use Appwrite\ClickHouse\Store;
 use Utopia\Database\Document;
 
 /**
- * A store with one column of each kind its queries compile differently, and
- * no partitions, to test the parts {@see Store} leaves to a subclass.
+ * A store with one column of each kind its queries compile differently, a
+ * Nullable one among them, and no partitions, to test the parts {@see Store}
+ * leaves to a subclass.
  */
 final class RequestStore extends Store
 {
@@ -35,6 +36,7 @@ final class RequestStore extends Store
             'method' => 'LowCardinality(String)',
             'tags' => 'Array(String)',
             'cached' => 'UInt8',
+            'size' => 'Nullable(UInt64)',
         ];
     }
 
@@ -49,6 +51,7 @@ final class RequestStore extends Store
             'method' => ['method', 'String'],
             'tags' => ['tags', 'Array(String)'],
             'cached' => ['cached', 'UInt8'],
+            'size' => ['size', 'UInt64'],
         ];
     }
 
@@ -58,6 +61,7 @@ final class RequestStore extends Store
             'method' => (string) $document->getAttribute('method', ''),
             'tags' => \array_values($document->getAttribute('tags', [])),
             'cached' => $document->getAttribute('cached', false) ? 1 : 0,
+            'size' => $document->getAttribute('size'),
         ];
     }
 

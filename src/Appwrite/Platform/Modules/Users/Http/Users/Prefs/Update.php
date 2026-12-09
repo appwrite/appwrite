@@ -68,6 +68,9 @@ class Update extends Action
             ->setParam('userId', $user->getId())
             ->setPayload($response->output($user, Response::MODEL_USER));
 
-        $response->dynamic(new Document($prefs), Response::MODEL_PREFERENCES);
+        $preferences = new Document();
+        $preferences->exchangeArray($prefs);
+
+        $response->dynamic($preferences, Response::MODEL_PREFERENCES);
     }
 }

@@ -47,5 +47,36 @@ final class ProjectContextTest extends TestCase
         $this->assertSame('', $context->teamInternalId);
         $this->assertSame('', $context->createdAt);
         $this->assertSame('', $context->region);
+        $this->assertSame('', $context->parentInternalId);
+        $this->assertSame('', $context->parentId);
+        $this->assertSame('', $context->environmentId);
+        $this->assertSame([], $context->readPermissions);
+    }
+
+    public function testSerializesEnvironmentAndReadPermissions(): void
+    {
+        $context = ProjectContext::fromDocument(new Document([
+            '$id' => 'env-project-id',
+            '$sequence' => '99',
+            '$permissions' => ['read("team:team-1")', 'write("team:team-1")'],
+            'parentInternalId' => '12',
+            'parentId' => 'parent-id',
+            'environmentId' => 'staging',
+        ]));
+
+        $this->assertSame([
+            '$id' => 'env-project-id',
+            '$sequence' => '99',
+            'parentInternalId' => '12',
+            'parentId' => 'parent-id',
+            'environmentId' => 'staging',
+            'readPermissions' => ['team:team-1'],
+        ], $context->toArray());
+
+        $roundTripped = ProjectContext::fromArray($context->toArray());
+        $this->assertSame(['team:team-1'], $roundTripped->readPermissions);
+        $this->assertSame('12', $roundTripped->parentInternalId);
+        $this->assertSame('parent-id', $roundTripped->parentId);
+        $this->assertSame('staging', $roundTripped->environmentId);
     }
 }

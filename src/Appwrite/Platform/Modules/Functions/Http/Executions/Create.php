@@ -318,6 +318,7 @@ class Create extends Base
                     user: $user,
                     function: $function,
                     functionId: $function->getId(),
+                    deployment: $deployment,
                     execution: $execution,
                     type: 'http',
                     jwt: $jwt,
