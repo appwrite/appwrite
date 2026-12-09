@@ -35,6 +35,31 @@ final class EnvironmentTest extends TestCase
         $this->assertSame('preview', $variables['DATABASE_URL']);
     }
 
+    public function testPlatformKeysPassedToMergeOverrideEnvironmentAndVariables(): void
+    {
+        $variables = Environment::merge(
+            ['APPWRITE_FUNCTION_DATA' => 'user', 'KEPT' => 'user'],
+            new Document(['environment' => ['APPWRITE_FUNCTION_TRIGGER' => 'forged', 'APPWRITE_FUNCTION_JWT' => 'forged', 'DATABASE_URL' => 'preview']]),
+            ['APPWRITE_FUNCTION_TRIGGER' => 'http', 'APPWRITE_FUNCTION_DATA' => 'body', 'APPWRITE_FUNCTION_JWT' => ''],
+        );
+
+        $this->assertSame([
+            'APPWRITE_FUNCTION_DATA' => 'body',
+            'KEPT' => 'user',
+            'APPWRITE_FUNCTION_TRIGGER' => 'http',
+            'APPWRITE_FUNCTION_JWT' => '',
+            'DATABASE_URL' => 'preview',
+        ], $variables);
+    }
+
+    public function testPlatformKeysApplyWithoutAnEnvironment(): void
+    {
+        $this->assertSame(
+            ['KEPT' => 'user', 'APPWRITE_FUNCTION_TRIGGER' => 'http'],
+            Environment::merge(['KEPT' => 'user'], new Document(['environment' => null]), ['APPWRITE_FUNCTION_TRIGGER' => 'http']),
+        );
+    }
+
     public function testInvalidNamesAreDropped(): void
     {
         $variables = Environment::merge(['KEPT' => 'user'], new Document(['environment' => [

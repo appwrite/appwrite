@@ -512,16 +512,6 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
 
         $vars = [];
 
-        // V2 vars
-        if ($version === 'v2') {
-            $vars = \array_merge($vars, [
-                'APPWRITE_FUNCTION_TRIGGER' => $headers['x-appwrite-trigger'],
-                'APPWRITE_FUNCTION_DATA' => $body,
-                'APPWRITE_FUNCTION_USER_ID' => $headers['x-appwrite-user-id'],
-                'APPWRITE_FUNCTION_JWT' => $headers['x-appwrite-user-jwt']
-            ]);
-        }
-
         // Shared vars
         foreach ($resource->getAttribute('varsProject', []) as $var) {
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
@@ -532,7 +522,12 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
 
-        $vars = Environment::merge($vars, $deployment);
+        $vars = Environment::merge($vars, $deployment, $version === 'v2' ? [
+            'APPWRITE_FUNCTION_TRIGGER' => $headers['x-appwrite-trigger'],
+            'APPWRITE_FUNCTION_DATA' => $body,
+            'APPWRITE_FUNCTION_USER_ID' => $headers['x-appwrite-user-id'],
+            'APPWRITE_FUNCTION_JWT' => $headers['x-appwrite-user-jwt']
+        ] : []);
 
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
         $endpoint = "$protocol://{$platform['apiHostname']}/v1";

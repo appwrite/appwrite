@@ -10,18 +10,16 @@ final class Environment
     public const string ATTRIBUTE = 'environment';
 
     /**
-     * Applies the deployment's environment over the resource's variables. Call it
-     * before merging platform keys, so those always win over the environment.
-     *
      * @param array<string, mixed> $variables
+     * @param array<string, mixed> $platform
      * @return array<string, mixed>
      */
-    public static function merge(array $variables, Document $deployment): array
+    public static function merge(array $variables, Document $deployment, array $platform = []): array
     {
         $environment = $deployment->getAttribute(self::ATTRIBUTE, []);
 
         if (!\is_array($environment)) {
-            return $variables;
+            return \array_merge($variables, $platform);
         }
 
         foreach ($environment as $key => $value) {
@@ -34,6 +32,6 @@ final class Environment
             $variables[$key] = (string) $value;
         }
 
-        return $variables;
+        return \array_merge($variables, $platform);
     }
 }
