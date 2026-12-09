@@ -204,8 +204,8 @@ async fn read(
 /// its pool is short already.
 fn extra(db: &utopia_database::Database) -> Option<ExtraConnection> {
     let adapter = db.adapter();
-    let spare = adapter.spare_connections().filter(|spare| room(*spare))?;
-    adapter.extra_connection(most(spare.size))
+    adapter.spare_connections().filter(|spare| room(*spare))?;
+    adapter.extra_connection(most)
 }
 
 /// How many lists of a pool of `size` read their page and total at once: lists arriving

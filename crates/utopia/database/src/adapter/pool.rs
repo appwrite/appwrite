@@ -1068,13 +1068,15 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         Some(Spare { free, size: pool.size() })
     }
 
-    fn extra_connection(&self, most: usize) -> Option<ExtraConnection> {
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
         if self.pin().is_some() {
             return None;
         }
-        let write = self.pool.extra(most)?;
+        let write = self.pool.extra(most(self.pool.size()))?;
         match &self.replica {
-            Some(replica) => replica.read.extra(most).map(|read| ExtraConnection::new((write, read))),
+            Some(replica) => {
+                replica.read.extra(most(replica.read.size())).map(|read| ExtraConnection::new((write, read)))
+            }
             None => Some(ExtraConnection::new(write)),
         }
     }

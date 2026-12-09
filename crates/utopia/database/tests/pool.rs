@@ -1084,25 +1084,31 @@ async fn test_tasks_on_the_pinned_connection_keep_their_own_tenant() {
     assert_eq!(pings, [(Value::Int(1), Value::Int(1)), (Value::Int(2), Value::Int(2))]);
 }
 
-/// A pool with replicas takes its extra connection on both sides: a write that makes the reads
-/// sticky while a list runs sends them to a side whose leave is already taken.
+/// A pool with replicas takes its extra connection on both sides, each bounded by its own size:
+/// a write that makes the reads sticky while a list runs sends them to a side whose leave is
+/// already taken.
 #[utopia_async::test]
 async fn test_an_extra_connection_of_a_replicated_pool_is_taken_on_both_sides() {
     let (write, read) = (Arc::new(Probe::new("write")), Arc::new(Probe::new("read")));
-    let (write_side, read_side) = (connections(&write).0, connections(&read).0);
+    let made = write.clone();
+    let write_side = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>).0;
+    let made = read.clone();
+    let read_side = connections_of("memory", 24, move || made.clone() as Arc<dyn Adapter>).0;
     let pool = Pool::read_write(write_side.clone(), read_side.clone());
     pool.set_sticky(true).set_sticky_duration(5000);
-    let lease = pool.extra_connection(1).unwrap();
+    let quarter = |size: usize| size / 4;
+    let lease = pool.extra_connection(quarter).unwrap();
     pool.create_collection("posts", &[], &[]).await.unwrap();
-    assert!(write_side.extra(1).is_none());
-    assert!(read_side.extra(1).is_none());
-    assert!(pool.extra_connection(1).is_none());
+    assert!(write_side.extra(1).is_none(), "the write side of 4 lends one");
+    assert!(pool.extra_connection(quarter).is_none());
+    let held: Vec<_> = (0..5).map(|_| read_side.extra(6).unwrap()).collect();
+    assert!(read_side.extra(6).is_none(), "the read side of 24 lends six");
     drop(lease);
-    let held = read_side.extra(1).unwrap();
-    assert!(pool.extra_connection(1).is_none());
+    let sixth = read_side.extra(6).unwrap();
+    assert!(pool.extra_connection(quarter).is_none());
     assert!(write_side.extra(1).is_some(), "a refused lease keeps nothing of the write side");
-    drop(held);
-    assert!(pool.extra_connection(1).is_some());
+    drop((held, sixth));
+    assert!(pool.extra_connection(quarter).is_some());
 }
 
 // ReadWritePoolTest (routing)
@@ -1594,14 +1600,14 @@ async fn test_extra_connections_are_bounded_per_pool() {
     let made = probe.clone();
     let (connections, _) = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>);
     let (one, other) = (handle(connections.clone()), handle(connections.clone()));
-    let first = one.extra_connection(2).unwrap();
-    let second = other.extra_connection(2).unwrap();
-    assert!(one.extra_connection(2).is_none());
+    let first = one.extra_connection(|_| 2).unwrap();
+    let second = other.extra_connection(|_| 2).unwrap();
+    assert!(one.extra_connection(|_| 2).is_none());
     drop(first);
-    assert!(other.extra_connection(2).is_some());
+    assert!(other.extra_connection(|_| 2).is_some());
     drop(second);
-    let inside = with_transaction(&one, || async { Ok(one.extra_connection(2).is_none()) }).await.unwrap();
+    let inside = with_transaction(&one, || async { Ok(one.extra_connection(|_| 2).is_none()) }).await.unwrap();
     assert!(inside);
-    assert!(probe.extra_connection(2).is_none());
+    assert!(probe.extra_connection(|_| 2).is_none());
     assert_eq!(one.spare_connections(), Some(Spare { free: 4, size: 4 }));
 }

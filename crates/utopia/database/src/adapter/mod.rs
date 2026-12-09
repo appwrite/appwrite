@@ -934,13 +934,13 @@ pub trait Adapter: Send + Sync + 'static {
         None
     }
 
-    /// Leave to read on a second connection at once, while fewer than `most` callers of the
-    /// pool hold one: `None` for an adapter that is no pool, inside a transaction, and when
-    /// `most` callers already do. Callers that each saw the pool idle at once take their
+    /// Leave to read on a second connection at once, while fewer than `most(size)` callers of a
+    /// pool of `size` hold one: `None` for an adapter that is no pool, inside a transaction, and
+    /// when that many callers already do. Callers that each saw the pool idle at once take their
     /// second connections together; the leave bounds how many they add. A pool with replicas
-    /// leaves both its sides, since a write can turn its reads to the write side while they
-    /// run. No PHP counterpart.
-    fn extra_connection(&self, most: usize) -> Option<ExtraConnection> {
+    /// leaves both its sides, each bounded by its own size, since a write can turn its reads
+    /// to the write side while they run. No PHP counterpart.
+    fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {
         let _ = most;
         None
     }
