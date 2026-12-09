@@ -7,6 +7,7 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Deployment\Environment;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
@@ -701,6 +702,8 @@ class Functions extends Action
         foreach ($function->getAttribute('vars', []) as $var) {
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
+
+        $vars = Environment::merge($vars, $deployment);
 
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
         $endpoint = "$protocol://{$platform['apiHostname']}/v1";

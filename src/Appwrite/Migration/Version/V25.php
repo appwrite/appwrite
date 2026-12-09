@@ -423,6 +423,12 @@ class V25 extends Migration
                             Console::warning("Failed to create index \"_key_commitHash_branch\" from {$id}: {$th->getMessage()}");
                         }
 
+                        try {
+                            $this->createAttributesFromCollection($this->dbForProject, $id, ['environment']);
+                        } catch (Throwable $th) {
+                            Console::warning("Failed to create attribute \"environment\" in collection {$id}: {$th->getMessage()}");
+                        }
+
                         $this->dbForProject->purgeCachedCollection($id);
                     }
                     break;

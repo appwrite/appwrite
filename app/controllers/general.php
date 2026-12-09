@@ -11,6 +11,7 @@ use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\RequestCompleted;
 use Appwrite\Bus\Events\RuleCreated;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Deployment\Environment;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Certificate;
@@ -530,6 +531,8 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         foreach ($resource->getAttribute('vars', []) as $var) {
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
+
+        $vars = Environment::merge($vars, $deployment);
 
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') == 'disabled' ? 'http' : 'https';
         $endpoint = "$protocol://{$platform['apiHostname']}/v1";

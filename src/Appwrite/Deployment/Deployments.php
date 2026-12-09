@@ -1052,6 +1052,8 @@ readonly class Deployments
             }
         }
 
+        $vars = Environment::merge($vars, $deployment);
+
         $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),

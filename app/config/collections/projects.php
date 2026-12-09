@@ -266,6 +266,7 @@ return [
             // ssr or static; named this way as it's a term in SSR frameworks
             Attribute::string(key: 'adapter', size: 16, default: ''),
             Attribute::string(key: 'fallbackFile', size: 16384),
+            Attribute::string(key: 'environment', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
         ],
         'indexes' => [
             Index::key(key: '_key_resource', attributes: ['resourceId'], orders: [OrderDirection::Asc]),
