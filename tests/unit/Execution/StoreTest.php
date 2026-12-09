@@ -494,6 +494,13 @@ final class StoreTest extends TestCase
         $this->store(new FailingClient())->setup();
     }
 
+    public function testIsEnabledOnlyWithAConnection(): void
+    {
+        $this->assertTrue($this->store(new CapturingClient())->isEnabled());
+        $this->assertFalse((new Store(dsn: '', client: new CapturingClient()))->isEnabled());
+        $this->assertFalse((new Store(dsn: 'http://appwrite:secret@clickhouse:8123/appwrite', client: null))->isEnabled());
+    }
+
     private function store(ClientInterface $client): Store
     {
         return new Store(
