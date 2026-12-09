@@ -1911,44 +1911,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'この組織にアクセスできなくなります。',
   'The {plan} plan ends and billing for this organization stops.':
     '{plan} プランが終了し、この組織への請求が停止します。',
-  'Reason for leaving':
-    '削除の理由',
-  'Tell us more':
-    '詳しく教えてください',
   'What could we have done better?':
     '改善できた点があれば教えてください。',
-  'Write a few more words so we can act on it.':
-    '改善に役立てられるよう、もう少し詳しくご記入ください。',
-  'Your feedback goes straight to the Appwrite team.':
-    'フィードバックは Appwrite チームに直接届きます。',
-  'I\'m moving to another service':
-    '別のサービスに移行する',
-  'It\'s missing features I need':
-    '必要な機能が足りない',
-  'It\'s too expensive':
-    '料金が高すぎる',
-  'It\'s hard to use':
-    '使いにくい',
-  'Performance or reliability problems':
-    'パフォーマンスや信頼性の問題',
-  'I don\'t need it anymore':
-    'もう必要なくなった',
-  'Something else':
-    'その他',
-  'Which service are you moving to, and why?':
-    'どのサービスに移行しますか？その理由も教えてください。',
-  'Which features do you need?':
-    'どの機能が必要ですか？',
-  'What would a fair price look like for you?':
-    'どのくらいの料金なら妥当だと思いますか？',
-  'What was hard to use?':
-    'どこが使いにくかったですか？',
-  'What problems did you run into?':
-    'どのような問題が発生しましたか？',
-  'What did you use Appwrite for?':
-    'Appwrite を何に使っていましたか？',
-  'Tell us what happened.':
-    '何があったか教えてください。',
   'Checking projects...':
     'プロジェクトを確認しています...',
   "Couldn't load this organization's projects":

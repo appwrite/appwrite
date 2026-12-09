@@ -1888,44 +1888,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'תאבדו את הגישה לארגון הזה.',
   'The {plan} plan ends and billing for this organization stops.':
     'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
-  'Reason for leaving':
-    'סיבת העזיבה',
-  'Tell us more':
-    'ספרו לנו עוד',
   'What could we have done better?':
     'מה יכולנו לעשות טוב יותר?',
-  'Write a few more words so we can act on it.':
-    'כתבו עוד כמה מילים כדי שנוכל לפעול בעקבותיהן.',
-  'Your feedback goes straight to the Appwrite team.':
-    'המשוב שלכם מגיע ישירות לצוות Appwrite.',
-  'I\'m moving to another service':
-    'מעבר לשירות אחר',
-  'It\'s missing features I need':
-    'חסרות יכולות שנחוצות לי',
-  'It\'s too expensive':
-    'המחיר גבוה מדי',
-  'It\'s hard to use':
-    'קשה לשימוש',
-  'Performance or reliability problems':
-    'בעיות ביצועים או אמינות',
-  'I don\'t need it anymore':
-    'כבר לא נחוץ לי',
-  'Something else':
-    'סיבה אחרת',
-  'Which service are you moving to, and why?':
-    'לאיזה שירות אתם עוברים, ולמה?',
-  'Which features do you need?':
-    'אילו יכולות אתם צריכים?',
-  'What would a fair price look like for you?':
-    'מה היה נראה לכם מחיר הוגן?',
-  'What was hard to use?':
-    'מה היה קשה לשימוש?',
-  'What problems did you run into?':
-    'באילו בעיות נתקלתם?',
-  'What did you use Appwrite for?':
-    'לאיזו מטרה השתמשתם ב-Appwrite?',
-  'Tell us what happened.':
-    'ספרו לנו מה קרה.',
   'Checking projects...':
     'בודקים את הפרויקטים...',
   "Couldn't load this organization's projects":
