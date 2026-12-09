@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { AlertCircle, GitBranch, Plus, Trash2 } from 'lucide-react'
@@ -43,6 +43,9 @@ import {
   formatDatabaseBranchHourlyPrice,
   formatDatabaseBranchMonthlyPrice,
   isDatabaseBranchConnectable,
+  pendingDatabaseBranch,
+  pendingDatabaseBranchesDeadline,
+  settlePendingDatabaseBranches,
   unlistedDatabaseBranches,
   type DatabaseBranchPricing,
   type PendingDatabaseBranch,
@@ -187,6 +190,59 @@ function BranchCost({
   )
 }
 
+function BranchRow({
+  name,
+  status,
+  expiresAt,
+  pricing,
+  storageGb,
+  showCost,
+  actions,
+}: {
+  name: string
+  status: DatabaseBranchStatus
+  expiresAt: Date | null
+  pricing: DatabaseBranchPricing
+  storageGb: number
+  showCost: boolean
+  actions?: ReactNode
+}) {
+  const t = useT()
+  return (
+    <TableRow>
+      <TableCell className={`${CELL_CLASS} ps-6 sm:ps-8`}>
+        <span
+          className="block truncate text-[13px] font-medium text-foreground"
+          title={name}
+        >
+          {name}
+        </span>
+      </TableCell>
+      <TableCell className={CELL_CLASS}>
+        <BranchStatusBadge status={status} />
+      </TableCell>
+      <TableCell className={CELL_CLASS}>
+        {expiresAt ? (
+          <DateTooltip
+            date={expiresAt}
+            className="text-[13px] text-muted-foreground"
+          />
+        ) : (
+          <span className="text-[13px] text-muted-foreground">
+            {t('Never')}
+          </span>
+        )}
+      </TableCell>
+      {showCost ? (
+        <TableCell className={CELL_CLASS}>
+          <BranchCost status={status} storageGb={storageGb} pricing={pricing} />
+        </TableCell>
+      ) : null}
+      <TableCell className="px-4 py-3 text-end">{actions}</TableCell>
+    </TableRow>
+  )
+}
+
 export function DatabaseBranches({
   projectId,
   databaseId,
@@ -224,21 +280,24 @@ export function DatabaseBranches({
     useState<Models.DedicatedDatabaseBranch | null>(null)
 
   useEffect(() => {
-    if (!data) return
-    setPending((current) => {
-      if (current.length === 0) return current
-      const unlisted = unlistedDatabaseBranches(
-        current,
-        data.branches,
+    const deadline = pendingDatabaseBranchesDeadline(pending)
+    if (deadline === null) return
+    const settle = () => {
+      const { waiting } = settlePendingDatabaseBranches(
+        pending,
+        data?.branches ?? [],
         Date.now(),
       )
-      return unlisted.length === current.length ? current : unlisted
-    })
-  }, [data, dataUpdatedAt])
+      if (waiting.length !== pending.length) setPending(waiting)
+    }
+    settle()
+    const timer = window.setTimeout(settle, Math.max(0, deadline - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [data, dataUpdatedAt, pending])
 
   const creating = useMemo(
-    () => unlistedDatabaseBranches(pending, branches, dataUpdatedAt),
-    [branches, dataUpdatedAt, pending],
+    () => unlistedDatabaseBranches(pending, branches),
+    [branches, pending],
   )
   const view = databaseBranchesView({
     isLoading,
@@ -278,7 +337,7 @@ export function DatabaseBranches({
       await createBranch.mutateAsync(input)
       setPending((current) => [
         ...current.filter((branch) => branch.name !== input.name),
-        { name: input.name, createdAt: Date.now() },
+        pendingDatabaseBranch(input.name, input.ttl, Date.now()),
       ])
       toast.success(t('Branch creation started'))
       onCreateOpenChange(false)
@@ -405,84 +464,49 @@ export function DatabaseBranches({
                       </TableRow>
                     ))
                   : null}
-                {branches.map((branch) => {
-                  const status = databaseBranchStatus(branch.status)
-                  const expiresAt = databaseBranchExpiresAt(branch.expiresAt)
-                  return (
-                    <TableRow key={branch.branchId}>
-                      <TableCell className={`${CELL_CLASS} ps-6 sm:ps-8`}>
-                        <span
-                          className="block truncate text-[13px] font-medium text-foreground"
-                          title={branch.branchName}
-                        >
-                          {branch.branchName}
-                        </span>
-                      </TableCell>
-                      <TableCell className={CELL_CLASS}>
-                        <BranchStatusBadge status={status} />
-                      </TableCell>
-                      <TableCell className={CELL_CLASS}>
-                        {expiresAt ? (
-                          <DateTooltip
-                            date={expiresAt}
-                            className="text-[13px] text-muted-foreground"
-                          />
-                        ) : (
-                          <span className="text-[13px] text-muted-foreground">
-                            {t('Never')}
-                          </span>
-                        )}
-                      </TableCell>
-                      {showCost ? (
-                        <TableCell className={CELL_CLASS}>
-                          <BranchCost
-                            status={status}
-                            storageGb={storageGb}
-                            pricing={pricing}
-                          />
-                        </TableCell>
-                      ) : null}
-                      <TableCell className="px-4 py-3 text-end">
-                        {canWrite ? (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <RowActionsMenuTrigger />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  openDialogAfterOverlayCloses(() =>
-                                    setBranchToDelete(branch),
-                                  )
-                                }
-                              >
-                                <MenuItemContent icon={Trash2}>
-                                  {t('Delete')}
-                                </MenuItemContent>
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        ) : null}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
+                {branches.map((branch) => (
+                  <BranchRow
+                    key={branch.branchId}
+                    name={branch.branchName}
+                    status={databaseBranchStatus(branch.status)}
+                    expiresAt={databaseBranchExpiresAt(branch.expiresAt)}
+                    pricing={pricing}
+                    storageGb={storageGb}
+                    showCost={showCost}
+                    actions={
+                      canWrite ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <RowActionsMenuTrigger />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
+                              onSelect={() =>
+                                openDialogAfterOverlayCloses(() =>
+                                  setBranchToDelete(branch),
+                                )
+                              }
+                            >
+                              <MenuItemContent icon={Trash2}>
+                                {t('Delete')}
+                              </MenuItemContent>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null
+                    }
+                  />
+                ))}
                 {creating.map((branch) => (
-                  <TableRow key={`pending-${branch.name}`}>
-                    <TableCell className={`${CELL_CLASS} ps-6 sm:ps-8`}>
-                      <span className="block truncate text-[13px] font-medium text-foreground">
-                        {branch.name}
-                      </span>
-                    </TableCell>
-                    <TableCell className={CELL_CLASS}>
-                      <BranchStatusBadge
-                        status={DatabaseBranchStatus.Creating}
-                      />
-                    </TableCell>
-                    <TableCell className={CELL_CLASS} />
-                    {showCost ? <TableCell className={CELL_CLASS} /> : null}
-                    <TableCell className={CELL_CLASS} />
-                  </TableRow>
+                  <BranchRow
+                    key={`pending-${branch.name}`}
+                    name={branch.name}
+                    status={DatabaseBranchStatus.Creating}
+                    expiresAt={databaseBranchExpiresAt(branch.expiresAt)}
+                    pricing={pricing}
+                    storageGb={storageGb}
+                    showCost={showCost}
+                  />
                 ))}
               </TableBody>
             </Table>

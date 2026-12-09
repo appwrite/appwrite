@@ -501,9 +501,16 @@ test.describe('dedicated database branches (mocked API)', () => {
     await expect(dialog).toBeHidden()
 
     const row = page.getByRole('row').filter({ hasText: 'feature-search' })
+    await expect(row).toHaveCount(1)
     await expect(row).toContainText('Creating')
-    await expect(row).toContainText('Not connectable yet', { timeout: 30_000 })
+    await expect(row).toContainText('Not connectable yet')
+    await expect(row).toContainText('Never')
+    await expect.poll(() => state.hiddenFor['feature-search']).toBe(0)
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText('Creating')
+    await expect(row).toContainText('Not connectable yet')
     await expect(row).toContainText('Running', { timeout: 30_000 })
+    await expect(row).toHaveCount(1)
     await expect(row).toContainText('Never')
   })
 

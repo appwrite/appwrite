@@ -22,6 +22,9 @@ import {
   hasCreatingDatabaseBranches,
   isDatabaseBranchConnectable,
   isValidDatabaseBranchName,
+  pendingDatabaseBranch,
+  pendingDatabaseBranchesDeadline,
+  settlePendingDatabaseBranches,
   unlistedDatabaseBranches,
 } from '@/lib/databases/database-branches'
 import { BillingUsageScope } from '@/lib/billing/database-branch-hours'
@@ -236,21 +239,102 @@ describe('database branch cost', () => {
 describe('pending database branches', () => {
   const now = 1_000_000
 
+  function pending(name: string, createdAt = now) {
+    return { name, createdAt, expiresAt: null }
+  }
+
+  test('records the expiry a new branch was created with', () => {
+    expect(pendingDatabaseBranch('feature-a', null, now)).toEqual({
+      name: 'feature-a',
+      createdAt: now,
+      expiresAt: null,
+    })
+    expect(pendingDatabaseBranch('feature-a', 3_600, now)).toEqual({
+      name: 'feature-a',
+      createdAt: now,
+      expiresAt: 1_000 + 3_600,
+    })
+  })
+
   test('keeps a created branch until the list shows it', () => {
-    const pending = [
-      { name: 'feature-a', createdAt: now },
-      { name: 'feature-b', createdAt: now },
-    ]
     expect(
-      unlistedDatabaseBranches(pending, [{ branchName: 'feature-a' }], now),
-    ).toEqual([{ name: 'feature-b', createdAt: now }])
+      unlistedDatabaseBranches(
+        [pending('feature-a'), pending('feature-b')],
+        [{ branchId: 'feature-a', branchName: 'feature-a' }],
+      ),
+    ).toEqual([pending('feature-b')])
+  })
+
+  test('hands over to a listed branch matched by name or by id', () => {
+    expect(
+      unlistedDatabaseBranches(
+        [pending('by-name'), pending('by-id')],
+        [
+          { branchId: '00000007', branchName: 'by-name' },
+          { branchId: 'by-id', branchName: 'renamed' },
+        ],
+      ),
+    ).toEqual([])
+  })
+
+  test('hands over to a server row that is still creating in the same list', () => {
+    const listed = [{ branchId: 'feature-a', branchName: 'feature-a' }]
+    const settled = settlePendingDatabaseBranches(
+      [pending('feature-a')],
+      listed,
+      now,
+    )
+
+    expect(settled).toEqual({ waiting: [], expired: [] })
+    expect(unlistedDatabaseBranches([pending('feature-a')], listed)).toEqual([])
+  })
+
+  test('a list fetched before the branch was added still hands over once it lists it', () => {
+    const waiting = settlePendingDatabaseBranches(
+      [pending('feature-a')],
+      [],
+      now,
+    ).waiting
+
+    expect(waiting).toEqual([pending('feature-a')])
+    expect(
+      settlePendingDatabaseBranches(
+        waiting,
+        [{ branchId: 'feature-a', branchName: 'feature-a' }],
+        now + DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS,
+      ),
+    ).toEqual({ waiting: [], expired: [] })
   })
 
   test('stops waiting for a branch that never appears', () => {
-    const pending = [
-      { name: 'stuck', createdAt: now - DATABASE_BRANCH_PENDING_TIMEOUT_MS },
-    ]
-    expect(unlistedDatabaseBranches(pending, [], now)).toEqual([])
+    const stuck = pending('stuck', now - DATABASE_BRANCH_PENDING_TIMEOUT_MS)
+
+    expect(settlePendingDatabaseBranches([stuck], [], now)).toEqual({
+      waiting: [],
+      expired: [stuck],
+    })
+  })
+
+  test('a branch listed at the deadline is handed over, not expired', () => {
+    const late = pending('late', now - DATABASE_BRANCH_PENDING_TIMEOUT_MS)
+
+    expect(
+      settlePendingDatabaseBranches(
+        [late],
+        [{ branchId: 'late', branchName: 'late' }],
+        now,
+      ),
+    ).toEqual({ waiting: [], expired: [] })
+  })
+
+  test('waits until the oldest pending branch gives up', () => {
+    expect(pendingDatabaseBranchesDeadline([])).toBeNull()
+    expect(
+      pendingDatabaseBranchesDeadline([
+        pending('newer', now + 5_000),
+        pending('older', now),
+      ]),
+    ).toBe(now + DATABASE_BRANCH_PENDING_TIMEOUT_MS)
   })
 })
 

@@ -206,18 +206,70 @@ export function formatDatabaseBranchMonthlyPrice(amountUsd: number): string {
 export type PendingDatabaseBranch = {
   name: string
   createdAt: number
+  expiresAt: number | null
+}
+
+export type SettledDatabaseBranches = {
+  waiting: PendingDatabaseBranch[]
+  expired: PendingDatabaseBranch[]
+}
+
+type ListedDatabaseBranch = Pick<
+  Models.DedicatedDatabaseBranch,
+  'branchId' | 'branchName'
+>
+
+export function pendingDatabaseBranch(
+  name: string,
+  ttl: number | null,
+  now: number,
+): PendingDatabaseBranch {
+  return {
+    name,
+    createdAt: now,
+    expiresAt: ttl === null ? null : Math.floor(now / 1_000) + ttl,
+  }
+}
+
+function listedDatabaseBranchNames(
+  branches: readonly ListedDatabaseBranch[],
+): Set<string> {
+  return new Set(
+    branches.flatMap((branch) => [branch.branchId, branch.branchName]),
+  )
 }
 
 export function unlistedDatabaseBranches(
   pending: readonly PendingDatabaseBranch[],
-  branches: readonly Pick<Models.DedicatedDatabaseBranch, 'branchName'>[],
-  now: number,
+  branches: readonly ListedDatabaseBranch[],
 ): PendingDatabaseBranch[] {
-  const listed = new Set(branches.map((branch) => branch.branchName))
-  return pending.filter(
-    (branch) =>
-      !listed.has(branch.name) &&
-      now - branch.createdAt < DATABASE_BRANCH_PENDING_TIMEOUT_MS,
+  const listed = listedDatabaseBranchNames(branches)
+  return pending.filter((branch) => !listed.has(branch.name))
+}
+
+export function settlePendingDatabaseBranches(
+  pending: readonly PendingDatabaseBranch[],
+  branches: readonly ListedDatabaseBranch[],
+  now: number,
+): SettledDatabaseBranches {
+  const unlisted = unlistedDatabaseBranches(pending, branches)
+  return {
+    waiting: unlisted.filter(
+      (branch) => now - branch.createdAt < DATABASE_BRANCH_PENDING_TIMEOUT_MS,
+    ),
+    expired: unlisted.filter(
+      (branch) => now - branch.createdAt >= DATABASE_BRANCH_PENDING_TIMEOUT_MS,
+    ),
+  }
+}
+
+export function pendingDatabaseBranchesDeadline(
+  pending: readonly PendingDatabaseBranch[],
+): number | null {
+  if (pending.length === 0) return null
+  return (
+    Math.min(...pending.map((branch) => branch.createdAt)) +
+    DATABASE_BRANCH_PENDING_TIMEOUT_MS
   )
 }
 
