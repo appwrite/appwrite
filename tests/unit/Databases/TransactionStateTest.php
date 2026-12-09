@@ -554,6 +554,53 @@ final class TransactionStateTest extends TestCase
         $this->assertSame('Cy Reborn', $document->getAttribute('name'));
     }
 
+    public function testCommittedRowBulkDeleteBeforeUpsertDoesNotExposeDeletedAttributes(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'bulkDelete', null, ['queries' => [Query::equal('customerId', ['bob'])->toString()]], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+        $this->assertSame($order, $document->getId());
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertNull($document->getAttribute('total'));
+        $this->assertNull($this->state->stagedView(new Document(), $transaction)(self::ORDERS, $order)?->getAttribute('total'));
+        $this->assertSame([], $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::equal('total', [15])]));
+        $this->assertSame(0, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::equal('total', [15])]));
+
+        $increment = [$this->pending($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID)];
+        $this->assertSame(5, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $increment)->getAttribute('total'));
+    }
+
+    public function testCommittedRowBulkDeleteBeforeBulkUpsertDoesNotExposeDeletedAttributes(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'bulkDelete', null, ['queries' => [Query::equal('customerId', ['bob'])->toString()]], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'bulkUpsert', null, [['$id' => $order, 'customerId' => 'cy']], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+        $this->assertSame($order, $document->getId());
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertNull($document->getAttribute('total'));
+        $this->assertNull($this->state->stagedView(new Document(), $transaction)(self::ORDERS, $order)?->getAttribute('total'));
+        $this->assertSame([], $this->state->listDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::equal('total', [15])]));
+        $this->assertSame(0, $this->state->countDocuments(new Document(), self::ORDERS, $transaction->getId(), [Query::equal('total', [15])]));
+    }
+
+    public function testNonMatchingBulkDeleteBeforeUpsertKeepsCommittedAttributes(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $this->stage($transaction, 'bulkDelete', null, ['queries' => [Query::equal('customerId', ['ada'])->toString()]], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertSame(15, $document->getAttribute('total'));
+    }
+
     public function testStagedUpsertMergesIntoAStagedCreateWithoutDroppingAttributesOrPermissions(): void
     {
         $transaction = $this->shop();
