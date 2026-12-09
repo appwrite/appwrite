@@ -7,7 +7,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
   AppwriteException,
@@ -26,6 +26,7 @@ import {
   ShieldCheck,
   Trash2,
   UserRound,
+  Users,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -39,12 +40,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { useKeyboardShortcut } from '@/hooks/use-keyboard-shortcuts'
 import { sdk } from '@/lib/appwrite/sdk'
 import { adminEntityPath, type AdminEntity } from '@/lib/admin/entities'
-import type { AdminActionSearch } from '@/lib/admin/search'
 import {
   updateConsoleUserStatus,
   updateOrganizationStatus,
 } from '@/lib/react-query/hooks/manager'
 import {
+  adminOrganizationActorsQueryOptions,
   adminThreatQueryOptions,
   adminThreatsQueryOptions,
   useAdminRefresh,
@@ -70,7 +71,6 @@ import {
   useAdminNames,
   When,
 } from './Cells'
-import { PANE_BUTTON_CLASSNAME } from './Pane'
 import type { AdminMenu } from './RowMenu'
 import { useAdminSearch } from './use-admin-search'
 
@@ -82,17 +82,6 @@ function singular(type: string) {
 
 function capitalize(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
-/** Fields that open the block action for a threat's resource. */
-export function threatBlockFields(threat: Models.Threat): AdminActionSearch {
-  const type = BLOCKABLE.has(threat.resourceType) ? threat.resourceType : 'projects'
-  return {
-    projectId: threat.projectId,
-    resourceType: type,
-    resourceId: type === 'projects' ? undefined : threat.resourceId,
-    reason: threat.description || undefined,
-  }
 }
 
 const STATUS_DONE: Record<ThreatStatus, string> = {
@@ -118,11 +107,17 @@ function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`
 }
 
-/** What Block and resolve can block for a threat. */
-export type ThreatBlockTarget = 'user' | 'project' | 'organization' | 'resource'
+/** What Block and resolve can block for a threat, besides Console accounts. */
+type ThreatBlockTarget = 'project' | 'organization' | 'resource'
 
-/** Owner, project and organization: everything the threat came from. */
-const DEFAULT_BLOCK_TARGETS: ThreatBlockTarget[] = ['user', 'project', 'organization']
+/** Where the threat came from. Every account in reach is picked too. */
+const DEFAULT_BLOCK_TARGETS: ThreatBlockTarget[] = ['project', 'organization']
+
+/** What to block for each threat, with the Console accounts picked for it. */
+type ThreatBlockPlan = {
+  targets: ThreatBlockTarget[]
+  users: (threat: Models.Threat) => string[]
+}
 
 /** A threat's resource when it can be blocked on its own, inside its project. */
 function ownResource(threat: Models.Threat) {
@@ -130,19 +125,19 @@ function ownResource(threat: Models.Threat) {
 }
 
 /**
- * The blocks `targets` place for a threat, keyed so one shared by several
- * threats (their owner, say) is placed once.
+ * The blocks a plan places for a threat, keyed so one shared by several
+ * threats (an account, say) is placed once.
  */
-function threatBlocks(threat: Models.Threat, targets: ThreatBlockTarget[]) {
+function threatBlocks(threat: Models.Threat, plan: ThreatBlockPlan | undefined) {
+  if (!plan) return []
   const reason = threat.description || undefined
-  const blocks: { key: string; place: () => Promise<unknown> }[] = []
-  for (const target of targets) {
-    if (target === 'user' && threat.userId) {
-      blocks.push({
-        key: `user:${threat.userId}`,
-        place: () => updateConsoleUserStatus({ userId: threat.userId, status: false, reason }),
-      })
-    }
+  const blocks: { key: string; place: () => Promise<unknown> }[] = plan
+    .users(threat)
+    .map((userId) => ({
+      key: `user:${userId}`,
+      place: () => updateConsoleUserStatus({ userId, status: false, reason }),
+    }))
+  for (const target of plan.targets) {
     if (target === 'organization') {
       blocks.push({
         key: `organization:${threat.teamId}`,
@@ -192,11 +187,11 @@ function useBulkThreats() {
     mutationFn: async (args: {
       threats: Models.Threat[]
       status: ThreatStatus
-      block?: ThreatBlockTarget[]
+      block?: ThreatBlockPlan
     }) => {
       const blocks = new Map<string, () => Promise<unknown>>()
       for (const threat of args.threats) {
-        for (const block of threatBlocks(threat, args.block ?? [])) {
+        for (const block of threatBlocks(threat, args.block)) {
           if (!blocks.has(block.key)) blocks.set(block.key, block.place)
         }
       }
@@ -211,7 +206,7 @@ function useBulkThreats() {
         }
       })
       const threats = args.threats.filter((threat) =>
-        threatBlocks(threat, args.block ?? []).every((block) => !failed.has(block.key)),
+        threatBlocks(threat, args.block).every((block) => !failed.has(block.key)),
       )
       const results = await Promise.allSettled(
         threats.map((threat) =>
@@ -225,7 +220,7 @@ function useBulkThreats() {
       return { done, failed: args.threats.length - done, error }
     },
     onSuccess: async (result, args) => {
-      const verb = args.block?.length ? `blocked and ${STATUS_DONE[args.status]}` : STATUS_DONE[args.status]
+      const verb = args.block ? `blocked and ${STATUS_DONE[args.status]}` : STATUS_DONE[args.status]
       if (result.failed === 0) {
         toast.success(`${plural(result.done, 'threat')} ${verb}`)
       } else {
@@ -455,66 +450,54 @@ export function ThreatsTable({
           ids: selected,
           onChange: setSelected,
           bar: (picked) => (
-            <div className="flex h-full min-w-0 items-center gap-2">
-              <span className="text-[13px] font-medium tabular-nums text-foreground">
-                {picked.length} selected
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className={PANE_BUTTON_CLASSNAME}
-                onClick={() => setSelected([])}
-              >
-                Clear
-              </Button>
-              <div className="ms-auto flex items-center gap-2">
-                {picked.some((t) => t.status !== ThreatStatus.Resolved) ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={PANE_BUTTON_CLASSNAME}
-                    disabled={bulk.isPending}
-                    onClick={() => setStatus(picked, ThreatStatus.Resolved)}
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    Resolve
-                  </Button>
-                ) : null}
-                {picked.some((t) => t.status !== ThreatStatus.Dismissed) ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={PANE_BUTTON_CLASSNAME}
-                    disabled={bulk.isPending}
-                    onClick={() => setStatus(picked, ThreatStatus.Dismissed)}
-                  >
-                    <X className="h-3.5 w-3.5" />
-                    Dismiss
-                  </Button>
-                ) : null}
-                {picked.some((t) => t.status !== ThreatStatus.Open) ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className={PANE_BUTTON_CLASSNAME}
-                    disabled={bulk.isPending}
-                    onClick={() => setStatus(picked, ThreatStatus.Open)}
-                  >
-                    Reopen
-                  </Button>
-                ) : null}
+            <>
+              {picked.some((t) => t.status !== ThreatStatus.Resolved) ? (
                 <Button
                   size="sm"
-                  variant="destructive"
-                  className={PANE_BUTTON_CLASSNAME}
+                  variant="outline"
+                  className="h-8 gap-2"
                   disabled={bulk.isPending}
-                  onClick={() => setBlocking(picked)}
+                  onClick={() => setStatus(picked, ThreatStatus.Resolved)}
                 >
-                  <ShieldBan className="h-3.5 w-3.5" />
-                  Block and resolve
+                  <Check className="h-4 w-4" />
+                  Resolve
                 </Button>
-              </div>
-            </div>
+              ) : null}
+              {picked.some((t) => t.status !== ThreatStatus.Dismissed) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-2"
+                  disabled={bulk.isPending}
+                  onClick={() => setStatus(picked, ThreatStatus.Dismissed)}
+                >
+                  <X className="h-4 w-4" />
+                  Dismiss
+                </Button>
+              ) : null}
+              {picked.some((t) => t.status !== ThreatStatus.Open) ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-2"
+                  disabled={bulk.isPending}
+                  onClick={() => setStatus(picked, ThreatStatus.Open)}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Reopen
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="destructive"
+                className="h-8 gap-2"
+                disabled={bulk.isPending}
+                onClick={() => setBlocking(picked)}
+              >
+                <ShieldBan className="h-4 w-4" />
+                Block and resolve
+              </Button>
+            </>
           ),
         }}
         rowActionsClassName="w-[164px]"
@@ -557,9 +540,9 @@ export function ThreatsTable({
 }
 
 /**
- * Blocks what some threats came from, then resolves them. Owner, project and
- * organization are picked to start with; the resource alone is one click
- * away, for a project that is otherwise fine.
+ * Blocks what some threats came from, then resolves them. The project, the
+ * organization and every account in reach are picked to start with; the
+ * resource alone is one click away, for a project that is otherwise fine.
  */
 function BlockAndResolve({
   threats,
@@ -574,6 +557,57 @@ function BlockAndResolve({
   return <BlockAndResolveDialog threats={threats} onClose={onClose} onDone={onDone} />
 }
 
+/** A Console account Block and resolve can block. */
+type ThreatAccount = {
+  id: string
+  name: string
+  email: string
+  /** Owns one of the threats' organizations. */
+  owner: boolean
+  /** The threats' organizations it is a confirmed member of. */
+  teamIds: string[]
+}
+
+/**
+ * The accounts behind some threats: every confirmed member of their
+ * organizations, owners first, and the account that made each resource when
+ * it is no longer a member.
+ */
+function useThreatAccounts(threats: Models.Threat[]) {
+  const teamIds = [...new Set(threats.map((t) => t.teamId).filter(Boolean))]
+  const makers = [...new Set(threats.map((t) => t.userId).filter(Boolean))]
+  const members = useQueries({
+    queries: teamIds.map((teamId) => adminOrganizationActorsQueryOptions(teamId)),
+  })
+  const names = useAdminNames({ users: makers })
+
+  const accounts = new Map<string, ThreatAccount>()
+  teamIds.forEach((teamId, index) => {
+    for (const member of members[index]?.data ?? []) {
+      const account = accounts.get(member.userId) ?? {
+        id: member.userId,
+        name: member.userName || member.userEmail || member.userId,
+        email: member.userName ? member.userEmail : '',
+        owner: false,
+        teamIds: [],
+      }
+      account.owner ||= member.roles.includes('owner')
+      account.teamIds.push(teamId)
+      accounts.set(member.userId, account)
+    }
+  })
+  for (const id of makers) {
+    if (!accounts.has(id)) {
+      accounts.set(id, { id, name: names.user(id) ?? id, email: '', owner: false, teamIds: [] })
+    }
+  }
+  return {
+    accounts: [...accounts.values()].sort((a, b) => Number(b.owner) - Number(a.owner)),
+    loading: members.some((query) => query.isPending),
+    failed: members.some((query) => query.isError),
+  }
+}
+
 function BlockAndResolveDialog({
   threats,
   onClose,
@@ -585,12 +619,15 @@ function BlockAndResolveDialog({
 }) {
   const bulk = useBulkThreats()
   const [targets, setTargets] = useState<ThreatBlockTarget[]>(DEFAULT_BLOCK_TARGETS)
+  // Accounts arrive after the dialog opens, so it keeps the ones left out.
+  const [spared, setSpared] = useState<Set<string>>(new Set())
   const one = threats.length === 1 ? threats[0] : undefined
   const names = useAdminNames({
-    users: one ? [one.userId] : [],
     organizations: one ? [one.teamId] : [],
     projects: one ? [{ organizationId: one.teamId, projectId: one.projectId }] : [],
   })
+  const { accounts, loading, failed } = useThreatAccounts(threats)
+  const blocked = accounts.filter((account) => !spared.has(account.id))
   const distinct = (key: (threat: Models.Threat) => string | false) =>
     new Set(threats.map(key).filter(Boolean)).size
   const resourceType = one && ownResource(one) ? singular(one.resourceType) : 'resource'
@@ -599,19 +636,11 @@ function BlockAndResolveDialog({
     target: ThreatBlockTarget
     label: string
     icon: LucideIcon
-    /** Who or what it blocks: a name for one threat, a count for several. */
+    /** What it blocks: a name for one threat, a count for several. */
     subject: string
     hint: string
     count: number
   }[] = [
-    {
-      target: 'user',
-      label: 'Owner account',
-      icon: UserRound,
-      subject: one ? (names.user(one.userId) ?? one.userId) : plural(distinct((t) => t.userId), 'account'),
-      hint: 'They can no longer use the Console.',
-      count: distinct((t) => t.userId),
-    },
     {
       target: 'project',
       label: 'Project',
@@ -643,6 +672,18 @@ function BlockAndResolveDialog({
     setTargets((current) =>
       current.includes(target) ? current.filter((item) => item !== target) : [...current, target],
     )
+  const spare = (id: string) =>
+    setSpared((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  const all = accounts.length > 0 && blocked.length === accounts.length
+  const users = (threat: Models.Threat) =>
+    blocked
+      .filter((account) => account.teamIds.includes(threat.teamId) || account.id === threat.userId)
+      .map((account) => account.id)
 
   return (
     <ActionDialog
@@ -651,11 +692,11 @@ function BlockAndResolveDialog({
       confirmLabel="Block and resolve"
       destructive
       pending={bulk.isPending}
-      disabled={picked.length === 0}
+      disabled={loading || (picked.length === 0 && blocked.length === 0)}
       onClose={onClose}
       onConfirm={() =>
         bulk.mutate(
-          { threats, status: ThreatStatus.Resolved, block: picked },
+          { threats, status: ThreatStatus.Resolved, block: { targets: picked, users } },
           {
             onSuccess: () => {
               onDone?.()
@@ -666,39 +707,109 @@ function BlockAndResolveDialog({
       }
     >
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-        {options.map((option) => {
-          const off = option.count === 0
-          const on = !off && picked.includes(option.target)
-          return (
-            <label
-              key={option.target}
-              className={cn(
-                'flex items-start gap-3 px-3 py-2.5',
-                off ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted/40',
-              )}
-            >
-              <Checkbox
-                className="mt-0.5"
-                checked={on}
-                disabled={off}
-                onCheckedChange={() => toggle(option.target)}
-                aria-label={option.label}
-              />
-              <option.icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="text-[13px] font-medium text-foreground">{option.label}</span>
-                  <span className="min-w-0 truncate text-[12px] text-muted-foreground">
-                    {off ? 'None' : option.subject}
-                  </span>
-                </span>
-                <span className="block text-[12px] text-muted-foreground">{option.hint}</span>
-              </span>
-            </label>
-          )
-        })}
+        <div>
+          <BlockOption
+            label="Accounts"
+            icon={Users}
+            subject={
+              loading
+                ? 'Loading'
+                : accounts.length === 0
+                  ? 'None'
+                  : `${blocked.length} of ${plural(accounts.length, 'account')}`
+            }
+            hint={
+              failed
+                ? 'Some members could not be loaded.'
+                : `Every member of ${one ? 'the organization' : 'their organizations'}. They can no longer use the Console.`
+            }
+            checked={all ? true : blocked.length > 0 ? 'indeterminate' : false}
+            disabled={loading || accounts.length === 0}
+            onCheckedChange={() => setSpared(all ? new Set(accounts.map((a) => a.id)) : new Set())}
+          />
+          {accounts.length > 0 ? (
+            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto pb-1.5">
+              {accounts.map((account) => (
+                <li key={account.id}>
+                  <label className="flex cursor-pointer items-center gap-3 py-1.5 ps-10 pe-3 hover:bg-muted/40">
+                    <Checkbox
+                      checked={!spared.has(account.id)}
+                      onCheckedChange={() => spare(account.id)}
+                      aria-label={account.name}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[13px] text-foreground">
+                      {account.name}
+                      {account.email ? (
+                        <span className="ms-2 text-[12px] text-muted-foreground">{account.email}</span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 text-[12px] text-muted-foreground">
+                      {account.owner ? 'Owner' : account.teamIds.length > 0 ? 'Member' : 'Made the resource'}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        {options.map((option) => (
+          <BlockOption
+            key={option.target}
+            label={option.label}
+            icon={option.icon}
+            subject={option.count === 0 ? 'None' : option.subject}
+            hint={option.hint}
+            checked={option.count > 0 && picked.includes(option.target)}
+            disabled={option.count === 0}
+            onCheckedChange={() => toggle(option.target)}
+          />
+        ))}
       </div>
     </ActionDialog>
+  )
+}
+
+/** One thing Block and resolve can block, with what it is and what it does. */
+function BlockOption({
+  label,
+  icon: Icon,
+  subject,
+  hint,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  label: string
+  icon: LucideIcon
+  subject: string
+  hint: string
+  checked: boolean | 'indeterminate'
+  disabled: boolean
+  onCheckedChange: () => void
+}) {
+  return (
+    <label
+      className={cn(
+        'flex items-start gap-3 px-3 py-2.5',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted/40',
+      )}
+    >
+      <Checkbox
+        className="mt-0.5"
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+        aria-label={label}
+      />
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="text-[13px] font-medium text-foreground">{label}</span>
+          <span className="min-w-0 truncate text-[12px] text-muted-foreground">{subject}</span>
+        </span>
+        <span className="block text-[12px] text-muted-foreground">{hint}</span>
+      </span>
+    </label>
   )
 }
 
@@ -742,7 +853,7 @@ function DeleteThreat({
  * keyboard.
  */
 export function ThreatSheet() {
-  const { search, setSearch, openAction } = useAdminSearch()
+  const { search, setSearch } = useAdminSearch()
   const threatId = search.threatId ?? ''
   const threat = useQuery(adminThreatQueryOptions(threatId))
   const status = useThreatStatus()
@@ -811,7 +922,7 @@ export function ThreatSheet() {
         ) : undefined
       }
     >
-      <div className="space-y-5 px-6 pt-2 pb-6">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pt-2 pb-6">
         <CopyableId id={threatId} size="sm" />
         {threat.isError ? (
           <p className="text-[13px] text-red-600 dark:text-red-400">
@@ -825,7 +936,6 @@ export function ThreatSheet() {
             pending={status.isPending}
             onStatus={setStatus}
             onBlockAndResolve={() => setBlocking([t])}
-            onBlock={() => openAction('block', threatBlockFields(t))}
           />
         )}
       </div>
@@ -843,13 +953,11 @@ function ThreatDetails({
   pending,
   onStatus,
   onBlockAndResolve,
-  onBlock,
 }: {
   threat: Models.Threat
   pending: boolean
   onStatus: (status: ThreatStatus) => void
   onBlockAndResolve: () => void
-  onBlock: () => void
 }) {
   const names = useAdminNames({
     organizations: [t.teamId],
@@ -879,9 +987,6 @@ function ThreatDetails({
         <Button size="sm" variant="destructive" className="h-8 text-[13px]" onClick={onBlockAndResolve}>
           Block and resolve
           <Key>B</Key>
-        </Button>
-        <Button size="sm" variant="outline" className="h-8 text-[13px]" onClick={onBlock}>
-          Block…
         </Button>
       </div>
       {t.description ? (

@@ -64,6 +64,15 @@ const owner = {
   roles: ['owner'],
 }
 
+const accomplice = {
+  ...owner,
+  $id: 'membership2',
+  userId: 'accomplice0000000001',
+  userName: 'Eve Accomplice',
+  userEmail: 'eve@example.com',
+  roles: ['developer'],
+}
+
 const project = {
   $id: PROJECT,
   $createdAt: now,
@@ -79,6 +88,8 @@ const project = {
 type Call = {
   method: string
   path: string
+  /** The decoded query string. */
+  query: string
   body: Record<string, unknown>
   project: string
   impersonate: string
@@ -146,6 +157,7 @@ async function mockAppwriteApi(
       calls.push({
         method,
         path,
+        query: decodeURIComponent(url.search),
         body: JSON.parse(request.postData() || '{}'),
         project: request.headers()['x-appwrite-project'] ?? '',
         impersonate: request.headers()['x-appwrite-impersonate-user-id'] ?? '',
@@ -177,7 +189,7 @@ async function mockAppwriteApi(
       }
       if (path === `/admin/organizations/${ORG}`) return json(200, organization)
       if (path === `/admin/organizations/${ORG}/memberships`) {
-        return json(200, { total: 1, memberships: [owner] })
+        return json(200, { total: 2, memberships: [owner, accomplice] })
       }
       if (path === `/admin/organizations/${ORG}/projects`) {
         return json(200, { total: 1, projects: [project] })
@@ -285,7 +297,7 @@ test.describe('admin explorer (mocked API)', () => {
 
     await page.getByRole('checkbox', { name: 'Select every row on this page' }).click()
     const bulk = page.getByRole('toolbar', { name: 'Bulk actions' })
-    await expect(bulk.getByText('2 selected')).toBeVisible()
+    await expect(bulk.getByText('2 threats selected')).toBeVisible()
     await bulk.getByRole('button', { name: 'Resolve', exact: true }).click()
 
     await expect(page.getByText('2 threats resolved')).toBeVisible()
@@ -297,7 +309,7 @@ test.describe('admin explorer (mocked API)', () => {
     expect(updates.every((c) => c.body.status === 'resolved')).toBe(true)
   })
 
-  test('blocks the owner, project and organization of a threat, then resolves it', async ({ page }) => {
+  test('blocks the members, project and organization of a threat, then resolves it', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
 
@@ -305,15 +317,20 @@ test.describe('admin explorer (mocked API)', () => {
 
     await page.getByRole('row', { name: /bank-login/ }).getByRole('button', { name: 'Block and resolve' }).click()
     const dialog = page.getByRole('dialog', { name: 'Block and resolve' })
-    await expect(dialog.getByRole('checkbox', { name: 'Owner account' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Mallory Phisher' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Eve Accomplice' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Accounts' })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: 'Project' })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: 'Organization' })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: 'This site only' })).not.toBeChecked()
+    // Spare one member: the group shows a partial pick.
+    await dialog.getByRole('checkbox', { name: 'Eve Accomplice' }).click()
+    await expect(dialog.getByRole('checkbox', { name: 'Accounts' })).toHaveAttribute('data-state', 'indeterminate')
     await dialog.getByRole('button', { name: 'Block and resolve' }).click()
 
     await expect(page.getByText('1 threat blocked and resolved')).toBeVisible()
-    const owner = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/users/status')
-    expect(owner?.body).toMatchObject({ userId: OWNER, status: false })
+    const accounts = calls.filter((c) => c.method === 'PATCH' && c.path === '/manager/users/status')
+    expect(accounts.map((c) => c.body)).toEqual([expect.objectContaining({ userId: OWNER, status: false })])
     const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
     expect(org?.body).toMatchObject({ teamId: ORG, status: false })
     const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
@@ -322,6 +339,42 @@ test.describe('admin explorer (mocked API)', () => {
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
+  })
+
+  test('searches what detections found', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+    await page.getByPlaceholder('Search findings').fill('bank')
+
+    await expect(page).toHaveURL(/q=bank/)
+    await expect
+      .poll(() =>
+        calls.some(
+          (c) =>
+            c.path === '/admin/threats' &&
+            c.query.includes('"method":"or"') &&
+            c.query.includes('{"method":"contains","attribute":"description","values":["bank"]}') &&
+            c.query.includes('{"method":"contains","attribute":"scanDomain","values":["bank"]}'),
+        ),
+      )
+      .toBe(true)
+  })
+
+  test('picks threats with the Console bulk bar', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/threats', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('row', { name: /bank-login/ }).getByRole('checkbox').click()
+
+    const bar = page.getByRole('toolbar', { name: 'Bulk actions' })
+    await expect(bar.getByText('1 threat selected')).toBeVisible()
+    // The pagination stays under the list while rows are picked.
+    await expect(page.getByRole('button', { name: 'Rows per page' })).toBeVisible()
+    await bar.getByRole('button', { name: 'Cancel' }).click()
+    await expect(bar).toBeHidden()
   })
 
   test('opens the same menu from a right-click as from the row button', async ({ page }) => {

@@ -484,18 +484,31 @@ export type AdminThreatFilters = {
   teamId?: string
   region?: string
   resourceId?: string
+  /** Words in what a detection found, matched anywhere in `THREAT_FINDINGS`. */
+  finding?: string
 }
 
-export function adminThreatsQueryOptions(filters: AdminThreatFilters, paging: AdminPaging = FIRST_PAGE) {
+/** What a detection found. The Threats API matches these with `contains`. */
+const THREAT_FINDINGS = ['description', 'scanDomain', 'scanVerdict', 'analysisVerdict', 'hashSignature']
+
+export function adminThreatsQueryOptions(
+  { finding, ...filters }: AdminThreatFilters,
+  paging: AdminPaging = FIRST_PAGE,
+) {
+  const term = finding?.trim()
   return adminList(
-    ['threats', filters],
+    ['threats', filters, term ?? ''],
     paging,
     (queries) =>
       sdk
         .forAdmin()
         .listThreats({ queries })
         .then((r) => ({ items: r.threats, total: r.total })),
-    [...equalFilters(filters), Query.orderDesc('$createdAt')],
+    [
+      ...equalFilters(filters),
+      ...(term ? [Query.or(THREAT_FINDINGS.map((attribute) => Query.contains(attribute, term)))] : []),
+      Query.orderDesc('$createdAt'),
+    ],
   )
 }
 

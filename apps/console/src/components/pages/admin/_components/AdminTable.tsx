@@ -4,6 +4,8 @@ import { AppwriteException } from '@appwrite.io/console'
 import { CircleAlert, Inbox } from 'lucide-react'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -30,8 +32,9 @@ export type AdminColumn<T> = {
 }
 
 /**
- * Rows picked for a bulk action. While any are picked, `bar` takes the
- * pagination's place under the list, so nothing moves.
+ * Rows picked for a bulk action. While any are picked, the Console's bulk
+ * bar floats at the bottom of the screen with their count, Cancel and the
+ * buttons `bar` returns for them.
  */
 export type AdminSelection<T> = {
   ids: string[]
@@ -333,11 +336,7 @@ export function AdminTable<T extends { $id: string }>({
       {/* The bar keeps its place while the first page loads; its controls
           appear once the count is known instead of moving when it arrives. */}
       <div className="h-[54px] shrink-0 border-t border-border bg-background px-4">
-        {selection && pickedRows.length > 0 ? (
-          <div role="toolbar" aria-label="Bulk actions" className="h-full">
-            {selection.bar(pickedRows)}
-          </div>
-        ) : query.data ? (
+        {query.data ? (
           <Pagination
             currentPage={paging.page}
             totalItems={total}
@@ -351,6 +350,32 @@ export function AdminTable<T extends { $id: string }>({
           />
         ) : null}
       </div>
+      {selection && pickedRows.length > 0 ? (
+        <div className="fixed bottom-4 start-1/2 z-50 -translate-x-1/2">
+          <div
+            role="toolbar"
+            aria-label="Bulk actions"
+            className="mx-auto flex min-w-[400px] items-center justify-between gap-3 rounded-lg border border-border bg-background px-6 py-3"
+          >
+            <Badge variant="secondary" className="h-6 px-2.5">
+              {pickedRows.length}{' '}
+              {pickedRows.length === 1 && itemLabel.endsWith('s') ? itemLabel.slice(0, -1) : itemLabel}{' '}
+              selected
+            </Badge>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 text-xs"
+                onClick={() => selection.onChange([])}
+              >
+                Cancel
+              </Button>
+              {selection.bar(pickedRows)}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
