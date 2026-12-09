@@ -53,8 +53,7 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         }
         $this->assertNotNull($refused, 'An insert naming a column the table lacks was accepted: ' . \var_export($stored ?? null, true));
         $this->assertStringContainsString('parentInternalId', $refused->getMessage());
-        $count = json_decode($this->queryRaw($adapter, "SELECT count() AS total FROM `{$this->databaseName($adapter)}`.`{$gauges}` FORMAT JSON"), true);
-        $this->assertSame('0', (string) ($count['data'][0]['total'] ?? ''), 'Nothing of the refused insert was stored');
+        $this->assertSame('0', $this->total($adapter, $gauges), 'Nothing of the refused insert was stored');
 
         $usage->migrate();
 
@@ -74,8 +73,7 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         $this->gauge($usage, '7', []);
         $this->gauge($usage, '8', ['ordinal' => '1']);
 
-        $count = json_decode($this->queryRaw($adapter, "SELECT count() AS total FROM `{$this->databaseName($adapter)}`.`{$gauges}` FORMAT JSON"), true);
-        $this->assertSame('2', (string) ($count['data'][0]['total'] ?? ''), 'A release that knows the column must keep writing to a table that does not have it yet');
+        $this->assertSame('2', $this->total($adapter, $gauges), 'A release that knows the column must keep writing to a table that does not have it yet');
     }
 
     public function testTheEventsTableHasNoParentColumn(): void
@@ -164,5 +162,15 @@ class ClickHouseGaugeParentTest extends ClickHouseTestCase
         }
 
         return $adapter;
+    }
+
+    private function total(ClickHouseAdapter $adapter, string $table): string
+    {
+        $json = json_decode($this->queryRaw($adapter, "SELECT count() AS total FROM `{$this->databaseName($adapter)}`.`{$table}` FORMAT JSON"), true);
+        $data = is_array($json) && is_array($json['data'] ?? null) ? $json['data'] : [];
+        $row = $data[0] ?? null;
+        $total = is_array($row) ? ($row['total'] ?? null) : null;
+
+        return is_scalar($total) ? (string) $total : '';
     }
 }

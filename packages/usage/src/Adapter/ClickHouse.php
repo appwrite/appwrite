@@ -2786,10 +2786,10 @@ class ClickHouse extends SQL
                 $rows[] = $row;
             }
 
-            $omitted = \array_values(\array_filter(
+            $omitted = \array_filter(
                 $type === Usage::TYPE_GAUGE ? self::GAUGE_COLUMNS_OMITTED_WHEN_UNSET : [],
                 static fn (string $column): bool => \array_filter(\array_column($rows, $column), static fn (mixed $value): bool => $value !== null) === [],
-            ));
+            );
             $key = \implode(',', $omitted);
             if (!isset($statements[$key])) {
                 $statement = $this->newBuilder($type)
