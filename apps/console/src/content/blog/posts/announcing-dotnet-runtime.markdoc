@@ -5,7 +5,7 @@ description: Appwrite Cloud now runs .NET functions. Write serverless functions 
 date: 2026-12-09
 cover: /images/blog/announcing-dotnet-runtime/cover.avif
 timeToRead: 5
-author: aditya-oberai
+author: jayesh-somani
 category: announcements
 featured: false
 callToAction: true
