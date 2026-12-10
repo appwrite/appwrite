@@ -609,14 +609,7 @@ impl Response {
         self.append_cookies();
 
         let mut compressed: Option<Vec<u8>> = None;
-        if !self.has_header("Content-Encoding")
-            && !self.accept_encoding.is_empty()
-            && self.accept_encoding != "0"
-            && compression::compressible(&self.content_type)
-            && body.len() > self.compression_min_size
-            && let Some(algorithm) =
-                compression::from_accept_encoding(&self.accept_encoding, &self.compression_supported)
-        {
+        if let Some(algorithm) = self.compression_for(body.len()) {
             let out = algorithm.compress(&body);
             self.remove_header("Content-Length");
             self.add_header("Content-Length", out.len().to_string());
@@ -664,6 +657,30 @@ impl Response {
         }
         self.sent = true;
         self.disable_payload = true;
+    }
+
+    /// The algorithm [`send`](Self::send) compresses a body of `length` bytes with: the client
+    /// accepts it, the content type is compressible, the body is larger than the minimum size
+    /// and not already encoded.
+    fn compression_for(&self, length: usize) -> Option<compression::Algorithm> {
+        if self.has_header("Content-Encoding")
+            || self.accept_encoding.is_empty()
+            || self.accept_encoding == "0"
+            || !compression::compressible(&self.content_type)
+            || length <= self.compression_min_size
+        {
+            return None;
+        }
+        compression::from_accept_encoding(&self.accept_encoding, &self.compression_supported)
+    }
+
+    /// Whether [`flush`](Self::flush) compresses a staged body of more than `size` bytes: work
+    /// that grows with the body, for a caller to run off an async worker.
+    pub fn compresses_staged_over(&self, size: usize) -> bool {
+        if self.sent || self.headers_sent || self.staged_body.is_some() {
+            return false;
+        }
+        self.staged.as_ref().is_some_and(|body| body.len() > size && self.compression_for(body.len()).is_some())
     }
 
     /// The bytes the headers take, as the response size counts them.

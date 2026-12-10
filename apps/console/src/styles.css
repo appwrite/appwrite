@@ -8,8 +8,6 @@
 
 @import './fonts-noto-sans-hebrew.css';
 
-@import '@xterm/xterm/css/xterm.css';
-
 /* Match default dark + debug-only themes that omit .dark but use dark surfaces (see html-theme.ts). */
 @custom-variant dark (&:is(.dark *, .crazy *, .stealth *, .premium *, .high-contrast *));
 

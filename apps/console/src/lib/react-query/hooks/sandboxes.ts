@@ -22,11 +22,16 @@ import type {
 } from '@/lib/appwrite/sandboxes'
 import { DEFAULT_STALE_TIME } from './constants'
 
-/** A sandbox is claimed from a warm pool or created cold, so poll until it settles. */
+/** A sandbox is claimed from a warm pool or created cold, and saves its files when it stops, so poll until it settles. */
 const SANDBOX_POLL_INTERVAL = 3 * 1000
 
 export function isSandboxSettling(sandbox: Pick<Sandbox, 'status'>): boolean {
-  return sandbox.status === 'creating' || sandbox.status === 'deleting'
+  return (
+    sandbox.status === 'creating' ||
+    sandbox.status === 'starting' ||
+    sandbox.status === 'stopping' ||
+    sandbox.status === 'deleting'
+  )
 }
 
 // ============================================================================
@@ -249,6 +254,26 @@ export function useCreateSandbox(projectId: string | null | undefined) {
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: ['sandboxes', 'project', projectId],
+      })
+    },
+  })
+}
+
+/** Stop a sandbox (`stopped`) or start it again (`ready`). */
+export function useUpdateSandboxStatus(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { sandboxId: string; status: 'stopped' | 'ready' }) =>
+      sdk.forProject(projectId!).sandboxes.updateStatus(params),
+    onSuccess: async (sandbox) => {
+      queryClient.setQueryData(
+        ['sandbox', 'project', projectId, sandbox.$id],
+        sandbox,
+      )
+      await queryClient.refetchQueries({
+        queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
       })
     },
   })

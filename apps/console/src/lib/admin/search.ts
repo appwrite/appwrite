@@ -17,6 +17,9 @@ export const ADMIN_ACTIONS = [
   'admin',
   'impersonator',
   'staff',
+  'member',
+  'roles',
+  'notification',
 ] as const
 
 export type AdminAction = (typeof ADMIN_ACTIONS)[number]
@@ -71,6 +74,11 @@ export const adminSearchSchema = z.object({
   billingPlan: text,
   effective: text,
   invoiceId: text,
+  /** Update roles: the organization membership to change. */
+  membershipId: text,
+  /** Send notification: what the user reads. */
+  title: text,
+  body: text,
   value: text,
 })
 
@@ -92,6 +100,9 @@ export const ADMIN_ACTION_FIELDS = [
   'billingPlan',
   'effective',
   'invoiceId',
+  'membershipId',
+  'title',
+  'body',
   'value',
 ] as const satisfies readonly (keyof AdminSearch)[]
 

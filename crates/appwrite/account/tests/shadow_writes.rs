@@ -208,6 +208,11 @@ impl Rig {
 
 #[utopia_async::test]
 async fn every_account_write_dry_runs_as_the_write_it_precedes() {
+    // The story's future holds every write it awaits: on the heap, not the test thread's stack.
+    Box::pin(account_writes_story()).await;
+}
+
+async fn account_writes_story() {
     let auths =
         r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
     let mut rig = Rig::new("shadow_writes", auths).await;

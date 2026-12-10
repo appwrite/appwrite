@@ -98,6 +98,29 @@ async function buildRouter() {
   setupQueryClientRouterIntegration(router, rqContext.queryClient)
 
   if (!router.isServer) {
+    // TanStack Router initializes `_scroll.n = true` and emits `onRendered`
+    // once hydration settles, which calls `window.scrollTo({ top: 0, left: 0 })`
+    // even when no navigation happened. That snaps users who scrolled (or
+    // landed on `#section` / `#:~:text=` fragments) before hydration straight
+    // back to the top. Defer TanStack's scroll reset until the first real
+    // client-side navigation (leaving `history.scrollRestoration` untouched).
+    const normalizePath = (pathname: string) =>
+      pathname.replace(/\/+$/, '') || '/'
+    let hasClientNavigated = false
+    router.subscribe('onBeforeNavigate', (event) => {
+      if (!event.fromLocation) return
+      const samePath =
+        normalizePath(event.fromLocation.pathname) ===
+        normalizePath(event.toLocation.pathname)
+      if (!samePath || event.hashChanged) {
+        hasClientNavigated = true
+      }
+    })
+    router.update({
+      ...router.options,
+      scrollRestoration: () => hasClientNavigated,
+    })
+
     // Clear only after a successful settle. Clearing on init defeated the
     // one-reload guard and caused infinite reload loops when a route chunk
     // was still missing after the first recovery attempt (MIME text/html).
