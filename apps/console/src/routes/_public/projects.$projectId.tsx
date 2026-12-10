@@ -52,6 +52,7 @@ import { registerProjectRegionFromProject } from '@/lib/project-region'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 import { ProjectCliShellLayout } from '@/components/global/cli-shell/ProjectCliShellLayout'
+import { preloadProjectChrome } from '@/components/global/layout/ConsoleLayout'
 import {
   isHttpNotFoundError,
   isHttpPaymentRequiredError,
@@ -216,9 +217,13 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
     if (typeof window === 'undefined') {
       return EMPTY_PROJECT_LAYOUT_CONTEXT
     }
-    const { runProjectLayoutBeforeLoad } = await import(
-      '@/lib/projects/project-layout-before-load'
-    )
+    // The sidebar and project header are code-split: load them with the route
+    // so they render with the page instead of popping in after it. A failed
+    // chunk falls back to the lazy path in the layout.
+    const [{ runProjectLayoutBeforeLoad }] = await Promise.all([
+      import('@/lib/projects/project-layout-before-load'),
+      preloadProjectChrome().catch(() => {}),
+    ])
     return runProjectLayoutBeforeLoad({
       projectId: params.projectId,
       queryClient: context.queryClient,
