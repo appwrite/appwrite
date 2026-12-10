@@ -470,7 +470,7 @@ mod tests {
     use crate::query::Query;
     use crate::value::Value;
 
-    /// The keys PHP (utopia-php/database 10.4.0) computes for the same database (recorded with
+    /// The keys PHP (utopia-php/database 10.5.0) computes for the same database (recorded with
     /// `Adapter\Memory`, which has no connection, as the stub).
     #[test]
     fn cache_keys_match_php() {
@@ -483,7 +483,7 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &selects).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1::collection:users");
             assert_eq!(keys.1, "default-cache-:appwrite:_1::collection:users:u1");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:28a853e3789f47ab389a25fbabff42bd");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:90a8eb83d105059fa34e8a2232fcb90c");
 
             db.authorization().add_role("any");
             db.authorization().add_role("user:x");
