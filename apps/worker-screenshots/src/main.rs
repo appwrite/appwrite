@@ -408,35 +408,18 @@ impl ScreenshotRunner {
         headers: &BTreeMap<String, String>,
         sleep_ms: u64,
     ) -> Result<(Vec<u8>, Vec<u8>), CaptureError> {
-        let (light_res, dark_res) = tokio::join!(
-            self.capture_one(url, "light", headers, sleep_ms),
-            self.capture_one(url, "dark", headers, sleep_ms),
-        );
-        match (light_res, dark_res) {
-            (Ok(light), Ok(dark)) => Ok((light, dark)),
-            (Err(e), _) | (_, Err(e)) => Err(CaptureError::Browser(e)),
-        }
-    }
-
-    async fn capture_one(
-        &self,
-        url: &str,
-        theme: &'static str,
-        headers: &BTreeMap<String, String>,
-        sleep_ms: u64,
-    ) -> Result<Vec<u8>, BrowserError> {
         let start = Instant::now();
-        let res = self.browser.capture(url, theme, headers, sleep_ms).await;
+        let res = self.browser.capture_pair(url, headers, sleep_ms).await;
         let result = if res.is_ok() { "success" } else { "failure" };
         self.capture_duration.record(
             start.elapsed().as_secs_f64(),
             &[
                 KeyValue::new("resourceType", RESOURCE_TYPE_SITES),
-                KeyValue::new("theme", theme),
+                KeyValue::new("theme", "both"),
                 KeyValue::new("result", result),
             ],
         );
-        res
+        res.map_err(CaptureError::Browser)
     }
 
     async fn append_log(
