@@ -6,9 +6,10 @@
 //! `createRelationship`, `updateRelationship`, `deleteRelationship` (with
 //! `registerRelationshipField`, `renameDocumentField`, `dropDocumentField`,
 //! `resolveJunctionCollection`), `renameIndex`, `createIndex`,
-//! `deleteIndex`, `getSizeOfCollection`, `attributeEntry`, `indexEntry`,
-//! and the index renames beneath them (`renameIndexedField`,
-//! `restoreIndexedFields`, `namesField`, `isObjectPath`).
+//! `deleteIndex`, `getSharedIndexes`, `getSizeOfCollection`,
+//! `attributeEntry`, `indexEntry`, and the index renames beneath them
+//! (`renameIndexedField`, `restoreIndexedFields`, `namesField`,
+//! `isObjectPath`).
 
 use utopia_query::schema::{ColumnType, IndexType};
 
