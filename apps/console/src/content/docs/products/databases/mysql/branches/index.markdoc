@@ -692,9 +692,9 @@ A branch is billed for its storage and for the hours it runs:
 | Item            | Price                                                         |
 |-----------------|---------------------------------------------------------------|
 | Branch storage  | The [storage overage rate](/docs/products/databases/mysql#specifications), $0.25 per GB per month |
-| Branch compute  | $0.01 per running hour                                        |
+| Branch compute  | $0.02 per running hour                                        |
 
-Compute hours are counted across all branches in a project. Each project includes 500 branch hours per month on the Pro plan and 1,000 on the Scale plan, and only hours beyond that allowance are charged, at $0.01 for each started hour. A sleeping branch accrues no compute hours, so a branch that is only used during working hours costs a fraction of one that runs around the clock.
+Compute hours are counted across all branches in a project. Each project includes 500 branch hours per month on the Pro plan and 1,000 on the Scale plan, and only hours beyond that allowance are charged, at $0.02 for each started hour. A sleeping branch accrues no compute hours, so a branch that is only used during working hours costs a fraction of one that runs around the clock.
 
 Branch storage is the parent's full provisioned storage, pro-rated for how long the branch exists. Divergence is not measured, so a branch you never write to costs the same as one you rewrite completely. Branch storage and compute appear on your invoice alongside your other database usage.
 
