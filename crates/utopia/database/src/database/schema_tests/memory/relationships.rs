@@ -8,6 +8,8 @@ use utopia_query::OrderDirection;
 
 use super::attributes::indexed_attributes;
 use super::{attribute_keys, collection, index_keys, memory};
+use crate::adapter::memory::Memory;
+use crate::adapter::memory::store::key_text;
 use crate::adapter::{Adapter as _, Relationships as _};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
@@ -905,5 +907,51 @@ fn renaming_a_relationship_key_in_memory_keeps_its_composite_unique_index_enforc
         memory.create_document(&books, book("sketches", "Sketches")).await.unwrap();
         let error = memory.create_document(&books, book("copy", "Notes")).await.unwrap_err();
         assert!(error.is_a(Kind::Duplicate), "the renamed key still holds the unique pair: {error:?}");
+    });
+}
+
+/// The indexes Memory holds for `collection`, with their attributes, by key
+/// (`$this->data[$this->key($collection)]['indexes']`).
+pub(super) fn engine_indexes(memory: &Memory, collection: &str) -> Vec<(String, Vec<String>)> {
+    let data = memory.data();
+    let Some(Value::Array(stored)) = data.get_str(&memory.storage_key(collection)) else {
+        return Vec::new();
+    };
+    let Some(Value::Array(indexes)) = stored.get_str("indexes") else {
+        return Vec::new();
+    };
+    let mut held: Vec<(String, Vec<String>)> = indexes
+        .keys()
+        .map(key_text)
+        .map(|key| {
+            let attributes = indexed_attributes(memory, collection, &key).unwrap_or_default();
+            (key, attributes)
+        })
+        .collect();
+    held.sort();
+    held
+}
+
+#[test]
+fn a_one_way_flip_the_adapter_refuses_to_rename_keeps_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index("authors", Index::key("name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.on(|call| matches!(call, Call::UpdateRelationship { .. }).then_some(Reply::Bool(false)));
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
+        assert_eq!((error.kind(), error.message()), (Kind::Refused, "Failed to update relationship 'author'"));
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
     });
 }

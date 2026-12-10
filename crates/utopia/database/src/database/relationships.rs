@@ -275,14 +275,17 @@ impl Database {
     /// Updates the relationship stored under `key` on `collection`, from
     /// either of its sides (`updateRelationship()`): the update is read from
     /// that side, its `key` renaming `key` and its `two_way_key` the key on
-    /// the related collection. Returns the relationship from the side of
-    /// `collection`.
+    /// the related collection. A one-to-one turned one way takes the child
+    /// key out of the child collection's indexes as a delete does, keeping
+    /// its relationship index; a failure puts them back. Returns the
+    /// relationship from the side of `collection`.
     ///
     /// Fails ([`crate::Kind::Database`]) for an adapter without
     /// relationships or a failed rename, ([`crate::Kind::Duplicate`]) for a
     /// key taken, ([`crate::Kind::NotFound`]) for a missing relationship,
-    /// and ([`crate::Kind::Refused`]) when the adapter does not rename the
-    /// relationship's columns.
+    /// ([`crate::Kind::Refused`]) when the adapter does not rename the
+    /// relationship's columns, and as the engine does when the indexes
+    /// cannot be shrunk.
     pub async fn update_relationship(&self, collection: &str, key: &str, update: Update) -> Result<Relationship> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.update_relationship(collection, key, update)).await;
@@ -366,6 +369,20 @@ impl Database {
             &new_two_way_key,
         );
 
+        let (child, child_key) = if side == RelationshipSide::Parent {
+            (related_id.as_str(), old_two_way_key.as_str())
+        } else {
+            (collection_id.as_str(), key)
+        };
+        let removals = if current.kind == RelationshipType::OneToOne && current.two_way && !updated.two_way {
+            vec![(child.to_owned(), vec![child_key.to_owned()])]
+        } else {
+            Vec::new()
+        };
+        let shrink = self
+            .shrink_indexes(&removals, None, &[format!("{}{child_key}", Index::RELATIONSHIP_PREFIX)], true, true)
+            .await?;
+
         let mut adapter_updated = false;
         if altering {
             match storage.update_relationship(&collection_id, &current, side, &rename).await {
@@ -400,10 +417,11 @@ impl Database {
                     .await;
                     match retried {
                         Ok(done) => adapter_updated = done,
-                        Err(failure) if failure.is_a(Kind::Duplicate) || failure.is_a(Kind::NotFound) => {
-                            return Err(failure);
-                        }
                         Err(failure) => {
+                            self.restore_indexes(shrink, Some(&failure)).await?;
+                            if failure.is_a(Kind::Duplicate) || failure.is_a(Kind::NotFound) {
+                                return Err(failure);
+                            }
                             return Err(Error::database(format!(
                                 "Failed to update relationship '{key}': {}",
                                 failure.message()
@@ -415,7 +433,9 @@ impl Database {
             }
 
             if !adapter_updated {
-                return Err(Error::refused(format!("Failed to update relationship '{key}'")));
+                let refused = Error::refused(format!("Failed to update relationship '{key}'"));
+                self.restore_indexes(shrink, Some(&refused)).await?;
+                return Err(refused);
             }
         }
 
@@ -485,6 +505,7 @@ impl Database {
                 .await;
             }
 
+            self.restore_indexes(shrink, Some(&error)).await?;
             return Err(error);
         }
 
@@ -523,6 +544,7 @@ impl Database {
             )
             .await;
             self.best_effort(restores).await;
+            self.restore_indexes(shrink, Some(&error)).await?;
 
             return Err(Error::database(format!(
                 "Failed to update relationship indexes for '{key}': {}",
