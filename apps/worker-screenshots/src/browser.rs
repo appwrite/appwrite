@@ -207,19 +207,7 @@ impl BrowserClient for HttpBrowserClient {
         let (status, content_type, bytes) = self.post_screenshot(&payload).await?;
 
         if status >= 400 {
-            let msg = parse_error_message(status, &bytes);
-            // Fall back to two separate requests if an older strict server rejects `themes`.
-            if status == 400 && msg.contains("themes") {
-                let (light_res, dark_res) = tokio::join!(
-                    self.capture(url, "light", headers, sleep_ms),
-                    self.capture(url, "dark", headers, sleep_ms),
-                );
-                return match (light_res, dark_res) {
-                    (Ok(light), Ok(dark)) => Ok((light, dark)),
-                    (Err(e), _) | (_, Err(e)) => Err(e),
-                };
-            }
-            return Err(BrowserError::new(msg, status));
+            return Err(BrowserError::new(parse_error_message(status, &bytes), status));
         }
 
         let ct = content_type.to_ascii_lowercase();
