@@ -632,7 +632,8 @@ fn diff(strings: &[String], remove: &[String]) -> Vec<String> {
 
 /// `array_values(array_intersect($strings, $keep))`.
 fn intersect(strings: &[String], keep: &[String]) -> Vec<String> {
-    strings.iter().filter(|s| keep.contains(s)).cloned().collect()
+    let keep: std::collections::HashSet<&str> = keep.iter().map(String::as_str).collect();
+    strings.iter().filter(|s| keep.contains(s.as_str())).cloned().collect()
 }
 
 /// `empty($string)`.

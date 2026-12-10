@@ -87,6 +87,17 @@ async fn fixture(spy: &Arc<Spy>, sizes: &Sizes) -> Database {
     db
 }
 
+/// The Memory adapter, or MariaDB on `localhost:$POPULATION_MARIADB_PORT` (root, `password`).
+async fn adapter() -> Arc<Spy> {
+    #[cfg(feature = "mariadb")]
+    if let Some(port) = std::env::var("POPULATION_MARIADB_PORT").ok().and_then(|p| p.parse().ok()) {
+        use crate::adapter::sql::{Engine, Sql, driver::Config};
+        let config = Config::mysql("localhost", port).user("root").password("password");
+        return Spy::new(Arc::new(Sql::connect(Engine::MariaDb, config).await.unwrap()));
+    }
+    Spy::memory()
+}
+
 fn sized(name: &str, default: usize) -> usize {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
@@ -136,7 +147,7 @@ async fn a_large_population_sets_its_documents_in_linear_time() {
             reviews: sized("POPULATION_REVIEWS", 3),
             tags: sized("POPULATION_TAGS", 200),
         };
-        let spy = Spy::memory();
+        let spy = adapter().await;
         let db = fixture(&spy, &sizes).await;
         for limit in [100, 1000, sizes.authors] {
             let (elapsed, stalled, digest, bytes) = list(&db, &spy, limit).await;
@@ -145,4 +156,96 @@ async fn a_large_population_sets_its_documents_in_linear_time() {
             );
         }
     }
+}
+
+/// A list filtered on a related attribute that thousands of related
+/// documents match (`equal("rate.currency", ["EUR"])`): the filter
+/// becomes `equal("rate", [every matching id])` on the list's own read.
+async fn filtered_fixture(spy: &Arc<Spy>, rates: usize) -> Database {
+    let db = database_on(spy.clone(), "large_filter").await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+    db.set_preserve_dates(true);
+    collection(&db, "rates", vec![string("currency", 8)], crud(), false).await;
+    collection(&db, "payments", vec![string("kind", 16)], crud(), false).await;
+    relate(&db, "payments", Relationship::many_to_one("rates").key("rate")).await;
+    let rates: Vec<Document> = (0..rates)
+        .map(|e| dated(&[("$id", s(&format!("r{e:07}"))), ("currency", s(if e % 10 == 9 { "GBP" } else { "EUR" }))]))
+        .collect();
+    for batch in rates.chunks(BATCH_SIZE as usize) {
+        db.create_documents("rates", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    let payments: Vec<Document> = (0..1000)
+        .map(|t| {
+            dated(&[
+                ("$id", s(&format!("p{t:05}"))),
+                ("kind", s("card")),
+                ("rate", s(&format!("r{:07}", t * 7 % rates.len()))),
+            ])
+        })
+        .collect();
+    for batch in payments.chunks(BATCH_SIZE as usize) {
+        db.create_documents("payments", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    db
+}
+
+// Not in PHP: scale (`--ignored --nocapture`, `POPULATION_RATES`).
+#[utopia_async::test]
+#[ignore = "measures a large relationship filter; run with --ignored --nocapture"]
+async fn a_relationship_filter_matching_many_documents_does_not_hold_the_thread() {
+    let spy = adapter().await;
+    let db = filtered_fixture(&spy, sized("POPULATION_RATES", 100_000)).await;
+    let longest = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let probe = {
+        let longest = longest.clone();
+        utopia_async::spawn(async move {
+            loop {
+                let due = Instant::now() + Duration::from_millis(1);
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                let late = Instant::now().saturating_duration_since(due);
+                let mut longest = longest.lock().unwrap();
+                *longest = (*longest).max(late);
+            }
+        })
+    };
+    for _ in 0..2 {
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        *longest.lock().unwrap() = Duration::ZERO;
+        let started = Instant::now();
+        let find = db.find(
+            "payments",
+            vec![
+                Query::select(["kind", "rate.*"]),
+                Query::equal("kind", ["card"]),
+                Query::equal("rate.currency", ["EUR"]),
+                Query::order_desc("$createdAt", None),
+                Query::limit(200),
+            ],
+            PermissionType::Read,
+        );
+        // As the API runs its requests.
+        let find = crate::cooperative::cooperative(find);
+        #[cfg(feature = "pool")]
+        let timings = Arc::new(utopia_pools::Timings::default());
+        #[cfg(feature = "pool")]
+        let find = timings.clone().scope(find);
+        let found = find.await.unwrap();
+        let elapsed = started.elapsed();
+        #[cfg(feature = "pool")]
+        for phase in timings.phases() {
+            eprintln!(
+                "  {:<22} count {:>3}  total {:>10.1?}  longest {:>10.1?}",
+                phase.phase(),
+                phase.count(),
+                phase.took(),
+                phase.longest()
+            );
+        }
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        let stalled = *longest.lock().unwrap();
+        let digest = xxhash_rust::xxh3::xxh3_64(format!("{found:?}").as_bytes());
+        eprintln!("{} found: {elapsed:>10.1?}  longest stall {stalled:>10.1?}  digest {digest:016x}", found.len());
+    }
+    probe.abort();
 }
