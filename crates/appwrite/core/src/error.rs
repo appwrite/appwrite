@@ -30,6 +30,17 @@ macro_rules! error_types {
             pub const fn description(self) -> &'static str {
                 match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
+
+            /// Whether a server error of this type is logged and reported (`errors.php`'s
+            /// `publish`, `Exception::isPublishable()`): every type but those whose entry says
+            /// `'publish' => false`.
+            pub const fn publish(self) -> bool {
+                match self {
+                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::Custom(t) => t.publish,
+                    _ => true,
+                }
+            }
         }
     };
 }
@@ -198,12 +209,15 @@ error_types! {
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
-/// code and description.
+/// code, description, and whether a server error of it is logged and reported.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CustomType {
     pub name: &'static str,
     pub code: u16,
     pub description: &'static str,
+    /// `'publish'`: `false` for an entry that says `'publish' => false`, which PHP's span
+    /// exporters then leave out (`Exception::isPublishable()`); `true` otherwise.
+    pub publish: bool,
 }
 
 /// The type of a request a database pool lent no connection in time
@@ -214,6 +228,7 @@ pub static POOL_EXHAUSTED: CustomType = CustomType {
     name: ErrorType::GeneralUnknown.name(),
     code: 500,
     description: ErrorType::GeneralUnknown.description(),
+    publish: true,
 };
 
 /// Status codes that pass through to clients; everything else becomes 500.
@@ -390,8 +405,12 @@ mod tests {
 
     #[test]
     fn a_custom_type_carries_its_own_name_code_and_description() {
-        static PAUSED: CustomType =
-            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        static PAUSED: CustomType = CustomType {
+            name: "project_paused",
+            code: 403,
+            description: "The project has been paused.",
+            publish: true,
+        };
         let e = Error::new(ErrorType::Custom(&PAUSED));
         assert_eq!(e.kind.name(), "project_paused");
         assert_eq!(e.status(), 403);
