@@ -423,7 +423,8 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
             continue;
         }
 
-        let mut kind = metric.get("resourceType").filter(|kind| !kind.is_null()).map(|kind| text(Some(kind)));
+        // Producers send an unset type as `""`: the metric is then the project's own.
+        let mut kind = Some(field("resourceType")).filter(|kind| !kind.is_empty());
         let mut id = field("resourceId");
         let mut internal = field("resourceInternalId");
         let path = field("resourcePath");
@@ -1048,6 +1049,20 @@ mod tests {
         assert_eq!(column(&row, "teamId"), "t9");
         assert_eq!(column(&row, "teamInternalId"), "12");
         assert!(!row.contains_key("region"), "a self-hosted install names no region");
+    }
+
+    #[test]
+    fn a_metric_with_an_empty_resource_type_is_the_project_s() {
+        let event = json!({
+            "project": project(),
+            "metrics": [{"key": "executions", "value": 1, "resourceType": "", "resourceId": "", "resourceInternalId": "", "resourcePath": "", "region": ""}],
+        });
+        let rows = rows(json!([event]), &HashMap::new());
+
+        assert_eq!(column(&rows[0], "resourceType"), "project");
+        assert_eq!(column(&rows[0], "resourceId"), "p1");
+        assert_eq!(column(&rows[0], "resourceInternalId"), "7");
+        assert!(!rows[0].contains_key("region"), "an empty region is no region, as PHP wrote it");
     }
 
     #[test]
