@@ -116,7 +116,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->assertCount(1, $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to));
 
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$events}` DROP PROJECTION p_meter_events SETTINGS mutations_sync = 2");
-        $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` DROP PROJECTION p_meter_totals SETTINGS mutations_sync = 2");
+        $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` DROP PROJECTION p_meter_readings SETTINGS mutations_sync = 2");
 
         foreach ([
             'events' => fn (): array => $adapter->getMeterEventTotals(self::TEAM, $from, $to),
@@ -178,12 +178,9 @@ class ClickHouseMeterTest extends ClickHouseTestCase
                    sum(value) AS value
             GROUP BY teamInternalId, tenant, metric, resourceType, insertedHour, eventHour
         )");
-        $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` ADD PROJECTION IF NOT EXISTS p_meter_totals (
-            SELECT teamInternalId, tenant, parentInternalId, metric,
-                   toStartOfHour(insertedAt, 'UTC') AS insertedHour,
-                   argMax(value, insertedAt) AS latest,
-                   argMaxIf(value, insertedAt, value > 0) AS latestNonZero
-            GROUP BY teamInternalId, tenant, parentInternalId, metric, insertedHour
+        $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` ADD PROJECTION IF NOT EXISTS p_meter_readings (
+            SELECT teamInternalId, tenant, parentInternalId, metric, insertedAt, value
+            ORDER BY teamInternalId, metric, insertedAt
         )");
 
         return $adapter;

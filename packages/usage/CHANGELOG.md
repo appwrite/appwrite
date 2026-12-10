@@ -11,7 +11,7 @@
   `getMeterLatestTotals()` (Q2, the latest total before the window's end) and
   `getMeterLastNonZeroTotals()` (Q3, the last non-zero total inside it), with
   environments folded into their parent through `parentInternalId`. They read
-  the `p_meter_events` and `p_meter_totals` projections with
+  the `p_meter_events` and `p_meter_readings` projections with
   `force_optimize_projection = 1`, so a table without them makes the read
   fail instead of scanning. `getMeterResourceLatest()` (Q4) and
   `getMeterResourceSums()` (Q5) read per resource from the base table's sort

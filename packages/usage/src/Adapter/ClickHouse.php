@@ -1788,7 +1788,7 @@ class ClickHouse extends SQL
      * Q2 of the meter: one team's latest reading of each total metric that
      * arrived before the window's end, with no lower bound, so an idle
      * project's last total stands. An environment's reading is folded into
-     * its parent project. Served by `p_meter_totals`.
+     * its parent project. Served by `p_meter_readings`.
      *
      * @param list<string> $metrics
      * @return list<array{project: string, metric: string, value: int}>
@@ -1803,7 +1803,7 @@ class ClickHouse extends SQL
      * Q3 of the meter: one team's last non-zero reading of each total metric
      * that arrived inside the window, folded like Q2. A project or
      * environment deleted during the window is billed from this reading,
-     * never from the zero written at its deletion. Served by `p_meter_totals`.
+     * never from the zero written at its deletion. Served by `p_meter_readings`.
      *
      * @param list<string> $metrics
      * @return list<array{project: string, metric: string, value: int}>
