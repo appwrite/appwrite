@@ -608,9 +608,9 @@ class ClickHouse extends SQL
      *
      * @return array<int, array<string, mixed>>
      */
-    private function decodeRows(string $response): array
+    private function decodeRows(string $response, int $flags = 0): array
     {
-        $json = json_decode($response, true);
+        $json = json_decode($response, true, 512, $flags);
         if (!is_array($json) || !isset($json['data']) || !is_array($json['data'])) {
             return [];
         }
@@ -1152,6 +1152,25 @@ class ClickHouse extends SQL
 
     /** Sub-hour intervals need detail the bucket summed away. @var list<string> */
     private const BUCKET_ROUTABLE_INTERVALS = ['1h', '1d', '1w', '1M'];
+
+    /**
+     * Dimensions a top-N groups on a hash of rather than the value. `path` holds
+     * resource ids, so its values are close to one per request: 730k distinct
+     * paths in 30 days for one busy production tenant, 2.5M in 10 days for
+     * another. See {@see findHashedTopN()}.
+     *
+     * @var list<string>
+     */
+    private const HASHED_TOP_N_DIMS = ['path'];
+
+    /** Hash a dimension is grouped on; the naming reads must use the same one. */
+    private const HASH_FUNCTION = 'cityHash64';
+
+    /** Suffix of the column a hashed dimension is selected as (`pathHash`). */
+    private const HASH_SUFFIX = 'Hash';
+
+    /** First, newest slice the naming reads take: one day. */
+    private const NAME_SLICE_MILLIS = 86_400_000;
 
     /**
      * Per-dim projection slate. Each entry declares an `ADD PROJECTION` on
@@ -3577,8 +3596,6 @@ class ClickHouse extends SQL
      */
     private function findAggregatedFromTable(?string $tenant, array $parsed, string $tableName, string $type): array
     {
-        $hasInterval = isset($parsed['groupByInterval']);
-
         // Choose aggregation function based on metric type. `aggregate('max')`
         // overrides both defaults: for gauges it takes the highest reading in
         // the bucket rather than the latest one (argMax), which is what rolling
@@ -3596,6 +3613,39 @@ class ClickHouse extends SQL
             $valueExpr = 'max(`value`) AS `value`';
         }
 
+        $hashDim = $this->hashedTopNDim($type, $parsed);
+        if ($hashDim !== null) {
+            $rows = $this->findHashedTopN($tenant, $parsed, $tableName, $type, $valueExpr, $hashDim);
+            if ($rows !== null) {
+                return $this->metricsFromRows($rows, $type);
+            }
+        }
+
+        return $this->parseAggregatedResults($this->queryAggregate($tenant, $parsed, $tableName, $type, $valueExpr), $type);
+    }
+
+    /**
+     * Run one aggregated read and return the raw response: a single query, or
+     * the split shape when the window's edges fall mid-hour.
+     *
+     * `$hashDim` groups that dimension on a 64-bit hash of its value, selected as
+     * `{$hashDim}Hash`; `$keyMetric` false leaves `metric` out of the key, for a
+     * read filtered to one metric. See {@see findHashedTopN()}.
+     *
+     * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, offset?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string} $parsed
+     * @throws Exception
+     */
+    private function queryAggregate(
+        ?string $tenant,
+        array $parsed,
+        string $tableName,
+        string $type,
+        string $valueExpr,
+        ?string $hashDim = null,
+        bool $keyMetric = true,
+    ): string {
+        $hasInterval = isset($parsed['groupByInterval']);
+
         // Only events carry an hourly key, and only hour-or-coarser derives from it.
         $bucketed = null;
         $split = null;
@@ -3612,9 +3662,7 @@ class ClickHouse extends SQL
         }
 
         if ($split !== null) {
-            $result = $this->querySplitAggregate($tenant, $parsed, $split, $tableName, $type, $valueExpr);
-
-            return $this->parseAggregatedResults($result, $type);
+            return $this->querySplitAggregate($tenant, $parsed, $split, $tableName, $type, $valueExpr, $hashDim, $keyMetric);
         }
 
         $builder = $this->aggregateBranchBuilder(
@@ -3626,6 +3674,8 @@ class ClickHouse extends SQL
             $valueExpr,
             $bucketed === null ? '`time`' : self::EVENT_TIME_BUCKET,
             $bucketed === null ? [] : $bucketed['conditions'],
+            $hashDim,
+            $keyMetric,
         );
 
         foreach ($this->aggregateOrderClauses($parsed, $hasInterval) as $clause) {
@@ -3642,9 +3692,7 @@ class ClickHouse extends SQL
         $statement = $builder->build();
         $sql = $this->qualifyDdl($statement->query, $tableName) . ' FORMAT JSON';
 
-        $result = $this->query($sql, array_merge($statement->namedBindings ?? [], $bucketed['bindings'] ?? []));
-
-        return $this->parseAggregatedResults($result, $type);
+        return $this->query($sql, array_merge($statement->namedBindings ?? [], $bucketed['bindings'] ?? []));
     }
 
     /**
@@ -3667,11 +3715,14 @@ class ClickHouse extends SQL
         string $valueExpr,
         string $timeExpr,
         array $conditions,
+        ?string $hashDim = null,
+        bool $keyMetric = true,
     ): ClickHouseBuilder {
-        $builder = $this->newBuilder($type)
-            ->from($tableName)
-            ->select(['metric'])
-            ->selectRaw($valueExpr);
+        $builder = $this->newBuilder($type)->from($tableName);
+        if ($keyMetric) {
+            $builder->select(['metric']);
+        }
+        $builder->selectRaw($valueExpr);
 
         // Bucket column is only emitted when time bucketing is requested.
         // Without it the result is a flat aggregate per (metric, …dims).
@@ -3681,7 +3732,9 @@ class ClickHouse extends SQL
         }
 
         foreach ($parsed['groupBy'] ?? [] as $dim) {
-            $builder->selectRaw($this->escapeIdentifier($dim));
+            $builder->selectRaw($dim === $hashDim
+                ? self::HASH_FUNCTION . '(' . $this->escapeIdentifier($dim) . ') AS ' . $this->escapeIdentifier($dim . self::HASH_SUFFIX)
+                : $this->escapeIdentifier($dim));
         }
 
         foreach ($conditions as $condition) {
@@ -3690,7 +3743,7 @@ class ClickHouse extends SQL
 
         $this->applyFilters($builder, $tenant, ['filters' => $filters]);
 
-        $builder->groupByRaw(implode(', ', $this->aggregateGroupParts($parsed)));
+        $builder->groupByRaw(implode(', ', $this->aggregateGroupParts($parsed, $hashDim, $keyMetric)));
 
         return $builder;
     }
@@ -3699,16 +3752,16 @@ class ClickHouse extends SQL
      * @param array{groupByInterval?: string, groupBy?: array<int, string>} $parsed
      * @return array<int, string>
      */
-    private function aggregateGroupParts(array $parsed): array
+    private function aggregateGroupParts(array $parsed, ?string $hashDim = null, bool $keyMetric = true): array
     {
-        $parts = ['`metric`'];
+        $parts = $keyMetric ? ['`metric`'] : [];
 
         if (isset($parsed['groupByInterval'])) {
             $parts[] = '`bucket`';
         }
 
         foreach ($parsed['groupBy'] ?? [] as $dim) {
-            $parts[] = $this->escapeIdentifier($dim);
+            $parts[] = $this->escapeIdentifier($dim === $hashDim ? $dim . self::HASH_SUFFIX : $dim);
         }
 
         return $parts;
@@ -3767,6 +3820,8 @@ class ClickHouse extends SQL
         string $tableName,
         string $type,
         string $valueExpr,
+        ?string $hashDim = null,
+        bool $keyMetric = true,
     ): string {
         $branches = [];
         $bindings = [];
@@ -3781,6 +3836,8 @@ class ClickHouse extends SQL
                 $valueExpr,
                 $branch['timeExpr'],
                 $branch['conditions'],
+                $hashDim,
+                $keyMetric,
             )->build();
 
             // Each branch numbers its own bindings from param0, so they are
@@ -3795,8 +3852,10 @@ class ClickHouse extends SQL
             $bindings = array_merge($bindings, $renamed, $branch['bindings']);
         }
 
-        $groupParts = $this->aggregateGroupParts($parsed);
-        $selectParts = array_merge([$groupParts[0], $valueExpr], array_slice($groupParts, 1));
+        $groupParts = $this->aggregateGroupParts($parsed, $hashDim, $keyMetric);
+        $selectParts = $keyMetric
+            ? array_merge([$groupParts[0], $valueExpr], array_slice($groupParts, 1))
+            : array_merge([$valueExpr], $groupParts);
 
         $sql = 'SELECT ' . implode(', ', $selectParts)
             . ' FROM (' . implode(' UNION ALL ', $branches) . ')'
@@ -3814,6 +3873,206 @@ class ClickHouse extends SQL
     }
 
     /**
+     * The dimension a top-N read can group on a hash of, or null when the read
+     * has to group on the value: a flat event top-N, without an interval, broken
+     * down by exactly one {@see HASHED_TOP_N_DIMS} dimension, ordered by value
+     * and capped by a limit — the hashes have to be named afterwards, so the read
+     * has to return few of them — over a window bounded on both sides, which the
+     * naming reads slice.
+     *
+     * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string, cursor?: mixed} $parsed
+     */
+    private function hashedTopNDim(string $type, array $parsed): ?string
+    {
+        $dims = $parsed['groupBy'] ?? [];
+
+        if (
+            $type !== Usage::TYPE_EVENT
+            || isset($parsed['groupByInterval'])
+            || isset($parsed['aggregate'])
+            || isset($parsed['cursor'])
+            || !isset($parsed['limit'])
+            || \count($dims) !== 1
+            || !in_array($dims[0], self::HASHED_TOP_N_DIMS, true)
+        ) {
+            return null;
+        }
+
+        foreach ($parsed['orderAttributes'] as $entry) {
+            if ($entry['attribute'] !== 'value') {
+                return null;
+            }
+        }
+
+        $window = $this->timeWindowBounds($parsed['filters']);
+        if ($window === null || $window['lower'] === null || $window['upper'] === null || $window['lower'] < 0) {
+            return null;
+        }
+
+        return $dims[0];
+    }
+
+    /**
+     * A top-N on a dimension whose values are per request — `path` carries
+     * resource ids, so a busy tenant has hundreds of thousands of distinct paths
+     * a month and grouping on the strings is most of the read. Grouping on a
+     * 64-bit hash of the value instead halves it, and a read filtered to one
+     * metric also leaves `metric` out of the key, which keeps ClickHouse on its
+     * fixed-width hash table. The hashes are summed exactly and still route to
+     * the projection; only the handful the page returns are named afterwards
+     * ({@see nameHashes()}).
+     *
+     * Null when a hash could not be named exactly, so the caller groups on the
+     * value itself.
+     *
+     * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, offset?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string} $parsed
+     * @return array<int, array<string, mixed>>|null
+     * @throws Exception
+     */
+    private function findHashedTopN(
+        ?string $tenant,
+        array $parsed,
+        string $tableName,
+        string $type,
+        string $valueExpr,
+        string $dim,
+    ): ?array {
+        $metric = $this->singleMetric($parsed['filters']);
+        $hashColumn = $dim . self::HASH_SUFFIX;
+
+        // Hashes span the whole UInt64 range; keep the ones past PHP_INT_MAX exact.
+        $rows = $this->decodeRows(
+            $this->queryAggregate($tenant, $parsed, $tableName, $type, $valueExpr, $dim, $metric === null),
+            JSON_BIGINT_AS_STRING,
+        );
+
+        $hashes = [];
+        foreach ($rows as $row) {
+            if (isset($row[$hashColumn]) && is_scalar($row[$hashColumn])) {
+                $hashes[(string) $row[$hashColumn]] = true;
+            }
+        }
+
+        $names = $this->nameHashes($tenant, $parsed['filters'], $tableName, $type, $dim, array_keys($hashes));
+        if ($names === null) {
+            return null;
+        }
+
+        $named = [];
+        foreach ($rows as $row) {
+            // A null value hashes to null: those rows were grouped as the nulls.
+            $hash = $row[$hashColumn] ?? null;
+            $named[] = [
+                'metric' => $metric ?? $row['metric'] ?? null,
+                'value' => $row['value'] ?? null,
+                $dim => is_scalar($hash) ? $names[(string) $hash] : null,
+            ];
+        }
+
+        return $named;
+    }
+
+    /**
+     * Name the hashes a hashed top-N returned. A top-N returns the busiest
+     * values, which nearly always show up again in the latest day, so the window
+     * is read newest first in slices that grow fourfold until every hash has its
+     * value. The slices partition the window, so a value last seen at its start
+     * costs one more read of the window, never more.
+     *
+     * Slices are whole hours, so they route to the hourly projection; an edge hour
+     * that runs past the window only offers more rows to name a hash from.
+     *
+     * @param array<Query> $filters
+     * @param array<int, int|string> $hashes
+     * @return array<int|string, string>|null Value per hash; null when a hash names two values in the slice that names it (a collision) or none (rows purged between the reads). A collision outside that slice goes unseen; with 64-bit hashes, a top 100 among millions of values has about a one-in-10^10 chance of one.
+     * @throws Exception
+     */
+    private function nameHashes(?string $tenant, array $filters, string $tableName, string $type, string $dim, array $hashes): ?array
+    {
+        $pending = [];
+        foreach ($hashes as $hash) {
+            $pending[(string) $hash] = true;
+        }
+        if ($pending === []) {
+            return [];
+        }
+
+        $window = $this->timeWindowBounds($filters);
+        if ($window === null || $window['lower'] === null || $window['upper'] === null) {
+            return null;
+        }
+
+        $from = \intdiv($window['lower'], self::HOUR_MILLIS) * self::HOUR_MILLIS;
+        $to = \intdiv($window['upper'] + self::HOUR_MILLIS - 1, self::HOUR_MILLIS) * self::HOUR_MILLIS;
+
+        $escaped = $this->escapeIdentifier($dim);
+        $hashExpr = self::HASH_FUNCTION . "({$escaped})";
+        $timeType = $this->getParamType('time');
+
+        $names = [];
+        $width = self::NAME_SLICE_MILLIS;
+        while ($pending !== [] && $to > $from) {
+            $sliceFrom = max($from, $to - $width);
+
+            $builder = $this->newBuilder($type)
+                ->from($tableName)
+                ->selectRaw("{$escaped} AS `name`")
+                ->selectRaw("{$hashExpr} AS `hash`")
+                ->whereRaw(self::EVENT_TIME_BUCKET . " >= {sliceFrom:{$timeType}}")
+                ->whereRaw(self::EVENT_TIME_BUCKET . " < {sliceTo:{$timeType}}")
+                ->whereRaw("{$hashExpr} IN {hashes:Array(UInt64)}");
+            $this->applyFilters($builder, $tenant, ['filters' => $window['filters']]);
+            $statement = $builder->groupByRaw($escaped)->build();
+
+            $result = $this->query(
+                $this->qualifyDdl($statement->query, $tableName) . ' FORMAT JSON',
+                array_merge($statement->namedBindings ?? [], [
+                    'sliceFrom' => $this->epochMillisToWire($sliceFrom),
+                    'sliceTo' => $this->epochMillisToWire($to),
+                    'hashes' => '[' . implode(',', array_keys($pending)) . ']',
+                ]),
+            );
+
+            foreach ($this->decodeRows($result, JSON_BIGINT_AS_STRING) as $row) {
+                $hash = is_scalar($row['hash'] ?? null) ? (string) $row['hash'] : '';
+                $name = self::toStr($row['name'] ?? null);
+                if (isset($names[$hash]) && $names[$hash] !== $name) {
+                    return null;
+                }
+                $names[$hash] = $name;
+                unset($pending[$hash]);
+            }
+
+            $to = $sliceFrom;
+            $width *= 4;
+        }
+
+        return $pending === [] ? $names : null;
+    }
+
+    /**
+     * The metric a read is filtered to, when it is exactly one; null otherwise.
+     *
+     * @param array<Query> $filters
+     */
+    private function singleMetric(array $filters): ?string
+    {
+        $metric = null;
+        foreach ($filters as $filter) {
+            if ($filter->getAttribute() !== 'metric') {
+                continue;
+            }
+            $values = $filter->getValues();
+            if ($metric !== null || $filter->getMethod() !== Method::Equal || \count($values) !== 1 || !is_string($values[0])) {
+                return null;
+            }
+            $metric = $values[0];
+        }
+
+        return $metric;
+    }
+
+    /**
      * Parse ClickHouse JSON results from an aggregated (groupByInterval) query into Metric array.
      *
      * Maps the 'bucket' column back to 'time' for consistent Metric objects.
@@ -3828,7 +4087,15 @@ class ClickHouse extends SQL
             return [];
         }
 
-        $rows = $this->decodeRows($result);
+        return $this->metricsFromRows($this->decodeRows($result), $type);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows Decoded aggregated rows
+     * @return array<Metric>
+     */
+    private function metricsFromRows(array $rows, string $type): array
+    {
         $metrics = [];
 
         foreach ($rows as $row) {

@@ -766,6 +766,59 @@ final class UsageCustomServerTest extends Scope
         }, 60_000, 500);
     }
 
+    public function testListEventsRanksTopPaths(): void
+    {
+        self::$project = $this->getProject(true);
+        $this->waitForUsageStats();
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $users = [];
+        foreach (['busy' => 3, 'quiet' => 1] as $name => $reads) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'email' => \uniqid() . '@appwrite.io',
+                'password' => 'password',
+            ]);
+            $this->assertSame(201, $response['headers']['status-code']);
+            $users[$name] = $response['body']['$id'];
+
+            for ($i = 0; $i < $reads; $i++) {
+                $response = $this->client->call(Client::METHOD_GET, '/users/' . $users[$name], $headers);
+                $this->assertSame(200, $response['headers']['status-code']);
+            }
+        }
+
+        $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
+        $topPaths = function (int $limit, int $offset) use ($usageHeaders): array {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
+                'metrics' => ['network.requests'],
+                'dimensions' => ['path'],
+                'queries' => [
+                    Query::equal('method', ['GET'])->toString(),
+                    Query::startsWith('path', '/v1/users/')->toString(),
+                ],
+                'limit' => $limit,
+                'offset' => $offset,
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+
+            return \array_column($response['body']['metrics'][0]['points'], 'value', 'path');
+        };
+
+        $this->assertEventually(function () use ($topPaths, $users) {
+            $this->assertSame([
+                '/v1/users/' . $users['busy'] => 3,
+                '/v1/users/' . $users['quiet'] => 1,
+            ], $topPaths(2, 0));
+        }, 60_000, 500);
+
+        $this->assertSame(['/v1/users/' . $users['quiet'] => 1], $topPaths(1, 1));
+    }
+
     public function testDeletedResourceStorageGaugeIsZeroed(): void
     {
         self::$project = $this->getProject(true);
