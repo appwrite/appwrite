@@ -105,11 +105,11 @@ class Update extends Base
             throw new Exception(Exception::BUILD_NOT_READY);
         }
 
-        $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
+        $function = $dbForProject->updateDocument('functions', $function->getId(), new Document([
             'deploymentInternalId' => $deployment->getSequence(),
             'deploymentId' => $deployment->getId(),
             'deploymentCreatedAt' => $deployment->getCreatedAt(),
-        ])));
+        ]));
 
         // Inform scheduler if function is still active
         $schedule = $dbForPlatform->getDocument('schedules', $function->getAttribute('scheduleId'));

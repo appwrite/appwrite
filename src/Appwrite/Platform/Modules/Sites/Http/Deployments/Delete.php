@@ -175,13 +175,13 @@ class Delete extends Action
         }
 
         if ($site->getAttribute('deploymentId') === $deployment->getId()) { // Reset site deployment
-            $site = $dbForProject->updateDocument('sites', $site->getId(), new Document(array_merge($site->getArrayCopy(), [
+            $site = $dbForProject->updateDocument('sites', $site->getId(), new Document([
                 'deploymentId' => '',
                 'deploymentInternalId' => '',
                 'deploymentScreenshotDark' => '',
                 'deploymentScreenshotLight' => '',
                 'deploymentCreatedAt' => '',
-            ])));
+            ]));
         }
 
         // The provider stops offering the deployed resource's links
