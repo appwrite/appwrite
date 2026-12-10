@@ -352,8 +352,13 @@ final class QRTokensCustomClientTest extends Scope
             $this->assertSame(['qrTokens.' . $tokenId], $connected['data']['channels']);
             $this->assertNull($connected['data']['user']);
 
+            // The same, filtered by action like any other channel
+            $filtered = $this->getWebsocket(['qrTokens.' . $tokenId . '.update'], $headers, $project['$id']);
+            $connected = \json_decode($filtered->receive(), true);
+            $this->assertSame('connected', $connected['type'], \json_encode($connected));
+
             // Another guest of the project, who does not know the token ID
-            $bystander = $this->getWebsocket(['qrTokens', 'qrTokens.' . $otherTokenId, 'account'], $headers, $project['$id']);
+            $bystander = $this->getWebsocket(['qrTokens', 'qrTokens.update', 'qrTokens.' . $otherTokenId, 'account'], $headers, $project['$id']);
             $connected = \json_decode($bystander->receive(), true);
             $this->assertSame('connected', $connected['type'], \json_encode($connected));
 
@@ -362,12 +367,16 @@ final class QRTokensCustomClientTest extends Scope
             $frame = $device->receive();
             $event = \json_decode($frame, true);
             $this->assertSame('event', $event['type'], $frame);
-            $this->assertSame(['qrTokens.' . $tokenId], $event['data']['channels']);
+            $this->assertSame(['qrTokens.' . $tokenId, 'qrTokens.' . $tokenId . '.update'], $event['data']['channels']);
             $this->assertContains('qrTokens.' . $tokenId . '.update', $event['data']['events']);
             // Anyone who saw the code can listen too, so the event does not say who decided
             $this->assertSame(['tokenId' => $tokenId, 'status' => $decision], $event['data']['payload']);
             $this->assertStringNotContainsString($user['$id'], (string) $frame);
             $this->assertStringNotContainsString($secret, (string) $frame);
+
+            $event = \json_decode($filtered->receive(), true);
+            $this->assertSame('event', $event['type'], \json_encode($event));
+            $this->assertSame(['tokenId' => $tokenId, 'status' => $decision], $event['data']['payload']);
 
             // The device acts on the event right away, without asking for the status
             $signedIn = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $this->getGuestHeaders($project), [
@@ -390,7 +399,7 @@ final class QRTokensCustomClientTest extends Scope
             ]);
             $this->assertSame(401, $response['headers']['status-code']);
 
-            foreach (['device' => $device, 'bystander' => $bystander] as $name => $client) {
+            foreach (['device' => $device, 'filtered' => $filtered, 'bystander' => $bystander] as $name => $client) {
                 try {
                     $this->fail($name . ' received ' . $client->receive());
                 } catch (TimeoutException) {

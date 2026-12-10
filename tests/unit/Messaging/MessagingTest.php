@@ -1691,7 +1691,7 @@ final class MessagingTest extends TestCase
         );
 
         // Open to guests, so only the channel that names the token: never one for all of them
-        $this->assertSame(['qrTokens.' . $tokenId], $result['channels']);
+        $this->assertSame(['qrTokens.' . $tokenId, 'qrTokens.' . $tokenId . '.update'], $result['channels']);
         $this->assertSame([Role::any()->toString()], $result['roles']);
         $this->assertFalse($result['permissionsChanged']);
     }
