@@ -1,0 +1,56 @@
+{
+    "name": "utopia-php/video",
+    "description": "A simple library to probe, encode and package video for adaptive streaming",
+    "type": "library",
+    "keywords": [
+        "php",
+        "framework",
+        "upf",
+        "utopia",
+        "streaming",
+        "video",
+        "hls",
+        "dash",
+        "cmaf",
+        "ffmpeg"
+    ],
+    "license": "MIT",
+    "minimum-stability": "stable",
+    "authors": [
+        {
+            "name": "Shimon Newman",
+            "email": "shimon@appwrite.io"
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Utopia\\Video\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Utopia\\Video\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit --testsuite unit",
+        "test:e2e": [
+            "Composer\\Config::disableProcessTimeout",
+            "phpunit --testsuite e2e"
+        ],
+        "samples": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Video\\\\Tests\\\\Samples::build();\"",
+        "samples:rebuild": "@php -r \"require 'vendor/autoload.php'; Utopia\\\\Video\\\\Tests\\\\Samples::build(true);\""
+    },
+    "require": {
+        "php": ">=8.5",
+        "ext-dom": "*",
+        "ext-json": "*",
+        "utopia-php/console": "^0.3.1"
+    },
+    "require-dev": {
+        "swoole/ide-helper": "6.*"
+    },
+    "suggest": {
+        "ext-swoole": "Needed to run the library inside Swoole coroutines."
+    }
+}
