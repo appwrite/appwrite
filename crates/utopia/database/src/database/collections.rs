@@ -7,6 +7,7 @@ use std::sync::{LazyLock, Mutex};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::memo::Memo;
+use super::relationships::relationship_attribute;
 use super::{Database, MAX_ARRAY_INDEX_LENGTH, METADATA};
 use crate::attribute::Attribute;
 use crate::capability::Capability;
@@ -426,9 +427,16 @@ impl Database {
         let definition = self.silent(self.get_own_collection(collection)).await?;
 
         for attribute in definition.attributes()? {
-            if attribute.kind == ColumnType::Relationship {
-                self.delete_relationship(collection, &attribute.key).await?;
+            if attribute.kind != ColumnType::Relationship {
+                continue;
             }
+
+            let current = self.silent(self.get_collection(collection)).await?;
+            if relationship_attribute(current.attributes()?, &attribute.key).is_none() {
+                continue;
+            }
+
+            self.delete_relationship(collection, &attribute.key).await?;
         }
 
         let current = self.silent(self.find_collection(collection)).await?;
