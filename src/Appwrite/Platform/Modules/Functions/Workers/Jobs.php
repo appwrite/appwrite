@@ -1027,7 +1027,7 @@ class Jobs extends Action
                     ]));
                 }
                 // Publish the final latest-deployment state before activation exposes this build.
-                $this->updateLatestDeployment($dbForProject, $resource);
+                $this->updateLatestDeployment($dbForProject, $resource, $deployment);
                 if ($success && $deployment->getAttribute('activate') === true) {
                     $this->activate($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus);
                 }
@@ -1181,10 +1181,18 @@ class Jobs extends Action
 
     /**
      * Refresh the resource's latestDeployment* fields from its newest
-     * deployment. Mirrors the Builds worker so the console reflects the current
-     * build status.
+     * deployment, as $deployment finalizes. Mirrors the Builds worker so the
+     * console reflects the current build status.
+     *
+     * Builds of one resource finalize in their own transactions, and on MySQL
+     * a transaction reads from a snapshot taken at its first read. A newer
+     * build that finalized after that read still reads as building here, and
+     * copying it would undo the 'ready' that build already published. Once
+     * the resource points at the newer build, its own finalize reports its
+     * status, so it is left alone. The locking read sees the committed row,
+     * not the snapshot.
      */
-    protected function updateLatestDeployment(Database $dbForProject, Document $resource): void
+    protected function updateLatestDeployment(Database $dbForProject, Document $resource, Document $deployment): void
     {
         $latest = $dbForProject->findOne('deployments', [
             Query::equal('resourceType', [$resource->getCollection()]),
@@ -1195,6 +1203,13 @@ class Jobs extends Action
 
         if ($latest->isEmpty()) {
             return;
+        }
+
+        if ($latest->getId() !== $deployment->getId()) {
+            $current = $dbForProject->getDocument($resource->getCollection(), $resource->getId(), forUpdate: true);
+            if ($current->getAttribute('latestDeploymentId') === $latest->getId()) {
+                return;
+            }
         }
 
         $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document([

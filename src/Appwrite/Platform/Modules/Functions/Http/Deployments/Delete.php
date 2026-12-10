@@ -157,11 +157,11 @@ class Delete extends Action
         }
 
         if ($function->getAttribute('deploymentId') === $deployment->getId()) { // Reset function deployment
-            $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
+            $function = $dbForProject->updateDocument('functions', $function->getId(), new Document([
                 'deploymentId' => '',
                 'deploymentInternalId' => '',
                 'deploymentCreatedAt' => '',
-            ])));
+            ]));
         }
 
         // The provider stops offering the deployed resource's links

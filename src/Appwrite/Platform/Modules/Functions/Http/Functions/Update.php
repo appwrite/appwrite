@@ -386,7 +386,7 @@ class Update extends Base
         }
 
         $previous = $function;
-        $function = $dbForProject->updateDocument('functions', $function->getId(), new Document(array_merge($function->getArrayCopy(), [
+        $function = $dbForProject->updateDocument('functions', $function->getId(), new Document([
             'execute' => $execute,
             'name' => $name,
             'description' => $description,
@@ -419,7 +419,7 @@ class Update extends Base
             'buildSpecification' => $buildSpecification,
             'runtimeSpecification' => $runtimeSpecification,
             'search' => implode(' ', [$functionId, $name, $description, $runtime]),
-        ])));
+        ]));
 
         $this->deleteStaleBuildCache($deviceForBuilds, $project->getId(), $previous, $function);
 

@@ -370,7 +370,7 @@ class Update extends Base
         }
 
         $previous = $site;
-        $site = $dbForProject->updateDocument('sites', $site->getId(), new Document(array_merge($site->getArrayCopy(), [
+        $site = $dbForProject->updateDocument('sites', $site->getId(), new Document([
             'name' => $name,
             'description' => $description,
             'framework' => $framework,
@@ -403,7 +403,7 @@ class Update extends Base
             'adapter' => $adapter,
             'fallbackFile' => $fallbackFile,
             'scopes' => $scopes ?? $site->getAttribute('scopes', []),
-        ])));
+        ]));
 
         $this->deleteStaleBuildCache($deviceForBuilds, $project->getId(), $previous, $site);
 

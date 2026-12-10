@@ -101,13 +101,13 @@ class Update extends Base
             throw new Exception(Exception::BUILD_NOT_READY);
         }
 
-        $site = $dbForProject->updateDocument('sites', $site->getId(), new Document(array_merge($site->getArrayCopy(), [
+        $site = $dbForProject->updateDocument('sites', $site->getId(), new Document([
             'deploymentInternalId' => $deployment->getSequence(),
             'deploymentId' => $deployment->getId(),
             'deploymentScreenshotDark' => $deployment->getAttribute('screenshotDark', ''),
             'deploymentScreenshotLight' => $deployment->getAttribute('screenshotLight', ''),
             'deploymentCreatedAt' => $deployment->getCreatedAt(),
-        ])));
+        ]));
 
         // Template deployments reuse providerBranch for their resolved ref (tags
         // included), which must not repoint a rule pinned to a real branch.
