@@ -20,7 +20,7 @@
  * report can group the whole page with one `event:props:action` query.
  */
 
-import { AppwriteException } from '@appwrite.io/console'
+import { isAppwriteException } from '@/lib/appwrite/exception'
 import { type AbTest, UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
 import {
   type AnalyticsProps,
@@ -130,7 +130,7 @@ export function getDurationBucket(ms: number) {
  */
 export function getUpgradeFailureReason(error: unknown) {
   if (error instanceof StripePaymentError) return error.code
-  if (error instanceof AppwriteException) {
+  if (isAppwriteException(error)) {
     return error.type || `http_${error.code || 'error'}`
   }
   if (error instanceof TypeError) return 'network'

@@ -81,6 +81,7 @@ Utopia\Emails\Validator\EmailCorporate
 Utopia\Emails\Validator\EmailDomain
 Utopia\Emails\Validator\EmailLocal
 Utopia\Emails\Validator\EmailNotDisposable
+Utopia\Geo\Database
 Utopia\Http\Router
 Utopia\Image\Canvas
 Utopia\Image\Font

@@ -25,6 +25,7 @@
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
+      "apps/worker-screenshots/",
       "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
@@ -89,6 +90,7 @@
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
+      "apps/worker-screenshots/",
       "apps/worker-webhooks/",
       "Cargo.toml",
       "Cargo.lock",
@@ -351,6 +353,7 @@
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Modules/VCS/",
         "src/Appwrite/Platform/Tasks/Screenshot.php",
+        "apps/worker-screenshots/",
         "packages/vcs/",
         "packages/detector/"
       ]

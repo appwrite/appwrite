@@ -353,6 +353,13 @@ impl Database {
             if key == document::PERMISSIONS {
                 continue;
             }
+            let selected = !has_selections || select_all || (selections_map && selections.iter().any(|s| s == key));
+            let filters = &attribute.filters;
+            let decodes = !filters.is_empty() && (selected || has_relationship_selections);
+            if !decodes && !has_relationship_selections && document.get(key).is_some_and(|v| !matches!(v, Value::Null))
+            {
+                continue;
+            }
             let mut value = document.get(key).cloned().unwrap_or(Value::Null);
             if matches!(value, Value::Null) && !is_internal(key) {
                 let filtered = adapter_filter(adapter.as_ref(), key);
@@ -369,9 +376,7 @@ impl Database {
             let value = if attribute.array { value } else { Value::Array(Array::from_list(vec![value])) };
             let mut value = if matches!(value, Value::Null) { Value::Array(Array::new()) } else { value };
 
-            let selected = !has_selections || select_all || (selections_map && selections.iter().any(|s| s == key));
-            let filters = &attribute.filters;
-            if !filters.is_empty() && (selected || has_relationship_selections) {
+            if decodes {
                 let on = *filtering.get_or_insert_with(|| self.is_filtering());
                 let off = disabled.get_or_insert_with(|| {
                     self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default()

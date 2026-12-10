@@ -169,16 +169,16 @@
         },
         {
             "name": "appwrite/php-runtimes",
-            "version": "0.20.7",
+            "version": "0.20.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/runtimes.git",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647"
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/d2da6695c9f9150a59386479777bd80e24485647",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647",
+                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/ac2bbde3432a098899ecab50c246b4bff7a330b2",
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2",
                 "shasum": ""
             },
             "require": {
@@ -218,9 +218,10 @@
             ],
             "support": {
                 "issues": "https://github.com/appwrite/runtimes/issues",
-                "source": "https://github.com/appwrite/runtimes/tree/0.20.7"
+                "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
             },
-            "time": "2026-10-22T20:46:12+00:00"
+            "time": "2026-12-09T15:27:07+00:00",
+            "published-time": "2026-12-09T15:30:00+00:00"
         },
         {
             "name": "brick/math",
