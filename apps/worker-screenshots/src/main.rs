@@ -350,8 +350,11 @@ impl ScreenshotRunner {
             )
             .await;
 
-        let site_updated =
-            self.store.update_site_screenshots(project, site_id, &light_file_id, &dark_file_id).await.map_err(|e| {
+        let site_updated = self
+            .store
+            .update_site_screenshots(project, site_id, deployment_id, &light_file_id, &dark_file_id)
+            .await
+            .map_err(|e| {
                 *uploaded_files = captured.clone();
                 CaptureError::Transient(e)
             })?;
@@ -757,6 +760,7 @@ mod tests {
             &self,
             _p: &ProjectContext,
             id: &str,
+            _deployment_id: &str,
             _light: &str,
             _dark: &str,
         ) -> Result<bool, String> {
