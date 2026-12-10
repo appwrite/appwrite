@@ -458,13 +458,13 @@ test.describe('function framework picker (mocked API)', () => {
     await mockAppwriteApi(page)
     await openManualCreate(page)
 
-    await expect(frameworkSelect(page)).toHaveText('None (Appwrite function)')
+    await expect(frameworkSelect(page)).toHaveText('Built-in server')
     await openSelect(
       frameworkSelect(page),
       page.getByRole('option', { name: 'Express', exact: true }),
     )
     await expect(page.getByRole('option')).toHaveText([
-      'None (Appwrite function)',
+      'Built-in server',
       'Express',
     ])
     await pickFramework(page, 'Express')
@@ -532,7 +532,7 @@ test.describe('function framework picker (mocked API)', () => {
     await openManualCreate(page)
     await pickFramework(page, 'Express')
     await page.locator('#commands').fill('npm ci')
-    await pickFramework(page, 'None (Appwrite function)')
+    await pickFramework(page, 'Built-in server')
 
     await expect(page.locator('#entrypoint')).toHaveValue('')
     await expect(page.locator('#commands')).toHaveValue('npm ci')

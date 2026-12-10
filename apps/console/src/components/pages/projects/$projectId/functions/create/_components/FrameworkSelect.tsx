@@ -59,7 +59,7 @@ export function FrameworkSelect({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NO_FRAMEWORK}>
-            {t('None (Appwrite function)')}
+            {t('Built-in server')}
           </SelectItem>
           {frameworks.map((framework) => (
             <SelectItem key={framework.key} value={framework.key}>
