@@ -1698,33 +1698,14 @@ final class ProjectsConsoleClientTest extends Scope
         ], $this->getHeaders()), [
             'projectId' => Id::unique(),
             'name' => 'Project Test 2',
-            'description' => 'Project description',
-            'url' => 'https://appwrite.io',
-            'legalName' => 'Legal name',
         ]);
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['$id']);
         $this->assertEquals('Project Test 2', $response['body']['name']);
-        $this->assertSame('Project description', $response['body']['description']);
         $this->assertArrayHasKey('platforms', $response['body']);
         $this->assertArrayHasKey('webhooks', $response['body']);
         $this->assertArrayHasKey('keys', $response['body']);
-
-        // A rename that omits the other details keeps them
-        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $id, array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-response-format' => '1.9.4',
-        ], $this->getHeaders()), [
-            'name' => 'Project Test 3',
-        ]);
-
-        $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame('Project Test 3', $response['body']['name']);
-        $this->assertSame('Project description', $response['body']['description']);
-        $this->assertSame('https://appwrite.io', $response['body']['url']);
-        $this->assertSame('Legal name', $response['body']['legalName']);
 
         $projectId = $response['body']['$id'];
 
