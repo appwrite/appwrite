@@ -595,6 +595,8 @@ pub struct Spare {
     pub free: usize,
     /// The connections the pool holds at most.
     pub size: usize,
+    /// Callers waiting for one of them to be handed back.
+    pub waiting: usize,
 }
 
 /// A caller's leave to read on a second connection of a pool at once with its first

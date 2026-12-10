@@ -119,6 +119,8 @@ struct Inner<T, A> {
     use_time: Histogram,
     /// Callers holding an [`Extra`] of this pool now.
     extras: Arc<AtomicUsize>,
+    /// Callers waiting for a connection to be handed back now ([`Pool::waiting`]).
+    waiting: AtomicUsize,
     me: Weak<Inner<T, A>>,
 }
 
@@ -128,6 +130,22 @@ struct Inner<T, A> {
 pub struct Extra(Arc<AtomicUsize>);
 
 impl Drop for Extra {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// A caller counted in a pool's waiters while it waits, also when its pop is dropped.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn enter(waiting: &'a AtomicUsize) -> Self {
+        waiting.fetch_add(1, Ordering::AcqRel);
+        Waiting(waiting)
+    }
+}
+
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::AcqRel);
     }
@@ -318,6 +336,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             wait_time,
             use_time,
             extras: Arc::new(AtomicUsize::new(0)),
+            waiting: AtomicUsize::new(0),
             me: me.clone(),
         });
         type Sample<T, A> = fn(&Inner<T, A>) -> i64;
@@ -425,7 +444,10 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                 };
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if let Some(connection) = inner.adapter.pop(left).await {
+            let waiting = Waiting::enter(&inner.waiting);
+            let popped = inner.adapter.pop(left).await;
+            drop(waiting);
+            if let Some(connection) = popped {
                 inner.track(&connection, start);
                 return Ok(connection);
             }
@@ -562,6 +584,14 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let extras = &self.inner.extras;
         extras.try_update(Ordering::AcqRel, Ordering::Acquire, |held| (held < most).then_some(held + 1)).ok()?;
         Some(Extra(extras.clone()))
+    }
+
+    /// Callers waiting for a connection to be handed back now: none is idle and every one the
+    /// pool may hold is open.
+    ///
+    /// Not in PHP.
+    pub fn waiting(&self) -> usize {
+        self.inner.waiting.load(Ordering::Acquire)
     }
 
     /// No connection can be had until one is handed back.
