@@ -261,10 +261,19 @@ fn share(size: usize) -> usize {
     (size / 2).max(most(size))
 }
 
-/// Whether a pool with `spare` connections lends one without a wait and keeps another: no
-/// caller waits, and two or more are free.
-fn calm(spare: Spare) -> bool {
-    spare.waiting == 0 && spare.free >= 2
+/// The connections a list holds at most: its page and its total.
+const PER_LIST: usize = 2;
+
+/// The connections a pool keeps free for other callers while a project lists past [`most`].
+const RESERVE: usize = 2;
+
+/// Whether a pool with `spare` connections lends a project with `held` lists in flight one
+/// more past [`most`]: no caller waits, and once each of the project's lists past [`most`],
+/// this one included, takes [`PER_LIST`] connections, [`RESERVE`] are still free. Lists of a
+/// burst are admitted before they take their connections, so each counts the ones before it.
+fn calm(spare: Spare, held: usize) -> bool {
+    let past = held + 1 - most(spare.size).min(held + 1);
+    spare.waiting == 0 && spare.free >= past * PER_LIST + RESERVE
 }
 
 /// How long the longest waiter for a connection of a pool has waited, with a quarter of the
@@ -289,7 +298,8 @@ type Table = (String, usize, String);
 /// ([`Spare::pool`]), and the collections whose lists timed out lately. Where PHP serves
 /// what the process declines, a list is left to PHP while its pool is under pressure
 /// ([`pressed`]), or while its project already has [`most`] lists in flight here and a caller
-/// waits for the pool or it is nearly out ([`calm`]), or [`share`] of them whatever the pool: a
+/// waits for the pool or its lists past [`most`] would leave less than [`RESERVE`] free
+/// ([`calm`]), or [`share`] of them whatever the pool: a
 /// project's slow lists hold a quarter of a contended pool (half with their totals read at
 /// once), at most half of a calm one plus their totals' quarter, and the rest stays for other
 /// projects and reads by id. A project whose lists arrive together while the pool is calm keeps
@@ -339,7 +349,7 @@ impl Lists {
         }
         let mut lists = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let held = lists.entry(key.clone()).or_default();
-        if *held >= share(spare.size) || (*held >= most(spare.size) && !calm(spare)) {
+        if *held >= share(spare.size) || (*held >= most(spare.size) && !calm(spare, *held)) {
             drop(lists);
             return Err(self.refusal(&key, table, Unported::ProjectLists));
         }
@@ -520,23 +530,23 @@ mod tests {
         drop(only);
     }
 
-    /// While no caller waits for its pool and two connections are free, a project's lists
-    /// arriving together all run here up to half the pool; once a caller waits, or the pool is
-    /// nearly out, its lists past a quarter go to PHP.
+    /// While no caller waits for its pool and its lists past a quarter, each counted with its
+    /// page and total, leave two connections free, a project's lists run here up to half the
+    /// pool; once a caller waits, or the next list would eat into the reserve, its lists past a
+    /// quarter go to PHP.
     #[test]
     fn a_project_lists_on_half_of_a_calm_pool() {
         assert_eq!([24, 10, 4, 2, 1].map(share), [12, 5, 2, 1, 1]);
         let lists = Lists::default();
-        let calm = Spare { free: 2, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
-        let mut held: Vec<_> = (0..12).map(|_| lists.admit("p1", "t1", calm).ok().unwrap()).collect();
-        let idle = Spare { free: 24, ..calm };
+        let idle = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..12).map(|_| lists.admit("p1", "t1", idle).ok().unwrap()).collect();
         assert!(matches!(lists.admit("p1", "t1", idle), Err(Refusal::Php(Unported::ProjectLists))));
-        let busy = Spare { waiting: 1, ..calm };
         held.truncate(7);
+        let busy = Spare { waiting: 1, ..idle };
         assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
-        let out = Spare { free: 1, ..calm };
-        assert!(matches!(lists.admit("p1", "t1", out), Err(Refusal::Php(Unported::ProjectLists))));
-        held.push(lists.admit("p1", "t1", calm).ok().unwrap());
+        let short = Spare { free: 5, ..idle };
+        assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::Php(Unported::ProjectLists))));
+        held.push(lists.admit("p1", "t1", Spare { free: 6, ..idle }).ok().unwrap());
         held.truncate(5);
         held.push(lists.admit("p1", "t1", busy).ok().unwrap());
         assert!(matches!(lists.admit("p1", "t1", busy), Err(Refusal::Php(Unported::ProjectLists))));
@@ -545,6 +555,28 @@ mod tests {
         assert!(matches!(lists.admit("p1", "t1", small), Err(Refusal::Php(Unported::ProjectLists))));
         drop((held, two));
         assert!(lists.held.lock().unwrap().is_empty());
+    }
+
+    /// A burst arriving with two or three connections free gets nothing past a quarter: each
+    /// list past it would take the reserve. With seven free, two more run, and the next,
+    /// counted with them, is left to PHP although the pool still reads seven free.
+    #[test]
+    fn a_burst_past_a_quarter_keeps_the_reserve() {
+        for free in [2, 3] {
+            let lists = Lists::default();
+            let pool = Spare { free, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+            let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+            for _ in 0..6 {
+                assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+            }
+            drop(held);
+        }
+        let lists = Lists::default();
+        let pool = Spare { free: 7, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let held: Vec<_> = (0..8).map(|_| lists.admit("p1", "t1", pool).ok().unwrap()).collect();
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
+        assert!(lists.admit("p1", "t1", Spare { free: 8, ..pool }).is_ok());
+        drop(held);
     }
 
     /// A list joins a short or thin wait for the pool, and is left to PHP once a quarter of the
