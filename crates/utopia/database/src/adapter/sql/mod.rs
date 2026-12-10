@@ -395,6 +395,11 @@ impl Adapter for Sql {
         Sql::delete_index(self, collection, key).await
     }
 
+    #[cfg(feature = "mariadb")]
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        Sql::shared_indexes(self, collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         Sql::rename_index(self, collection, old, new).await
     }
