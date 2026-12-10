@@ -2,15 +2,6 @@ import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import {
-  isOpenAiAdsLead,
-  measureOpenAiAdsLeadCreated,
-  shouldCheckOpenAiAdsLead,
-} from '@/lib/openai-ads'
-import {
-  organizationProjectsQueryOptions,
-  organizationsQueryOptions,
-} from '@/lib/react-query/hooks/organizations'
 import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
 
 type OrganizationBilling = Partial<
@@ -28,9 +19,21 @@ export function useOpenAiAdsLead(account: Models.User | null | undefined) {
   const pathname = useLocation({ select: (location) => location.pathname })
 
   useEffect(() => {
-    if (!account || !shouldCheckOpenAiAdsLead(account)) return
+    if (!account) return
 
     void (async () => {
+      const {
+        isOpenAiAdsLead,
+        measureOpenAiAdsLeadCreated,
+        shouldCheckOpenAiAdsLead,
+      } = await import('@/lib/openai-ads')
+      if (!shouldCheckOpenAiAdsLead(account)) return
+
+      const {
+        organizationProjectsQueryOptions,
+        organizationsQueryOptions,
+      } = await import('@/lib/react-query/hooks/organizations')
+
       const { teams } = await queryClient.fetchQuery(
         organizationsQueryOptions(),
       )

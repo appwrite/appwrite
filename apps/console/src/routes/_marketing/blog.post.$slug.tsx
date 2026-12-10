@@ -73,14 +73,24 @@ export const Route = createFileRoute('/_marketing/blog/post/$slug')({
       throw notFound()
     }
 
-    return { post, ...(await renderBlogPostBodies(post)) }
+    const authors = resolveBlogAuthors(post.author)
+    const categoryLabel = getPostCategoryLabel(post)
+    const primaryCategorySlug = getPrimaryPostCategorySlug(post)
+
+    return {
+      post,
+      authors,
+      categoryLabel,
+      primaryCategorySlug,
+      ...(await renderBlogPostBodies(post)),
+    }
   },
   head: ({ loaderData }) => {
     if (!loaderData?.post) return {}
 
     const siteOrigin = getRequestSiteOrigin()
     const seoOptions = { siteOrigin }
-    const authors = resolveBlogAuthors(loaderData.post.author)
+    const { authors, categoryLabel, primaryCategorySlug } = loaderData
     const scripts = [
       {
         type: 'application/ld+json',
@@ -92,8 +102,8 @@ export const Route = createFileRoute('/_marketing/blog/post/$slug')({
           getBlogBreadcrumbSchema([
             { name: 'Blog', path: '/blog' },
             {
-              name: getPostCategoryLabel(loaderData.post),
-              path: `/blog/categories/${getPrimaryPostCategorySlug(loaderData.post)}`,
+              name: categoryLabel,
+              path: `/blog/categories/${primaryCategorySlug}`,
             },
             { name: loaderData.post.title, path: loaderData.post.href },
           ]),

@@ -83,6 +83,7 @@ mod multiplexing;
 mod native;
 mod none;
 mod pool;
+mod read_ahead;
 #[cfg(feature = "redis")]
 mod redis_adapter;
 #[cfg(feature = "redis-cluster")]
@@ -111,6 +112,7 @@ pub use multiplexing::{Multiplexing, MultiplexingOptions};
 pub use native::Native;
 pub use none::None;
 pub use pool::Pool;
+pub use read_ahead::ReadAhead;
 #[cfg(feature = "redis")]
 pub use redis_adapter::Redis;
 #[cfg(feature = "redis-cluster")]

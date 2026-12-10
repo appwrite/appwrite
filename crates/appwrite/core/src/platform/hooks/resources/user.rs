@@ -56,29 +56,44 @@ fn session_key(context: &Context) -> String {
 /// headers PHP's user resource adds.
 pub(in crate::platform) fn session_from_request(context: &mut Context) -> (String, String) {
     let cookie_name = session_key(context);
-    let cookie = if context.state.hooks.session_cookie(context) {
-        context.request.cookie(&cookie_name).or_else(|| context.request.cookie(&format!("{cookie_name}_legacy")))
+    let cookies = context.state.hooks.session_cookie(context);
+    let (store, fallback) = session_in(&context.request, &cookie_name, cookies);
+    context.response_headers.push(("x-debug-fallback", "false".to_owned()));
+    if fallback {
+        context.response_headers.push(("x-debug-fallback", "true".to_owned()));
+    }
+    store
+}
+
+/// The session `request` carries as `(id, secret)`: the `cookie_name` cookie (when `cookies`),
+/// `X-Appwrite-Session`, then `X-Fallback-Cookies`; and whether neither of the first two had
+/// one, so the fallback header was read.
+pub(in crate::platform) fn session_in(
+    request: &utopia_http::Request,
+    cookie_name: &str,
+    cookies: bool,
+) -> ((String, String), bool) {
+    let cookie = if cookies {
+        request.cookie(cookie_name).or_else(|| request.cookie(&format!("{cookie_name}_legacy")))
     } else {
         None
     };
     let mut store = cookie.map(session_store).unwrap_or_default();
     if store.0.is_empty()
         && store.1.is_empty()
-        && let Some(h) = context.request.header("x-appwrite-session")
+        && let Some(h) = request.header("x-appwrite-session")
     {
         store = session_store(h);
     }
-    context.response_headers.push(("x-debug-fallback", "false".to_owned()));
-    if store.0.is_empty() && store.1.is_empty() {
-        context.response_headers.push(("x-debug-fallback", "true".to_owned()));
-        if let Some(raw) = context.request.header("x-fallback-cookies")
-            && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw)
-            && let Some(Value::String(v)) = map.get(&cookie_name)
-        {
-            store = session_store(v);
-        }
+    let fallback = store.0.is_empty() && store.1.is_empty();
+    if fallback
+        && let Some(raw) = request.header("x-fallback-cookies")
+        && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw)
+        && let Some(Value::String(v)) = map.get(cookie_name)
+    {
+        store = session_store(v);
     }
-    store
+    (store, fallback)
 }
 
 async fn load(context: &mut Context) -> Result<()> {

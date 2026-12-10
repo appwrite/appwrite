@@ -23,7 +23,21 @@ impl Job {
         let member = serde_json::from_slice::<Value>(&self.payload)
             .ok()
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
-        let Some(target) = event::realtime_target(first, member.as_deref()) else { return };
+        let target = match &self.database {
+            Some(database) => {
+                // `fromPayload()` reads the payload as rendered, before the sensitive keys go.
+                let payload = serde_json::from_slice::<Value>(&self.payload).unwrap_or(Value::Null);
+                event::database_realtime_target(
+                    first,
+                    &database.id,
+                    &payload,
+                    &database.collection_read,
+                    database.document_security,
+                )
+            }
+            None => event::realtime_target(first, member.as_deref()),
+        };
+        let Some(target) = target else { return };
         let message = event::realtime_message(&self.project.id, &target, user_id, events, payload);
         if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
@@ -45,7 +59,7 @@ impl Job {
                 // membership fields the project's privacy policy hides, left out.
                 let mut trimmed: serde_json::Map<String, Value> =
                     serde_json::from_slice(&self.payload).unwrap_or_default();
-                trimmed.retain(|k, _| !self.sensitive.contains(&k.as_str()) && !hidden.contains(&k.as_str()));
+                trimmed.retain(|k, _| !self.sensitive.iter().any(|s| s == k) && !hidden.contains(&k.as_str()));
                 // A payload left with no key is PHP's empty array.
                 let bytes = if trimmed.is_empty() {
                     Bytes::new()

@@ -21,8 +21,10 @@ const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
 const FILES_READ: &[&str] = &["files.read"];
 
-/// `resourceType` = `RESOURCE_TYPE_BUCKETS`.
-const LABELS: Labels = Labels { resource_type: Some("buckets"), ..Labels::NONE };
+/// `resourceType` = `RESOURCE_TYPE_BUCKETS`; the bucket and file reads start while the request
+/// is authenticated ([`read_ahead`]).
+const LABELS: Labels =
+    Labels { resource_type: Some("buckets"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
 /// A Storage route: `METHOD "path"`, then its labels by name (`usage`:
 /// `usage.resource`, empty for none). No Storage read has an alias, an
@@ -56,6 +58,7 @@ mod device;
 mod http;
 mod mimes;
 mod model;
+mod read_ahead;
 
 pub use device::{Credentials, Settings, UPLOADS};
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};

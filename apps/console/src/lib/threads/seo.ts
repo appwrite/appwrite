@@ -17,7 +17,7 @@ import {
   getDiscordThreadUrl,
   isThreadResolved,
   sanitizeThreadContent,
-} from './content'
+} from './format'
 import { THREADS_DEFAULT_DESCRIPTION } from './constants'
 
 const THREAD_META_DESCRIPTION_MAX_LENGTH = 160

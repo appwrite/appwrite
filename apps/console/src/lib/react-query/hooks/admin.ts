@@ -623,7 +623,10 @@ export function adminSince(days: number) {
 }
 
 async function countOf(source: AdminCountSource, queries: string[]) {
-  const q = [...queries, Query.limit(1)]
+  // A list still reads one row next to its total. Ordered by `$createdAt`,
+  // a `$createdAt` window reads that row from its own index; in the default
+  // order MySQL walks the primary key from the oldest record on busy days.
+  const q = [...queries, Query.orderDesc('$createdAt'), Query.limit(1)]
   const admin = sdk.forAdmin()
   switch (source) {
     case 'users':

@@ -15,13 +15,11 @@ import {
   secondarySidebarNavLinkClassName,
 } from '@/lib/layout/secondary-sidebar-nav'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import {
-  useSidebarCollapsed,
-  useProject,
-  useOrganizationScopes,
-  useAccountConsents,
-  useConsoleVariables,
-} from '@/lib/react-query/hooks'
+import { useAccountConsents } from '@/lib/react-query/hooks/account-applications'
+import { useSidebarCollapsed } from '@/lib/react-query/hooks/auth'
+import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
+import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import {
   canSeeProjectNavItem,
   canSeeUsageNav,

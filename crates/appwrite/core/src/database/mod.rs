@@ -49,6 +49,25 @@ pub fn unique_id() -> String {
     utopia_database::id::unique().unwrap_or_default()
 }
 
+/// `Appwrite\Utopia\Database\Hook\UniqueId`: a nested related document a write creates
+/// without an ID, or with the `unique()` placeholder clients send, gets a generated one
+/// ([`unique_id`]).
+pub struct UniqueId;
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Nested for UniqueId {
+    async fn prepare(
+        &self,
+        _collection: &utopia_database::Collection,
+        mut document: utopia_database::Document,
+    ) -> utopia_database::Result<utopia_database::Document> {
+        if matches!(document.id(), "" | "unique()") {
+            document.put("$id", Value::from(unique_id().as_str()));
+        }
+        Ok(document)
+    }
+}
+
 /// The connections of one database server, as PHP's `pools` group holds
 /// them. Idle connections wait in a [`utopia_pools::Channel`], as in PHP's
 /// Swoole pool adapter: a request finding none waits for one to come back
@@ -380,7 +399,7 @@ impl Databases {
     /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
     /// project keeps its collections in, `dsn` being its `database` attribute. It is configured
     /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
-    /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
+    /// relationships hook, then [`UniqueId`], which acts on writes only.
     ///
     /// `None` when the database is not on the project's database server (a dedicated
     /// database, which an edition opens with [`Databases::dedicated`]), and for the console
@@ -403,6 +422,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(Some(database))
     }
 
@@ -449,6 +469,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(database)
     }
 

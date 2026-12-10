@@ -4350,6 +4350,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'カスタムモニター',
   'Create a monitor for this site': 'このサイトのモニターを作成',
   'Create a monitor for this function': 'この関数のモニターを作成',
+  'Monitor uptime': '稼働状況を監視',
+  'Verify the domain to monitor its uptime.':
+    '稼働状況を監視するにはドメインを検証してください。',
   'Add a domain to check its uptime.':
     '稼働状況を確認するにはドメインを追加してください。',
   Uptime: '稼働状況',

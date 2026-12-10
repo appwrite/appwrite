@@ -413,5 +413,35 @@
         "method": "PUT",
         "path": "/v1/account/recovery/otp",
         "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "aliases": []
+    },
+    {
+        "method": "POST",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows",
+        "aliases": []
+    },
+    {
+        "method": "PATCH",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
+    },
+    {
+        "method": "DELETE",
+        "path": "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "aliases": []
     }
 ]

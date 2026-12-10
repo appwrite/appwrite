@@ -2,23 +2,23 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { UsageCategoryView } from '@/components/pages/projects/$projectId/usage/CategoryView'
 import { useUsageFilters } from '@/components/pages/projects/$projectId/usage/usage-filters-context'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import {
   organizationPlanQueryOptions,
   projectQueryOptions,
 } from '@/lib/react-query/hooks'
 import {
   getDefaultUsageCategoryId,
-  isValidUsageCategory,
+  isValidUsageCategoryId,
   planSupportsAI,
-} from '@/components/pages/projects/$projectId/usage/usage-nav'
+} from '@/components/pages/projects/$projectId/usage/usage-nav-config'
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/usage/$categoryId',
 )({
   validateSearch: listSearchSchema,
   beforeLoad: ({ params }) => {
-    if (!isValidUsageCategory(params.categoryId)) {
+    if (!isValidUsageCategoryId(params.categoryId)) {
       throw redirectToDefaultCategory(params.projectId)
     }
   },
