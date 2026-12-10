@@ -7,7 +7,7 @@ import {
   isConsoleBannerVisible,
   useDebugConsoleBannerPreviews,
 } from '@/lib/console-banners'
-import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 /**
  * True while a holiday overlay banner is scheduled (UTC, cloud) and not
@@ -25,7 +25,9 @@ export function useHolidayBanner(bannerId: string): boolean {
     isConsoleBannerVisible(banner, {
       preview: isPreviewEnabled(bannerId),
       dismissed: isConsoleBannerDismissed(
-        (account as Models.User | undefined)?.prefs as UserPrefs | undefined,
+        (account as Models.User | undefined)?.prefs as
+          | Record<string, unknown>
+          | undefined,
         bannerId,
       ),
       country,

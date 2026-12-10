@@ -1,10 +1,24 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { View } from '@/components/pages/projects/$projectId/firewall/create/View'
+import { lazy, Suspense } from 'react'
 import {
   parseFirewallResourceIdSearch,
   parseFirewallResourceTypeSearch,
-} from '@/lib/firewall/conditions'
+} from '@/lib/firewall/resource-selection'
 import { pageTitle } from '@/lib/utils/page-title'
+
+const FirewallCreateView = lazy(() =>
+  import('@/components/pages/projects/$projectId/firewall/create/View').then(
+    (m) => ({ default: m.View }),
+  ),
+)
+
+function FirewallCreatePage() {
+  return (
+    <Suspense fallback={null}>
+      <FirewallCreateView />
+    </Suspense>
+  )
+}
 
 function parseUsageFilterQuerySearch(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -31,5 +45,5 @@ export const Route = createFileRoute(
     }
   },
   codeSplitGroupings: [],
-  component: View,
+  component: FirewallCreatePage,
 })
