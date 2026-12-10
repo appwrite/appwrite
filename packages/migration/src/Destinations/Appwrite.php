@@ -1813,7 +1813,9 @@ class Appwrite extends Destination
     /**
      * The buffered rows the destination holds. A bulk write is only as atomic as its adapter:
      * without a transaction, the rows written before the one that failed stay stored. Read before
-     * the write as well, it tells those rows from the ones that were already there.
+     * the write as well, it tells those rows from the ones that were already there. One of those
+     * never counts as stored, even where an overwrite reached it before failing: nothing confirms
+     * that it did, and an error is the side a retry corrects.
      *
      * @return array<string>
      */
