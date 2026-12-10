@@ -72,8 +72,24 @@
                         "\n            SELECT name FROM sqlite_master WHERE type='index' AND name=:_index\n        "
                     ],
                     [
+                        "document_read",
+                        "SELECT * FROM `ns__metadata` AS `table_main` WHERE `_uid` COLLATE NOCASE = :_uid"
+                    ],
+                    [
                         "index_delete",
-                        "DROP INDEX `ns__movies_ft_notes`"
+                        "DROP TRIGGER IF EXISTS `ns_movies_3add7b9612102f2a_fts_ai`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TRIGGER IF EXISTS `ns_movies_3add7b9612102f2a_fts_ad`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TRIGGER IF EXISTS `ns_movies_3add7b9612102f2a_fts_au`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TABLE IF EXISTS `ns_movies_3add7b9612102f2a_fts`"
                     ]
                 ],
                 "result": true,
@@ -211,8 +227,24 @@
                         "\n            SELECT name FROM sqlite_master WHERE type='index' AND name=:_index\n        "
                     ],
                     [
+                        "document_read",
+                        "SELECT * FROM `ns__metadata` AS `table_main` WHERE `_uid` COLLATE NOCASE = :_uid AND (`table_main`._tenant IN (:_tenant) OR `table_main`._tenant IS NULL)"
+                    ],
+                    [
                         "index_delete",
-                        "DROP INDEX `ns_7_movies_ft_notes`"
+                        "DROP TRIGGER IF EXISTS `ns_7_movies_3add7b9612102f2a_fts_ai`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TRIGGER IF EXISTS `ns_7_movies_3add7b9612102f2a_fts_ad`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TRIGGER IF EXISTS `ns_7_movies_3add7b9612102f2a_fts_au`"
+                    ],
+                    [
+                        "index_delete",
+                        "DROP TABLE IF EXISTS `ns_7_movies_3add7b9612102f2a_fts`"
                     ]
                 ],
                 "result": true,
