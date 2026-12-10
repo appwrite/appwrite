@@ -12,6 +12,7 @@ import {
   organizationUsageQueryOptions,
   organizationProjectsQueryOptions,
   paymentMethodsQueryOptions,
+  billingAddressesQueryOptions,
 } from '@/lib/react-query/hooks'
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { View as UpgradeCheckout } from '@/components/pages/upgrade/View'
@@ -51,6 +52,7 @@ export const Route = createFileRoute('/_public/upgrade')({
       prefetchVisitorCountry(queryClient),
       // The checkout's card column; prefetchQuery never throws.
       queryClient.prefetchQuery(paymentMethodsQueryOptions()),
+      queryClient.prefetchQuery(billingAddressesQueryOptions()),
     ]
 
     if (orgId) {

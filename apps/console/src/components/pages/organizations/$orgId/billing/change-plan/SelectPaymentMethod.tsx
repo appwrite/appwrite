@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -19,6 +20,8 @@ interface SelectPaymentMethodProps {
   selectedPaymentMethodId?: string
   onPaymentMethodSelect: (paymentMethodId: string) => void
   onAddPaymentMethod: () => void
+  taxId: string
+  onTaxIdChange: (taxId: string) => void
   onAddCredits?: () => void
   showApplyCoupon?: boolean
   onPaymentMethodAdded?: () => void
@@ -29,6 +32,8 @@ export function SelectPaymentMethod({
   selectedPaymentMethodId,
   onPaymentMethodSelect,
   onAddPaymentMethod,
+  taxId,
+  onTaxIdChange,
   onAddCredits,
   showApplyCoupon = false,
 }: SelectPaymentMethodProps) {
@@ -127,6 +132,23 @@ export function SelectPaymentMethod({
             </Button>
           </div>
         )}
+      </div>
+
+      {/* Tax ID */}
+      <div className="pt-4 border-t border-border">
+        <Label htmlFor="tax-id" className="text-[13px] font-medium">
+          {t('Tax ID (Optional)')}
+        </Label>
+        <Input
+          id="tax-id"
+          value={taxId}
+          onChange={(e) => onTaxIdChange(e.target.value)}
+          placeholder={t('Enter tax identification number')}
+          className="mt-2 h-9 text-[13px]"
+        />
+        <p className="text-[12px] text-muted-foreground mt-1">
+          {t('For business accounts, enter your tax identification number')}
+        </p>
       </div>
     </div>
   )

@@ -21,6 +21,7 @@ import {
 } from '@/hooks/use-upgrade-page-analytics'
 import {
   fetchPaymentMethods,
+  useBillingAddresses,
   useCouponAccount,
   useCreateOrganization,
   useEstimationCreateOrganization,
@@ -37,6 +38,7 @@ import {
   refreshOrganizationBilling,
   seedCreatedOrganization,
 } from '@/lib/billing/organization-plan-cache'
+import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
   measureOpenAiAdsCheckoutStarted,
@@ -63,6 +65,7 @@ import { useT } from '@/lib/i18n/translate'
 import { PlanCards, type PlanCardOption } from './PlanCards'
 import { OrderSummary, getCheckoutTotals } from './OrderSummary'
 import { PaymentDetails, type PaymentSource } from './PaymentDetails'
+import { BillingAddress } from './BillingAddress'
 import { Completion, type UpgradeCompletion } from './Completion'
 
 type PlanRecord = {
@@ -306,11 +309,24 @@ function Checkout({
     savedMethods.find((method) => !method.expired)?.$id
   const cardFormRef = useRef<PaymentMethodFormHandle | null>(null)
 
+  const { addresses: billingAddresses, isLoading: addressesLoading } =
+    useBillingAddresses()
+  const [pickedAddressId, setPickedAddressId] = useState<string | null>(null)
+  const selectedAddress =
+    billingAddresses.find((address) => address.$id === pickedAddressId) ??
+    billingAddresses.find(
+      (address) => address.$id === organization?.billingAddressId,
+    ) ??
+    billingAddresses[0]
+  const gstin = selectedAddress?.country === 'IN'
+
   const [organizationName, setOrganizationName] = useState('')
   // A tax ID already on the organization opens the business section filled.
   const [business, setBusiness] = useState(() => !!organization?.billingTaxId)
   const [taxId, setTaxId] = useState(() => organization?.billingTaxId ?? '')
-  const businessTaxId = business ? taxId.trim() : ''
+  // GSTINs are upper case, and a saved one may not be.
+  const taxIdValue = gstin ? taxId.toUpperCase() : taxId
+  const businessTaxId = business ? taxIdValue.trim() : ''
   const [budget, setBudget] = useState<number | undefined>(undefined)
   /** A card this visit saved, charged again on a retry. */
   const savedCardIdRef = useRef<string | null>(null)
@@ -366,6 +382,21 @@ function Checkout({
         message: t('Pick a card, or add a new one.'),
       }
     }
+    if (isPaidPlan && !selectedAddress) {
+      return {
+        code: 'no_billing_address',
+        message: addressesLoading ? '' : t('Add a billing address.'),
+      }
+    }
+    if (isPaidPlan && gstin && !selectedAddress?.state) {
+      return {
+        code: 'billing_address_state',
+        message: t('Add a state to your billing address.'),
+      }
+    }
+    if (isPaidPlan && gstin && business && !GSTIN_PATTERN.test(businessTaxId)) {
+      return { code: 'invalid_gstin', message: t('Enter a valid GSTIN.') }
+    }
     return null
   }, [
     selectedPlan,
@@ -374,11 +405,16 @@ function Checkout({
     isPaidPlan,
     source,
     selectedMethodId,
+    selectedAddress,
+    addressesLoading,
+    gstin,
+    business,
+    businessTaxId,
     t,
   ])
 
   const upgradeAnalytics = useUpgradePageAnalytics({
-    ready: !paymentMethodsLoading,
+    ready: !paymentMethodsLoading && !addressesLoading,
     paymentReturn: false,
     mode: isCreateMode ? 'create' : 'change',
     fromPlan: isCreateMode
@@ -478,6 +514,7 @@ function Checkout({
           name: organizationName.trim(),
           billingPlan: checkoutPlanId as BillingPlanTier,
           paymentMethodId: method?.$id,
+          billingAddressId: isPaidPlan ? selectedAddress?.$id : undefined,
           couponId: isPaidPlan ? couponId : undefined,
           budget,
           taxId: businessTaxId || null,
@@ -497,11 +534,12 @@ function Checkout({
           organizationId: targetOrgId,
           billingPlan: checkoutPlanId as BillingPlanTier,
           paymentMethodId: method!.$id,
-          billingAddressId: undefined,
+          billingAddressId: selectedAddress?.$id,
           couponId,
           invites: [],
           budget,
-          taxId: businessTaxId || null,
+          // The API keeps the saved tax ID on null and clears it on ''.
+          taxId: businessTaxId || (organization?.billingTaxId ? '' : null),
         })
       }
 
@@ -717,8 +755,9 @@ function Checkout({
       onCouponRemove={() => setCoupon(null)}
       business={business}
       onBusinessChange={setBusiness}
-      taxId={taxId}
+      taxId={taxIdValue}
       onTaxIdChange={setTaxId}
+      gstin={gstin}
       budget={budget}
       onBudgetChange={setBudget}
       onChangePlan={showPlans}
@@ -769,6 +808,12 @@ function Checkout({
                   disabled={submitting}
                 />
               )}
+              <BillingAddress
+                addresses={billingAddresses}
+                selectedId={selectedAddress?.$id}
+                onSelect={setPickedAddressId}
+                disabled={submitting}
+              />
               <div className="mt-auto border-t border-border pt-6">
                 {submitButton}
               </div>

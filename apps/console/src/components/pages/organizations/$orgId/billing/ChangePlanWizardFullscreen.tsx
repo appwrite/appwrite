@@ -28,7 +28,6 @@ import {
   usePaymentMethods,
   useOrganizations,
   deleteOrganization,
-  billingAddressesQueryOptions,
 } from '@/lib/react-query/hooks'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -41,9 +40,6 @@ import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { PlanSelection } from './change-plan/PlanSelection'
 import { FreePlanConflictResolution } from './change-plan/FreePlanConflictResolution'
 import { SelectPaymentMethod } from './change-plan/SelectPaymentMethod'
-import { SelectBillingAddress } from './change-plan/SelectBillingAddress'
-import { AddressModal } from '@/components/pages/account/Payments/Address'
-import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { EstimatedTotalBox } from './change-plan/EstimatedTotalBox'
 import { PlanComparisonBox } from './change-plan/PlanComparisonBox'
 import { DowngradeValidation } from './change-plan/DowngradeValidation'
@@ -394,9 +390,6 @@ export function ChangePlanWizardFullscreen() {
     undefined,
   )
   const [taxId, setTaxId] = useState<string>('')
-  const [registeredBusiness, setRegisteredBusiness] = useState(false)
-  const [billingAddressId, setBillingAddressId] = useState('')
-  const [addressModalOpen, setAddressModalOpen] = useState(false)
   const [billingBudget, setBillingBudget] = useState<number | undefined>(
     undefined,
   )
@@ -769,39 +762,6 @@ export function ChangePlanWizardFullscreen() {
     }
   }, [organization?.paymentMethodId, paymentMethods, paymentMethodId])
 
-  const { data: billingAddressesData } = useQuery({
-    ...billingAddressesQueryOptions(),
-    enabled: needsPaymentMethods || addressModalOpen,
-  })
-  const billingAddresses = useMemo(
-    () => billingAddressesData?.addresses ?? [],
-    [billingAddressesData],
-  )
-  const selectedBillingAddress = billingAddresses.find(
-    (a) => a.$id === billingAddressId,
-  )
-
-  // The API only accepts addresses the current user owns, so the org's
-  // address is preselected only when it is in their list.
-  useEffect(() => {
-    if (billingAddresses.length === 0) return
-    setBillingAddressId((prev) => {
-      if (prev && billingAddresses.some((a) => a.$id === prev)) return prev
-      const orgAddr = organization?.billingAddressId
-      if (orgAddr && billingAddresses.some((a) => a.$id === orgAddr)) {
-        return orgAddr
-      }
-      return billingAddresses[0].$id
-    })
-  }, [billingAddresses, organization?.billingAddressId])
-
-  useEffect(() => {
-    const billingTaxId = organization?.billingTaxId
-    if (!billingTaxId) return
-    setTaxId((prev) => prev || billingTaxId)
-    setRegisteredBusiness(true)
-  }, [organization?.billingTaxId])
-
   // Get estimation for selected plan (only when plan is selected and not free)
   const estimationPaymentMethodId = useMemo(() => {
     if (paymentMethodId) return paymentMethodId
@@ -984,23 +944,6 @@ export function ChangePlanWizardFullscreen() {
       return null
     }
 
-    const missingBillingDetails = () => {
-      if (!selectedBillingAddress) {
-        return block('no_billing_address', t('Add a billing address.'))
-      }
-      if (selectedBillingAddress.country !== 'IN') return null
-      if (!selectedBillingAddress.state) {
-        return block(
-          'billing_address_state',
-          t('Add a state to your billing address.'),
-        )
-      }
-      if (registeredBusiness && !GSTIN_PATTERN.test(taxId)) {
-        return block('invalid_gstin', t('Enter a valid GSTIN.'))
-      }
-      return null
-    }
-
     if (isCreateMode) {
       if (!organizationName.trim()) {
         return block('no_name', t('Enter an organization name.'))
@@ -1011,7 +954,7 @@ export function ChangePlanWizardFullscreen() {
           t('You already have a free organization.'),
         )
       }
-      if (isUpgrade) return missingCard() ?? missingBillingDetails()
+      if (isUpgrade) return missingCard()
       return null
     }
 
@@ -1037,7 +980,7 @@ export function ChangePlanWizardFullscreen() {
     }
 
     if (isUpgrade) {
-      const cardIssue = missingCard() ?? missingBillingDetails()
+      const cardIssue = missingCard()
       if (cardIssue) return cardIssue
     }
 
@@ -1106,9 +1049,6 @@ export function ChangePlanWizardFullscreen() {
     estimationInputsDebouncing,
     showFreePlanConflict,
     freePlanDeleteConfirmed,
-    selectedBillingAddress,
-    registeredBusiness,
-    taxId,
     t,
   ])
 
@@ -1277,12 +1217,11 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
-        billingAddressId,
+        billingAddressId: undefined,
         couponId: selectedCoupon?.code ?? selectedCoupon?.$id,
         invites: [],
         budget: billingBudget,
-        // The API keeps the saved tax ID on null and clears it on ''.
-        taxId: taxId || (organization?.billingTaxId ? '' : null),
+        taxId: taxId || null,
       })
 
       // 3DS / authentication required: backend signals it by including a
@@ -1650,7 +1589,6 @@ export function ChangePlanWizardFullscreen() {
         name: organizationName.trim(),
         billingPlan: selectedPlan,
         paymentMethodId: requiresPayment ? paymentMethodId : undefined,
-        billingAddressId: requiresPayment ? billingAddressId : undefined,
         couponId: isUpgrade
           ? (selectedCoupon?.code ?? selectedCoupon?.$id)
           : undefined,
@@ -2086,21 +2024,10 @@ export function ChangePlanWizardFullscreen() {
             selectedPaymentMethodId={paymentMethodId}
             onPaymentMethodSelect={setPaymentMethodId}
             onAddPaymentMethod={() => setPaymentModalOpen(true)}
-            showApplyCoupon={isUpgrade}
-            onAddCredits={() => setCouponModalOpen(true)}
-          />
-          <SelectBillingAddress
-            addresses={billingAddresses}
-            selectedAddressId={billingAddressId}
-            onAddressSelect={setBillingAddressId}
-            onAddAddress={() => setAddressModalOpen(true)}
             taxId={taxId}
             onTaxIdChange={setTaxId}
-            registeredBusiness={registeredBusiness}
-            onRegisteredBusinessChange={(value) => {
-              setRegisteredBusiness(value)
-              if (!value) setTaxId('')
-            }}
+            showApplyCoupon={isUpgrade}
+            onAddCredits={() => setCouponModalOpen(true)}
           />
         </>
       )}
@@ -2245,16 +2172,6 @@ export function ChangePlanWizardFullscreen() {
         onSuccess={handlePaymentMethodAdded}
         onError={upgradeAnalytics.paymentFailed}
         elevatedForWizard
-      />
-
-      {/* No organizationId: the plan change itself attaches the address. */}
-      <AddressModal
-        open={addressModalOpen}
-        onOpenChange={setAddressModalOpen}
-        elevatedForWizard
-        onSuccess={(address) => {
-          if (address?.$id) setBillingAddressId(address.$id)
-        }}
       />
 
       {/* Final downgrade confirmation */}
