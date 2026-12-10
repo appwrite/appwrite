@@ -6,6 +6,7 @@ use Appwrite\Extend\Exception;
 use Tests\E2E\Client;
 use Utopia\Database\Id;
 use Utopia\Database\RelationshipType;
+use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
 use Utopia\Query\Schema\IndexType;
 
@@ -96,7 +97,7 @@ trait RelationshipIndexes
         $this->assertSame($this->relationshipIndexInvalidException(), $manyToOneChild['body']['type'], 'indexing the child of a two-way many-to-one relationship reports an invalid index');
         $this->assertStringContainsString('books', $manyToOneChild['body']['message'], 'the rejection names the many-to-one relationship');
 
-        $oneToOneChild = $this->relationshipIndexCreateIndex($databaseId, $passportsId, 'person_key', IndexType::Key, ['person']);
+        $oneToOneChild = $this->relationshipIndexCreateIndex($databaseId, $passportsId, 'person_key', IndexType::Key, ['person'], [OrderDirection::Desc]);
         $this->assertSame(202, $oneToOneChild['headers']['status-code'], 'the child of a two-way one-to-one relationship stores a column to index: ' . ($oneToOneChild['body']['message'] ?? ''));
         $this->waitForIndex($databaseId, $passportsId, 'person_key');
     }
@@ -119,9 +120,9 @@ trait RelationshipIndexes
         $this->waitForAttribute($databaseId, $booksId, 'publisher');
         $this->waitForAttribute($databaseId, $booksId, 'title');
 
-        $authorIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'author_key', IndexType::Key, ['author']);
+        $authorIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'author_key', IndexType::Key, ['author'], [OrderDirection::Desc]);
         $this->assertSame(202, $authorIndex['headers']['status-code'], 'the child of a two-way one-to-many relationship stores a column to index: ' . ($authorIndex['body']['message'] ?? ''));
-        $publisherIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'publisher_key', IndexType::Unique, ['publisher']);
+        $publisherIndex = $this->relationshipIndexCreateIndex($databaseId, $booksId, 'publisher_key', IndexType::Unique, ['publisher'], [OrderDirection::Desc]);
         $this->assertSame(202, $publisherIndex['headers']['status-code'], 'the child of a many-to-one relationship stores a column to index: ' . ($publisherIndex['body']['message'] ?? ''));
         $this->waitForIndex($databaseId, $booksId, 'author_key');
         $this->waitForIndex($databaseId, $booksId, 'publisher_key');
@@ -164,7 +165,7 @@ trait RelationshipIndexes
 
         foreach ([
             ['order_sku_unique', IndexType::Unique, ['order', 'sku']],
-            ['order_sku_key', IndexType::Key, ['order', 'sku']],
+            ['order_sku_key', IndexType::Key, ['sku', 'order']],
             ['sku_key', IndexType::Key, ['sku']],
         ] as [$key, $type, $attributes]) {
             $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, $key, $type, $attributes);
@@ -208,7 +209,7 @@ trait RelationshipIndexes
         $this->waitForAttribute($databaseId, $linesId, 'sku');
         $this->waitForAttribute($databaseId, $linesId, 'order');
 
-        $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_key', IndexType::Key, ['order']);
+        $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_key', IndexType::Key, ['order'], [OrderDirection::Desc]);
         $this->assertSame(202, $index['headers']['status-code'], 'the parent of a many-to-one relationship stores a column to index: ' . ($index['body']['message'] ?? ''));
         $composite = $this->relationshipIndexCreateIndex($databaseId, $linesId, 'order_sku', IndexType::Key, ['order', 'sku']);
         $this->assertSame(202, $composite['headers']['status-code'], 'a relationship may lead a composite index: ' . ($composite['body']['message'] ?? ''));
@@ -321,14 +322,16 @@ trait RelationshipIndexes
 
     /**
      * @param list<string> $attributes
+     * @param list<OrderDirection> $orders
      * @return array<string, mixed>
      */
-    private function relationshipIndexCreateIndex(string $databaseId, string $containerId, string $key, IndexType $type, array $attributes): array
+    private function relationshipIndexCreateIndex(string $databaseId, string $containerId, string $key, IndexType $type, array $attributes, array $orders = []): array
     {
         return $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $this->getServerHeaders(), [
             'key' => $key,
             'type' => $type->value,
             $this->getIndexAttributesParam() => $attributes,
+            'orders' => \array_map(static fn (OrderDirection $order): string => $order->value, $orders),
         ]);
     }
 
