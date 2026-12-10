@@ -467,14 +467,12 @@ final class DeletesTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, array<string, string>}>
+     * @return \Iterator<string, array{string, array<string, string>}>
      */
-    public static function provideDeployedResources(): array
+    public static function provideDeployedResources(): \Iterator
     {
-        return [
-            'site' => ['sites', ['framework' => 'other', 'buildRuntime' => 'node-22']],
-            'function' => ['functions', ['runtime' => 'node-22']],
-        ];
+        yield 'site' => ['sites', ['framework' => 'other', 'buildRuntime' => 'node-22']];
+        yield 'function' => ['functions', ['runtime' => 'node-22']];
     }
 
     private function deleteDeployment(string $deploymentId): void
