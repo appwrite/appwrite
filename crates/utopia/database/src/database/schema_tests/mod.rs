@@ -209,6 +209,14 @@ pub(super) async fn heard_people(database: &Database) {
     database.create_collection(authors).await.unwrap();
 }
 
+/// `ShrinkTest::operations()`'s two-way relationship: `people.author`
+/// many-to-one `authors.people`.
+pub(super) async fn relate_people(database: &Database) {
+    let relationship =
+        crate::relationship::Relationship::many_to_one("authors").two_way(true).key("author").two_way_key(PEOPLE);
+    database.create_relationship(PEOPLE, relationship).await.unwrap();
+}
+
 /// Indexes a shrink of `removed` shrinks (`shrunk`) and drops (`dropped`),
 /// then a recorder of every event from here on.
 pub(super) async fn listen_past_the_indexes(

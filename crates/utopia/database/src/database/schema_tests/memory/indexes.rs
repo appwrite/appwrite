@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use utopia_query::OrderDirection;
 
 use super::super::{
-    PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, people, people_definition, shrunk, strings,
+    PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, people, people_definition, relate_people,
+    shrunk, strings,
 };
 use super::{attribute_keys, index_keys, memory};
 use crate::adapter::Adapter;
@@ -406,6 +407,142 @@ fn a_shrink_writes_the_definition_only_with_the_attribute_delete() {
             .count();
         assert_eq!(writes, 1, "the shrunk index list goes into the definition the delete writes");
     });
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_relationship_delete() {
+    block_on(async {
+        let (_, db) = memory().await;
+        heard_people(&db).await;
+        relate_people(&db).await;
+        let recorder = listen_past_the_indexes(&db, "author").await;
+
+        db.delete_relationship(PEOPLE, "author").await.unwrap();
+
+        assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
+    });
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_collection_delete() {
+    block_on(async {
+        let (_, db) = memory().await;
+        heard_people(&db).await;
+        relate_people(&db).await;
+        let recorder = listen_past_the_indexes(&db, "author").await;
+
+        db.delete_collection("authors").await.unwrap();
+
+        assert_no_index_event(&db, &recorder, Event::CollectionDelete).await;
+    });
+}
+
+/// `testAShrinkWritesEachDefinitionOnlyWithTheOperation()` of a delete of
+/// `author` through `operation`, which writes `expected` definitions.
+async fn a_shrink_writes_each_definition_only_with_the(
+    operation: impl AsyncFnOnce(&Database) -> crate::error::Result<()>,
+    expected: usize,
+) {
+    let (adapter, db) = memory().await;
+    heard_people(&db).await;
+    relate_people(&db).await;
+    listen_past_the_indexes(&db, "author").await;
+    adapter.clear_calls();
+
+    operation(&db).await.unwrap();
+
+    assert!(shrunk(&db).await.contains(&("shrunk".to_owned(), vec!["title".to_owned()])));
+    let writes = adapter
+        .calls_of("updateDocument")
+        .into_iter()
+        .filter(|call| matches!(call, Call::UpdateDocument { collection, .. } if collection.id() == METADATA))
+        .count();
+    assert_eq!(writes, expected, "the shrunk index lists go into the definitions the operation writes");
+}
+
+#[test]
+fn a_shrink_writes_each_definition_only_with_the_relationship_delete() {
+    block_on(a_shrink_writes_each_definition_only_with_the(
+        async |db: &Database| db.delete_relationship(PEOPLE, "author").await,
+        2,
+    ));
+}
+
+#[test]
+fn a_shrink_writes_each_definition_only_with_the_collection_delete() {
+    block_on(a_shrink_writes_each_definition_only_with_the(
+        async |db: &Database| db.delete_collection("authors").await,
+        2,
+    ));
+}
+
+/// `testOnlyAOneWayFlipLeavesTheIndexAnotherTenantListsInTheSharedTable()`
+/// of a delete of `author` through `operation`: it drops the column for
+/// every tenant, so the index tenant 2 lists goes from the shared table as
+/// on `deleteIndex()`, while only tenant 1's definition shrinks.
+async fn a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(
+    operation: impl AsyncFnOnce(&Database) -> crate::error::Result<()>,
+) {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let adapter = Intercepted::new();
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let db = Database::new(adapter.clone(), cache);
+    db.authorization().add_role("any");
+    db.set_database("shrink").set_namespace(&format!("shared_changes_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
+    db.set_shared_tables(true).set_tenant(Value::Int(1));
+    db.create(None).await.unwrap();
+    let attributes = vec![Attribute::string("title", 64), Attribute::string("name", 64), Attribute::integer("year")];
+    people(&db, attributes.clone(), Vec::new()).await;
+    for tenant in [2, 1] {
+        db.set_tenant(Value::Int(tenant));
+        if tenant == 2 {
+            db.create_collection(people_definition(attributes.clone(), Vec::new())).await.unwrap();
+        }
+        let authors = Collection::create("authors", "", strings(&["name"]), Vec::new(), None, true, Array::new());
+        db.create_collection(authors.unwrap()).await.unwrap();
+        relate_people(&db).await;
+        let listed = Index::unique("listed", ["author", "name"], vec![None, Some(32)], Vec::new()).unwrap();
+        db.create_index(PEOPLE, listed).await.unwrap();
+        if tenant == 1 {
+            let own = Index::key("own", ["title", "author"], vec![Some(32), None], Vec::new()).unwrap();
+            db.create_index(PEOPLE, own).await.unwrap();
+        }
+    }
+    adapter.clear_calls();
+
+    operation(&db).await.unwrap();
+
+    assert_eq!(shrunk(&db).await, [("own".to_owned(), vec!["title".to_owned()])]);
+    let changes: Vec<String> = adapter
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::CreateIndex { collection, index } => Some(("create", collection, index.key)),
+            Call::DeleteIndex { collection, key } => Some(("delete", collection, key)),
+            _ => None,
+        })
+        .filter(|(_, collection, key)| collection == PEOPLE && !key.starts_with('_'))
+        .map(|(change, collection, key)| format!("{change} {collection}.{key}"))
+        .collect();
+    assert_eq!(changes, ["delete people.listed", "delete people.own", "create people.own"]);
+    db.set_tenant(Value::Int(2));
+    let listed =
+        db.get_collection(PEOPLE).await.unwrap().indexes().unwrap().iter().find(|i| i.key == "listed").cloned();
+    assert_eq!(listed.map(|index| index.attributes), Some(vec!["author".to_owned(), "name".to_owned()]));
+}
+
+#[test]
+fn a_relationship_delete_removes_the_index_another_tenant_lists_in_the_shared_table() {
+    block_on(a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(async |db: &Database| {
+        db.delete_relationship(PEOPLE, "author").await
+    }));
+}
+
+#[test]
+fn a_collection_delete_removes_the_index_another_tenant_lists_in_the_shared_table() {
+    block_on(a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(async |db: &Database| {
+        db.delete_collection("authors").await
+    }));
 }
 
 /// `testAFailedDeleteRestoresEveryIndexInOrderAndKeepsTheAttribute()`:

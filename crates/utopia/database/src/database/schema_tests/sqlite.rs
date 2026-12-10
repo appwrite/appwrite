@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes};
+use super::{PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, relate_people};
 use crate::adapter::sql::driver::Config;
 use crate::adapter::sql::{Engine, Sql};
 use crate::attribute::Attribute;
@@ -110,6 +110,38 @@ fn a_shrink_dispatches_no_index_event_on_an_attribute_delete() {
             db.delete_attribute(PEOPLE, "year").await.unwrap();
 
             assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
+        }
+    });
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_relationship_delete() {
+    block_on(async {
+        for shared in [false, true] {
+            let (_, _, db) = sqlite(shared).await;
+            heard_people(&db).await;
+            relate_people(&db).await;
+            let recorder = listen_past_the_indexes(&db, "author").await;
+
+            db.delete_relationship(PEOPLE, "author").await.unwrap();
+
+            assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
+        }
+    });
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_collection_delete() {
+    block_on(async {
+        for shared in [false, true] {
+            let (_, _, db) = sqlite(shared).await;
+            heard_people(&db).await;
+            relate_people(&db).await;
+            let recorder = listen_past_the_indexes(&db, "author").await;
+
+            db.delete_collection("authors").await.unwrap();
+
+            assert_no_index_event(&db, &recorder, Event::CollectionDelete).await;
         }
     });
 }
