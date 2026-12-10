@@ -489,7 +489,7 @@ mod tests {
             db.authorization().add_role("user:x");
             let queries = vec![Query::equal("name", ["a"]), Query::limit(5), Query::order_desc("x", None)];
             let field = db.query_cache_field(None, &queries, "documents", PermissionType::Read).unwrap();
-            assert_eq!(field.as_deref(), Some(":97cae9d93cfd44108b339b21dd197eff:documents"));
+            assert_eq!(field.as_deref(), Some(":4516b8a66297f3a766cb2c778ec24f2d:documents"));
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-:appwrite:_1::collection:users:query"
