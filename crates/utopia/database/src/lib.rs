@@ -5,13 +5,14 @@
 //! The crate reads and writes the same tables, rows and metadata as
 //! `utopia-php/database`, so PHP and Rust services share one dataset.
 //!
-//! PHP: `utopia-php/database` 10.2.5, built on `utopia-php/query`
-//! ([`utopia_query`]): a database [`Query`] is a query of that library, and
-//! the SQL adapters compile statements with its builders.
+//! PHP: `utopia-php/database` 10.2.5, with the relationship indexes of 10.5.0
+//! and 10.5.1, built on `utopia-php/query` ([`utopia_query`]): a database
+//! [`Query`] is a query of that library, and the SQL adapters compile
+//! statements with its builders.
 //!
 //! # Port status
 //!
-//! The 10.x library is ported in full: the foundation (the
+//! The 10.2.5 library is ported in full: the foundation (the
 //! model, the adapter contract, the validators), the adapters (Memory,
 //! Redis, Pool, ReadWritePool, MongoDB and the SQL ones), and the core: the [`Database`] type with its
 //! caches ([`cache`]) and the hooks it implements ([`hook::Permissions`],
