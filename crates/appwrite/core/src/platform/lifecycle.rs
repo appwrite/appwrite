@@ -32,7 +32,15 @@ use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
+///
+/// Tells apart whether its database calls may have applied something
+/// ([`utopia_database::adapter::pool::tracking_writes`]), which the error hook reads.
+pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+    utopia_database::adapter::pool::tracking_writes(Box::pin(dispatch(platform, request))).await
+}
+
+/// [`run`]'s request: a routed preflight ([`options`]) or one served.
+async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     if request.method() == Method::OPTIONS {
         return options(platform, request).await;
@@ -197,13 +205,7 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 
 /// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
 /// fails the request as any server error does, so the error hook answers and reports it.
-/// Serves a request, telling apart whether its database calls may have applied something
-/// ([`utopia_database::adapter::pool::tracking_writes`]), which the error hook reads.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
-    utopia_database::adapter::pool::tracking_writes(Box::pin(respond(platform, request, route, params))).await
-}
-
-async fn respond(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, route, params);
     // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
