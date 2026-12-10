@@ -2994,11 +2994,10 @@ export function useCreateBillingAddress() {
       // Seeded so a caller selecting the new id resolves it before the refetch.
       queryClient.setQueryData(
         billingAddressesQueryOptions().queryKey,
-        (current) =>
-          current && {
-            addresses: [...current.addresses, address],
-            total: current.total + 1,
-          },
+        (current) => ({
+          addresses: [...(current?.addresses ?? []), address],
+          total: (current?.total ?? 0) + 1,
+        }),
       )
       queryClient.invalidateQueries({
         queryKey: ['billing-addresses', 'account'],
