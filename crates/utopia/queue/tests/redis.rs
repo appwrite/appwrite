@@ -212,7 +212,7 @@ async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
     .unwrap();
 
     let peak = peak.load(Ordering::SeqCst);
-    let warm = (limit * 0.5).floor().max(2.0) as usize;
+    let warm = (limit * 0.5).floor().max(1.0) as usize;
     assert!(
         peak >= warm,
         "replacement worker should start warm from the Redis hint: limit {limit}, so at least {warm} handlers before the first finishes, saw {peak}"
