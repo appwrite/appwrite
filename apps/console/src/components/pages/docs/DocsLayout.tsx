@@ -1,3 +1,4 @@
+import '@/styles/docs.css'
 import type { ReactNode } from 'react'
 import { DOCS_CONTAINER } from '@/lib/docs/docs-container'
 import { getDocsSectionNav } from '@/lib/docs/navigation'

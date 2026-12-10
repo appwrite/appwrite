@@ -1,3 +1,4 @@
+import '@/styles/products.css'
 import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
 import { MarketingFaqSection } from '@/components/pages/marketing/MarketingFaqSection'

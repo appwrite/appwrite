@@ -1,3 +1,4 @@
+import '@/styles/init-page.css'
 import {
   Fragment,
   useMemo,
