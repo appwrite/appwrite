@@ -558,7 +558,13 @@ impl Sql {
 
         if has_aggregation {
             let inputs = bitwise_inputs(&queries);
-            return results.into_iter().map(|row| Document::from_row(self.bitwise_results(row, &inputs))).collect();
+            let mut pace = crate::cooperative::Pace::new();
+            let mut documents = Vec::with_capacity(results.len());
+            for row in results {
+                documents.push(Document::from_row(self.bitwise_results(row, &inputs))?);
+                pace.step().await;
+            }
+            return Ok(documents);
         }
 
         let mut documents = self.documents_of(results).await?;
