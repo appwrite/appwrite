@@ -594,3 +594,25 @@ fn a_stored_index_skips_the_identical_check_but_not_the_length_check() {
     assert!(!validator.check_stored(&key("by_body", &["body"])).unwrap());
     assert_eq!(validator.description(), "Index length is longer than the maximum: 768");
 }
+
+#[test]
+fn a_stored_index_document_skips_the_identical_check_but_not_its_type() {
+    let twin = key("twin", &["title"]);
+    let validator = IndexDefinition::new(
+        vec![Attribute::string("title", 64)],
+        vec![twin.clone(), Index::unique("single", ["title"], vec![], vec![]).unwrap()],
+        profile(&[Capability::DefinedAttributes, Capability::IndexKey, Capability::IndexUnique]),
+    );
+
+    assert!(!validator.is_valid(&dv(twin.to_document())).unwrap());
+    assert_eq!(validator.description(), "There is already an index with the same attributes and orders");
+    assert!(validator.is_valid_stored(&dv(twin.to_document())).unwrap(), "{}", validator.description());
+
+    assert!(
+        !validator.is_valid_stored(&dv(doc(r#"{"$id": "odd", "type": "bogus", "attributes": ["title"]}"#))).unwrap()
+    );
+    assert!(validator.description().starts_with("Unknown index type: bogus. Must be one of "));
+
+    assert!(!validator.is_valid_stored(&common::s("twin")).unwrap());
+    assert_eq!(validator.description(), "Value must be an index");
+}

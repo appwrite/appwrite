@@ -117,8 +117,19 @@ impl IndexDefinition {
     /// [`IndexDefinition::check_document`]; anything else is invalid
     /// (`Value must be an index`).
     pub fn is_valid(&self, value: &Value) -> Result<bool> {
+        self.validate_value(value, true)
+    }
+
+    /// `isValidStored($value)` of any value: an index document as
+    /// [`IndexDefinition::check_document_stored`]; anything else is invalid
+    /// (`Value must be an index`).
+    pub fn is_valid_stored(&self, value: &Value) -> Result<bool> {
+        self.validate_value(value, false)
+    }
+
+    fn validate_value(&self, value: &Value, identical: bool) -> Result<bool> {
         match value {
-            Value::Ext(Ext::Document(d)) => self.check_document(d),
+            Value::Ext(Ext::Document(d)) => self.validate_document(d, identical),
             _ => Ok(self.fail("Value must be an index")),
         }
     }
@@ -129,10 +140,22 @@ impl IndexDefinition {
     ///
     /// Fails as [`Index::from_document`] and [`IndexDefinition::check`] do.
     pub fn check_document(&self, index: &Document) -> Result<bool> {
+        self.validate_document(index, true)
+    }
+
+    /// `isValidStored($document)`: [`IndexDefinition::check_document`]
+    /// without [`IndexDefinition::check_identical_indexes`].
+    ///
+    /// Fails as [`Index::from_document`] and [`IndexDefinition::check_stored`] do.
+    pub fn check_document_stored(&self, index: &Document) -> Result<bool> {
+        self.validate_document(index, false)
+    }
+
+    fn validate_document(&self, index: &Document, identical: bool) -> Result<bool> {
         if !self.check_stored_definition(index) {
             return Ok(false);
         }
-        self.check(&Index::from_document(index)?)
+        self.validate(&Index::from_document(index)?, identical)
     }
 
     /// `checkStoredDefinition()`.
