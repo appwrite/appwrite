@@ -200,7 +200,9 @@ async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
     };
     pod2.consume(Consume::adaptive(1, 16), stop2, async |_| {
         let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        peak.fetch_max(cur, Ordering::SeqCst);
+        if count2.load(Ordering::SeqCst) == 0 {
+            peak.fetch_max(cur, Ordering::SeqCst);
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
         in_flight.fetch_sub(1, Ordering::SeqCst);
         count2.fetch_add(1, Ordering::SeqCst);
@@ -211,5 +213,5 @@ async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
 
     let peak = peak.load(Ordering::SeqCst);
     let warm = (limit * 0.5).floor().max(2.0) as usize;
-    assert!(peak >= warm, "replacement worker should start warm from the Redis hint (limit {limit}, so at least {warm} at once), saw peak={peak}");
+    assert!(peak >= warm, "replacement worker should start warm from the Redis hint: limit {limit}, so at least {warm} handlers before the first finishes, saw {peak}");
 }
