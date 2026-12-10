@@ -68,7 +68,9 @@ pub struct EventState {
     /// Extra delete messages to publish.
     pub deletes: Vec<Value>,
     /// Payload keys realtime leaves out (`setPayload($payload, sensitive: [...])`).
-    pub sensitive: Vec<&'static str>,
+    pub sensitive: Vec<String>,
+    /// The `database` and `collection` contexts of an event about a database's documents.
+    pub database: Option<Box<crate::event::DatabaseContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.
@@ -521,7 +523,7 @@ impl Context {
     /// with the keys realtime leaves out.
     pub fn event_payload_sensitive<T: Serialize>(&mut self, payload: &T, sensitive: &[&'static str]) {
         self.event_payload(payload);
-        self.events.sensitive = sensitive.to_vec();
+        self.events.sensitive = sensitive.iter().map(|key| (*key).to_owned()).collect();
     }
 
     /// `$queueForEvents->setPayload(...)`.
