@@ -3,6 +3,35 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-2-8-self-hosted",
+    "href": "/blog/post/appwrite-2-8-self-hosted",
+    "title": "Appwrite 2.8 is now available for self-hosting",
+    "description": "Appwrite 2.8 brings Monitors, Reviews and Videos from Init 5 to self-hosted servers, along with the first parts of Appwrite's move from PHP to Rust.",
+    "date": "2026-12-10",
+    "lastUpdated": "2026-12-10",
+    "timeToRead": 8,
+    "author": "chirag-aggarwal",
+    "category": "self-hosting, announcements",
+    "featured": false,
+    "cover": "/images/blog/appwrite-2-8-self-hosted/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "november-product-update-rust-mcp1-and-more",
+    "href": "/blog/post/november-product-update-rust-mcp1-and-more",
+    "title": "November product update: Rust, MCP1 and more",
+    "description": "See what's new in Appwrite: our move to Rust, MCP1, project environments, Appwrite Push, streaming responses, and more.",
+    "date": "2026-12-10",
+    "lastUpdated": "2026-12-10",
+    "timeToRead": 12,
+    "author": "aishwari",
+    "category": "products",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/november-product-update-rust-mcp1-and-more/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-dotnet-runtime",
     "href": "/blog/post/announcing-dotnet-runtime",
     "title": "Announcing .NET runtimes for Appwrite Functions on Cloud",

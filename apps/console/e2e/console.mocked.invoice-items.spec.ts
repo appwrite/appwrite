@@ -38,30 +38,33 @@ const invoice = {
   ],
 }
 
-// Deliberately conflicting amounts: aggregation is usage context, not a price source.
-const aggregation = {
-  $id: 'mutable-aggregation',
-  $updatedAt: invoice.$updatedAt,
-  amount: 6543,
-  resources: [],
-  breakdown: [
-    {
-      $id: 'project-a',
-      name: 'Production API',
-      amount: 888,
-      resources: [
-        { resourceId: 'bandwidth', value: 1500000000, amount: 777 },
-        { resourceId: 'storage', value: 600000000, amount: 666 },
-      ],
-    },
-  ],
+// Names only: usage and prices come from the invoice's lines.
+const projects = [
+  { $id: 'project-a', name: 'Production API', teamId: orgId },
+  {
+    $id: 'project-a-staging',
+    name: 'Staging',
+    teamId: orgId,
+    parentId: 'project-a',
+  },
+]
+
+/** A list request's `limit` or `offset` query, as the SDK sends it. */
+function pageQuery(url: string, method: string, fallback: number): number {
+  for (const query of new URL(url).searchParams.getAll('queries[]')) {
+    const parsed = JSON.parse(query) as { method?: string; values?: number[] }
+    if (parsed.method === method) return Number(parsed.values?.[0] ?? fallback)
+  }
+  return fallback
 }
 
 async function mockBilling(
   page: Page,
   currentInvoice: unknown,
   historyInvoice?: object,
-  usage: object | null | number = aggregation,
+  projectList: object[] | null = projects,
+  freeUsage?: object | number,
+  invoicedWithoutProjectLines = false,
 ) {
   await page.context().addCookies([
     {
@@ -84,13 +87,23 @@ async function mockBilling(
       return route.fulfill({ status: 204, headers })
     }
     const path = appwriteApiPath(request.url())
-    const organization = {
-      $id: orgId,
-      name: 'Recorded org',
-      billingPlan: 'tier-1',
-      billingInvoiceId: invoiceId,
-      billingAggregationId: 'mutable-aggregation',
-    }
+    const organization = freeUsage
+      ? {
+          $id: orgId,
+          name: 'Recorded org',
+          billingPlan: invoicedWithoutProjectLines ? 'tier-1-legacy' : 'tier-0',
+          billingAggregationId: 'free-aggregation',
+          ...(invoicedWithoutProjectLines
+            ? { billingInvoiceId: invoiceId }
+            : {}),
+        }
+      : {
+          $id: orgId,
+          name: 'Recorded org',
+          billingPlan: 'tier-1',
+          billingInvoiceId: invoiceId,
+          billingAggregationId: 'pro-aggregation',
+        }
     const responses: Record<string, unknown> = {
       '/account': {
         $id: 'owner',
@@ -107,7 +120,14 @@ async function mockBilling(
       '/health/version': { version: '1.9.0' },
       '/locale': { countryCode: 'US', eu: false },
       '/console/variables': {},
-      '/organization/projects': { total: 0, projects: [] },
+      '/organization/projects': projectList && {
+        total: projectList.length,
+        projects: projectList.slice(
+          pageQuery(request.url(), 'offset', 0),
+          pageQuery(request.url(), 'offset', 0) +
+            pageQuery(request.url(), 'limit', projectList.length),
+        ),
+      },
       '/account/billing-addresses': { total: 0, billingAddresses: [] },
       [`/organizations/${orgId}/credits`]: { total: 0, credits: [] },
       [`/teams/${orgId}`]: organization,
@@ -116,17 +136,44 @@ async function mockBilling(
       '/account/payment-methods': { total: 0, paymentMethods: [] },
       '/organizations': { total: 1, teams: [organization] },
       [`/organizations/${orgId}`]: organization,
-      [`/organizations/${orgId}/plan`]: {
-        $id: 'tier-1',
-        name: 'Pro',
-        price: 999,
-        selfService: true,
-        usagePerProject: true,
-        bandwidth: 1,
-        storage: 2,
-        users: 0, // A zero-cap resource remains visible; it is not an unset limit.
+      [`/organizations/${orgId}/plan`]: freeUsage
+        ? {
+            $id: invoicedWithoutProjectLines ? 'tier-1-legacy' : 'tier-0',
+            name: invoicedWithoutProjectLines ? 'Pro (legacy)' : 'Free',
+            price: invoicedWithoutProjectLines ? 15 : 0,
+            selfService: true,
+            usagePerProject: false,
+            bandwidth: 5,
+            storage: 2,
+            users: 75000,
+          }
+        : {
+            $id: 'tier-1',
+            name: 'Pro',
+            price: 999,
+            selfService: true,
+            usagePerProject: true,
+            bandwidth: 1,
+            storage: 2,
+            users: 0, // A zero-cap resource remains visible; it is not an unset limit.
+          },
+      // Real Pro organizations carry an aggregation id too; serve it, so a
+      // regression that reads it again is seen.
+      [`/organizations/${orgId}/aggregations/pro-aggregation`]: {
+        $id: 'pro-aggregation',
+        amount: 6543,
+        resources: [],
+        breakdown: [
+          {
+            $id: 'project-a',
+            name: 'Production API',
+            amount: 888,
+            resources: [{ resourceId: 'bandwidth', value: 1, amount: 777 }],
+          },
+        ],
       },
-      [`/organizations/${orgId}/aggregations/mutable-aggregation`]: usage,
+      [`/organizations/${orgId}/aggregations/free-aggregation`]:
+        typeof freeUsage === 'object' ? freeUsage : null,
       [`/organizations/${orgId}/invoices`]: {
         total: historyInvoice ? 1 : 0,
         invoices: historyInvoice ? [historyInvoice] : [],
@@ -139,39 +186,18 @@ async function mockBilling(
         prefs: request.postDataJSON().prefs ?? {},
       }
     if (
-      path === `/organizations/${orgId}/aggregations/mutable-aggregation` &&
-      usage
+      typeof freeUsage === 'number' &&
+      path === `/organizations/${orgId}/aggregations/free-aggregation`
     ) {
-      if (typeof usage === 'number') {
-        return route.fulfill({
-          status: usage,
-          headers,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            message: 'Usage temporarily unavailable',
-            code: usage,
-          }),
-        })
-      }
-      const query = new URL(request.url()).searchParams
-      const limit = Number(query.get('limit') ?? 10)
-      if (limit > 10) {
-        return route.fulfill({
-          status: 400,
-          headers,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            message: 'Invalid limit: maximum is 10',
-            code: 400,
-          }),
-        })
-      }
-      const offset = Number(query.get('offset') ?? 0)
-      const context = usage as typeof aggregation
-      responses[path] = {
-        ...context,
-        breakdown: context.breakdown.slice(offset, offset + limit),
-      }
+      return route.fulfill({
+        status: freeUsage,
+        headers,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          message: 'Usage temporarily unavailable',
+          code: freeUsage,
+        }),
+      })
     }
     const found = path in responses && responses[path] !== null
     return route.fulfill({
@@ -193,6 +219,10 @@ async function mockBilling(
 test('keeps project expanders and usage bars while showing only saved charges', async ({
   page,
 }) => {
+  const requested: string[] = []
+  page.on('request', (request) =>
+    requested.push(appwriteApiPath(request.url())),
+  )
   const summary = await mockBilling(page, invoice)
   await expect(summary.getByText('Historical plan price')).toBeVisible()
   const projectButton = summary.getByRole('button', { name: /Production API/ })
@@ -229,9 +259,8 @@ test('keeps project expanders and usage bars while showing only saved charges', 
   ).toHaveAttribute('href', '/projects/project-a/usage')
   await expect(summary.getByText('$0.00', { exact: true })).toBeVisible()
   await expect(summary.getByText('$999.00')).toHaveCount(0)
-  await expect(summary.getByText('$777.00', { exact: true })).toHaveCount(0)
-  await expect(summary.getByText('$888.00', { exact: true })).toHaveCount(0)
-  await expect(summary.getByText('$6,543.00', { exact: true })).toHaveCount(0)
+  await expect(summary.getByRole('button', { name: /Staging/ })).toHaveCount(0)
+  expect(requested.some((path) => path.includes('/aggregations/'))).toBe(false)
   await summary.screenshot({
     path: test.info().outputPath('recorded-lines.png'),
   })
@@ -303,7 +332,7 @@ test('preserves a paid zero invoice total in payment history', async ({
   await expect(history.getByText('$999.00')).toHaveCount(0)
 })
 
-test('keeps saved project charges and usage quantities when aggregation is unavailable', async ({
+test('keeps saved project charges and usage quantities when project names are unavailable', async ({
   page,
 }) => {
   const summary = await mockBilling(page, invoice, undefined, null)
@@ -317,61 +346,31 @@ test('keeps saved project charges and usage quantities when aggregation is unava
   ).toBeVisible()
 })
 
-test('keeps saved charges visible through a usage outage and retries only usage', async ({
+test("splits a project's recorded storage by what holds it", async ({
   page,
 }) => {
-  let invoiceRequests = 0
-  page.on('request', (request) => {
-    if (
-      appwriteApiPath(request.url()) ===
-      `/organizations/${orgId}/invoices/${invoiceId}`
-    )
-      invoiceRequests++
+  const recorded = (resourceId: string, quantity: number) => ({
+    type: 'usage',
+    description: resourceId,
+    amount: 0,
+    projectId: 'project-a',
+    resourceId,
+    quantity,
   })
-  const summary = await mockBilling(page, invoice, undefined, 503)
+  const summary = await mockBilling(page, {
+    ...invoice,
+    items: [
+      ...invoice.items,
+      recorded('storage', 3_000_000_000),
+      recorded('filesStorage', 2_000_000_000),
+      recorded('databasesStorage', 1_000_000_000),
+    ],
+  })
+  await summary.getByRole('button', { name: /Production API/ }).click()
+  await expect(summary.getByText('3 GB / 2 GB')).toBeVisible()
   await expect(
-    summary.getByText('Usage unavailable', { exact: true }),
+    summary.getByRole('img', { name: 'Buckets 66.7%, Databases 33.3%' }),
   ).toBeVisible()
-  await expect(summary.getByText('Historical plan price')).toBeVisible()
-  await expect(summary.getByText('Usage budget cap')).toBeVisible()
-  await expect(
-    summary.getByText('Total', { exact: true }).locator('..'),
-  ).toContainText('$0.00')
-  const project = summary.getByRole('button', { name: /project-a/ })
-  await expect(project).toContainText('$10.01')
-  await project.click()
-  await expect(summary.getByText('Recorded project bandwidth')).toBeVisible()
-  const initialInvoiceRequests = invoiceRequests
-  await page.route(
-    `${env.VITE_APPWRITE_ENDPOINT}/organizations/${orgId}/aggregations/mutable-aggregation**`,
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        headers: {
-          'access-control-allow-origin': 'http://localhost:4173',
-          'access-control-allow-credentials': 'true',
-          'access-control-allow-methods': 'GET,OPTIONS',
-          'access-control-allow-headers':
-            route.request().headers()['access-control-request-headers'] ?? '*',
-        },
-        contentType: 'application/json',
-        body: JSON.stringify(aggregation),
-      })
-    },
-  )
-  await summary.getByRole('button', { name: 'Try again', exact: true }).click()
-  await expect(
-    summary.getByText('Usage unavailable', { exact: true }),
-  ).toBeHidden()
-  await expect(
-    summary.getByRole('button', { name: /Production API/ }),
-  ).toHaveAttribute('aria-expanded', 'true')
-  await expect(summary.getByRole('progressbar').first()).toBeVisible()
-  await expect(summary.getByText('Recorded project bandwidth')).toBeVisible()
-  await expect(
-    summary.getByText('Total', { exact: true }).locator('..'),
-  ).toContainText('$0.00')
-  expect(invoiceRequests).toBe(initialInvoiceRequests)
 })
 
 test('keeps unmapped project line items in the project subtotal and details', async ({
@@ -401,13 +400,13 @@ test('keeps unmapped project line items in the project subtotal and details', as
   ).toBeVisible()
 })
 
-test('keeps named projects and saved charges beyond the first aggregation page', async ({
+test('lists every project with its name, charged ones first, across pages', async ({
   page,
 }) => {
-  const projects = Array.from({ length: 11 }, (_, index) => ({
-    ...aggregation.breakdown[0],
+  const many = Array.from({ length: 11 }, (_, index) => ({
     $id: `project-${index + 1}`,
     name: `Project ${index + 1}`,
+    teamId: orgId,
   }))
   const summary = await mockBilling(
     page,
@@ -418,9 +417,9 @@ test('keeps named projects and saved charges beyond the first aggregation page',
       ),
     },
     undefined,
-    { ...aggregation, breakdown: projects },
+    many,
   )
-  // The charged project comes from the second aggregation page but sorts first by cost.
+  // The charged project is last in the projects list but sorts first by cost.
   const project = summary.getByRole('button', {
     name: 'Project 11 $10.01',
     exact: true,
@@ -442,4 +441,192 @@ test('keeps named projects and saved charges beyond the first aggregation page',
   await expect(
     summary.getByRole('button', { name: 'Project 10 $0.00', exact: true }),
   ).toBeVisible()
+})
+
+test('a Free organization without an invoice keeps its usage from the aggregation', async ({
+  page,
+}) => {
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(page, null, undefined, projects, {
+    $id: 'free-aggregation',
+    amount: 0,
+    resources: [bandwidth],
+    breakdown: [
+      {
+        $id: 'project-a',
+        name: 'Production API',
+        amount: 0,
+        resources: [bandwidth],
+      },
+    ],
+  })
+  await expect(summary.getByText('1.5 GB / 5 GB').first()).toBeVisible()
+  await expect(
+    summary.getByRole('button', { name: /Production API/ }),
+  ).toBeVisible()
+})
+
+test('an invoiced organization whose plan is not billed per project keeps its project usage from the aggregation', async ({
+  page,
+}) => {
+  const requested: string[] = []
+  page.on('request', (request) =>
+    requested.push(appwriteApiPath(request.url())),
+  )
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(
+    page,
+    {
+      ...invoice,
+      items: [
+        invoice.items[0],
+        {
+          type: 'usage',
+          description: 'Bandwidth',
+          amount: 0,
+          resourceId: 'bandwidth',
+          quantity: 1500000000,
+        },
+      ],
+    },
+    undefined,
+    projects,
+    {
+      $id: 'free-aggregation',
+      amount: 0,
+      resources: [bandwidth],
+      breakdown: [
+        {
+          $id: 'project-a',
+          name: 'Production API',
+          amount: 0,
+          resources: [bandwidth],
+        },
+      ],
+    },
+    true,
+  )
+  const project = summary.getByRole('button', { name: /Production API/ })
+  await project.click()
+  await expect(project.locator('..').getByText('1.5 GB / 5 GB')).toBeVisible()
+  expect(
+    requested.some((path) => path.endsWith('/aggregations/free-aggregation')),
+  ).toBe(true)
+})
+
+test('an aggregation outage shows usage as unavailable and retries only usage', async ({
+  page,
+}) => {
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  const summary = await mockBilling(page, null, undefined, projects, 503)
+  await expect(
+    summary.getByText('Usage unavailable', { exact: true }),
+  ).toBeVisible()
+  await page.route(
+    `${env.VITE_APPWRITE_ENDPOINT}/organizations/${orgId}/aggregations/free-aggregation**`,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin': 'http://localhost:4173',
+          'access-control-allow-credentials': 'true',
+          'access-control-allow-methods': 'GET,OPTIONS',
+          'access-control-allow-headers':
+            route.request().headers()['access-control-request-headers'] ?? '*',
+        },
+        contentType: 'application/json',
+        body: JSON.stringify({
+          $id: 'free-aggregation',
+          amount: 0,
+          resources: [bandwidth],
+          breakdown: [
+            {
+              $id: 'project-a',
+              name: 'Production API',
+              amount: 0,
+              resources: [bandwidth],
+            },
+          ],
+        }),
+      })
+    },
+  )
+  await summary.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(
+    summary.getByText('Usage unavailable', { exact: true }),
+  ).toBeHidden()
+  await expect(summary.getByText('1.5 GB / 5 GB').first()).toBeVisible()
+  await expect(
+    summary.getByRole('button', { name: /Production API/ }),
+  ).toBeVisible()
+})
+
+test('names a charged project that is only on the second page of the projects list', async ({
+  page,
+}) => {
+  const many = Array.from({ length: 1001 }, (_, index) => ({
+    $id: `project-${index + 1}`,
+    name: `Project ${index + 1}`,
+    teamId: orgId,
+  }))
+  const summary = await mockBilling(
+    page,
+    {
+      ...invoice,
+      items: invoice.items.map((item) =>
+        item.projectId ? { ...item, projectId: 'project-1001' } : item,
+      ),
+    },
+    undefined,
+    many,
+  )
+  await expect(
+    summary.getByRole('button', { name: 'Project 1001 $10.01', exact: true }),
+  ).toBeVisible()
+})
+
+test('an invoice-backed summary adds one project-list request and no aggregation request', async ({
+  page,
+}) => {
+  const count = async (target: typeof page, freeUsage?: object) => {
+    const paths: string[] = []
+    target.on('request', (request) =>
+      paths.push(appwriteApiPath(request.url())),
+    )
+    const summary = await mockBilling(
+      target,
+      freeUsage ? null : invoice,
+      undefined,
+      projects,
+      freeUsage,
+    )
+    await expect(
+      summary.getByRole('button', { name: /Production API/ }),
+    ).toBeVisible()
+    return {
+      projectLists: paths.filter((path) => path === '/organization/projects')
+        .length,
+      aggregations: paths.filter((path) => path.includes('/aggregations/'))
+        .length,
+    }
+  }
+  const bandwidth = { resourceId: 'bandwidth', value: 1500000000, amount: 0 }
+  // A Free organization's summary reads the aggregation and lists no projects,
+  // as every summary did before it read invoice lines.
+  const before = await count(await page.context().newPage(), {
+    $id: 'free-aggregation',
+    amount: 0,
+    resources: [bandwidth],
+    breakdown: [
+      {
+        $id: 'project-a',
+        name: 'Production API',
+        amount: 0,
+        resources: [bandwidth],
+      },
+    ],
+  })
+  const after = await count(page)
+  expect(after.aggregations).toBe(0)
+  expect(after.projectLists).toBe(before.projectLists + 1)
 })

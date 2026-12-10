@@ -3,12 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import {
+  Bell,
   Building2,
   DatabaseZap,
   Eye,
   KeyRound,
+  Pencil,
   ShieldBan,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -74,6 +77,8 @@ export function View({ userId }: { userId: string }) {
 
   const actions: EntityAction[] = [
     { label: 'Open Console as user', icon: Eye, onSelect: impersonate },
+    { action: 'notification', label: 'Send notification', icon: Bell },
+    { action: 'member', label: 'Add to organization', icon: UserPlus },
     { action: 'cache', label: 'Purge cache', icon: DatabaseZap },
     blocked
       ? { action: 'unblock', label: 'Unblock user', icon: ShieldCheck }
@@ -107,7 +112,7 @@ export function View({ userId }: { userId: string }) {
           <AdminError error={user.error} />
         </SectionPane>
       ) : section === 'organizations' ? (
-        <SectionPane title="Organizations">
+        <SectionPane title="Organizations" actions={<AddToOrganization />}>
           <Organizations userId={userId} />
         </SectionPane>
       ) : section === 'sessions' ? (
@@ -239,6 +244,15 @@ function StaffRow({
   )
 }
 
+function AddToOrganization() {
+  const { openAction } = useAdminSearch()
+  return (
+    <Button size="sm" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('member')}>
+      Add to organization
+    </Button>
+  )
+}
+
 /** The user's organizations and roles, read as the user. */
 function Organizations({ userId }: { userId: string }) {
   const navigate = useNavigate()
@@ -249,6 +263,19 @@ function Organizations({ userId }: { userId: string }) {
     void navigate({
       to: '/admin/organizations/$organizationId',
       params: { organizationId },
+    })
+  // Roles change on the organization's page, where its members are listed.
+  const updateRoles = (o: AdminUserOrganization) =>
+    void navigate({
+      to: '/admin/organizations/$organizationId',
+      params: { organizationId: o.$id },
+      search: {
+        section: 'members',
+        action: 'roles',
+        membershipId: o.membershipId,
+        userId,
+        value: o.roles.join(','),
+      },
     })
 
   const columns: AdminColumn<AdminUserOrganization>[] = [
@@ -278,7 +305,14 @@ function Organizations({ userId }: { userId: string }) {
       emptyTitle="No organizations"
       emptyDescription="This user is not a member of any organization."
       onRowClick={(o) => open(o.$id)}
-      rowMenu={(o) => entityMenu({ kind: 'organization', id: o.$id, name: o.name || undefined })}
+      rowMenu={(o) =>
+        entityMenu(
+          { kind: 'organization', id: o.$id, name: o.name || undefined },
+          o.membershipId
+            ? { actions: [{ label: 'Update roles', icon: Pencil, onSelect: () => updateRoles(o) }] }
+            : undefined,
+        )
+      }
     />
   )
 }

@@ -479,29 +479,39 @@ export function ChangePlanWizardFullscreen() {
     createOrgMutation.isPending ||
     setupProgress !== null
 
-  // Initialize selected plan from URL or default (only once)
+  // A plan named in the URL was already chosen, on the plan cards or a
+  // "Downgrade to Free" prompt: the wizard changes to that plan and shows no
+  // plan picker. Stripe's return after authentication still shows it.
+  const planParam =
+    search?.plan && search.plan in selectablePlans ? search.plan : null
+  const planLocked = !!planParam && search?.type !== 'payment_confirmed'
+
+  // Select the plan from the URL, or a default. A URL plan applies again
+  // whenever the URL names another one, so the page never shows a stale plan.
   const [planInitialized, setPlanInitialized] = useState(false)
+  const appliedPlanParam = useRef<string | null>(null)
   useEffect(() => {
-    if (planInitialized) return
     if (!selectablePlans || Object.keys(selectablePlans).length === 0) return
     if (!isCreateMode && orgId && !organization) return
 
-    const isValidPlan = (plan: string) => plan in selectablePlans
-
-    const planParam = search?.plan as string | undefined
-    if (planParam && isValidPlan(planParam)) {
-      setSelectedPlan(planParam as BillingPlanTierType)
+    if (planParam) {
+      if (appliedPlanParam.current !== planParam) {
+        appliedPlanParam.current = planParam
+        setSelectedPlan(planParam as BillingPlanTierType)
+      }
       setPlanInitialized(true)
       return
     }
 
-    if (defaultPlan && isValidPlan(defaultPlan)) {
+    if (planInitialized) return
+
+    if (defaultPlan && defaultPlan in selectablePlans) {
       setSelectedPlan(defaultPlan as BillingPlanTierType)
     }
 
     setPlanInitialized(true)
   }, [
-    search?.plan,
+    planParam,
     defaultPlan,
     planInitialized,
     isCreateMode,
@@ -1756,8 +1766,22 @@ export function ChangePlanWizardFullscreen() {
     currentTierStr === 'custom' ||
     currentTierStr === 'Custom'
 
-  const wizardTitle = isCreateMode ? t('Create organization') : t('Change plan')
+  const wizardTitle = isCreateMode
+    ? t('Create organization')
+    : planLocked && selfService && isDowngrade && selectedPlan
+      ? t('Downgrade to {plan}').replace(
+          '{plan}',
+          getBillingPlanDisplayLabel(selectedPlan),
+        )
+      : t('Change plan')
   const submitLabel = isCreateMode ? t('Create organization') : t('Change plan')
+
+  // Back to the plan cards, to pick another plan.
+  const showPlans = () =>
+    navigate({
+      to: '/upgrade',
+      search: { ...search, plan: undefined, step: undefined },
+    })
 
   if (setupProgress) {
     return (
@@ -1790,6 +1814,9 @@ export function ChangePlanWizardFullscreen() {
       fallbackPath={
         orgId ? `/organizations/${orgId}/settings/billing` : undefined
       }
+      showBackButton={planLocked}
+      backButtonLabel="Back to plans"
+      onBack={showPlans}
       footerAlign="right"
       sidebar={
         <>
@@ -1869,80 +1896,85 @@ export function ChangePlanWizardFullscreen() {
         </div>
       )}
 
-      {/* Select Plan Section */}
-      <div>
-        <Label className="mb-2 block">
-          {t('Select plan')} <span className="text-destructive">*</span>
-        </Label>
-        {!selfService ? (
-          <Alert className="mt-2">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>{t('Custom plan')}</AlertTitle>
-            <AlertDescription className="mt-2">
-              {t(
-                'You are on a custom plan. To change your plan, contact your customer success manager or',
-              )}{' '}
-              {orgId ? (
-                <Link
-                  to="/organizations/$orgId/support"
-                  params={{ orgId }}
+      {/* Select Plan Section: hidden when the plan was already chosen; a
+          custom plan still says why it cannot change. */}
+      {(!planLocked || !selfService) && (
+        <div>
+          {!planLocked && (
+            <Label className="mb-2 block">
+              {t('Select plan')} <span className="text-destructive">*</span>
+            </Label>
+          )}
+          {!selfService ? (
+            <Alert className="mt-2">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>{t('Custom plan')}</AlertTitle>
+              <AlertDescription className="mt-2">
+                {t(
+                  'You are on a custom plan. To change your plan, contact your customer success manager or',
+                )}{' '}
+                {orgId ? (
+                  <Link
+                    to="/organizations/$orgId/support"
+                    params={{ orgId }}
+                    className="underline hover:text-foreground"
+                  >
+                    {t('contact support')}
+                  </Link>
+                ) : (
+                  t('contact support')
+                )}
+                .
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <p className="text-[13px] text-muted-foreground mb-4">
+                {t('For more details on our plans, visit our')}{' '}
+                <MarketingSiteLink
                   className="underline hover:text-foreground"
+                  href="/pricing"
                 >
-                  {t('contact support')}
-                </Link>
+                  {t('pricing page')}
+                </MarketingSiteLink>
+                .
+              </p>
+              {plansLoading ? (
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('Loading plans...')}
+                    </p>
+                  </div>
+                </div>
+              ) : Object.keys(selectablePlans).length > 0 ? (
+                <PlanSelection
+                  plans={selectablePlans}
+                  currentPlan={currentPlanEnum}
+                  selectedPlan={selectedPlan}
+                  onPlanSelect={(planId) => {
+                    setSelectedPlan(planId)
+                    upgradeAnalytics.planSelected(getAttempt(planId))
+                  }}
+                  selfService={selfService}
+                  hasFreeOrgs={hasFreeOrgs}
+                  isCreateMode={isCreateMode}
+                  variant="inline"
+                  orgId={orgId}
+                />
               ) : (
-                t('contact support')
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('No plans available. Please try refreshing the page.')}
+                    </p>
+                  </div>
+                </div>
               )}
-              .
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <>
-            <p className="text-[13px] text-muted-foreground mb-4">
-              {t('For more details on our plans, visit our')}{' '}
-              <MarketingSiteLink
-                className="underline hover:text-foreground"
-                href="/pricing"
-              >
-                {t('pricing page')}
-              </MarketingSiteLink>
-              .
-            </p>
-            {plansLoading ? (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('Loading plans...')}
-                  </p>
-                </div>
-              </div>
-            ) : Object.keys(selectablePlans).length > 0 ? (
-              <PlanSelection
-                plans={selectablePlans}
-                currentPlan={currentPlanEnum}
-                selectedPlan={selectedPlan}
-                onPlanSelect={(planId) => {
-                  setSelectedPlan(planId)
-                  upgradeAnalytics.planSelected(getAttempt(planId))
-                }}
-                selfService={selfService}
-                hasFreeOrgs={hasFreeOrgs}
-                isCreateMode={isCreateMode}
-                variant="inline"
-                orgId={orgId}
-              />
-            ) : (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('No plans available. Please try refreshing the page.')}
-                  </p>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Plan change blockers reported by the server that the console cannot
           resolve through the resource selection below. */}

@@ -623,7 +623,10 @@ export function adminSince(days: number) {
 }
 
 async function countOf(source: AdminCountSource, queries: string[]) {
-  const q = [...queries, Query.limit(1)]
+  // A list still reads one row next to its total. Ordered by `$createdAt`,
+  // a `$createdAt` window reads that row from its own index; in the default
+  // order MySQL walks the primary key from the oldest record on busy days.
+  const q = [...queries, Query.orderDesc('$createdAt'), Query.limit(1)]
   const admin = sdk.forAdmin()
   switch (source) {
     case 'users':
@@ -788,6 +791,8 @@ export function adminUserQueryOptions(userId: string) {
 /** An organization a console user belongs to, with their roles in it. */
 export type AdminUserOrganization = {
   $id: string
+  /** The user's membership; missing when it could not be read. */
+  membershipId?: string
   name: string
   members: number
   roles: string[]
@@ -820,6 +825,7 @@ export function adminUserOrganizationsQueryOptions(
             .catch(() => undefined)
           return {
             $id: team.$id,
+            membershipId: membership?.$id,
             name: team.name,
             members: team.total,
             roles: membership?.roles ?? [],

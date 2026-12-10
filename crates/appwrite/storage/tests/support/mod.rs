@@ -536,6 +536,7 @@ pub async fn platform_with(
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_key = OPENSSL_KEY.to_owned();
+    config.openssl_key_v1 = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
@@ -582,8 +583,29 @@ impl Answer {
     }
 }
 
-/// `method target` in project `p1` (another one when `headers` names it).
-pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+/// A response as sent: its status, headers (a repeated one joined by `, `) and body.
+pub struct Raw {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: Bytes,
+}
+
+impl Raw {
+    pub fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map(String::as_str).unwrap_or_default()
+    }
+
+    /// The JSON body's `type`, for an error.
+    pub fn kind(&self) -> String {
+        serde_json::from_slice::<Json>(&self.body)
+            .ok()
+            .and_then(|b| b["type"].as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+}
+
+/// `method target` in project `p1` (another one when `headers` names it), its body as sent.
+pub async fn raw(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Raw {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -606,7 +628,13 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
             .or_insert_with(|| value.to_owned());
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers: response_headers }
+    Raw { status, headers: response_headers, body }
+}
+
+/// `method target` in project `p1` (another one when `headers` names it).
+pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    let Raw { status, headers, body } = raw(platform, method, target, headers).await;
+    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers }
 }
 
 /// `GET target` in project `p1`.

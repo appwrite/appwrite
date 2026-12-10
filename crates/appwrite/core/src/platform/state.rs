@@ -60,6 +60,8 @@ pub struct State {
     pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
+    /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
+    pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -137,6 +139,7 @@ impl State {
         };
         let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         Ok(state)
     }
 
@@ -193,7 +196,10 @@ impl State {
         let _ = utopia_emails::Lists::global();
         let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
         let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
-        let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
+        let geo = match &config.geo_endpoint {
+            Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
+            None => Geo::embedded(),
+        };
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
@@ -237,6 +243,7 @@ impl State {
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
+            runtime_delay: None,
             executions,
         })
     }

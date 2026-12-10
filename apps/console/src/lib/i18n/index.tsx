@@ -3,13 +3,11 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   type ReactNode,
 } from 'react'
 import { useDebugOverrides, type DebugLanguageOverride } from '@/lib/debug-overrides'
 import { enCatalog, type EnCatalog } from '@/lib/i18n/messages/en' // pragma: allowlist secret
-
-import { heCatalog } from '@/lib/i18n/messages/he' // pragma: allowlist secret
-import { jaCatalog } from '@/lib/i18n/messages/ja' // pragma: allowlist secret
 import {
   resolveLanguagePreference,
   type SupportedLanguage,
@@ -18,10 +16,29 @@ import { ensureLanguageDictionary } from '@/lib/i18n/dictionaries/load'
 
 export type { SupportedLanguage }
 
-const LANGUAGE_CATALOGS: Record<SupportedLanguage, EnCatalog> = {
+const loadedCatalogs: Partial<Record<SupportedLanguage, EnCatalog>> = {
   en: enCatalog,
-  he: heCatalog,
-  ja: jaCatalog,
+}
+
+async function loadLanguageCatalog(
+  language: SupportedLanguage,
+): Promise<EnCatalog> {
+  const existing = loadedCatalogs[language]
+  if (existing) return existing
+
+  if (language === 'he') {
+    const mod = await import('@/lib/i18n/messages/he')
+    loadedCatalogs.he = mod.heCatalog
+    return mod.heCatalog
+  }
+
+  if (language === 'ja') {
+    const mod = await import('@/lib/i18n/messages/ja')
+    loadedCatalogs.ja = mod.jaCatalog
+    return mod.jaCatalog
+  }
+
+  return enCatalog
 }
 
 type I18nContextValue = {
@@ -41,7 +58,9 @@ const I18nContext = createContext<I18nContextValue>({
 export function I18nProvider({ children }: { children: ReactNode }) {
   const { language: languagePreference } = useDebugOverrides()
   const language = resolveLanguagePreference(languagePreference)
-  const catalog = LANGUAGE_CATALOGS[language]
+  const [catalog, setCatalog] = useState<EnCatalog>(
+    () => loadedCatalogs[language] ?? enCatalog,
+  )
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -49,6 +68,19 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, [language])
 
   useEffect(() => {
+    const cached = loadedCatalogs[language]
+    if (cached) {
+      setCatalog(cached)
+    } else {
+      let cancelled = false
+      void loadLanguageCatalog(language).then((loaded) => {
+        if (!cancelled) setCatalog(loaded)
+      })
+      void ensureLanguageDictionary(language)
+      return () => {
+        cancelled = true
+      }
+    }
     void ensureLanguageDictionary(language)
   }, [language])
 
