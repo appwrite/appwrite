@@ -63,7 +63,7 @@
 //! | `Framework::INPUT_FILE`, `INPUT_PACKAGES` | [`Input`] |
 //! | `Framework::dependencies()` | [`dependencies`] |
 //! | `Detection\Framework\JS` (abstract) | the JavaScript frameworks' shared install and build commands |
-//! | `Detection\Framework\Analog`, `Angular`, `Astro`, `Django`, `Express`, `Flask`, `Flutter`, `Jaspr`, `Lynx`, `NestJS`, `NextJs`, `Nuxt`, `React`, `ReactNative`, `Remix`, `Svelte`, `SvelteKit`, `TanStackStart`, `Vue` | [`Analog`], [`Angular`], [`Astro`], [`Django`], [`Express`], [`Flask`], [`Flutter`], [`Jaspr`], [`Lynx`], [`NestJs`], [`NextJs`], [`Nuxt`], [`React`], [`ReactNative`], [`Remix`], [`Svelte`], [`SvelteKit`], [`TanStackStart`], [`Vue`] |
+//! | `Detection\Framework\Analog`, `Angular`, `Astro`, `Django`, `Express`, `Flask`, `Flutter`, `Jaspr`, `Lynx`, `NestJs`, `NextJs`, `Nuxt`, `React`, `ReactNative`, `Remix`, `Svelte`, `SvelteKit`, `TanStackStart`, `Vue` | [`Analog`], [`Angular`], [`Astro`], [`Django`], [`Express`], [`Flask`], [`Flutter`], [`Jaspr`], [`Lynx`], [`NestJs`], [`NextJs`], [`Nuxt`], [`React`], [`ReactNative`], [`Remix`], [`Svelte`], [`SvelteKit`], [`TanStackStart`], [`Vue`] |
 //! | `getAdapter()` (`'ssr'`, `'static'`, `''`) | [`Framework::adapter`] ([`Adapter`], `None`) |
 //! | `setPackager()` on a runtime or framework | the `packager` argument of [`Runtime::commands`], [`Framework::install_command`], [`Framework::build_command`]; [`Detected`] passes the detector's |
 //! | `Detector\Rendering`, `Detection\Rendering` | [`RenderingDetector`], [`Rendering`] ([`Rendered`] from `detect`) |

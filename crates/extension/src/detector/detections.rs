@@ -95,7 +95,7 @@ pub static FRAMEWORKS_TABLE: [FrameworkLeaf; 19] = [
         &[M::Name, M::Files, M::Packages, M::Install, M::Build, M::Output, M::Config, M::Adapter],
     ),
     ("Utopia\\Detector\\Detection\\Framework\\Express", JS, &Express, JS_LEAF),
-    ("Utopia\\Detector\\Detection\\Framework\\NestJS", JS, &NestJs, JS_LEAF),
+    ("Utopia\\Detector\\Detection\\Framework\\NestJs", JS, &NestJs, JS_LEAF),
     ("Utopia\\Detector\\Detection\\Framework\\Flask", FRAMEWORK_DETECTION, &Flask, PYTHON_LEAF),
     ("Utopia\\Detector\\Detection\\Framework\\Django", FRAMEWORK_DETECTION, &Django, PYTHON_LEAF),
 ];

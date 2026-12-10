@@ -894,8 +894,8 @@ if (class_exists(\Utopia\Detector\Detection\Framework\Flask::class)) {
     {
     }
 }
-if (class_exists(\Utopia\Detector\Detection\Framework\NestJS::class)) {
-    class ExtendsUtopiaDetectorDetectionFrameworkNestJS extends \Utopia\Detector\Detection\Framework\NestJS
+if (class_exists(\Utopia\Detector\Detection\Framework\NestJs::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkNestJs extends \Utopia\Detector\Detection\Framework\NestJs
     {
     }
 }

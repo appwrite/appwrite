@@ -25,7 +25,7 @@ use Utopia\Detector\Detection\Framework\Express;
 use Utopia\Detector\Detection\Framework\Flask;
 use Utopia\Detector\Detection\Framework\Flutter;
 use Utopia\Detector\Detection\Framework\Lynx;
-use Utopia\Detector\Detection\Framework\NestJS;
+use Utopia\Detector\Detection\Framework\NestJs;
 use Utopia\Detector\Detection\Framework\NextJs;
 use Utopia\Detector\Detection\Framework\Nuxt;
 use Utopia\Detector\Detection\Framework\React;
@@ -356,7 +356,7 @@ class Create extends Action
 
         $detector
             ->addOption(new Express())
-            ->addOption(new NestJS())
+            ->addOption(new NestJs())
             ->addOption(new Flask())
             ->addOption(new Django());
 

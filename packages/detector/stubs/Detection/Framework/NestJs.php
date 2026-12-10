@@ -5,7 +5,7 @@
 
 namespace Utopia\Detector\Detection\Framework;
 
-class NestJS extends JS
+class NestJs extends JS
 {
     public function getName(): string
     {

@@ -475,7 +475,7 @@ framework!(
     /// NestJS, a Node.js server. Its apps often list `express` too, so that
     /// package counts for it as well and NestJS wins over Express.
     ///
-    /// PHP: `Utopia\Detector\Detection\Framework\NestJS`.
+    /// PHP: `Utopia\Detector\Detection\Framework\NestJs`.
     NestJs, "nestjs",
     files: ["nest-cli.json"], packages: ["@nestjs/core", "express"],
     install: js_install, build: js_build, output: "./dist",
