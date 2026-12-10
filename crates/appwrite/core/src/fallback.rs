@@ -60,6 +60,12 @@ const HOP: [&str; 12] = [
     "x-debug-speed",
 ];
 
+/// Whether PHP serves `request` when this process declines it: a live process with an
+/// endpoint, and a request that did not come from a fallback.
+pub fn serves(state: &crate::platform::State, request: &Request) -> bool {
+    !state.is_shadow() && state.config.fallback.is_some() && !request.has_header(MARKER)
+}
+
 /// What became of a declined request (`fallback.requests`'s `outcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {

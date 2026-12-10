@@ -1581,7 +1581,8 @@ async fn test_spare_connections_are_those_a_read_could_have_at_once() {
     let made = probe.clone();
     let (connections, _) = connections_of("memory", 2, move || made.clone() as Arc<dyn Adapter>);
     let pool = handle(connections.clone());
-    let spare = |free| Some(Spare { free, size: 2 });
+    let spare =
+        |free| Some(Spare { free, size: 2, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() });
     assert_eq!(pool.spare_connections(), spare(2));
     let lent = connections.pop().await.unwrap();
     assert_eq!(pool.spare_connections(), spare(1));
@@ -1590,6 +1591,56 @@ async fn test_spare_connections_are_those_a_read_could_have_at_once() {
     let inside = with_transaction(&pool, || async { Ok(pool.spare_connections()) }).await.unwrap();
     assert_eq!(inside, spare(0));
     assert_eq!(probe.spare_connections(), None);
+}
+
+/// A pool counts the callers waiting for a connection to be handed back, and how long the
+/// longest of them has waited; another pool's waiters are not its own.
+#[utopia_async::test]
+async fn test_spare_connections_count_the_callers_waiting() {
+    let probe = Arc::new(Probe::new("memory"));
+    let of = |name: &str| {
+        let made = probe.clone();
+        let connections = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            move || {
+                let adapter = made.clone() as Arc<dyn Adapter>;
+                async move { Ok::<_, utopia_database::Error>(Pooled(adapter)) }
+            },
+            5.0,
+        )
+        .unwrap();
+        (Pool::new(connections.clone()), connections)
+    };
+    let (pool, connections) = of("memory");
+    let (other, _) = of("other");
+    let lent = connections.pop().await.unwrap();
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 0, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
+    let waiter = utopia_async::spawn({
+        let connections = connections.clone();
+        async move { connections.pop().await.map(|connection| connections.reclaim(&connection).count()) }
+    });
+    while pool.spare_connections().is_some_and(|spare| spare.waiting == 0) {
+        utopia_async::yield_now().await;
+    }
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    let spare = pool.spare_connections().unwrap();
+    assert_eq!((spare.free, spare.waiting), (0, 1));
+    assert!(spare.longest_wait >= Duration::from_millis(20), "{spare:?}");
+    let idle = other.spare_connections().unwrap();
+    assert_eq!((idle.free, idle.waiting, idle.longest_wait), (1, 0, Duration::ZERO));
+    assert_ne!(idle.pool, spare.pool);
+    assert_eq!(Pool::new(connections.clone()).spare_connections().map(|again| again.pool), Some(spare.pool));
+    connections.reclaim(&lent);
+    assert_eq!(waiter.await.unwrap().unwrap(), 1);
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 1, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
 }
 
 /// Handles over one pool share its extra connections: at most `most` at once, each given back
@@ -1609,5 +1660,8 @@ async fn test_extra_connections_are_bounded_per_pool() {
     let inside = with_transaction(&one, || async { Ok(one.extra_connection(|_| 2).is_none()) }).await.unwrap();
     assert!(inside);
     assert!(probe.extra_connection(|_| 2).is_none());
-    assert_eq!(one.spare_connections(), Some(Spare { free: 4, size: 4 }));
+    assert_eq!(
+        one.spare_connections(),
+        Some(Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
 }
