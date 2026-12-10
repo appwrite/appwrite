@@ -14,13 +14,14 @@ use utopia_http::Response;
 
 use crate::VERSION;
 use crate::error::Error;
-use crate::platform::State;
 use crate::platform::context::Context;
+use crate::platform::{Hooks, State};
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
+    let error = edition(&*state.hooks, error);
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
     // own view (the router's refusals) shows the page to every client.
@@ -50,6 +51,18 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     } else {
         failed(state, Some(context), &error);
         json(state, &error)
+    }
+}
+
+/// `error` as the edition answers it: a pool exhaustion with [`crate::platform::Hooks::pool_exhausted`]'s
+/// type and its description, where the edition has one.
+fn edition(hooks: &dyn Hooks, error: Error) -> Error {
+    if !error.is_pool_exhausted() {
+        return error;
+    }
+    match hooks.pool_exhausted() {
+        Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
+        None => error,
     }
 }
 
@@ -86,4 +99,36 @@ fn json(state: &State, error: &Error) -> Response {
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         php_std::json::to_vec(&model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{CustomType, ErrorType, POOL_EXHAUSTED};
+    use crate::platform::DefaultHooks;
+
+    static UNAVAILABLE: CustomType = CustomType { name: "database_unavailable", code: 503, description: "Retry." };
+
+    struct Refusing;
+    impl Hooks for Refusing {
+        fn pool_exhausted(&self) -> Option<ErrorType> {
+            Some(ErrorType::Custom(&UNAVAILABLE))
+        }
+    }
+
+    /// CE answers a pool exhaustion as `general_unknown`; an edition with its own type answers
+    /// it with that type's code and description, and leaves every other error as it is.
+    #[test]
+    fn an_edition_answers_a_pool_exhaustion_with_its_own_type() {
+        let exhausted = || Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), "Pool 'p' could not provide", 500);
+        let ce = edition(&DefaultHooks, exhausted());
+        assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
+        let cloud = edition(&Refusing, exhausted());
+        assert_eq!(
+            (cloud.kind.name(), cloud.status(), cloud.public_message()),
+            ("database_unavailable", 503, "Retry.")
+        );
+        let other = edition(&Refusing, Error::internal("Pool 'p' could not provide"));
+        assert_eq!((other.kind, other.status()), (ErrorType::GeneralUnknown, 500));
+    }
 }

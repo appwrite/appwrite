@@ -223,7 +223,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A pool failure as a database error: PHP lets the pool's exception
-/// through (`Exception`, or `InvalidArgumentException`).
+/// through (`Exception`, or `InvalidArgumentException`). A pool that lent no
+/// connection in time is told apart by its [`EXHAUSTED_STATE`] ([`is_exhausted`]).
 fn pool_error(error: utopia_pools::Error) -> Error {
     match error {
         utopia_pools::Error::Init(cause) => match cause.downcast::<Error>() {
@@ -231,8 +232,22 @@ fn pool_error(error: utopia_pools::Error) -> Error {
             Err(cause) => Error::new(Kind::Exception, cause.to_string()),
         },
         utopia_pools::Error::InvalidArgument(message) => Error::new(Kind::InvalidArgument, message),
+        utopia_pools::Error::Exhausted(message) => {
+            Error::new(Kind::Exception, message).with_string_code(EXHAUSTED_STATE.as_bytes())
+        }
         other => Error::new(Kind::Exception, other.to_string()),
     }
+}
+
+/// The [`Error::state`] of a call whose pool lent it no connection in time
+/// ([`utopia_pools::Error::Exhausted`]).
+pub const EXHAUSTED_STATE: &str = "exhausted";
+
+/// Whether `error` is a call's pool lending it no connection in time: PHP's
+/// `Pool '...' could not provide a connection ...` `\Exception`, which Cloud's
+/// `Failure::isRefusal()` tells apart by its message.
+pub fn is_exhausted(error: &Error) -> bool {
+    error.kind() == Kind::Exception && error.state() == Some(EXHAUSTED_STATE)
 }
 
 /// The message of a call to a feature the pooled adapter lacks

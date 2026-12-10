@@ -301,6 +301,25 @@ async fn test_borrowed_and_pinned_adapters_do_not_keep_the_profiler() {
     assert!(probe.profiler().is_none());
 }
 
+/// A pool that lends no connection in time fails the call with its `\Exception` as PHP lets it
+/// through, marked so the API can tell it apart; a backing that refuses a new connection does not.
+#[utopia_async::test]
+async fn test_an_exhausted_pool_fails_the_call_with_its_exception_marked() {
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, down) = connections_of("busy", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let held = connections.pop().await.unwrap();
+    let pool = handle(connections.clone());
+    let error = pool.list().await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Exception);
+    assert_eq!(error.code(), 0);
+    assert_eq!(error.message(), "Pool 'busy' could not provide a connection within 0s (size 1, active 1, idle 0)");
+    assert!(utopia_database::adapter::pool::is_exhausted(&error));
+    connections.destroy(&held);
+    down.store(true, Ordering::SeqCst);
+    let refused = pool.list().await.unwrap_err();
+    assert!(!utopia_database::adapter::pool::is_exhausted(&refused));
+}
+
 // PoolTimeoutTest
 
 #[utopia_async::test]

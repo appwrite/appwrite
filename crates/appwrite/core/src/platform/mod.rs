@@ -640,6 +640,15 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The type a request is answered with when a database pool lent it no connection in time
+    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
+    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
+    /// `Failure::isPoolExhaustion()`). `None` is CE's: `general_unknown`, 500, as
+    /// `Http::error()` wraps the pool's `\Exception`.
+    fn pool_exhausted(&self) -> Option<crate::ErrorType> {
+        None
+    }
+
     /// The hooks added to every project database (`dbForProject`, and each database the
     /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
     /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
