@@ -76,18 +76,18 @@ async fn test_unique_index_over_existing_duplicates_is_refused_by_the_adapter() 
             .unwrap();
     }
 
-    let e = adapter.create_index(NOTES, &unique("unique_title", &["title"]), &[], &[]).await.unwrap_err();
-    assert_eq!(e.kind(), Kind::Unique);
-    assert_eq!(e.message(), "Unique index violation");
+    let error = adapter.create_index(NOTES, &unique("unique_title", &["title"]), &[], &[]).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Unique);
+    assert_eq!(error.message(), "Unique index violation");
 
     assert!(adapter.create_index(NOTES, &key_index("by_title", &["title"]), &[], &[]).await.unwrap());
-    let e = adapter.create_index(NOTES, &key_index("by_title", &["title"]), &[], &[]).await.unwrap_err();
-    assert_eq!(e.kind(), Kind::Duplicate);
-    assert_eq!(e.message(), "Index already exists");
+    let error = adapter.create_index(NOTES, &key_index("by_title", &["title"]), &[], &[]).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Duplicate);
+    assert_eq!(error.message(), "Index already exists");
 
-    let e = adapter.create_index("missing", &key_index("by_title", &["title"]), &[], &[]).await.unwrap_err();
-    assert_eq!(e.kind(), Kind::NotFound);
-    assert_eq!(e.message(), "Collection not found");
+    let error = adapter.create_index("missing", &key_index("by_title", &["title"]), &[], &[]).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::NotFound);
+    assert_eq!(error.message(), "Collection not found");
 }
 
 #[utopia_async::test]
@@ -164,9 +164,9 @@ async fn test_rollback_refuses_an_unknown_journal_entry() {
     adapter.start_transaction().await.unwrap();
     adapter.journal("unknown", vec![]);
 
-    let e = adapter.rollback_transaction().await.unwrap_err();
-    assert_eq!(e.kind(), Kind::Transaction);
-    assert_eq!(e.message(), "Unknown journal op: unknown");
+    let error = adapter.rollback_transaction().await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Transaction);
+    assert_eq!(error.message(), "Unknown journal op: unknown");
     assert!(!adapter.in_transaction(), "A failed rollback resets the depth");
 }
 
@@ -250,12 +250,12 @@ async fn test_null_checks_and_unsupported_methods_on_a_whole_object_attribute() 
         adapter.find(&collection(NOTES), vec![typed(Query::is_not_null("meta"))], Find::default()).await.unwrap();
     assert_eq!(ids(&found), ["filled"]);
 
-    let e = adapter
+    let error = adapter
         .find(&collection(NOTES), vec![typed(Query::less_than("meta", "x"))], Find::default())
         .await
         .unwrap_err();
-    assert_eq!(e.kind(), Kind::Query);
-    assert_eq!(e.message(), "Query method lessThan not supported for object attributes");
+    assert_eq!(error.kind(), Kind::Query);
+    assert_eq!(error.message(), "Query method lessThan not supported for object attributes");
 }
 
 #[utopia_async::test]
@@ -271,9 +271,9 @@ async fn test_schema_changes_on_a_collection_without_storage() {
     assert_eq!(adapter.size_of_collection("missing").await.unwrap(), 0);
     assert!(probe.take_hash_writes().is_empty(), "A collection without storage must not be written to");
 
-    let e = adapter.rename_index("missing", "by_title", "by_name").await.unwrap_err();
-    assert_eq!(e.kind(), Kind::NotFound);
-    assert_eq!(e.message(), "Collection not found");
+    let error = adapter.rename_index("missing", "by_title", "by_name").await.unwrap_err();
+    assert_eq!(error.kind(), Kind::NotFound);
+    assert_eq!(error.message(), "Collection not found");
 }
 
 #[utopia_async::test]
@@ -341,9 +341,9 @@ async fn test_get_sequences_reports_a_failing_pipeline() {
     probe.fault("GET", "", Fault::Lost("connection lost"));
     let adapter = Redis::new(probe.clone());
 
-    let e = adapter.get_sequences(&collection(NOTES), vec![doc(json!({"$id": "first"}))]).await.unwrap_err();
-    assert_eq!(e.kind(), Kind::Transaction);
-    assert_eq!(e.message(), "Failed to load sequences: connection lost");
+    let error = adapter.get_sequences(&collection(NOTES), vec![doc(json!({"$id": "first"}))]).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Transaction);
+    assert_eq!(error.message(), "Failed to load sequences: connection lost");
 }
 
 // 8.3.6 (RedisAdapterPathsTest; Adapter/Redis.php:1621-1634): a bound the stored value crosses answers false.
@@ -395,7 +395,7 @@ async fn test_increment_guards_of_the_adapter() {
         assert!(document.get("count").unwrap().strict_eq(&stored), "{id}");
     }
 
-    let e = adapter
+    let error = adapter
         .increase_document_attribute(
             &collection(NOTES),
             "vanished",
@@ -407,8 +407,8 @@ async fn test_increment_guards_of_the_adapter() {
         )
         .await
         .unwrap_err();
-    assert_eq!(e.kind(), Kind::NotFound);
-    assert_eq!(e.message(), "Document not found");
+    assert_eq!(error.kind(), Kind::NotFound);
+    assert_eq!(error.message(), "Document not found");
 }
 
 #[utopia_async::test]
@@ -447,9 +447,9 @@ async fn test_unvalidated_null_candidate_and_unsupported_method() {
     assert!(found.is_empty(), "A null candidate makes NOT IN unknown for every row");
 
     let exists: utopia_query::Array = [utopia_query::Value::Str("title".into())].into_iter().collect();
-    let e = adapter.find(&collection(NOTES), vec![Query::exists(exists)], Find::default()).await.unwrap_err();
-    assert_eq!(e.kind(), Kind::Query);
-    assert_eq!(e.message(), "Query method not supported by Redis adapter: exists");
+    let error = adapter.find(&collection(NOTES), vec![Query::exists(exists)], Find::default()).await.unwrap_err();
+    assert_eq!(error.kind(), Kind::Query);
+    assert_eq!(error.message(), "Query method not supported by Redis adapter: exists");
 }
 
 #[utopia_async::test]
@@ -467,11 +467,11 @@ async fn test_unique_index_compares_array_values_by_content() {
         .await
         .unwrap();
 
-    let e = adapter
+    let error = adapter
         .create_document(&collection(NOTES), doc(json!({"$id": "second", "$permissions": [], "tags": ["a", "b"]})))
         .await
         .unwrap_err();
-    assert!(e.is_a(Kind::Duplicate));
+    assert!(error.is_a(Kind::Duplicate));
 }
 
 #[utopia_async::test]
@@ -542,7 +542,7 @@ async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_n
 
     assert!(adapter.rename_attribute(NOTES, "metacolour", "shade").await.unwrap());
 
-    let e = adapter
+    let error = adapter
         .create_document(
             &collection(NOTES),
             doc(json!({"$id": "second", "$permissions": [], "meta": {"colour": "red"}})),
@@ -551,8 +551,8 @@ async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_n
         .expect_err(
             "An index on meta.colour must not follow a rename of metacolour, whose name it only matches once filtered",
         );
-    assert_eq!(e.kind(), Kind::Unique);
-    assert!(e.is_a(Kind::Duplicate));
+    assert_eq!(error.kind(), Kind::Unique);
+    assert!(error.is_a(Kind::Duplicate));
 }
 
 #[utopia_async::test]
@@ -588,7 +588,7 @@ async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
         "The stored unique index must follow the relationship key it covers to its new name"
     );
 
-    let e = adapter
+    let error = adapter
         .create_document(
             &collection("pets"),
             doc(json!({"$id": "fido", "$permissions": [], "name": "Rex", "keeper": "alice"})),
@@ -597,8 +597,8 @@ async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
         .expect_err(
             "A duplicate pair over the renamed relationship key must still be refused by the composite unique index",
         );
-    assert_eq!(e.kind(), Kind::Unique);
-    assert!(e.is_a(Kind::Duplicate));
+    assert_eq!(error.kind(), Kind::Unique);
+    assert!(error.is_a(Kind::Duplicate));
     let rex = adapter.get_document(&collection("pets"), "rex", vec![], false).await.unwrap();
     assert_eq!(rex.get("keeper"), Some(&s("alice")));
 }
@@ -678,7 +678,9 @@ async fn create_notes_with(database: &Database, attributes: Vec<Attribute>, inde
 fn listed(indexes: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
     indexes
         .iter()
-        .map(|(id, attributes)| ((*id).to_owned(), attributes.iter().map(|a| (*a).to_owned()).collect()))
+        .map(|(id, attributes)| {
+            ((*id).to_owned(), attributes.iter().map(|attribute| (*attribute).to_owned()).collect())
+        })
         .collect()
 }
 
@@ -700,7 +702,7 @@ async fn stored_indexes(probe: &redis_probe::Probe, name: &str, collection: &str
                 .as_array()
                 .expect("an index record must list its attributes")
                 .iter()
-                .map(|a| a.as_str().expect("an indexed attribute must be a string").to_owned())
+                .map(|attribute| attribute.as_str().expect("an indexed attribute must be a string").to_owned())
                 .collect();
             (id, attributes)
         })

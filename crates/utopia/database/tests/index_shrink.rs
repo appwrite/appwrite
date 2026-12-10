@@ -1,9 +1,11 @@
 //! PHP: the data cases of `tests/unit/Indexes/ShrinkTest.php`, on Memory,
 //! SQLite and SQLite under shared tables, and those of
 //! `tests/unit/Relationships/RelationshipSchemaTest.php` that delete a
-//! relationship or a collection or flip a one-to-one one way, on Memory and
+//! relationship or a collection, flip a one-to-one one way, rename a
+//! relationship in the user indexes or index a relationship, on Memory and
 //! SQLite: a column leaving a collection shrinks the indexes over it or drops
-//! them, in the definitions and in the engine.
+//! them, and a renamed one is renamed in them, in the definitions and in the
+//! engine.
 
 #![cfg(all(feature = "memory", feature = "sqlite"))]
 
@@ -127,7 +129,9 @@ async fn index(database: &Database, key: &str) -> Index {
 fn expected(pairs: &[(&str, &[&str])]) -> Shape {
     pairs
         .iter()
-        .map(|(key, attributes)| ((*key).to_owned(), attributes.iter().map(|a| (*a).to_owned()).collect()))
+        .map(|(key, attributes)| {
+            ((*key).to_owned(), attributes.iter().map(|attribute| (*attribute).to_owned()).collect())
+        })
         .collect()
 }
 
@@ -313,7 +317,8 @@ async fn test_a_unique_index_losing_an_attribute_is_dropped_over_duplicate_data_
         database.delete_attribute(COLLECTION, "a").await.unwrap();
 
         let definition = database.get_collection(COLLECTION).await.unwrap();
-        let attributes: Vec<&str> = definition.attributes().unwrap().iter().map(|a| a.key.as_str()).collect();
+        let attributes: Vec<&str> =
+            definition.attributes().unwrap().iter().map(|attribute| attribute.key.as_str()).collect();
         assert_eq!(attributes, ["b"], "{name}");
         let shrunk = expected(&[("first", &["b"]), ("last", &["b"])]);
         assert_eq!(indexes(&database).await, shrunk, "{name}: a unique index is dropped, never shrunk");
@@ -905,7 +910,12 @@ async fn test_deleting_a_self_referencing_collection_shrinks_only_the_other_coll
 /// The relationship stored under `key` on `collection` (`relationship()`).
 async fn relationship_of(database: &Database, collection: &str, key: &str) -> Relationship {
     let definition = database.get_collection(collection).await.unwrap();
-    let found = definition.attributes().unwrap().iter().find(|a| a.key == key).and_then(|a| a.relationship.clone());
+    let found = definition
+        .attributes()
+        .unwrap()
+        .iter()
+        .find(|attribute| attribute.key == key)
+        .and_then(|attribute| attribute.relationship.clone());
     found.unwrap_or_else(|| panic!("{collection} has no relationship {key}"))
 }
 
@@ -1104,6 +1114,191 @@ async fn test_a_two_way_key_flipped_one_way_and_back_can_be_renamed() {
     }
 }
 
+/// `ada` and `grace` in `authors` (`seedAuthors()`).
+async fn seed_authors(database: &Database) {
+    for (id, name) in [("ada", "Ada"), ("grace", "Grace")] {
+        database.create_document("authors", doc(json!({"$id": id, "name": name}))).await.unwrap();
+    }
+}
+
+#[utopia_async::test]
+async fn test_a_unique_index_over_a_relationship_refuses_a_duplicate() {
+    let rows =
+        [("over two relationships", ["author", "editor"]), ("over a relationship and a string", ["author", "title"])];
+    for (row, attributes) in rows {
+        for (name, adapter) in relationship_adapters().await {
+            let case = format!("{name} {row}");
+            let database = library(adapter).await;
+            database.create_relationship("books", Relationship::many_to_one("authors").key("author")).await.unwrap();
+            let editor = Relationship::many_to_one("authors").key("editor").two_way_key("edited");
+            database.create_relationship("books", editor).await.unwrap();
+            database.create_index("books", unique("pair", &attributes)).await.unwrap();
+            seed_authors(&database).await;
+            for (id, title, author, editor) in [
+                ("notes", "Notes", "ada", "grace"),
+                ("letters", "Letters", "ada", "ada"),
+                ("essays", "Notes", "grace", "grace"),
+            ] {
+                let book = doc(json!({"$id": id, "title": title, "author": author, "editor": editor}));
+                database.create_document("books", book).await.unwrap();
+            }
+
+            let copy = doc(json!({"$id": "copy", "title": "Notes", "author": "ada", "editor": "grace"}));
+            let error = database.create_document("books", copy).await.unwrap_err();
+
+            assert!(error.is_a(Kind::Duplicate), "{case}: the refusal is a duplicate, got {error:?}");
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn test_an_index_on_a_relationship_without_a_column_is_refused() {
+    let related =
+        |key: &str| format!("Cannot index relationship \"{key}\": its value is stored on the related collection.");
+    let junction =
+        |key: &str| format!("Cannot index relationship \"{key}\": its value is stored in a junction collection.");
+    let rows = [
+        (
+            "the child of a one-way relationship",
+            Some(("authors", key("by_books", &["books"], Vec::new(), Vec::new()))),
+            related("books"),
+        ),
+        (
+            "a unique over the child of a one-way relationship",
+            Some(("authors", unique("name_books", &["name", "books"]))),
+            related("books"),
+        ),
+        (
+            "the parent of a many-to-many",
+            Some(("books", key("by_editors", &["editors"], Vec::new(), Vec::new()))),
+            junction("editors"),
+        ),
+        (
+            "a unique over the child of a many-to-many",
+            Some(("authors", unique("edited_name", &["edited", "name"]))),
+            junction("edited"),
+        ),
+        ("a new collection", None, junction("writers")),
+    ];
+    for (row, index, message) in rows {
+        for (name, adapter) in relationship_adapters().await {
+            let case = format!("{name} {row}");
+            let database = library(adapter).await;
+            let author = Relationship::many_to_one("authors").key("author").two_way_key("books");
+            database.create_relationship("books", author).await.unwrap();
+            let editors = Relationship::many_to_many("authors").two_way(true).key("editors").two_way_key("edited");
+            database.create_relationship("books", editors).await.unwrap();
+            let books = index_keys(&database, "books").await;
+            let authors = index_keys(&database, "authors").await;
+
+            let error = match index.clone() {
+                Some((collection, index)) => database.create_index(collection, index).await.unwrap_err(),
+                None => {
+                    let writers = Attribute::relationship(
+                        "writers",
+                        Relationship::many_to_many("authors").two_way_key("shelves"),
+                        RelationshipSide::Parent,
+                    )
+                    .unwrap();
+                    let shelves = Collection::create(
+                        "shelves",
+                        "",
+                        vec![Attribute::string("label", 64), writers],
+                        vec![key("by_writers", &["label", "writers"], Vec::new(), Vec::new())],
+                        None,
+                        true,
+                        Array::new(),
+                    )
+                    .unwrap();
+                    database.create_collection(shelves).await.unwrap_err()
+                }
+            };
+
+            assert_eq!((error.kind(), error.message()), (Kind::Index, message.as_str()), "{case}");
+            assert_eq!(index_keys(&database, "books").await, books, "{case}");
+            assert_eq!(index_keys(&database, "authors").await, authors, "{case}");
+            assert!(
+                database.silent(database.find_collection("shelves")).await.unwrap().is_none(),
+                "{case}: a refused collection is not created"
+            );
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn test_renaming_a_relationship_renames_it_in_the_user_indexes() {
+    let many_to_one = Relationship::many_to_one("authors").two_way(true).key("author").two_way_key("books");
+    let one_to_many = Relationship::one_to_many("books").two_way(true).key("books").two_way_key("author");
+    let writer = relationship::Update { key: Some("writer".to_owned()), ..relationship::Update::default() };
+    let two_way_writer =
+        relationship::Update { two_way_key: Some("writer".to_owned()), ..relationship::Update::default() };
+    let rows = [
+        ("the key from the parent", "books", &many_to_one, "books", "author", &writer),
+        ("the two-way key from the child", "books", &many_to_one, "authors", "books", &two_way_writer),
+        ("the two-way key from the parent", "authors", &one_to_many, "authors", "books", &two_way_writer),
+        ("the key from the child", "authors", &one_to_many, "books", "author", &writer),
+    ];
+    for (row, owner, relationship, collection, renamed, update) in rows {
+        for (name, adapter) in relationship_adapters().await {
+            let case = format!("{name} {row}");
+            let database = library(adapter).await;
+            database.create_relationship(owner, relationship.clone()).await.unwrap();
+            database.create_index("books", unique("author_title", &["author", "title"])).await.unwrap();
+            seed_authors(&database).await;
+
+            database.update_relationship(collection, renamed, update.clone()).await.unwrap();
+
+            assert_eq!(index_attributes(&database, "books", "author_title").await, ["writer", "title"], "{case}");
+            if introspects(&database) {
+                assert_eq!(
+                    schema_columns(&database, "books", "author_title").await,
+                    Some(owned(&["writer", "title"])),
+                    "{case}: the engine's index follows the renamed column"
+                );
+            }
+            let notes = doc(json!({"$id": "notes", "title": "Notes", "writer": "ada"}));
+            database.create_document("books", notes).await.unwrap();
+            let copy = doc(json!({"$id": "copy", "title": "Notes", "writer": "ada"}));
+            let error = database.create_document("books", copy).await.unwrap_err();
+            assert!(
+                error.is_a(Kind::Duplicate),
+                "{case}: the renamed unique index still refuses a duplicate, got {error:?}"
+            );
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn test_a_user_index_with_the_relationship_prefix_follows_a_rename() {
+    for (name, adapter) in relationship_adapters().await {
+        let database = library(adapter).await;
+        let author = Relationship::many_to_one("authors").two_way(true).key("author").two_way_key("books");
+        database.create_relationship("books", author).await.unwrap();
+        database
+            .create_index("books", key("_index_custom", &["author", "title"], Vec::new(), Vec::new()))
+            .await
+            .unwrap();
+
+        let rename = relationship::Update { key: Some("writer".to_owned()), ..relationship::Update::default() };
+        database.update_relationship("books", "author", rename).await.unwrap();
+
+        assert_eq!(index_attributes(&database, "books", "_index_custom").await, ["writer", "title"], "{name}");
+        assert_eq!(index_attributes(&database, "books", "_index_writer").await, ["writer"], "{name}");
+        if introspects(&database) {
+            assert_eq!(
+                schema_columns(&database, "books", "_index_custom").await,
+                Some(owned(&["writer", "title"])),
+                "{name}: the engine keeps the user index under its own name"
+            );
+            assert_eq!(schema_columns(&database, "books", "_index_writer").await, Some(owned(&["writer"])), "{name}");
+        }
+
+        database.delete_relationship("books", "writer").await.unwrap();
+
+        assert!(!attribute_keys(&database, "books").await.contains(&"writer".to_owned()), "{name}");
+    }
+}
+
 /// The columns the engine indexes under `key` in `people`, without the
 /// tenant column shared tables lead with.
 async fn held_columns(database: &Database, key: &str) -> Option<Vec<String>> {
@@ -1178,4 +1373,79 @@ async fn test_deleting_an_attribute_rebuilds_its_shrunk_index_in_the_postgres_sc
 
         let _ = database.delete(None).await;
     }
+}
+
+/// The user indexes MongoDB holds on `people`, with the fields they cover
+/// (`listIndexes`): the Mongo adapter lists no schema indexes of its own.
+#[cfg(feature = "mongo")]
+async fn mongo_indexes(mongo: &utopia_database::adapter::mongo::Mongo, database: &Database) -> Shape {
+    let collection = format!("{}_{COLLECTION}", database.namespace());
+    let reply = mongo.driver().query(None, utopia_mongo::bson::doc! { "listIndexes": collection }, None).await.unwrap();
+    let utopia_mongo::Reply::Document(reply) = reply else {
+        panic!("listIndexes must answer with a cursor");
+    };
+    let batch = reply
+        .get_document("cursor")
+        .and_then(|cursor| cursor.get_array("firstBatch"))
+        .expect("the cursor must hold its first batch");
+    let mut held: Shape = batch
+        .iter()
+        .map(|index| index.as_document().expect("a listed index must be a document"))
+        .map(|index| {
+            let name = index.get_str("name").expect("a listed index must have a name").to_owned();
+            let fields = index.get_document("key").expect("a listed index must have a key").keys().cloned().collect();
+            (name, fields)
+        })
+        .filter(|(name, _)| !name.starts_with('_'))
+        .collect();
+    held.sort();
+    held
+}
+
+#[cfg(feature = "mongo")]
+#[utopia_async::test]
+async fn test_deleting_an_attribute_rebuilds_its_shrunk_index_in_the_mongo_schema() {
+    let schema = format!("shrink_mongo_{}", std::process::id());
+    let mut config = utopia_mongo::Config::new(&schema, "localhost", 16717, "root", "password");
+    config.connect_timeout = Some(5.0);
+    let client = utopia_mongo::Client::new(config).expect("the settings are valid");
+    let mongo = match utopia_database::adapter::mongo::Mongo::new(Arc::new(client)).await {
+        Ok(mongo) => Arc::new(mongo),
+        Err(error) => {
+            eprintln!("skipping mongo: {}", error.message());
+            return;
+        }
+    };
+    let database = database_in(
+        &schema,
+        mongo.clone(),
+        false,
+        vec![Attribute::string("status", 255), Attribute::string("name", 255)],
+        vec![
+            key("status_index", &["status"], Vec::new(), Vec::new()),
+            key("status_name", &["status", "name"], Vec::new(), Vec::new()),
+        ],
+    )
+    .await;
+    assert_eq!(
+        mongo_indexes(&mongo, &database).await,
+        expected(&[("status_index", &["status"]), ("status_name", &["status", "name"])]),
+        "the engine holds both indexes before the delete"
+    );
+
+    database.delete_attribute(COLLECTION, "status").await.unwrap();
+
+    let shrunk = expected(&[("status_name", &["name"])]);
+    assert_eq!(
+        indexes(&database).await,
+        shrunk,
+        "the index over only the deleted attribute is dropped, the other narrowed"
+    );
+    assert_eq!(
+        mongo_indexes(&mongo, &database).await,
+        shrunk,
+        "the engine drops the emptied index and holds the narrowed one rebuilt"
+    );
+
+    let _ = database.delete(None).await;
 }
