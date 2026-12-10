@@ -11,8 +11,10 @@ use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\SchemaPolling;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideClient;
+use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
 use Utopia\Database\Role;
@@ -357,6 +359,58 @@ final class LegacyPermissionsMemberTest extends Scope
         $byKey = $create(['books0' => [$stored['readOnly'], ['title' => 'New']]], $this->getServerHeader());
         $this->assertSame(201, $byKey['headers']['status-code'], 'API keys are not limited by collection permissions');
         $this->assertCount(2, $byKey['body']['books0']);
+    }
+
+    public function testCursorTheCallerCannotReadIsNotFound(): void
+    {
+        $data = $this->setupDatabase();
+        $databaseId = $data['databaseId'];
+        $collectionId = $data['collections']['doconly'];
+        $user = $data['users']['user1'];
+        $session = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $user['session'],
+        ];
+
+        $ids = [];
+        foreach (['readable' => [Permission::read(Role::user($user['$id']))], 'hidden' => []] as $name => $permissions) {
+            $document = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $this->getServerHeader(), [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['title' => $name],
+                'permissions' => $permissions,
+            ]);
+            $this->assertSame(201, $document['headers']['status-code']);
+            $ids[$name] = $document['body']['$id'];
+        }
+
+        $list = fn (string $cursor, array $headers): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId), $headers, [
+            'queries' => [
+                Query::orderAsc('title')->toString(),
+                Query::cursorAfter(new Document(['$id' => $cursor]))->toString(),
+            ],
+        ]);
+
+        $readable = $list($ids['readable'], $session);
+        $this->assertSame(200, $readable['headers']['status-code'], 'A cursor the caller can read pages as before');
+
+        $missingId = Id::unique();
+        $missing = $list($missingId, $session);
+        $this->assertSame(400, $missing['headers']['status-code']);
+        $this->assertSame('general_cursor_not_found', $missing['body']['type']);
+
+        $hidden = $list($ids['hidden'], $session);
+        $this->assertSame(400, $hidden['headers']['status-code'], 'A cursor the caller cannot read answers like a missing one');
+        $this->assertSame('general_cursor_not_found', $hidden['body']['type']);
+        $this->assertSame(
+            \str_replace($ids['hidden'], '', $hidden['body']['message']),
+            \str_replace($missingId, '', $missing['body']['message']),
+            'Only the cursor ID differs between an unreadable and a missing cursor',
+        );
+
+        $byKey = $list($ids['hidden'], $this->getServerHeader());
+        $this->assertSame(200, $byKey['headers']['status-code'], 'API keys page past any document');
     }
 
     /**

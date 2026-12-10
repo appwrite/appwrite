@@ -5,6 +5,7 @@ import { X, ArrowLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
 import { useSmartNavigation } from '@/lib/hooks/useSmartNavigation'
+import { analyticsAttrs, type AnalyticsActionId } from '@/lib/analytics-actions'
 
 interface WizardLayoutProps {
   /** Wizard title displayed in the header. Title only, never a subtitle. */
@@ -43,6 +44,8 @@ interface WizardLayoutProps {
   backButtonLabel?: string
   /** Handler for back button click (if not provided, uses browser history) */
   onBack?: () => void
+  /** Click-tracking id for the close (X) button */
+  closeAnalytics?: AnalyticsActionId
   /** Footer button alignment (default: 'left') */
   footerAlign?: 'left' | 'right'
   /** Whether to apply default content padding (default: true) */
@@ -119,6 +122,7 @@ export function WizardLayout({
   showBackButton = false,
   backButtonLabel = 'Back',
   onBack,
+  closeAnalytics,
   footerAlign = 'left',
   contentPadding = true,
   contentWrapperClassName,
@@ -313,6 +317,7 @@ export function WizardLayout({
                   onClick={handleClose}
                   className="h-8 w-8 p-0"
                   aria-label={t('Close wizard')}
+                  {...(closeAnalytics ? analyticsAttrs(closeAnalytics) : {})}
                 >
                   <X className="h-4 w-4" />
                 </Button>

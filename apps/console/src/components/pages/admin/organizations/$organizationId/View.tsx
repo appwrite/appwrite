@@ -9,11 +9,13 @@ import {
   Eye,
   Globe,
   Layers,
+  Pencil,
   RefreshCcw,
   ShieldAlert,
   ShieldBan,
   ShieldCheck,
   Undo2,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react'
@@ -82,6 +84,7 @@ export function View({ organizationId }: { organizationId: string }) {
     { action: 'refund', label: 'Refund invoice', icon: Undo2 },
     { action: 'aggregate', label: 'Recalculate usage', icon: RefreshCcw },
     { action: 'cache', label: 'Purge cache', icon: DatabaseZap },
+    { action: 'member', label: 'Add member', icon: UserPlus },
     ...(openAsOwner ? [{ label: 'Open Console as owner', icon: Eye, onSelect: openAsOwner }] : []),
     blocked
       ? { action: 'unblock' as const, label: 'Unblock organization', icon: ShieldCheck }
@@ -347,6 +350,7 @@ function Projects({ organizationId }: { organizationId: string }) {
 
 function Members({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
+  const { openAction } = useAdminSearch()
   const entityMenu = useEntityMenu()
   const { draft, setDraft, term } = useSectionSearch()
   const [paging, setPaging] = useAdminPaging(term)
@@ -374,6 +378,11 @@ function Members({ organizationId }: { organizationId: string }) {
   return (
     <SectionPane
       title="Members"
+      actions={
+        <Button size="sm" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('member')}>
+          Add member
+        </Button>
+      }
       toolbar={
         <PaneToolbar onReload={() => void query.refetch()} isReloading={query.isFetching}>
           <SearchFilter value={draft} onChange={setDraft} placeholder="Search members" />
@@ -395,6 +404,18 @@ function Members({ organizationId }: { organizationId: string }) {
           entityMenu(
             { kind: 'user', id: m.userId, name: m.userName || undefined },
             {
+              actions: [
+                {
+                  label: 'Update roles',
+                  icon: Pencil,
+                  onSelect: () =>
+                    openAction('roles', {
+                      membershipId: m.$id,
+                      userId: m.userId,
+                      value: m.roles.join(','),
+                    }),
+                },
+              ],
               values: [
                 { label: 'email', value: m.userEmail },
                 { label: 'membership ID', value: m.$id },

@@ -269,6 +269,55 @@ fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     Ok(())
 }
 
+/// How often [`RuntimeDelay`] measures the runtime.
+const DELAY_INTERVAL: Duration = Duration::from_millis(100);
+
+/// `runtime.task.delay` buckets, in seconds: a millisecond is the timer's resolution, seconds
+/// are a stalled runtime.
+const DELAY_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
+
+/// A delay from which a stall is also logged.
+const DELAY_LOGGED: Duration = Duration::from_secs(1);
+
+/// Measures how long a woken task waits for a runtime thread: every [`DELAY_INTERVAL`], how much
+/// later than due a timer's task runs, as the `runtime.task.delay` histogram (seconds), and a
+/// warning from [`DELAY_LOGGED`]. A task waits when every runtime thread is busy, or one ran
+/// a long stretch without yielding: every request ready then waits as long. Dropping it stops
+/// the measurement.
+pub struct RuntimeDelay {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl RuntimeDelay {
+    /// Starts measuring on the current runtime.
+    pub fn start(telemetry: &dyn Telemetry) -> Self {
+        let delays = telemetry.histogram(
+            "runtime.task.delay",
+            Some("s"),
+            Some("How much later than due a timer's task ran"),
+            Some(&DELAY_BUCKETS),
+        );
+        let task = utopia_async::spawn(async move {
+            loop {
+                let due = std::time::Instant::now() + DELAY_INTERVAL;
+                utopia_async::sleep(DELAY_INTERVAL).await;
+                let delay = std::time::Instant::now().saturating_duration_since(due);
+                delays.record(delay.as_secs_f64(), &[]);
+                if delay >= DELAY_LOGGED {
+                    tracing::warn!(delay_ms = millis(delay), "runtime stalled: a ready task waited");
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for RuntimeDelay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -335,6 +384,23 @@ mod tests {
             .sum();
         assert_eq!(active, 0.0);
         assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
+    }
+
+    /// The delay is measured every interval, and a runtime thread held past it shows.
+    #[utopia_async::test]
+    async fn the_runtime_delay_shows_a_thread_held_without_yielding() {
+        let telemetry = MemoryTelemetry::new();
+        let probe = RuntimeDelay::start(&telemetry);
+        utopia_async::sleep(DELAY_INTERVAL * 3 + DELAY_INTERVAL / 2).await;
+        // On a single-threaded runtime, this holds the one thread the probe runs on.
+        std::thread::sleep(DELAY_INTERVAL * 2);
+        utopia_async::sleep(DELAY_INTERVAL).await;
+        drop(probe);
+        let delays: Vec<f64> =
+            telemetry.values(Kind::Histogram, "runtime.task.delay").unwrap().into_iter().map(|n| n.as_f64()).collect();
+        assert!(delays.len() >= 3, "{delays:?}");
+        assert!(delays.iter().any(|&d| d >= DELAY_INTERVAL.as_secs_f64()), "{delays:?}");
+        assert!(delays.iter().any(|&d| d < 0.05), "{delays:?}");
     }
 
     #[test]

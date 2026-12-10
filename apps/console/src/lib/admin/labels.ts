@@ -64,6 +64,24 @@ export const KNOWN_PLANS = [
   { value: 'auto-1', label: 'Education' },
 ] as const
 
+/** Roles of an organization's member; a member may hold several. */
+export const ORGANIZATION_ROLES = [
+  { value: 'owner', label: 'Owner', description: 'Full control, including members and billing.' },
+  { value: 'developer', label: 'Developer', description: 'All resources except members and billing writes.' },
+  { value: 'editor', label: 'Editor', description: 'Most resources, but not critical backend.' },
+  { value: 'analyst', label: 'Analyst', description: 'Read-only access across all resources.' },
+  { value: 'billing', label: 'Billing', description: 'Billing and payments only.' },
+] as const
+
+export type OrganizationRole = (typeof ORGANIZATION_ROLES)[number]['value']
+
+/** The icon the notification center shows a notification with. */
+export const NOTIFICATION_TYPES = [
+  { value: 'info', label: 'Info' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'error', label: 'Error' },
+] as const
+
 export function isOneOf<T extends string>(
   value: string | undefined,
   list: readonly { value: T }[],
