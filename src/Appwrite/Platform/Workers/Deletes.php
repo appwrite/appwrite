@@ -2464,8 +2464,9 @@ class Deletes extends Action
     }
 
     /**
-     * Point the function or site at its newest remaining deployment when the deleted one was its latest.
-     * Retention deletes deployments here, without the delete endpoints that do the same.
+     * Point the function or site at its newest remaining deployment when its latest one no longer exists.
+     * Retention deletes deployments here, without the delete endpoints that do the same, and an endpoint
+     * may have picked a deployment that a parallel request was deleting.
      */
     private function updateLatestDeployment(Database $dbForProject, Document $deployment): void
     {
@@ -2476,7 +2477,7 @@ class Deletes extends Action
 
         $dbForProject->withTransaction(function () use ($dbForProject, $collection, $deployment): void {
             $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId', ''), [Query::select(['$id', '$sequence', 'latestDeploymentId'])], forUpdate: true);
-            if ($resource->isEmpty() || $resource->getAttribute('latestDeploymentId') !== $deployment->getId()) {
+            if ($resource->isEmpty() || !$dbForProject->getDocument('deployments', $resource->getAttribute('latestDeploymentId', ''))->isEmpty()) {
                 return;
             }
 

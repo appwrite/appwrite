@@ -450,6 +450,9 @@ final class DeletesTest extends TestCase
         $this->deleteDeployment('preview');
         $this->assertSame('newest', $this->database->getDocument($collection, 'resource')->getAttribute('latestDeploymentId'));
 
+        // A parallel deletion left the latest one on a deployment that is gone too
+        $this->database->skipFilters(fn () => $this->database->updateDocument($collection, 'resource', new Document(['latestDeploymentId' => 'preview'])));
+
         $active = $this->database->getDocument('deployments', 'active');
         $this->deleteDeployment('newest');
         $resource = $this->database->getDocument($collection, 'resource');
