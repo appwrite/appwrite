@@ -4265,6 +4265,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'מוניטור מותאם אישית',
   'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
   'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
+  'Monitor uptime': 'ניטור זמינות',
+  'Verify the domain to monitor its uptime.':
+    'אמתו את הדומיין כדי לנטר את הזמינות שלו.',
   'Add a domain to check its uptime.':
     'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
   Uptime: 'זמינות',
