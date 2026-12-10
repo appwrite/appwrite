@@ -19,6 +19,7 @@ use crate::error::{Error, Kind};
 use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
+use crate::relationship::{self, Relationship};
 use crate::role::Role;
 use crate::value::{Array, Str, Value};
 
@@ -110,6 +111,24 @@ fn a_shrink_dispatches_no_index_event_on_an_attribute_delete() {
             db.delete_attribute(PEOPLE, "year").await.unwrap();
 
             assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
+        }
+    });
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_one_way_flip() {
+    block_on(async {
+        for shared in [false, true] {
+            let (_, _, db) = sqlite(shared).await;
+            heard_people(&db).await;
+            let person = Relationship::one_to_one(PEOPLE).two_way(true).key("person").two_way_key("author");
+            db.create_relationship("authors", person).await.unwrap();
+            let recorder = listen_past_the_indexes(&db, "author").await;
+
+            let flip = relationship::Update { two_way: Some(false), ..relationship::Update::default() };
+            db.update_relationship("authors", "person", flip).await.unwrap();
+
+            assert_no_index_event(&db, &recorder, Event::AttributeUpdate).await;
         }
     });
 }

@@ -1,7 +1,8 @@
 //! PHP: `Indexes\CreateIndexesTest`, `Indexes\CreateReturnsStoredTest`,
 //! the Memory case of `Indexes\UniqueIndexOverDuplicatesTest`, the Memory
 //! cases of `Indexes\IndexSchemaReconciliationTest`, the Memory cases of
-//! `Indexes\ShrinkTest` that watch or fail the engine, and Memory's
+//! `Indexes\ShrinkTest` that watch or fail the engine (the shared-table
+//! ones on Memory itself, reading what it holds), and Memory's
 //! `getSharedIndexes()`.
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use utopia_query::OrderDirection;
 use super::super::{
     PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, people, people_definition, shrunk, strings,
 };
+use super::relationships::engine_indexes;
 use super::{attribute_keys, index_keys, memory};
 use crate::adapter::Adapter;
 use crate::adapter::memory::Memory;
@@ -25,6 +27,7 @@ use crate::error::{Error, Kind};
 use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
+use crate::relationship::{self, Relationship};
 use crate::role::Role;
 use crate::value::{Array, Str, Value};
 
@@ -574,5 +577,163 @@ fn memory_lists_no_shared_index_without_shared_tables() {
 
         assert!(adapter.memory().shared_indexes(PEOPLE, &Value::Int(1)).await.unwrap().is_empty());
         assert!(adapter.memory().shared_indexes(PEOPLE, &Value::Null).await.unwrap().is_empty());
+    });
+}
+
+/// What takes a column out of `people` in `ShrinkTest::sharedOperations()`:
+/// the attribute it removes, its setup and the operation itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    AttributeDelete,
+    RelationshipDelete,
+    CollectionDelete,
+    OneWayFlip,
+}
+
+impl Operation {
+    const ALL: [Operation; 4] =
+        [Operation::AttributeDelete, Operation::RelationshipDelete, Operation::CollectionDelete, Operation::OneWayFlip];
+
+    fn removed(self) -> &'static str {
+        match self {
+            Operation::AttributeDelete => "year",
+            _ => "author",
+        }
+    }
+
+    async fn setup(self, db: &Database) {
+        let relationship = match self {
+            Operation::AttributeDelete => return,
+            Operation::RelationshipDelete | Operation::CollectionDelete => {
+                (PEOPLE, Relationship::many_to_one("authors").two_way(true).key("author").two_way_key("people"))
+            }
+            Operation::OneWayFlip => {
+                ("authors", Relationship::one_to_one(PEOPLE).two_way(true).key("person").two_way_key("author"))
+            }
+        };
+        db.create_relationship(relationship.0, relationship.1).await.unwrap();
+    }
+
+    async fn run(self, db: &Database) {
+        match self {
+            Operation::AttributeDelete => db.delete_attribute(PEOPLE, "year").await.unwrap(),
+            Operation::RelationshipDelete => db.delete_relationship(PEOPLE, "author").await.unwrap(),
+            Operation::CollectionDelete => db.delete_collection("authors").await.unwrap(),
+            Operation::OneWayFlip => {
+                let flip = relationship::Update { two_way: Some(false), ..relationship::Update::default() };
+                db.update_relationship("authors", "person", flip).await.unwrap();
+            }
+        }
+    }
+}
+
+/// `authors` with a name.
+fn authors() -> Collection {
+    Collection::create("authors", "", vec![Attribute::string("name", 64)], Vec::new(), None, true, Array::new())
+        .unwrap()
+}
+
+/// A database on `memory` under shared tables and `tenant`.
+async fn shared(memory: Arc<Memory>, tenant: Value) -> Database {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let db = Database::new(memory, cache);
+    db.authorization().add_role("any");
+    db.set_database("shrink").set_namespace(&format!("shrink_shared_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
+    db.set_shared_tables(true).set_tenant(tenant);
+    db.create(None).await.unwrap();
+    db
+}
+
+/// The user indexes (keys not starting with `_`) Memory holds for `people`.
+fn held(memory: &Memory) -> Vec<(String, Vec<String>)> {
+    engine_indexes(memory, PEOPLE).into_iter().filter(|(key, _)| !key.starts_with('_')).collect()
+}
+
+fn pair(key: &str, attributes: &[&str]) -> (String, Vec<String>) {
+    (key.to_owned(), attributes.iter().map(|attribute| (*attribute).to_owned()).collect())
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_a_one_way_flip() {
+    block_on(async {
+        let (_, db) = memory().await;
+        heard_people(&db).await;
+        Operation::OneWayFlip.setup(&db).await;
+        let recorder = listen_past_the_indexes(&db, Operation::OneWayFlip.removed()).await;
+
+        Operation::OneWayFlip.run(&db).await;
+
+        assert_no_index_event(&db, &recorder, Event::AttributeUpdate).await;
+    });
+}
+
+#[test]
+fn only_a_one_way_flip_leaves_the_index_another_tenant_lists_in_the_shared_table() {
+    block_on(async {
+        for operation in Operation::ALL {
+            let memory = Arc::new(Memory::new());
+            let db = shared(memory.clone(), Value::Int(1)).await;
+            let attributes =
+                vec![Attribute::string("title", 64), Attribute::string("name", 64), Attribute::integer("year")];
+            people(&db, attributes.clone(), Vec::new()).await;
+            let removed = operation.removed();
+            for tenant in [2, 1] {
+                db.set_tenant(Value::Int(tenant));
+                if tenant == 2 {
+                    db.create_collection(people_definition(attributes.clone(), Vec::new())).await.unwrap();
+                }
+                db.create_collection(authors()).await.unwrap();
+                operation.setup(&db).await;
+                let listed = Index::unique("listed", [removed, "name"], vec![None, Some(32)], Vec::new()).unwrap();
+                db.create_index(PEOPLE, listed).await.unwrap();
+                if tenant == 1 {
+                    let own = Index::key("own", ["title", removed], vec![Some(32), None], Vec::new()).unwrap();
+                    db.create_index(PEOPLE, own).await.unwrap();
+                }
+            }
+
+            operation.run(&db).await;
+
+            assert_eq!(
+                shrunk(&db).await,
+                [pair("own", &["title"])],
+                "{operation:?}: the definition of the tenant shrinks as it does without shared tables"
+            );
+            let expected = if operation == Operation::OneWayFlip {
+                vec![pair("listed", &[removed, "name"]), pair("own", &["title"])]
+            } else {
+                vec![pair("own", &["title"])]
+            };
+            assert_eq!(
+                held(&memory),
+                expected,
+                "{operation:?}: a flip keeps the column, so the index tenant 2 lists stays in the engine; a column \
+                 drop removes the column for every tenant, so its indexes go as on a delete"
+            );
+            db.set_tenant(Value::Int(2));
+            let definition = db.get_collection(PEOPLE).await.unwrap();
+            let listed = definition.indexes().unwrap().iter().find(|index| index.key == "listed").cloned();
+            assert_eq!(listed.map(|index| index.attributes), Some(vec![removed.to_owned(), "name".to_owned()]));
+        }
+    });
+}
+
+#[test]
+fn a_one_way_flip_on_a_definition_without_a_tenant_drops_the_engine_index() {
+    block_on(async {
+        let memory = Arc::new(Memory::new());
+        let db = shared(memory.clone(), Value::Null).await;
+        people(&db, strings(&["name"]), Vec::new()).await;
+        db.create_collection(authors()).await.unwrap();
+        Operation::OneWayFlip.setup(&db).await;
+        let listed = Index::unique("listed", ["author", "name"], vec![None, Some(32)], Vec::new()).unwrap();
+        db.create_index(PEOPLE, listed).await.unwrap();
+        db.set_tenant(Value::Int(1));
+
+        Operation::OneWayFlip.run(&db).await;
+
+        assert!(shrunk(&db).await.is_empty());
+        assert!(held(&memory).is_empty(), "the definition read under tenant 1 is its own, not another tenant's");
     });
 }

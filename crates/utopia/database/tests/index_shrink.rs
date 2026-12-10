@@ -1,7 +1,9 @@
 //! PHP: the data cases of `tests/unit/Indexes/ShrinkTest.php`, on Memory,
 //! SQLite and SQLite under shared tables: a column leaving a collection
 //! shrinks the indexes over it or drops them, in the definitions and in the
-//! engine.
+//! engine. Also the one-way flip cases of
+//! `tests/unit/Relationships/RelationshipSchemaTest.php`, on Memory and
+//! SQLite.
 
 #![cfg(all(feature = "memory", feature = "sqlite"))]
 
@@ -17,8 +19,9 @@ use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::attribute::{Attribute, Update};
 use utopia_database::database::{Hook, METADATA};
 use utopia_database::hook::relationships::Relationships;
+use utopia_database::relationship::{self, Relationship};
 use utopia_database::{Adapter, Array, Authorization, Capability, Collection, Database, Index, Permission, Role};
-use utopia_database::{Value, collection, storage};
+use utopia_database::{Kind, Value, collection, storage};
 use utopia_query::OrderDirection;
 
 use support::doc;
@@ -366,5 +369,268 @@ async fn test_an_index_on_an_undeclared_attribute_outlives_the_delete_of_another
             expected(&[("pair", &["a", "ghost"]), ("created", &["$createdAt"])]),
             "{name}: only the deleted attribute leaves an index"
         );
+    }
+}
+
+/// The adapters `RelationshipSchemaTest` runs on, by name (`adapters()`):
+/// Memory and SQLite, without shared tables.
+async fn relationship_adapters() -> Vec<(&'static str, Arc<dyn Adapter>)> {
+    adapters().await.into_iter().filter(|(_, _, shared)| !shared).map(|(name, adapter, _)| (name, adapter)).collect()
+}
+
+/// A database over `adapter` holding `books` with a title and `authors`
+/// with a name, open to anyone, under the relationships hook
+/// (`RelationshipSchemaTest::database()`).
+async fn books_and_authors(adapter: Arc<dyn Adapter>) -> Database {
+    static NAMESPACES: AtomicUsize = AtomicUsize::new(0);
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let database = Database::new(adapter, cache);
+    let authorization = Authorization::new(true);
+    authorization.add_role(&Role::any().to_string());
+    database.set_authorization(Arc::new(authorization));
+    database
+        .set_database("relationship_schema")
+        .set_namespace(&format!("relationship_schema_{}", NAMESPACES.fetch_add(1, Ordering::SeqCst)));
+    database.create(None).await.unwrap();
+    database.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+
+    let any = Role::any();
+    let permissions =
+        vec![Permission::create(&any), Permission::read(&any), Permission::update(&any), Permission::delete(&any)];
+    for (id, attribute) in [("books", "title"), ("authors", "name")] {
+        let definition = Collection::create(
+            id,
+            "",
+            vec![Attribute::string(attribute, 64)],
+            Vec::new(),
+            Some(permissions.clone()),
+            true,
+            Array::new(),
+        )
+        .unwrap();
+        database.create_collection(definition).await.unwrap();
+    }
+    database
+}
+
+/// The relationship stored under `key` on `collection` (`relationship()`).
+async fn relationship_of(database: &Database, collection: &str, key: &str) -> Relationship {
+    let definition = database.get_collection(collection).await.unwrap();
+    let found = definition.attributes().unwrap().iter().find(|a| a.key == key).and_then(|a| a.relationship.clone());
+    found.unwrap_or_else(|| panic!("{collection} has no relationship {key}"))
+}
+
+/// The index of `collection` under `key`, if any (`index()`).
+async fn index_of(database: &Database, collection: &str, key: &str) -> Option<Index> {
+    let definition = database.get_collection(collection).await.unwrap();
+    definition.indexes().unwrap().iter().find(|index| index.key == key).cloned()
+}
+
+/// The attributes of the index of `collection` under `key`
+/// (`indexAttributes()`).
+async fn index_attributes(database: &Database, collection: &str, key: &str) -> Vec<String> {
+    let index = index_of(database, collection, key).await;
+    index.unwrap_or_else(|| panic!("{collection} has no index {key}")).attributes
+}
+
+/// The relationship indexes of `collection` with their attributes, by key
+/// (`relationshipIndexes()`).
+async fn relationship_indexes(database: &Database, collection: &str) -> Shape {
+    let definition = database.get_collection(collection).await.unwrap();
+    let mut indexes: Shape = definition
+        .indexes()
+        .unwrap()
+        .iter()
+        .filter(|index| index.key.starts_with(Index::RELATIONSHIP_PREFIX))
+        .map(|index| (index.key.clone(), index.attributes.clone()))
+        .collect();
+    indexes.sort();
+    indexes
+}
+
+/// The engine's relationship indexes of `collection` with their columns, by
+/// name (`relationshipSchemaIndexes()`).
+async fn relationship_schema_indexes(database: &Database, collection: &str) -> Shape {
+    let mut indexes: Shape = database
+        .schema_indexes(collection)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|index| index.name.starts_with(Index::RELATIONSHIP_PREFIX))
+        .map(|index| (index.name, index.columns))
+        .collect();
+    indexes.sort();
+    indexes
+}
+
+/// The columns of the engine's index of `collection` named `key`, if any
+/// (`schemaColumns()`).
+async fn schema_columns(database: &Database, collection: &str, key: &str) -> Option<Vec<String>> {
+    let indexes = database.schema_indexes(collection).await.unwrap();
+    indexes.into_iter().find(|index| index.name == key).map(|index| index.columns)
+}
+
+fn one_way(key: Option<&str>, two_way_key: Option<&str>) -> relationship::Update {
+    relationship::Update {
+        key: key.map(str::to_owned),
+        two_way_key: two_way_key.map(str::to_owned),
+        two_way: Some(false),
+        on_delete: None,
+    }
+}
+
+#[utopia_async::test]
+async fn test_a_one_way_flip_of_a_one_to_one_shrinks_or_drops_the_child_user_indexes() {
+    let child = expected(&[("_index_book", &["book"])]);
+    let self_referencing = expected(&[("_index_author", &["author"]), ("_index_book", &["book"])]);
+    let rows: Vec<(&str, &str, &str, &str, relationship::Update, &str, &Shape)> = vec![
+        ("from the parent", "books", "books", "author", one_way(None, None), "book", &child),
+        ("from the child", "books", "authors", "book", one_way(None, None), "book", &child),
+        (
+            "from the parent renaming the child key",
+            "books",
+            "books",
+            "author",
+            one_way(None, Some("work")),
+            "work",
+            &child,
+        ),
+        ("from the child renaming its key", "books", "authors", "book", one_way(Some("work"), None), "work", &child),
+        ("of a self-relationship", "authors", "authors", "author", one_way(None, None), "book", &self_referencing),
+        (
+            "of a self-relationship renaming the child key",
+            "authors",
+            "authors",
+            "author",
+            one_way(None, Some("work")),
+            "work",
+            &self_referencing,
+        ),
+    ];
+
+    for (row, parent, collection, key, update, child_key, relationship_index_list) in rows {
+        for (adapter_name, adapter) in relationship_adapters().await {
+            let name = format!("{adapter_name} {row}");
+            let database = books_and_authors(adapter).await;
+            let one_to_one = Relationship::one_to_one("authors").two_way(true).key("author").two_way_key("book");
+            database.create_relationship(parent, one_to_one).await.unwrap();
+            database.create_index("authors", self::key("by_name", &["name"], Vec::new(), vec![DESC])).await.unwrap();
+            database
+                .create_index(
+                    "authors",
+                    self::key("book_name", &["book", "name"], vec![None, Some(32)], vec![DESC, ASC]),
+                )
+                .await
+                .unwrap();
+            database.create_index("authors", self::key("by_book", &["book"], Vec::new(), vec![DESC])).await.unwrap();
+            database.create_index("authors", unique("name_book", &["name", "book"])).await.unwrap();
+
+            database.update_relationship(collection, key, update.clone()).await.unwrap();
+
+            assert!(!relationship_of(&database, parent, "author").await.two_way, "{name}");
+            assert!(!relationship_of(&database, "authors", child_key).await.two_way, "{name}");
+            let definition = database.get_collection("authors").await.unwrap();
+            let user_indexes: Vec<String> = definition
+                .indexes()
+                .unwrap()
+                .iter()
+                .filter(|index| !index.key.starts_with(Index::RELATIONSHIP_PREFIX))
+                .map(|index| index.key.clone())
+                .collect();
+            assert_eq!(
+                user_indexes,
+                ["by_name", "book_name"],
+                "{name}: every user index on the child key is shrunk or dropped in its place"
+            );
+            let shrunk = index_of(&database, "authors", "book_name").await.unwrap();
+            assert_eq!(
+                (shrunk.attributes, shrunk.lengths, shrunk.orders),
+                (vec!["name".to_owned()], vec![Some(32)], vec![ASC]),
+                "{name}"
+            );
+            assert_eq!(
+                index_attributes(&database, parent, "_index_author").await,
+                ["author"],
+                "{name}: the parent keeps its relationship index"
+            );
+            assert_eq!(
+                &relationship_indexes(&database, "authors").await,
+                relationship_index_list,
+                "{name}: the child keeps its relationship index on the column the flip leaves under its old key"
+            );
+            if database.adapter().supports(Capability::SchemaIntrospection) {
+                assert_eq!(&relationship_schema_indexes(&database, "authors").await, relationship_index_list, "{name}");
+                assert_eq!(
+                    schema_columns(&database, "authors", "book_name").await,
+                    Some(vec!["name".to_owned()]),
+                    "{name}"
+                );
+                assert_eq!(schema_columns(&database, "authors", "by_book").await, None, "{name}");
+                assert_eq!(schema_columns(&database, "authors", "name_book").await, None, "{name}");
+            }
+
+            let updated = database
+                .update_attribute("authors", "name", Update { size: Some(128), ..Update::default() })
+                .await
+                .unwrap();
+            assert_eq!(
+                updated.size,
+                Some(128),
+                "{name}: an attribute that shared an index with the child key can be altered"
+            );
+
+            let error = database
+                .create_index("authors", self::key("by_child", &[child_key], Vec::new(), Vec::new()))
+                .await
+                .unwrap_err();
+            assert_eq!(
+                (error.kind(), error.message().to_owned()),
+                (
+                    Kind::Index,
+                    format!(
+                        "Cannot index relationship \"{child_key}\": its value is stored on the related collection."
+                    )
+                ),
+                "{name}: the child key of a one-way relationship cannot be indexed"
+            );
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn test_flipping_a_self_relationship_one_way_while_renaming_it_rebuilds_its_index_under_the_new_key() {
+    for (name, adapter) in relationship_adapters().await {
+        let database = books_and_authors(adapter).await;
+        let self_relationship = Relationship::one_to_one("books").key("sequel").two_way(true).two_way_key("prequel");
+        database.create_relationship("books", self_relationship).await.unwrap();
+        database.create_index("books", key("series", &["sequel", "prequel"], Vec::new(), Vec::new())).await.unwrap();
+
+        database.update_relationship("books", "sequel", one_way(Some("next"), None)).await.unwrap();
+
+        assert_eq!(index_attributes(&database, "books", "series").await, ["next"], "{name}");
+        assert_eq!(index_attributes(&database, "books", "_index_next").await, ["next"], "{name}");
+        assert_eq!(index_attributes(&database, "books", "_index_prequel").await, ["prequel"], "{name}");
+        if database.adapter().supports(Capability::SchemaIntrospection) {
+            assert_eq!(schema_columns(&database, "books", "series").await, Some(vec!["next".to_owned()]), "{name}");
+        }
+    }
+}
+
+#[utopia_async::test]
+async fn test_a_two_way_key_flipped_one_way_and_back_can_be_renamed() {
+    for (name, adapter) in relationship_adapters().await {
+        let database = books_and_authors(adapter).await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        database.create_relationship("books", one_to_one).await.unwrap();
+        database.update_relationship("books", "author", one_way(None, None)).await.unwrap();
+        let two_way = relationship::Update { two_way: Some(true), ..relationship::Update::default() };
+        database.update_relationship("books", "author", two_way).await.unwrap();
+
+        let rename = relationship::Update { two_way_key: Some("x".to_owned()), ..relationship::Update::default() };
+        database.update_relationship("books", "author", rename).await.unwrap();
+
+        assert_eq!(relationship_of(&database, "books", "author").await.two_way_key.as_deref(), Some("x"), "{name}");
+        assert_eq!(index_attributes(&database, "authors", "_index_x").await, ["x"], "{name}");
+        assert!(index_of(&database, "authors", "_index_book").await.is_none(), "{name}");
     }
 }
