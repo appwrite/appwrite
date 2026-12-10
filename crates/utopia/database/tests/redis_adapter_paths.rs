@@ -8,7 +8,10 @@
 //! `testRenamingAManyToManyKeyOfATenantlessDefinition` (the definitions
 //! written to `_metadata` as the database writes them), and
 //! `testNullChecksAndUnsupportedMethodsOnAWholeObjectAttribute` (queries
-//! typed `object` as the database types them).
+//! typed `object` as the database types them),
+//! `testRenamingAnAttributeLeavesAnObjectPathIndexWhoseFilteredNameMatches`
+//! and `testARenamedRelationshipKeyKeepsItsCompositeUniqueIndex` (from
+//! 10.5.0, the relationship the database records made on both sides).
 //!
 //! Deferred until the `Database` type is ported: `testOneToManyKeyRenamedFromTheChildSide`,
 //! `testManyToOneTwoWayKeyRenamedFromTheChildSide` (they read related
@@ -506,4 +509,80 @@ async fn test_renaming_a_many_to_many_key_between_collections_without_definition
     );
 
     assert_eq!(before, snapshot(&probe, &prefix).await, "without stored definitions there is no junction to rename");
+}
+
+#[utopia_async::test]
+async fn test_renaming_an_attribute_leaves_an_object_path_index_whose_filtered_name_matches() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_object_path_index")).await;
+    adapter
+        .create_collection(
+            NOTES,
+            &[Attribute::object("meta"), Attribute::string("metacolour", 64)],
+            &[unique("unique_colour", &["meta.colour"])],
+        )
+        .await
+        .unwrap();
+    adapter
+        .create_document(
+            &collection(NOTES),
+            doc(json!({"$id": "first", "$permissions": [], "meta": {"colour": "red"}})),
+        )
+        .await
+        .unwrap();
+
+    assert!(adapter.rename_attribute(NOTES, "metacolour", "shade").await.unwrap());
+
+    let e = adapter
+        .create_document(
+            &collection(NOTES),
+            doc(json!({"$id": "second", "$permissions": [], "meta": {"colour": "red"}})),
+        )
+        .await
+        .expect_err(
+            "An index on meta.colour must not follow a rename of metacolour, whose name it only matches once filtered",
+        );
+    assert_eq!(e.kind(), Kind::Unique);
+    assert!(e.is_a(Kind::Duplicate));
+}
+
+#[utopia_async::test]
+async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
+    let probe = probe_or_skip!();
+    let adapter = adapter(&probe, DATABASE, &namespace("paths_relationship_index")).await;
+    for id in ["owners", "pets"] {
+        adapter.create_collection(id, &[Attribute::string("name", 64)], &[]).await.unwrap();
+    }
+    let relationship = Relationship::many_to_one("owners").key("owner").two_way_key("pets");
+    let relationships = adapter.relationships().unwrap();
+    assert!(relationships.create_relationship("pets", &relationship).await.unwrap());
+    adapter.create_index("pets", &unique("unique_owner_name", &["owner", "name"]), &[], &[]).await.unwrap();
+    adapter
+        .create_document(&collection("owners"), doc(json!({"$id": "alice", "$permissions": [], "name": "Alice"})))
+        .await
+        .unwrap();
+    adapter
+        .create_document(
+            &collection("pets"),
+            doc(json!({"$id": "rex", "$permissions": [], "name": "Rex", "owner": "alice"})),
+        )
+        .await
+        .unwrap();
+
+    let update = relationship::Update { key: Some("keeper".into()), ..Default::default() };
+    assert!(relationships.update_relationship("pets", &relationship, RelationshipSide::Parent, &update).await.unwrap());
+
+    let e = adapter
+        .create_document(
+            &collection("pets"),
+            doc(json!({"$id": "fido", "$permissions": [], "name": "Rex", "keeper": "alice"})),
+        )
+        .await
+        .expect_err(
+            "A duplicate pair over the renamed relationship key must still be refused by the composite unique index",
+        );
+    assert_eq!(e.kind(), Kind::Unique);
+    assert!(e.is_a(Kind::Duplicate));
+    let rex = adapter.get_document(&collection("pets"), "rex", vec![], false).await.unwrap();
+    assert_eq!(rex.get("keeper"), Some(&s("alice")));
 }
