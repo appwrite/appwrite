@@ -1,0 +1,145 @@
+---
+layout: post
+title: "Announcing .NET runtimes for Appwrite Functions on Cloud"
+description: Appwrite Cloud now runs .NET functions. Write serverless functions in C# on .NET 10 or .NET 11, add NuGet packages, and call Appwrite with the .NET SDK.
+date: 2026-12-09
+cover: /images/blog/announcing-dotnet-runtime/cover.avif
+timeToRead: 5
+author: aditya-oberai
+category: announcements
+featured: false
+callToAction: true
+faqs:
+  - question: "Which .NET versions can I use with Appwrite Functions on Cloud?"
+    answer: "Appwrite Cloud offers .NET 10 as the `dotnet-10` runtime and .NET 11 as the `dotnet-11` runtime. Self-hosted Appwrite also offers `dotnet-8.0` and the deprecated 6.0 and 7.0 runtimes. The full list is on the [runtimes page](/docs/products/functions/runtimes)."
+  - question: "How do I create a .NET function on Appwrite Cloud?"
+    answer: "Run `appwrite init functions` with the [Appwrite CLI](/docs/tooling/command-line/functions) and pick .NET as the runtime. The CLI scaffolds a starter project with `src/Index.cs` as the entrypoint and `dotnet restore` as the build command. Deploy it with `appwrite push functions`, or commit it to a repository and [deploy from Git](/docs/products/functions/deploy-from-git)."
+  - question: "How do I add NuGet packages to an Appwrite function?"
+    answer: "Add a `<PackageReference>` for each package to the `.csproj` file in your function folder. During the build, Appwrite copies those references into the runtime's own project, restores them, and publishes the function. Keep each `PackageReference` on a single line, because the build reads the file line by line."
+  - question: "Can a .NET function call other Appwrite services?"
+    answer: "Yes. The starter project already references the `Appwrite` NuGet package. Create a `Client` with the `APPWRITE_FUNCTION_API_ENDPOINT` and `APPWRITE_FUNCTION_PROJECT_ID` environment variables and the ephemeral API key from the `x-appwrite-key` request header, then grant the function the [scopes](/docs/products/functions/develop#ephemeral-api-key) it needs, such as `rows.write` to create rows."
+  - question: "Should I use .NET 10 or .NET 11 for Appwrite Functions?"
+    answer: "Microsoft supports both until November 14, 2028, so the support window does not separate them. .NET 11 adds C# 15 and the newest libraries, which makes it the default for new functions. Pick .NET 10 when your other .NET apps run on it, or when a NuGet package you depend on does not support .NET 11 yet."
+  - question: "Do I need to change my code to move a .NET 8 function to .NET 10 or .NET 11?"
+    answer: "The function contract is the same, so `Handler.Main(RuntimeContext Context)` keeps working. Switch the runtime to `dotnet-10` or `dotnet-11`, set `TargetFramework` to the matching `net10.0` or `net11.0` in your project file so local builds match what Appwrite compiles, and check that your NuGet packages support that version. Microsoft lists framework changes in its [breaking changes reference](https://learn.microsoft.com/en-us/dotnet/core/compatibility/breaking-changes)."
+---
+
+If your backend is written in C#, Appwrite Cloud has asked you to make an awkward choice. Self-hosted Appwrite has shipped a .NET runtime for years, but Cloud never offered one. So you either rewrote your function logic in Node.js or Python, or you ran your own Appwrite instance to keep your models, validation rules, and NuGet packages in the language they were written in.
+
+That choice goes away today. We are announcing **.NET runtimes for [Appwrite Functions](/docs/products/functions) on Cloud**. The **.NET 10** and **.NET 11** runtimes are live now. Pick `dotnet-10` or `dotnet-11` as the runtime when you create a function.
+
+# What ships with .NET on Appwrite Cloud
+
+- **.NET 10 and .NET 11.** The `dotnet-10` runtime builds and runs functions on the .NET 10 SDK with C# 14, and the `dotnet-11` runtime uses the .NET 11 SDK with C# 15.
+- **NuGet dependencies.** Add `PackageReference` entries to your project file. Appwrite restores them and publishes your function during the build.
+- **The same function contract as every other runtime.** Read the request from `Context.Req`, respond with `Context.Res`, and write execution logs with `Context.Log` and `Context.Error`.
+- **The Appwrite .NET SDK inside your function.** Each execution receives an [ephemeral API key](/docs/products/functions/develop#ephemeral-api-key), so a function can work with TablesDB, Storage, or Users without you storing a key.
+- **Every deployment path.** Scaffold and deploy with the [Appwrite CLI](/docs/tooling/command-line/functions), connect a repository to [deploy from Git](/docs/products/functions/deploy-from-git), or [upload code manually](/docs/products/functions/deploy-manually).
+
+# Choosing between .NET 10 and .NET 11
+
+Microsoft released [.NET 10](https://devblogs.microsoft.com/dotnet/announcing-dotnet-10/) in November 2025 as a Long Term Support release and [.NET 11](https://devblogs.microsoft.com/dotnet/announcing-dotnet-11/) in November 2026 as a Standard Term Support release. Standard Term Support releases now get two years of support, so both versions reach end of support on the same day, November 14, 2028, according to Microsoft's [support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core). The support window doesn't decide between them.
+
+The language version does. .NET 11 brings C# 15 and the newest libraries, so start new functions on `dotnet-11`. Pick `dotnet-10` when the rest of your .NET apps run on .NET 10, or when a NuGet package you depend on doesn't support .NET 11 yet. Moving a function between the two later means changing its runtime and the `TargetFramework` in your project file.
+
+# A .NET function on Appwrite, end to end
+
+Here is a small but complete function. It accepts feedback from a form, validates it, stores it in a TablesDB table, and returns the new row's ID. This is the kind of logic that tends to stay in C# when the rest of the backend is ASP.NET.
+
+```csharp
+namespace DotNetRuntime;
+
+using Appwrite;
+using Appwrite.Services;
+
+public class Handler {
+    public async Task<RuntimeOutput> Main(RuntimeContext Context)
+    {
+        if (Context.Req.Method != "POST")
+        {
+            return Context.Res.Text("Send a POST request with an email and a message.", 405);
+        }
+
+        var body = Context.Req.BodyJson;
+        var email = body.GetValueOrDefault("email")?.ToString();
+        var message = body.GetValueOrDefault("message")?.ToString();
+
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(message))
+        {
+            return Context.Res.Json(new Dictionary<string, object?>
+            {
+                ["error"] = "Both email and message are required."
+            }, 400);
+        }
+
+        // Every execution receives an ephemeral API key in this header
+        var client = new Client()
+            .SetEndpoint(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_API_ENDPOINT"))
+            .SetProject(Environment.GetEnvironmentVariable("APPWRITE_FUNCTION_PROJECT_ID"))
+            .SetKey(Context.Req.Headers["x-appwrite-key"]);
+
+        var tablesDB = new TablesDB(client);
+
+        var row = await tablesDB.CreateRow(
+            databaseId: "<DATABASE_ID>",
+            tableId: "feedback",
+            rowId: ID.Unique(),
+            data: new Dictionary<string, object>
+            {
+                ["email"] = email,
+                ["message"] = message
+            });
+
+        Context.Log($"Stored feedback {row.Id}");
+
+        return Context.Res.Json(new Dictionary<string, object?>
+        {
+            ["id"] = row.Id
+        }, 201);
+    }
+}
+```
+
+A few things to notice:
+
+- **The entrypoint is a plain class.** Appwrite calls `Handler.Main` in the `DotNetRuntime` namespace on every execution and sends back the `RuntimeOutput` you return.
+- **JSON bodies need no parsing code.** `Context.Req.BodyJson` parses the request body into a dictionary, and `Context.Req.BodyText` gives you the raw string when you need it.
+- **No secrets in code or variables.** The endpoint and project ID come from environment variables Appwrite sets, and the API key comes from the `x-appwrite-key` header. Give the function the `rows.write` scope so that key can create rows.
+
+The request and response helpers, streaming responses, and the native ASP.NET Core `HttpRequest` are all covered in the [Functions development guide](/docs/products/functions/develop).
+
+# Deploy a .NET function with the Appwrite CLI
+
+The fastest way to start is the CLI. It scaffolds the official .NET starter, which references the `Appwrite` NuGet package and builds on both .NET runtimes.
+
+```bash
+appwrite init functions
+```
+
+Pick .NET 10 or .NET 11 when the CLI asks which runtime to use. It creates the function folder with `src/Index.cs` as the entrypoint and `dotnet restore` as the build command. The starter's project file targets `net10.0`; if you picked .NET 11, change `TargetFramework` to `net11.0` so your editor compiles against the same version Appwrite does. Replace the starter code with your own, then deploy:
+
+```bash
+appwrite push functions
+```
+
+If you would rather deploy from Git, create the function in the Appwrite Console under **Functions**, connect your repository, and set the runtime to .NET 10 or .NET 11. Every push to the production branch then builds a new deployment. Once a build finishes, open the function's **Executions** tab and click **Execute now** to test it.
+
+# When to reach for .NET on Appwrite Functions
+
+Every Appwrite runtime can call the same APIs, so the language choice comes down to what your team already has. .NET makes sense when:
+
+- Your backend is ASP.NET Core and you want event handlers, webhooks, and scheduled jobs in the same language, with the same models.
+- You maintain a NuGet library with business rules such as pricing, tax, or validation, and you want functions to reference it instead of reimplementing it.
+- Your client is a Unity game, a .NET MAUI app, or a Blazor app, and you want server code your client developers can read and review.
+- You were self-hosting Appwrite only because Cloud had no .NET runtime.
+
+If none of these apply, pick the language your team writes fastest. Appwrite Cloud runs functions written in JavaScript or TypeScript on Node.js, Bun, and Deno, and in Python, PHP, Ruby, Dart, Go, Rust, and now C# on .NET. The [runtimes page](/docs/products/functions/runtimes) lists every version. Functions in every runtime get the same [triggers](/docs/products/functions/execute), [environment variables](/docs/products/functions/environment-variables), and deployment options.
+
+# Start building .NET functions on Appwrite Cloud
+
+.NET 10 and .NET 11 functions run on Appwrite Cloud today. Create a project on [Appwrite Cloud](https://cloud.appwrite.io), run `appwrite init functions`, and pick .NET.
+
+- [Functions runtimes](/docs/products/functions/runtimes)
+- [Develop Appwrite Functions](/docs/products/functions/develop)
+- [Functions with the Appwrite CLI](/docs/tooling/command-line/functions)
+- [.NET starter template on GitHub](https://github.com/appwrite/templates/tree/main/dotnet/starter)
