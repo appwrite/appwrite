@@ -119,9 +119,9 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` DROP PROJECTION p_meter_totals SETTINGS mutations_sync = 2");
 
         foreach ([
-            'events' => fn () => $adapter->getMeterEventTotals(self::TEAM, $from, $to),
-            'latest' => fn () => $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to),
-            'last non-zero' => fn () => $adapter->getMeterLastNonZeroTotals(self::TEAM, ['files.storage'], $from, $to),
+            'events' => fn (): array => $adapter->getMeterEventTotals(self::TEAM, $from, $to),
+            'latest' => fn (): array => $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to),
+            'last non-zero' => fn (): array => $adapter->getMeterLastNonZeroTotals(self::TEAM, ['files.storage'], $from, $to),
         ] as $read => $call) {
             try {
                 $call();
