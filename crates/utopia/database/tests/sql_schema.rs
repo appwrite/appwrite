@@ -3337,6 +3337,7 @@ mod sqlite_schema_indexes_test {
             e.take();
             assert!(e.adapter.delete_attribute("notes", "body").await.unwrap());
             let statements = ddl(&e);
+            assert!(!statements.is_empty(), "the index the engine still holds on the column is rebuilt");
             assert!(
                 statements.iter().all(|statement| statement.contains("by_body_title")),
                 "only the index the engine still holds on the column is rebuilt, got {statements:?}"
