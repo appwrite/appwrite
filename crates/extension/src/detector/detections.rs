@@ -417,14 +417,22 @@ macro_rules! per_leaf {
     };
 }
 
-const FRAMEWORK_NAME: [FunctionHandler; 15] = per_leaf!(framework_name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_PACKAGES: [FunctionHandler; 15] = per_leaf!(framework_packages; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_FILES: [FunctionHandler; 15] = per_leaf!(framework_files; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_INSTALL: [FunctionHandler; 15] = per_leaf!(framework_install; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_BUILD: [FunctionHandler; 15] = per_leaf!(framework_build; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_OUTPUT: [FunctionHandler; 15] = per_leaf!(framework_output; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_CONFIG: [FunctionHandler; 15] = per_leaf!(framework_config; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
-const FRAMEWORK_ADAPTER: [FunctionHandler; 15] = per_leaf!(framework_adapter; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14);
+const FRAMEWORK_NAME: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_name; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_PACKAGES: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_packages; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_FILES: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_files; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_INSTALL: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_install; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_BUILD: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_build; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_OUTPUT: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_output; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_CONFIG: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_config; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
+const FRAMEWORK_ADAPTER: [FunctionHandler; FRAMEWORKS_TABLE.len()] =
+    per_leaf!(framework_adapter; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18);
 const PACKAGER_NAME: [FunctionHandler; 3] = per_leaf!(packager_name; 0 1 2);
 const PACKAGER_FILES: [FunctionHandler; 3] = per_leaf!(packager_files; 0 1 2);
 const RUNTIME_NAME: [FunctionHandler; 11] = per_leaf!(runtime_name; 0 1 2 3 4 5 6 7 8 9 10);
