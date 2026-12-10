@@ -409,6 +409,11 @@ export const ANALYTICS_ACTIONS = {
   // Project-sized card at the end of a small organization's project grid
   'new-project-card-create': 'New Project Card Create Clicked',
   'new-project-card-upgrade': 'New Project Card Upgrade Clicked',
+  'project-activation-connect-sdk': 'Project Activation SDK Connect Clicked',
+  'project-activation-connect-mcp': 'Project Activation MCP Connect Clicked',
+  'project-activation-copy-mcp-prompt': 'Project Activation MCP Prompt Copied',
+  'project-activation-snooze': 'Project Activation Snoozed',
+  'project-activation-dismiss': 'Project Activation Dismissed',
   'create-organization': 'Create Organization Clicked',
   'create-database': 'Create Database Clicked',
   'postgres-promo-banner-try-now': 'PostgreSQL Promo Banner Try Now Clicked',

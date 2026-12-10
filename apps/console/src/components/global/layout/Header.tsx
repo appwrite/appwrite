@@ -58,7 +58,11 @@ import { analyticsAttrs, type AnalyticsActionId } from '@/lib/analytics-actions'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
 import { FULL_ACCESS } from '@/lib/console-roles'
-import type { ConsoleHeaderDataSnapshot } from './ConsoleHeaderData'
+import type {
+  ConsoleHeaderData as ConsoleHeaderDataComponent,
+  ConsoleHeaderDataSnapshot,
+} from './ConsoleHeaderData'
+import type { ProjectSelector as ProjectSelectorComponent } from '@/components/pages/projects/$projectId/shared/ProjectSelector'
 
 const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
   project: undefined,
@@ -170,18 +174,51 @@ import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
+// The header data bridge and project selector are code-split away from the
+// marketing bundles. Project routes preload them (preloadConsoleHeaderData) and
+// they render directly once loaded, so the selector does not pop in.
+let loadedConsoleHeaderData: typeof ConsoleHeaderDataComponent | undefined
+const loadConsoleHeaderData = () =>
+  import('./ConsoleHeaderData').then(
+    (m) => (loadedConsoleHeaderData = m.ConsoleHeaderData),
+  )
 const ConsoleHeaderDataLazy = lazy(() =>
-  import('./ConsoleHeaderData').then((m) => ({ default: m.ConsoleHeaderData })),
+  loadConsoleHeaderData().then((ConsoleHeaderData) => ({
+    default: ConsoleHeaderData,
+  })),
 )
+let loadedProjectSelector: typeof ProjectSelectorComponent | undefined
+const loadProjectSelector = () =>
+  import('@/components/pages/projects/$projectId/shared/ProjectSelector').then(
+    (m) => (loadedProjectSelector = m.ProjectSelector),
+  )
+const ProjectSelectorLazy = lazy(() =>
+  loadProjectSelector().then((ProjectSelector) => ({
+    default: ProjectSelector,
+  })),
+)
+
+/** Loads the header's code-split data bridge (and project selector) before render. */
+export async function preloadConsoleHeaderData({
+  project,
+}: {
+  project: boolean
+}): Promise<void> {
+  await Promise.all([
+    loadedConsoleHeaderData ?? loadConsoleHeaderData(),
+    project ? (loadedProjectSelector ?? loadProjectSelector()) : undefined,
+  ])
+}
+
+// Same size as the header's icon buttons, so they appear without moving the row.
+const HEADER_ICON_PLACEHOLDER = (
+  <span aria-hidden className="h-9 w-9 shrink-0" />
+)
+
 const PhotoAvatarLazy = lazy(() =>
   import('@/components/global/shared/Avatar').then((m) => ({
     default: m.PhotoAvatar,
   })),
-)
-const ProjectSelectorLazy = lazy(() =>
-  import('@/components/pages/projects/$projectId/shared/ProjectSelector').then(
-    (m) => ({ default: m.ProjectSelector }),
-  ),
 )
 const SupportPopoverLazy = lazy(() =>
   import('@/components/global/shared/SupportPopover').then((m) => ({
@@ -592,6 +629,9 @@ export function ConsoleHeader({
   const shouldValidateBackOrganizationLink =
     (isAccountScope || isAgentScope) && !!headerAccount
   const needsConsoleHeaderData = Boolean(projectId || headerAccount)
+  const ConsoleHeaderDataBridge =
+    loadedConsoleHeaderData ?? ConsoleHeaderDataLazy
+  const ProjectSelector = loadedProjectSelector ?? ProjectSelectorLazy
   const [consoleHeaderData, setConsoleHeaderData] =
     useState<ConsoleHeaderDataSnapshot>(DEFAULT_CONSOLE_HEADER_DATA)
   const activeConsoleData = needsConsoleHeaderData
@@ -1090,7 +1130,7 @@ export function ConsoleHeader({
               {/* Project Selector */}
               <div className="hidden min-w-0 overflow-visible @[700px]:block">
                 <Suspense fallback={null}>
-                  <ProjectSelectorLazy
+                  <ProjectSelector
                     projectId={projectId}
                     className="max-w-full min-w-0"
                     onCreateOrganization={onCreateOrganization}
@@ -1783,7 +1823,7 @@ export function ConsoleHeader({
                       showMarketingLinks ? '@[1720px]:flex' : '@[800px]:flex',
                     )}
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                       <FeedbackPopoverLazy
                         source="navbar"
                         orgId={orgId}
@@ -1798,7 +1838,7 @@ export function ConsoleHeader({
                       showMarketingLinks ? '@[1720px]:flex' : '@[900px]:flex',
                     )}
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                       <SupportPopoverLazy orgId={orgId} />
                     </Suspense>
                   </div>
@@ -1807,7 +1847,7 @@ export function ConsoleHeader({
 
               {showExperiments ? (
                 <div className="flex shrink-0">
-                  <Suspense fallback={null}>
+                  <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                     <ExperimentsPopoverLazy />
                   </Suspense>
                 </div>
@@ -1816,7 +1856,7 @@ export function ConsoleHeader({
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (
                 <div className="flex shrink-0">
-                  <Suspense fallback={null}>
+                  <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                     <NotificationCenterPopoverLazy />
                   </Suspense>
                 </div>
@@ -2370,7 +2410,7 @@ export function ConsoleHeader({
       </header>
       {needsConsoleHeaderData ? (
         <Suspense fallback={null}>
-          <ConsoleHeaderDataLazy
+          <ConsoleHeaderDataBridge
             projectId={projectId}
             orgIdFromRoute={orgIdFromRoute}
             preferredOrgId={preferredOrgId}

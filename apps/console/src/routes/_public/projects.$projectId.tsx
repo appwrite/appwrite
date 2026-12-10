@@ -22,6 +22,7 @@ import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/share
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
 import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
+import { ProjectActivationBar } from '@/components/global/shared/ProjectActivationBar'
 import {
   projectQueryOptions,
   organizationPlanQueryOptions,
@@ -52,6 +53,7 @@ import { registerProjectRegionFromProject } from '@/lib/project-region'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 import { ProjectCliShellLayout } from '@/components/global/cli-shell/ProjectCliShellLayout'
+import { preloadProjectChrome } from '@/components/global/layout/ConsoleLayout'
 import {
   isHttpNotFoundError,
   isHttpPaymentRequiredError,
@@ -216,9 +218,13 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
     if (typeof window === 'undefined') {
       return EMPTY_PROJECT_LAYOUT_CONTEXT
     }
-    const { runProjectLayoutBeforeLoad } = await import(
-      '@/lib/projects/project-layout-before-load'
-    )
+    // The sidebar and project header are code-split: load them with the route
+    // so they render with the page instead of popping in after it. A failed
+    // chunk falls back to the lazy path in the layout.
+    const [{ runProjectLayoutBeforeLoad }] = await Promise.all([
+      import('@/lib/projects/project-layout-before-load'),
+      preloadProjectChrome().catch(() => {}),
+    ])
     return runProjectLayoutBeforeLoad({
       projectId: params.projectId,
       queryClient: context.queryClient,
@@ -785,6 +791,18 @@ function ProjectLayout() {
                 <OrganizationCreditsExpiryHeaderBanner
                   organizationId={teamIdForBilling}
                   suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
+                <ProjectActivationBar
+                  projectId={projectId}
+                  suppressed={
+                    isZero ||
+                    isPaused ||
+                    restoringPausedProject ||
                     skipInvoiceBanners ||
                     showFailedInvoiceBanner ||
                     showInvoiceAuthorizeBanner ||
