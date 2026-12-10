@@ -54,6 +54,14 @@ const CARD = {
   name: 'Ola Owner',
 }
 
+const ADDRESS = {
+  $id: 'address-home',
+  streetAddress: '1 Main Street',
+  city: 'Berlin',
+  country: 'DE',
+  postalCode: '10115',
+}
+
 type Captured = [string, Record<string, unknown> | undefined]
 
 /**
@@ -150,7 +158,10 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** A Free org with a saved card; the price estimate fails, the upgrade works. */
+/**
+ * A Free org with a saved card and address; the price estimate fails, the
+ * upgrade works.
+ */
 async function mockAppwriteApi(page: Page) {
   let plan = ORGANIZATION.billingPlan
   await page.route(`${env.VITE_APPWRITE_ENDPOINT}/**`, async (route) => {
@@ -188,6 +199,9 @@ async function mockAppwriteApi(page: Page) {
     if (path === '/account/prefs') return json(200, {})
     if (path === '/account/payment-methods') {
       return json(200, { total: 1, paymentMethods: [CARD] })
+    }
+    if (path === '/account/billing-addresses') {
+      return json(200, { total: 1, billingAddresses: [ADDRESS] })
     }
     if (path === '/organizations') {
       return json(200, { total: 1, teams: [organization()] })
@@ -231,7 +245,15 @@ test.describe('upgrade page analytics', () => {
         }
       }).observe(document.body, { childList: true, subtree: true })
     })
+    const planRequest = page.waitForRequest(
+      (request) =>
+        request.method() === 'PATCH' &&
+        appwriteApiPath(request.url()) === `/organizations/${ORG_ID}/plan`,
+    )
     await page.locator('[data-analytics="upgrade-submit"]').click()
+    expect((await planRequest).postDataJSON()).toMatchObject({
+      billingAddressId: ADDRESS.$id,
+    })
     await waitForEvent(page, 'Upgrade Page Completed')
     await expect(
       page.getByRole('heading', { name: `${ORGANIZATION.name} is on Pro` }),
