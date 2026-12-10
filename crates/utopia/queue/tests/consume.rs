@@ -419,6 +419,10 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .await
     .unwrap();
 
+    let hints = js.get_key_value("utopia_queue_adaptive_r1").await.expect("pod 1 should create the hint bucket");
+    let hint = hints.get(queue.to_lowercase()).await.unwrap().expect("pod 1 should write the NATS KV adaptive hint");
+    let limit = serde_json::from_slice::<serde_json::Value>(&hint).unwrap()["limit"].as_f64().expect("hint limit");
+
     // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
     publish(&js, &queue, 40).await;
 
@@ -439,6 +443,7 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .unwrap();
 
     let peak = peak.load(Ordering::SeqCst);
-    assert!(peak >= 6, "replacement worker should start warm from NATS KV hint, saw peak={peak}");
+    let warm = (limit * 0.5).floor().max(2.0) as usize;
+    assert!(peak >= warm, "replacement worker should start warm from the NATS KV hint (limit {limit}, so at least {warm} at once), saw peak={peak}");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

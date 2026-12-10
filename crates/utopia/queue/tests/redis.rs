@@ -180,7 +180,8 @@ async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
     .await
     .unwrap();
 
-    assert!(get(&mut redis, &key("adaptive", &queue)).await.is_some(), "pod 1 should write Redis adaptive hint");
+    let hint = get(&mut redis, &key("adaptive", &queue)).await.expect("pod 1 should write Redis adaptive hint");
+    let limit = serde_json::from_str::<serde_json::Value>(&hint).unwrap()["limit"].as_f64().expect("hint limit");
 
     // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
     let pod2_pids: Vec<String> = (100..140).map(|i| format!("msg-{i}")).collect();
@@ -209,5 +210,6 @@ async fn adaptive_persists_hint_in_redis_and_warm_starts_replacement_worker() {
     .unwrap();
 
     let peak = peak.load(Ordering::SeqCst);
-    assert!(peak >= 6, "replacement worker should start warm from Redis hint, saw peak={peak}");
+    let warm = (limit * 0.5).floor().max(2.0) as usize;
+    assert!(peak >= warm, "replacement worker should start warm from the Redis hint (limit {limit}, so at least {warm} at once), saw peak={peak}");
 }
