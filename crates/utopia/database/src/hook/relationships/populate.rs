@@ -475,8 +475,6 @@ impl Relationships {
                                 _ => None,
                             };
                             self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
-                            // Setting a large read holds the thread; let other tasks run between them.
-                            utopia_async::yield_now().await;
                         }
                     }
                 } else {
@@ -484,8 +482,6 @@ impl Relationships {
                     let fetched = self.fetch_level(&db, &steps).await;
                     for (step, fetched) in steps.into_iter().zip(fetched) {
                         self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
-                        // Setting a large read holds the thread; let other tasks run between them.
-                        utopia_async::yield_now().await;
                     }
                     if let Some(error) = failed {
                         return Err(error);
