@@ -2418,6 +2418,8 @@ class Deletes extends Action
         $deploymentId = $document->getId();
         $deploymentInternalId = $document->getSequence();
 
+        $this->updateLatestDeployment($dbForProject, $document);
+
         /**
          * Delete deployment files
          */
@@ -2459,6 +2461,40 @@ class Deletes extends Action
         } catch (Throwable $th) {
             Console::warning("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
         }
+    }
+
+    /**
+     * Point the function or site at its newest remaining deployment when its latest one no longer exists.
+     * Retention deletes deployments here, without the delete endpoints that do the same, and an endpoint
+     * may have picked a deployment that a parallel request was deleting.
+     */
+    private function updateLatestDeployment(Database $dbForProject, Document $deployment): void
+    {
+        $collection = $deployment->getAttribute('resourceType', '');
+        if (!\in_array($collection, [RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES], true)) {
+            return;
+        }
+
+        $dbForProject->withTransaction(function () use ($dbForProject, $collection, $deployment): void {
+            $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId', ''), [Query::select(['$id', '$sequence', 'latestDeploymentId'])], forUpdate: true);
+            if ($resource->isEmpty() || !$dbForProject->getDocument('deployments', $resource->getAttribute('latestDeploymentId', ''))->isEmpty()) {
+                return;
+            }
+
+            $latest = $dbForProject->findOne('deployments', [
+                Query::equal('resourceType', [$collection]),
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::orderDesc('$createdAt'),
+                Query::orderDesc('$sequence'),
+            ]);
+
+            $dbForProject->updateDocument($collection, $resource->getId(), new Document([
+                'latestDeploymentId' => $latest->getId(),
+                'latestDeploymentInternalId' => $latest->isEmpty() ? '' : $latest->getSequence(),
+                'latestDeploymentCreatedAt' => $latest->isEmpty() ? null : $latest->getCreatedAt(),
+                'latestDeploymentStatus' => $latest->getAttribute('status', ''),
+            ]));
+        });
     }
 
     /**

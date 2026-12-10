@@ -3100,7 +3100,8 @@ trait MigrationsBase
         $site = $this->client->call(Client::METHOD_POST, '/sites', $sourceHeaders, [
             'siteId' => Id::unique(),
             'name' => 'Storefront',
-            'framework' => 'other',
+            'framework' => 'sveltekit',
+            'adapter' => 'ssr',
             'buildRuntime' => 'node-22',
         ]);
         $this->assertSame(201, $site['headers']['status-code'], 'Create site failed: ' . json_encode($site['body'], JSON_PRETTY_PRINT));
@@ -3159,6 +3160,12 @@ trait MigrationsBase
         $secrets = \array_column($functionVariables['body']['variables'], 'secret', 'key');
         \ksort($secrets);
         $this->assertSame(['API_TOKEN' => true, 'REGION' => false], $secrets, 'The function must not take the site\'s variable.');
+
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $destinationHeaders);
+
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame('sveltekit', $site['body']['framework']);
+        $this->assertSame('ssr', $site['body']['adapter']);
 
         $siteVariables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $destinationHeaders);
 

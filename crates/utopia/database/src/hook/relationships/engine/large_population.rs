@@ -1,0 +1,251 @@
+//! A population of thousands of documents over two levels: authors, their
+//! books (one-to-many) and tags (many-to-many), the books' reviews
+//! (one-to-many) and publisher (many-to-one). Setting what a level read
+//! grows with the documents read, not with their square: a list reading
+//! many related documents must not hold its thread for seconds.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use super::*;
+use crate::database::relationship_spy::Spy;
+
+/// How many of each the fixture holds.
+struct Sizes {
+    authors: usize,
+    books: usize,
+    reviews: usize,
+    tags: usize,
+}
+
+const DATE: &str = "2026-01-01T00:00:00.000+00:00";
+
+fn dated(pairs: &[(&str, Value)]) -> Document {
+    let mut document = doc(pairs);
+    document.put("$createdAt", s(DATE));
+    document.put("$updatedAt", s(DATE));
+    document
+}
+
+async fn fixture(spy: &Arc<Spy>, sizes: &Sizes) -> Database {
+    let db = database_on(spy.clone(), "large_population").await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+    db.set_preserve_dates(true);
+    for id in ["authors", "books", "reviews", "tags", "publishers"] {
+        collection(&db, id, vec![string("name", 64)], crud(), false).await;
+    }
+    for (collection, relationship) in [
+        ("authors", Relationship::one_to_many("books").key("books").two_way(true).two_way_key("author")),
+        ("authors", Relationship::many_to_many("tags").key("tags").two_way(true).two_way_key("authors")),
+        ("books", Relationship::one_to_many("reviews").key("reviews").two_way(true).two_way_key("book")),
+        ("books", Relationship::many_to_one("publishers").key("publisher")),
+    ] {
+        relate(&db, collection, relationship).await;
+    }
+
+    let named = |id: &str| dated(&[("$id", s(id)), ("name", s(id))]);
+    let write = |collection: &'static str, documents: Vec<Document>| {
+        let db = &db;
+        async move {
+            for batch in documents.chunks(BATCH_SIZE as usize) {
+                db.create_documents(collection, batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+            }
+        }
+    };
+    write("publishers", (0..10).map(|p| named(&format!("pu{p}"))).collect()).await;
+    write("tags", (0..sizes.tags).map(|t| named(&format!("t{t}"))).collect()).await;
+    let authors = (0..sizes.authors)
+        .map(|a| {
+            let tags: Vec<String> = (0..5).map(|i| format!("t{}", (a * 7 + i * 13) % sizes.tags)).collect();
+            let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
+            let mut author = named(&format!("a{a:05}"));
+            author.put("tags", strs(&tags));
+            author
+        })
+        .collect();
+    write("authors", authors).await;
+    let mut books = Vec::new();
+    let mut reviews = Vec::new();
+    for a in 0..sizes.authors {
+        for b in 0..sizes.books {
+            let id = format!("b{a:05}_{b:02}");
+            let mut book = named(&id);
+            book.put("author", s(&format!("a{a:05}")));
+            book.put("publisher", s(&format!("pu{}", (a + b) % 10)));
+            for r in 0..sizes.reviews {
+                let mut review = named(&format!("r{a:05}_{b:02}_{r}"));
+                review.put("book", s(&id));
+                reviews.push(review);
+            }
+            books.push(book);
+        }
+    }
+    write("books", books).await;
+    write("reviews", reviews).await;
+    db
+}
+
+/// The Memory adapter, or MariaDB on `localhost:$POPULATION_MARIADB_PORT` (root, `password`).
+async fn adapter() -> Arc<Spy> {
+    #[cfg(feature = "mariadb")]
+    if let Some(port) = std::env::var("POPULATION_MARIADB_PORT").ok().and_then(|p| p.parse().ok()) {
+        use crate::adapter::sql::{Engine, Sql, driver::Config};
+        let config = Config::mysql("localhost", port).user("root").password("password");
+        return Spy::new(Arc::new(Sql::connect(Engine::MariaDb, config).await.unwrap()));
+    }
+    Spy::memory()
+}
+
+fn sized(name: &str, default: usize) -> usize {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+/// Lists `limit` authors with every relationship populated on the pooled
+/// path; how long it took, the longest a task ready beside it waited for
+/// the thread, and a digest of what it read.
+async fn list(db: &Database, spy: &Arc<Spy>, limit: usize) -> (Duration, Duration, u64, usize) {
+    spy.read_concurrency.store(2, Ordering::SeqCst);
+    // A tiny request on the same thread: a timer due every millisecond.
+    let longest = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let probe = {
+        let longest = longest.clone();
+        utopia_async::spawn(async move {
+            loop {
+                let due = Instant::now() + Duration::from_millis(1);
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                let late = Instant::now().saturating_duration_since(due);
+                let mut longest = longest.lock().unwrap();
+                *longest = (*longest).max(late);
+            }
+        })
+    };
+    utopia_async::sleep(Duration::from_millis(5)).await;
+    let started = Instant::now();
+    let found = db
+        .find("authors", vec![Query::order_asc("$id", None), Query::limit(limit as i64)], PermissionType::Read)
+        .await
+        .unwrap();
+    let elapsed = started.elapsed();
+    utopia_async::sleep(Duration::from_millis(5)).await;
+    probe.abort();
+    let stalled = *longest.lock().unwrap();
+    let shape = format!("{found:?}");
+    (elapsed, stalled, xxhash_rust::xxh3::xxh3_64(shape.as_bytes()), shape.len())
+}
+
+// Not in PHP: scale. With the sizes from the environment it measures a
+// large list (`--ignored --nocapture`).
+#[utopia_async::test]
+#[ignore = "measures a large population; run with --ignored --nocapture"]
+async fn a_large_population_sets_its_documents_in_linear_time() {
+    {
+        let sizes = Sizes {
+            authors: sized("POPULATION_AUTHORS", 2000),
+            books: sized("POPULATION_BOOKS", 10),
+            reviews: sized("POPULATION_REVIEWS", 3),
+            tags: sized("POPULATION_TAGS", 200),
+        };
+        let spy = adapter().await;
+        let db = fixture(&spy, &sizes).await;
+        for limit in [100, 1000, sizes.authors] {
+            let (elapsed, stalled, digest, bytes) = list(&db, &spy, limit).await;
+            eprintln!(
+                "limit {limit:>5}: {elapsed:>10.1?}  longest stall {stalled:>10.1?}  digest {digest:016x}  {bytes} bytes"
+            );
+        }
+    }
+}
+
+/// A list filtered on a related attribute that thousands of related
+/// documents match (`equal("rate.currency", ["EUR"])`): the filter
+/// becomes `equal("rate", [every matching id])` on the list's own read.
+async fn filtered_fixture(spy: &Arc<Spy>, rates: usize) -> Database {
+    let db = database_on(spy.clone(), "large_filter").await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+    db.set_preserve_dates(true);
+    collection(&db, "rates", vec![string("currency", 8)], crud(), false).await;
+    collection(&db, "payments", vec![string("kind", 16)], crud(), false).await;
+    relate(&db, "payments", Relationship::many_to_one("rates").key("rate")).await;
+    let rates: Vec<Document> = (0..rates)
+        .map(|e| dated(&[("$id", s(&format!("r{e:07}"))), ("currency", s(if e % 10 == 9 { "GBP" } else { "EUR" }))]))
+        .collect();
+    for batch in rates.chunks(BATCH_SIZE as usize) {
+        db.create_documents("rates", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    let payments: Vec<Document> = (0..1000)
+        .map(|t| {
+            dated(&[
+                ("$id", s(&format!("p{t:05}"))),
+                ("kind", s("card")),
+                ("rate", s(&format!("r{:07}", t * 7 % rates.len()))),
+            ])
+        })
+        .collect();
+    for batch in payments.chunks(BATCH_SIZE as usize) {
+        db.create_documents("payments", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    db
+}
+
+// Not in PHP: scale (`--ignored --nocapture`, `POPULATION_RATES`).
+#[utopia_async::test]
+#[ignore = "measures a large relationship filter; run with --ignored --nocapture"]
+async fn a_relationship_filter_matching_many_documents_does_not_hold_the_thread() {
+    let spy = adapter().await;
+    let db = filtered_fixture(&spy, sized("POPULATION_RATES", 100_000)).await;
+    let longest = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let probe = {
+        let longest = longest.clone();
+        utopia_async::spawn(async move {
+            loop {
+                let due = Instant::now() + Duration::from_millis(1);
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                let late = Instant::now().saturating_duration_since(due);
+                let mut longest = longest.lock().unwrap();
+                *longest = (*longest).max(late);
+            }
+        })
+    };
+    for _ in 0..2 {
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        *longest.lock().unwrap() = Duration::ZERO;
+        let started = Instant::now();
+        let find = db.find(
+            "payments",
+            vec![
+                Query::select(["kind", "rate.*"]),
+                Query::equal("kind", ["card"]),
+                Query::equal("rate.currency", ["EUR"]),
+                Query::order_desc("$createdAt", None),
+                Query::limit(200),
+            ],
+            PermissionType::Read,
+        );
+        // As the API runs its requests.
+        let find = crate::cooperative::cooperative(find);
+        #[cfg(feature = "pool")]
+        let timings = Arc::new(utopia_pools::Timings::default());
+        #[cfg(feature = "pool")]
+        let find = timings.clone().scope(find);
+        let found = find.await.unwrap();
+        let elapsed = started.elapsed();
+        #[cfg(feature = "pool")]
+        for phase in timings.phases() {
+            eprintln!(
+                "  {:<22} count {:>3}  total {:>10.1?}  longest {:>10.1?}",
+                phase.phase(),
+                phase.count(),
+                phase.took(),
+                phase.longest()
+            );
+        }
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        let stalled = *longest.lock().unwrap();
+        let digest = xxhash_rust::xxh3::xxh3_64(format!("{found:?}").as_bytes());
+        eprintln!("{} found: {elapsed:>10.1?}  longest stall {stalled:>10.1?}  digest {digest:016x}", found.len());
+    }
+    probe.abort();
+}

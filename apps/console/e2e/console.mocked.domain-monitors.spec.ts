@@ -7,8 +7,10 @@ import { expect, test } from './fixtures'
  * shows the state of the HTTP monitor that requests each domain and links to
  * it; a verified domain with none offers Monitor uptime, which opens Create
  * monitor on an HTTP check of the domain. The row's menu and context menu
- * offer the same. A domain whose DNS is not verified yet waits, and an email
- * domain gets nothing. With monitors off, the column is gone.
+ * offer the same, and so does the context menu of the site or function in
+ * its list, with a domain to pick. A domain whose DNS is not verified yet
+ * waits, and an email domain gets nothing. With monitors off, the column is
+ * gone.
  *
  * The Appwrite API is mocked at the network layer.
  */
@@ -245,6 +247,9 @@ async function mockAppwriteApi(
       const rules = forFunction ? FUNCTION_RULES : SITE_RULES
       return json(200, { total: rules.length, rules })
     }
+    if (apiPath === '/sites') return json(200, { total: 1, sites: [SITE] })
+    if (apiPath === '/functions')
+      return json(200, { total: 1, functions: [FUNCTION] })
     if (apiPath === `/sites/${SITE.$id}`) return json(200, SITE)
     if (apiPath === `/functions/${FUNCTION.$id}`) return json(200, FUNCTION)
     if (apiPath.endsWith('/deployments'))
@@ -415,8 +420,85 @@ test.describe('domain monitors', () => {
     ).toHaveCount(0)
     await page.keyboard.press('Escape')
 
+    await api.click({ button: 'right', position: { x: 400, y: 10 } })
+    await expect(
+      page.getByRole('menuitem', { name: 'Monitor uptime' }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+
     await api.getByRole('button', { name: 'Actions' }).click()
     await page.getByRole('menuitem', { name: 'Monitor uptime' }).click()
+    await expect(
+      page.locator(`input[value="https://${DOMAINS.api}"]`),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect.poll(() => created.length).toBe(1)
+    const body = created[0] as { name?: string; url?: string }
+    expect(body.name).toBe(`Uptime · ${DOMAINS.api}`)
+    expect(body.url).toBe(`https://${DOMAINS.api}`)
+  })
+
+  test('a site in the sites list monitors a domain from its context menu', async ({
+    page,
+  }) => {
+    const created: unknown[] = []
+    await useProfile(page, true)
+    await mockAppwriteApi(page, { created })
+    await page.goto(`/projects/${PROJECT_ID}/sites`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const site = page.getByText(SITE.name, { exact: true }).first()
+    await expect(site).toBeVisible({ timeout: 30_000 })
+    await site.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Monitor uptime' }).hover()
+
+    // The watched domain shows its monitor's state; an unverified one waits.
+    await expect(
+      page.getByRole('menuitem', { name: `${DOMAINS.monitored} Firing` }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: new RegExp(DOMAINS.pending) }),
+    ).toBeDisabled()
+    await attachScreenshot(page, 'sites-list-menu')
+
+    await page
+      .getByRole('menuitem', { name: DOMAINS.unmonitored, exact: true })
+      .click()
+    await expect(
+      page.locator(`input[value="https://${DOMAINS.unmonitored}"]`),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect.poll(() => created.length).toBe(1)
+    const body = created[0] as { name?: string; url?: string }
+    expect(body.name).toBe(`Uptime · ${DOMAINS.unmonitored}`)
+    expect(body.url).toBe(`https://${DOMAINS.unmonitored}`)
+  })
+
+  test('a function in the functions list monitors a domain from its context menu', async ({
+    page,
+  }) => {
+    const created: unknown[] = []
+    await useProfile(page, true)
+    await mockAppwriteApi(page, { created })
+    await page.goto(`/projects/${PROJECT_ID}/functions`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const func = page.getByText(FUNCTION.name, { exact: true }).first()
+    await expect(func).toBeVisible({ timeout: 30_000 })
+    await func.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Monitor uptime' }).hover()
+
+    // The email domain answers no HTTP request, so it is not offered.
+    const domain = page.getByRole('menuitem', { name: DOMAINS.api, exact: true })
+    await expect(domain).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: DOMAINS.email }),
+    ).toHaveCount(0)
+    await domain.click()
     await expect(
       page.locator(`input[value="https://${DOMAINS.api}"]`),
     ).toBeVisible()
