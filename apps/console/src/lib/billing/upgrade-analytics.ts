@@ -31,7 +31,7 @@ import {
   ANALYTICS_ACTIONS,
   type AnalyticsActionId,
 } from '@/lib/analytics-actions'
-import { StripePaymentError } from '@/lib/utils/stripe'
+import { StripePaymentError } from '@/lib/utils/stripe-error'
 
 export const UPGRADE_PAGE_ROUTE = '/upgrade'
 
