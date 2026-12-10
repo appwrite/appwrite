@@ -27,7 +27,7 @@ const PERIOD = {
 const invoice = {
   $id: invoiceId,
   $updatedAt: '2026-11-20T00:00:00.000+00:00',
-  grossAmount: 150,
+  grossAmount: 4,
   creditsUsed: 0,
   currency: 'USD',
   status: 'pending',
@@ -36,7 +36,7 @@ const invoice = {
     {
       type: 'usage',
       description: 'Database branch hours',
-      amount: 150,
+      amount: 4,
       resourceId: 'databaseBranchHours',
       quantity: 900 * SECONDS_PER_HOUR,
       ...PERIOD,
@@ -47,12 +47,12 @@ const invoice = {
 const aggregation = {
   $id: aggregationId,
   $updatedAt: invoice.$updatedAt,
-  amount: 150,
+  amount: 4,
   resources: [
     {
       resourceId: 'databaseBranchHours',
       value: 900 * SECONDS_PER_HOUR,
-      amount: 150,
+      amount: 4,
     },
   ],
   breakdown: [
@@ -63,7 +63,7 @@ const aggregation = {
       resources: [
         {
           resourceId: 'databaseBranchHours',
-          value: 600 * SECONDS_PER_HOUR,
+          value: 400 * SECONDS_PER_HOUR,
           amount: 0,
         },
       ],
@@ -75,7 +75,7 @@ const aggregation = {
       resources: [
         {
           resourceId: 'databaseBranchHours',
-          value: 300 * SECONDS_PER_HOUR,
+          value: 500 * SECONDS_PER_HOUR,
           amount: 0,
         },
       ],
@@ -90,7 +90,7 @@ function plan(usagePerProject: boolean) {
     price: 25,
     selfService: true,
     usagePerProject,
-    databaseBranchHours: 750,
+    databaseBranchHours: 500,
     usage: {
       databaseBranchHours: {
         name: 'Database branch hours',
@@ -204,18 +204,18 @@ test('compares only the organization total with an allowance shared across the o
   const organizationRow = branchHoursRow(
     summary.getByText('Organization usage').locator('..'),
   )
-  await expect(organizationRow).toContainText('900 / 750')
-  await organizationRow.getByText('900 / 750').hover()
+  await expect(organizationRow).toContainText('900 / 500')
+  await organizationRow.getByText('900 / 500').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 750 hours across the organization, then $0.01 per hour. 150 hours beyond the allowance, estimated at $1.50.',
+    'Your plan includes 500 hours across the organization, then $0.01 per hour. 400 hours beyond the allowance, estimated at $4.00.',
   )
 
   const checkout = await openProject(summary, 'Checkout')
   const checkoutRow = branchHoursRow(checkout)
-  await expect(checkoutRow).toContainText('600')
-  await expect(checkoutRow).not.toContainText('/ 750')
+  await expect(checkoutRow).toContainText('400')
+  await expect(checkoutRow).not.toContainText('/ 500')
   await expect(checkoutRow.getByRole('progressbar')).toHaveCount(0)
-  await checkoutRow.getByText('600', { exact: true }).hover()
+  await checkoutRow.getByText('400', { exact: true }).hover()
   await expect(page.getByRole('tooltip')).toContainText(
     'The plan allowance applies to the whole organization.',
   )
@@ -231,10 +231,10 @@ test('compares each project with a per-project allowance', async ({ page }) => {
 
   const checkout = await openProject(summary, 'Checkout')
   const checkoutRow = branchHoursRow(checkout)
-  await expect(checkoutRow).toContainText('600 / 750')
-  await checkoutRow.getByText('600 / 750').hover()
+  await expect(checkoutRow).toContainText('400 / 500')
+  await checkoutRow.getByText('400 / 500').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 750 hours per project, then $0.01 per hour.',
+    'Your plan includes 500 hours per project, then $0.01 per hour.',
   )
   await expect(page.getByRole('tooltip')).not.toContainText(
     'across the organization',

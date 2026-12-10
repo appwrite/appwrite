@@ -48,7 +48,7 @@ const MAX_TTL_SECONDS = 604_800
 const PRICING = {
   storageOverageRate: 0.25,
   hourlyPrice: 0.01,
-  includedHours: 750,
+  includedHours: 500,
   allowanceScope: BillingUsageScope.Organization,
 }
 
@@ -195,7 +195,7 @@ describe('database branch cost', () => {
 
   test('reads a per-project allowance from a plan that bills usage per project', () => {
     const plan = {
-      databaseBranchHours: 750,
+      databaseBranchHours: 500,
       usagePerProject: true,
       usage: { databaseBranchHours: { price: 0.01 } },
     } as unknown as Models.BillingPlan
@@ -211,21 +211,21 @@ describe('database branch cost', () => {
         allowanceScope: BillingUsageScope.Project,
       }),
     ).toBe(
-      'Branch compute is $0.01 per hour, with 750 hours included per project each month. Storage is billed per GB-month at the overage rate.',
+      'Branch compute is $0.01 per hour, with 500 hours included per project each month. Storage is billed per GB-month at the overage rate.',
     )
   })
 
   test('describes an allowance shared across the organization', () => {
     expect(
-      describeDatabaseBranchPricing({ ...PRICING, includedHours: 2250 }),
+      describeDatabaseBranchPricing({ ...PRICING, includedHours: 1000 }),
     ).toBe(
-      'Branch compute is $0.01 per hour, with 2,250 hours included across the organization each month. Storage is billed per GB-month at the overage rate.',
+      'Branch compute is $0.01 per hour, with 1,000 hours included across the organization each month. Storage is billed per GB-month at the overage rate.',
     )
   })
 
   test('reads the rates from the plan and the specification', () => {
     const plan = {
-      databaseBranchHours: 750,
+      databaseBranchHours: 500,
       usage: { databaseBranchHours: { price: 0.01 } },
     } as unknown as Models.BillingPlan
     const specification = {

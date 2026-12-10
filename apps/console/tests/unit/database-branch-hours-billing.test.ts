@@ -40,13 +40,13 @@ function plan(included: number, price = 0.01): Models.BillingPlan {
 }
 
 const free = plan(0)
-const pro = plan(750)
-const scale = plan(2250)
+const pro = plan(500)
+const scale = plan(1000)
 
 describe('getDatabaseBranchHoursPlan', () => {
   test('reads the included hours and hourly price from the plan', () => {
     expect(getDatabaseBranchHoursPlan(scale)).toEqual({
-      included: 2250,
+      included: 1000,
       hourlyPrice: 0.01,
       currency: 'USD',
     })
@@ -71,9 +71,9 @@ describe('getDatabaseBranchHoursPlan', () => {
 
 describe('database branch hours billing', () => {
   test('hours within the allowance cost nothing', () => {
-    expect(getDatabaseBranchHoursBilling(512.25, pro)).toEqual({
-      used: 512.25,
-      included: 750,
+    expect(getDatabaseBranchHoursBilling(412.25, pro)).toEqual({
+      used: 412.25,
+      included: 500,
       overageHours: 0,
       hourlyPrice: 0.01,
       overageCost: 0,
@@ -82,15 +82,15 @@ describe('database branch hours billing', () => {
   })
 
   test('hours beyond the allowance round up to whole hours', () => {
-    const billing = getDatabaseBranchHoursBilling(760.2, pro)
+    const billing = getDatabaseBranchHoursBilling(510.2, pro)
 
     expect(billing.overageHours).toBe(11)
     expect(billing.overageCost).toBeCloseTo(0.11, 10)
   })
 
-  test('scale includes 2250 hours', () => {
-    expect(getDatabaseBranchHoursBilling(2250, scale).overageHours).toBe(0)
-    expect(getDatabaseBranchHoursBilling(2250.5, scale).overageHours).toBe(1)
+  test('scale includes 1000 hours', () => {
+    expect(getDatabaseBranchHoursBilling(1000, scale).overageHours).toBe(0)
+    expect(getDatabaseBranchHoursBilling(1000.5, scale).overageHours).toBe(1)
   })
 
   test('free includes no hours', () => {
@@ -141,7 +141,7 @@ describe('describeDatabaseBranchHours', () => {
         BillingUsageScope.Organization,
       ),
     ).toBe(
-      'Hours database branches ran this billing period. Your plan includes 750 hours across the organization, then $0.01 per hour.',
+      'Hours database branches ran this billing period. Your plan includes 500 hours across the organization, then $0.01 per hour.',
     )
   })
 
@@ -152,18 +152,18 @@ describe('describeDatabaseBranchHours', () => {
         BillingUsageScope.Project,
       ),
     ).toBe(
-      'Hours database branches ran this billing period. Your plan includes 750 hours per project, then $0.01 per hour.',
+      'Hours database branches ran this billing period. Your plan includes 500 hours per project, then $0.01 per hour.',
     )
   })
 
   test('adds the estimated overage cost past the allowance', () => {
     expect(
       describeDatabaseBranchHours(
-        getDatabaseBranchHoursBilling(850, pro),
+        getDatabaseBranchHoursBilling(600, pro),
         BillingUsageScope.Organization,
       ),
     ).toBe(
-      'Hours database branches ran this billing period. Your plan includes 750 hours across the organization, then $0.01 per hour. 100 hours beyond the allowance, estimated at $1.00.',
+      'Hours database branches ran this billing period. Your plan includes 500 hours across the organization, then $0.01 per hour. 100 hours beyond the allowance, estimated at $1.00.',
     )
   })
 
@@ -189,7 +189,7 @@ describe('describeDatabaseBranchHours', () => {
       usage: 12.34,
       usageLabel: '12.3',
       usageDescription:
-        'Hours database branches ran this billing period. Your plan includes 750 hours across the organization, then $0.01 per hour.',
+        'Hours database branches ran this billing period. Your plan includes 500 hours across the organization, then $0.01 per hour.',
     })
   })
 
@@ -214,15 +214,15 @@ describe('describeDatabaseBranchHours', () => {
 
     expect(
       getDatabaseBranchHoursUsage(
-        850 * 3_600,
+        600 * 3_600,
         perProject,
         BillingUsageScope.Project,
       ),
     ).toEqual({
-      usage: 850,
-      usageLabel: '850',
+      usage: 600,
+      usageLabel: '600',
       usageDescription:
-        'Hours database branches ran this billing period. Your plan includes 750 hours per project, then $0.01 per hour. 100 hours beyond the allowance, estimated at $1.00.',
+        'Hours database branches ran this billing period. Your plan includes 500 hours per project, then $0.01 per hour. 100 hours beyond the allowance, estimated at $1.00.',
     })
   })
 })
@@ -246,7 +246,7 @@ describe('usage recorded in seconds', () => {
     expect(usage.usage).toBe(24)
     expect(usage.usageLabel).toBe('24')
     expect(usage.usageDescription).toBe(
-      'Hours database branches ran this billing period. Your plan includes 750 hours across the organization, then $0.01 per hour.',
+      'Hours database branches ran this billing period. Your plan includes 500 hours across the organization, then $0.01 per hour.',
     )
     expect(
       getDatabaseBranchHoursBilling(databaseBranchHoursFromSeconds(86_400), pro)
@@ -255,27 +255,27 @@ describe('usage recorded in seconds', () => {
   })
 
   test('one second past the Pro allowance bills one started hour', () => {
-    const hours = databaseBranchHoursFromSeconds(2_700_001)
+    const hours = databaseBranchHoursFromSeconds(1_800_001)
     const billing = getDatabaseBranchHoursBilling(hours, pro)
 
-    expect(hours).toBeCloseTo(750.0003, 4)
+    expect(hours).toBeCloseTo(500.0003, 4)
     expect(billing.overageHours).toBe(1)
     expect(billing.overageCost).toBe(billing.hourlyPrice)
     expect(
       getDatabaseBranchHoursUsage(
-        2_700_001,
+        1_800_001,
         pro,
         BillingUsageScope.Organization,
       ).usageDescription,
     ).toBe(
-      'Hours database branches ran this billing period. Your plan includes 750 hours across the organization, then $0.01 per hour. 1 hours beyond the allowance, estimated at $0.01.',
+      'Hours database branches ran this billing period. Your plan includes 500 hours across the organization, then $0.01 per hour. 1 hours beyond the allowance, estimated at $0.01.',
     )
   })
 
   test.each([
     [1_800, '0.5'],
     [86_400, '24'],
-    [2_700_001, '750'],
+    [1_800_001, '500'],
     [8_100_000, '2.3K'],
   ])('%p seconds read as %p hours', (seconds, expected) => {
     expect(
@@ -354,8 +354,8 @@ describe('database branch hours in org billing', () => {
       category: 'dedicated-databases',
       showOnlyWhenUsed: true,
     })
-    expect(getBillingPlanResourceLimit(pro, 'databaseBranchHours')).toBe(750)
-    expect(getBillingPlanResourceLimit(scale, 'databaseBranchHours')).toBe(2250)
+    expect(getBillingPlanResourceLimit(pro, 'databaseBranchHours')).toBe(500)
+    expect(getBillingPlanResourceLimit(scale, 'databaseBranchHours')).toBe(1000)
     expect(getBillingPlanResourceLimit(free, 'databaseBranchHours')).toBe(0)
   })
 
@@ -370,7 +370,7 @@ describe('database branch hours in org billing', () => {
       resourceId: DATABASE_BRANCH_HOURS_RESOURCE_ID,
       name: 'Database branch hours',
       usage: 12,
-      limit: 750,
+      limit: 500,
       cost: 0,
       formatType: 'number',
       category: 'dedicated-databases',

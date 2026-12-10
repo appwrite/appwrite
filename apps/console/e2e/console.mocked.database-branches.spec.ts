@@ -58,7 +58,7 @@ const PLAN = {
   price: 25,
   selfService: true,
   supportsDedicatedDatabases: true,
-  databaseBranchHours: 750,
+  databaseBranchHours: 500,
   usage: {
     databaseBranchHours: {
       name: 'Database branch hours',
@@ -427,7 +427,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Branch compute is $0.01 per hour, with 750 hours included per project each month.',
+        'Branch compute is $0.01 per hour, with 500 hours included per project each month.',
       ),
     ).toBeVisible()
     await expect(
@@ -450,7 +450,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Branch compute is $0.01 per hour, with 750 hours included across the organization each month.',
+        'Branch compute is $0.01 per hour, with 500 hours included across the organization each month.',
       ),
     ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('included per project')).toHaveCount(0)
