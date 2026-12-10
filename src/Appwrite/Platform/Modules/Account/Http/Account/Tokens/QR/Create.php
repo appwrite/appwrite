@@ -3,10 +3,10 @@
 namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\QR;
 
 use Appwrite\Abuse\Limit;
-use Appwrite\Detector\Detector;
 use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -26,7 +26,7 @@ use Utopia\Locale\Locale;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Boolean;
 
-class Create extends Action
+class Create extends Base
 {
     use HTTP;
 
@@ -34,6 +34,11 @@ class Create extends Action
      * What the QR code avatar accepts as text, so the returned URL always fits the endpoint that draws it.
      */
     private const int URL_LENGTH = 512;
+
+    /**
+     * Enough to name a device from; the longest user agents of browsers in apps stay under it.
+     */
+    private const int USER_AGENT_LENGTH = 1024;
 
     public static function getName(): string
     {
@@ -95,6 +100,10 @@ class Create extends Action
         }
         $link['query'] = Template::mergeQuery($link['query'] ?? '', ['tokenId' => $tokenId]);
         $link = Template::unParseURL($link);
+        // A form-encoded body can hold bytes that are no text, which neither a QR code nor the stored JSON can carry
+        if (!\mb_check_encoding($link, 'UTF-8')) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `url` param: URL must be valid UTF-8.');
+        }
         if (\strlen($link) > self::URL_LENGTH) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `url` param: URL with the token ID added must be at most ' . self::URL_LENGTH . ' chars long.');
         }
@@ -103,36 +112,35 @@ class Create extends Action
         $proofForToken->setHash(new Sha());
         $secret = $proofForToken->generate();
 
-        $detector = new Detector($request->getUserAgent('UNKNOWN'));
-        $record = $geo->get($request->getClientIP());
-
-        // The device asking to be signed in is stored with the token, for the user to recognise before deciding.
-        // Nobody owns the token until it is approved, so it carries no permissions and is only read past them.
-        $token = $authorization->skip(fn () => $dbForProject->createDocument('qrTokens', new Document(\array_merge(
-            [
-                '$id' => $tokenId,
-                'secret' => $proofForToken->hash($secret), // One way hash encryption to protect DB leak
-                'phrase' => $phrase ? (new Phrase())->generate() : '',
+        // Nobody owns the challenge until it is approved, so it carries no permissions and is only read past them.
+        // The device asking to be signed in is stored with it, for the user to recognise before deciding
+        $token = $authorization->skip(fn () => $dbForProject->createDocument('challenges', new Document([
+            '$id' => $tokenId,
+            'type' => CHALLENGE_TYPE_QR,
+            'token' => $proofForToken->hash($secret), // One way hash encryption to protect DB leak
+            'expire' => DateTime::addSeconds(new \DateTime(), TOKEN_EXPIRATION_QR),
+            'qr' => [
                 'status' => QR_TOKEN_STATUS_PENDING,
+                'phrase' => $phrase ? (new Phrase())->generate() : '',
                 'url' => $link,
-                'userId' => '',
-                'userInternalId' => '',
-                'userAgent' => $request->getUserAgent('UNKNOWN'),
+                'mfa' => false,
+                'userAgent' => $this->getUserAgent($request),
                 'ip' => $request->getClientIP(),
-                'countryCode' => \strtolower($record->getCountryCode()),
-                'expire' => DateTime::addSeconds(new \DateTime(), TOKEN_EXPIRATION_QR),
+                'countryCode' => \strtolower($geo->get($request->getClientIP())->getCountryCode()),
             ],
-            $detector->getOS(),
-            $detector->getClient(),
-            $detector->getDevice()
-        ))));
-
-        $token
-            ->setAttribute('secret', $secret)
-            ->setAttribute('countryName', $locale->getText('countries.' . $token->getAttribute('countryCode'), $locale->getText('locale.country.unknown')));
+        ])));
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
-            ->dynamic($token, Response::MODEL_QR_TOKEN);
+            ->dynamic($this->getQRTokenOutput($token, $locale)->setAttribute('secret', $secret), Response::MODEL_QR_TOKEN);
+    }
+
+    /**
+     * The user agent as the challenge has room for: anyone can send one, of any length and in any encoding, and it
+     * shares an encrypted JSON attribute with the rest of the request.
+     */
+    private function getUserAgent(Request $request): string
+    {
+        return \substr(\preg_replace('/[^\x20-\x7E]/', '', $request->getUserAgent('UNKNOWN')), 0, self::USER_AGENT_LENGTH);
     }
 }

@@ -238,6 +238,11 @@ class V25 extends Migration
                     } catch (Throwable $th) {
                         Console::warning("Failed to create attribute \"passkey\" in collection {$id}: {$th->getMessage()}");
                     }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'qr');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"qr\" in collection {$id}: {$th->getMessage()}");
+                    }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
@@ -556,25 +561,6 @@ class V25 extends Migration
                         $this->createCollection('devices');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create collection \"devices\": {$th->getMessage()}");
-                    } finally {
-                        $this->dbForProject->setTenant($tenant);
-                    }
-
-                    $this->dbForProject->purgeCachedCollection($id);
-                    break;
-
-                case 'qrTokens':
-                    // Added in 2.9.0 for QR code sign-in.
-                    // On shared tables the collection is global: created with a project's tenant, its
-                    // metadata row would belong to that project only and be missing for every other one.
-                    $tenant = $this->dbForProject->getTenant();
-                    if ($this->dbForProject->hasSharedTables()) {
-                        $this->dbForProject->setTenant(null);
-                    }
-                    try {
-                        $this->createCollection('qrTokens');
-                    } catch (Throwable $th) {
-                        Console::warning("Failed to create collection \"qrTokens\": {$th->getMessage()}");
                     } finally {
                         $this->dbForProject->setTenant($tenant);
                     }

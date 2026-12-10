@@ -68,17 +68,12 @@ class Get extends Base
         Authorization $authorization,
     ): void {
         // The token belongs to no user before it is approved: whoever scanned the code may read it
-        $token = $authorization->skip(fn () => $dbForProject->getDocument('qrTokens', $tokenId));
+        $token = $this->getQRToken($tokenId, $dbForProject, $authorization);
 
         if ($token->isEmpty()) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }
 
-        $token
-            ->setAttribute('secret', '')
-            ->setAttribute('status', $this->getQRTokenStatus($token))
-            ->setAttribute('countryName', $locale->getText('countries.' . $token->getAttribute('countryCode'), $locale->getText('locale.country.unknown')));
-
-        $response->dynamic($token, Response::MODEL_QR_TOKEN);
+        $response->dynamic($this->getQRTokenOutput($token, $locale), Response::MODEL_QR_TOKEN);
     }
 }

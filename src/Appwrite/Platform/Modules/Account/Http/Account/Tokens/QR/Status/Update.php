@@ -108,14 +108,14 @@ class Update extends Base
         try {
             $token = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $tokenId, $status, $request, $user, $mfa, &$issued) {
                 $issued = new Document(); // A retried attempt starts over
-                $current = $authorization->skip(fn () => $dbForProject->getDocument('qrTokens', $tokenId, forUpdate: true));
+                $current = $this->getQRToken($tokenId, $dbForProject, $authorization, forUpdate: true);
                 if ($current->isEmpty() || $this->getQRTokenStatus($current) !== QR_TOKEN_STATUS_PENDING) {
                     return new Document();
                 }
 
                 if ($status === QR_TOKEN_STATUS_REJECTED) {
-                    return $authorization->skip(fn () => $dbForProject->updateDocument('qrTokens', $current->getId(), new Document([
-                        'status' => $status,
+                    return $authorization->skip(fn () => $dbForProject->updateDocument('challenges', $current->getId(), new Document([
+                        'qr' => \array_merge($current->getAttribute('qr', []), ['status' => $status]),
                     ])));
                 }
 
@@ -131,17 +131,16 @@ class Update extends Base
                     'userId' => $user->getId(),
                     'userInternalId' => $user->getSequence(),
                     'type' => TOKEN_TYPE_QR,
-                    'secret' => $current->getAttribute('secret'),
+                    'secret' => $current->getAttribute('token'),
                     'expire' => $current->getAttribute('expire'),
                     'userAgent' => $request->getUserAgent('UNKNOWN'),
                     'ip' => $request->getClientIP(),
                 ])));
 
-                return $authorization->skip(fn () => $dbForProject->updateDocument('qrTokens', $current->getId(), new Document([
-                    'status' => $status,
+                return $authorization->skip(fn () => $dbForProject->updateDocument('challenges', $current->getId(), new Document([
                     'userId' => $user->getId(),
                     'userInternalId' => $user->getSequence(),
-                    'mfa' => $mfa,
+                    'qr' => \array_merge($current->getAttribute('qr', []), ['status' => $status, 'mfa' => $mfa]),
                 ])));
             });
         } catch (Duplicate) {
@@ -176,14 +175,10 @@ class Update extends Base
             ->setParam('tokenId', $token->getId())
             ->setPayload([
                 'tokenId' => $token->getId(),
-                'status' => $token->getAttribute('status'),
+                'status' => $status,
             ])
             ->trigger();
 
-        $token
-            ->setAttribute('secret', '')
-            ->setAttribute('countryName', $locale->getText('countries.' . $token->getAttribute('countryCode'), $locale->getText('locale.country.unknown')));
-
-        $response->dynamic($token, Response::MODEL_QR_TOKEN);
+        $response->dynamic($this->getQRTokenOutput($token, $locale), Response::MODEL_QR_TOKEN);
     }
 }

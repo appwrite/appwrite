@@ -424,7 +424,6 @@ class Deletes extends Action
                 $this->deleteExpiredSessions($project, $getProjectDB);
                 $this->deleteExpiredDevices($project, $getProjectDB);
                 $this->deleteExpiredTokens($project, $getProjectDB);
-                $this->deleteExpiredQRTokens($project, $getProjectDB);
                 $this->deleteExpiredChallenges($project, $getProjectDB);
                 $this->deleteExpiredTransactions($project, $getProjectDB);
                 $this->deleteExpiredPresences($project, $getProjectDB, $publisherForUsage);
@@ -1974,25 +1973,6 @@ class Deletes extends Action
                 Query::orderDesc(),
             ], $dbForProject);
         }
-    }
-
-    /**
-     * @param Document $project
-     * @param callable $getProjectDB
-     * @return void
-     * @throws Exception|Throwable
-     */
-    private function deleteExpiredQRTokens(Document $project, callable $getProjectDB): void
-    {
-        Console::info('Delete expired QR tokens');
-
-        // The token an approval issued lives in the tokens collection and is swept with them.
-        $this->deleteByGroup('qrTokens', [
-            Query::select([...$this->selects, 'expire']),
-            Query::lessThan('expire', DateTime::format(new \DateTime())),
-            Query::orderAsc('expire'),
-            Query::orderAsc(),
-        ], $getProjectDB($project));
     }
 
     /**

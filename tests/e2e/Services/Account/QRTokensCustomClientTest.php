@@ -109,6 +109,14 @@ final class QRTokensCustomClientTest extends Scope
             $this->assertSame('general_argument_invalid', $response['body']['type'], $case);
         }
 
+        // Bytes that are no text are refused: stored, they would blank the details the approver decides on
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', \array_merge($this->getGuestHeaders($project), [
+            'content-type' => 'application/x-www-form-urlencoded',
+        ]), ['url' => self::URL . "/\xFF"]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', $this->getGuestHeaders($project), [
             'url' => self::URL,
             'phrase' => 'yes',
@@ -670,6 +678,115 @@ final class QRTokensCustomClientTest extends Scope
 
         $this->assertSame(200, $account['headers']['status-code']);
         $this->assertSame($user['$id'], $account['body']['$id']);
+    }
+
+    /**
+     * QR tokens share a collection with MFA and passkey challenges: the ID of one is worthless to the others.
+     */
+    public function testOtherChallenges(): void
+    {
+        $project = $this->getProject(true);
+        [$user, $session] = $this->createUserWithSession($project);
+        $headers = $this->getSessionHeaders($project, $session);
+        $recoveryCodes = $this->enableMfa($project, $user, $session);
+        $this->completeMfa($project, $session, $recoveryCodes[0]);
+
+        // Passkeys need a relying party, a web platform of its domain, and the method turned on
+        foreach ([
+            [Client::METHOD_PATCH, '/project/policies/passkey', ['rpId' => 'localhost'], 200],
+            [Client::METHOD_POST, '/project/platforms/web', ['platformId' => Id::unique(), 'name' => 'localhost', 'hostname' => 'localhost'], 201],
+            [Client::METHOD_PATCH, '/project/auth-methods/passkey', ['enabled' => true], 200],
+        ] as [$method, $path, $params, $code]) {
+            $response = $this->client->call($method, $path, $this->getServerHeaders($project), $params);
+            $this->assertSame($code, $response['headers']['status-code'], \json_encode($response['body']));
+        }
+
+        [$pendingId, $pendingSecret] = $this->createToken($project);
+        [$approvedId, $approvedSecret] = $this->createToken($project);
+        $this->updateStatus($project, $session, $approvedId, 'approved');
+
+        /**
+         * Test for FAILURE
+         */
+        // A QR token completes no MFA challenge, not even one its owner approved, and no passkey sign-in
+        foreach ([[$pendingId, $pendingSecret], [$approvedId, $approvedSecret]] as [$tokenId, $secret]) {
+            foreach ([$secret, $recoveryCodes[1]] as $otp) {
+                $response = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+                    'challengeId' => $tokenId,
+                    'otp' => $otp,
+                ]);
+
+                $this->assertSame(401, $response['headers']['status-code']);
+                $this->assertSame('user_invalid_token', $response['body']['type']);
+            }
+
+            $response = $this->client->call(Client::METHOD_PUT, '/account/tokens/passkey', $this->getGuestHeaders($project), [
+                'challengeId' => $tokenId,
+                'credential' => ['id' => 'AAAA', 'type' => 'public-key'],
+            ]);
+
+            $this->assertSame(401, $response['headers']['status-code']);
+            $this->assertSame('user_invalid_token', $response['body']['type']);
+        }
+
+        // An MFA or a passkey challenge is no QR token: it answers like an unknown ID, for its owner too
+        $mfa = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'recoveryCode']);
+        $this->assertSame(201, $mfa['headers']['status-code'], \json_encode($mfa['body']));
+        $passkey = $this->client->call(Client::METHOD_POST, '/account/tokens/passkey', $this->getGuestHeaders($project));
+        $this->assertSame(201, $passkey['headers']['status-code'], \json_encode($passkey['body']));
+
+        foreach ([$mfa['body']['$id'], $passkey['body']['$id']] as $challengeId) {
+            $path = '/account/tokens/qr/' . $challengeId;
+            $responses = [
+                $this->client->call(Client::METHOD_GET, $path, $headers),
+                $this->client->call(Client::METHOD_GET, $path . '/status', $this->getGuestHeaders($project), ['secret' => $pendingSecret]),
+                $this->client->call(Client::METHOD_PATCH, $path . '/status', $headers, ['status' => 'approved']),
+                $this->client->call(Client::METHOD_PATCH, $path . '/status', $headers, ['status' => 'rejected']),
+            ];
+
+            foreach ($responses as $response) {
+                $this->assertSame(401, $response['headers']['status-code']);
+                $this->assertSame('user_invalid_token', $response['body']['type']);
+            }
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        // Nothing above spent or decided anything
+        $response = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $mfa['body']['$id'],
+            'otp' => $recoveryCodes[1],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code'], \json_encode($response['body']));
+
+        $this->assertSame(['qr', 'mfa'], $this->exchange($project, $approvedId, $approvedSecret)['body']['factors']);
+        $this->updateStatus($project, $session, $pendingId, 'approved');
+        $this->exchange($project, $pendingId, $pendingSecret);
+    }
+
+    /**
+     * Anyone can send any user agent: what the token has no room for, or cannot hold, is dropped.
+     */
+    public function testUserAgent(): void
+    {
+        $project = $this->getProject(true);
+        [, $session] = $this->createUserWithSession($project);
+
+        foreach ([self::USER_AGENT . \str_repeat(' Extra/1.0', 1400), self::USER_AGENT . " Caf\xE9/1.0"] as $userAgent) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', \array_merge($this->getGuestHeaders($project), [
+                'user-agent' => $userAgent,
+            ]), ['url' => self::URL]);
+
+            $this->assertSame(201, $token['headers']['status-code'], \json_encode($token['body']));
+            $this->assertSame('Chrome', $token['body']['clientName']);
+
+            $details = $this->client->call(Client::METHOD_GET, '/account/tokens/qr/' . $token['body']['$id'], $this->getSessionHeaders($project, $session));
+
+            $this->assertSame(200, $details['headers']['status-code'], \json_encode($details['body']));
+            $this->assertSame('Chrome', $details['body']['clientName']);
+            $this->assertSame('Mac', $details['body']['osName']);
+        }
     }
 
     public function testToggleOff(): void

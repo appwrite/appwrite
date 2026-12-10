@@ -246,6 +246,11 @@ const TOKEN_TYPE_PASSKEY = 12;
 const TOKEN_TYPE_QR = 13;
 
 /**
+ * Type of the challenge a QR token is stored as until it is decided.
+ */
+const CHALLENGE_TYPE_QR = 'qr';
+
+/**
  * QR Token Statuses.
  */
 const QR_TOKEN_STATUS_PENDING = 'pending';

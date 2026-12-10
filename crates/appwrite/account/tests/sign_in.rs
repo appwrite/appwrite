@@ -436,14 +436,18 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
     token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
     token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
     stack.db.create_document("tokens", token.clone()).await.unwrap();
-    // A second one, approved from a session that had completed MFA.
-    token.put("$id", Value::from("qt2"));
-    stack.db.create_document("tokens", token).await.unwrap();
-    let mut qr_token = utopia_database::Document::default();
-    qr_token.put("$id", Value::from("qt2"));
-    qr_token.put("mfa", Value::Bool(true));
-    qr_token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
-    stack.db.create_document("qrTokens", qr_token).await.unwrap();
+    // A second one, approved from a session that had completed MFA, and a third whose ID names a
+    // challenge of another type.
+    for (id, kind) in [("qt2", "qr"), ("qt3", "recoveryCode")] {
+        token.put("$id", Value::from(id));
+        stack.db.create_document("tokens", token.clone()).await.unwrap();
+        let mut challenge = utopia_database::Document::default();
+        challenge.put("$id", Value::from(id));
+        challenge.put("type", Value::from(kind));
+        challenge.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+        challenge.put("qr", Value::Array([("mfa".into(), Value::Bool(true))].into_iter().collect()));
+        stack.db.create_document("challenges", challenge).await.unwrap();
+    }
     stack.db.purge_cached_document("users", "u1").await.unwrap();
 
     let redeem = json!({"tokenId": "qt1", "secret": "qr-secret"});
@@ -462,5 +466,10 @@ async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
     assert_eq!(answer.status, 201, "{}", answer.body);
     assert_eq!(answer.body["factors"], json!(["qr", "mfa"]));
     assert_eq!(answer.body["mfaUpdatedAt"], json!(""));
+
+    let redeem = json!({"tokenId": "qt3", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(answer.body["factors"], json!(["qr"]));
     remove_databases("qr_token");
 }

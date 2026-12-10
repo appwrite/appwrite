@@ -313,8 +313,12 @@ pub(crate) async fn create_session(
     // settings here still needs a challenge.
     if kind == Some(proofs::TOKEN_TYPE_QR) {
         let db = context.db()?;
-        let qr_token = db.authorization().skip(db.get_document("qrTokens", token.id(), Vec::new(), false)).await?;
-        if qr_token.boolean("mfa").unwrap_or(false) {
+        let challenge = db.authorization().skip(db.get_document("challenges", token.id(), Vec::new(), false)).await?;
+        let carries_mfa = match challenge.get("qr") {
+            Some(Value::Array(qr) | Value::Object(qr)) => matches!(qr.get_str("mfa"), Some(Value::Bool(true))),
+            _ => false,
+        };
+        if challenge.string("type").as_deref() == Some("qr") && carries_mfa {
             session.put("factors", documents::strings(&[factor.to_owned(), "mfa".to_owned()]));
         }
     }

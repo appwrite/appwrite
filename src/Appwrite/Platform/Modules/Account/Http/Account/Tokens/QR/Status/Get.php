@@ -77,10 +77,10 @@ class Get extends Base
         ProofsToken $proofForToken,
         Authorization $authorization,
     ): void {
-        $token = $authorization->skip(fn () => $dbForProject->getDocument('qrTokens', $tokenId));
+        $token = $this->getQRToken($tokenId, $dbForProject, $authorization);
 
         // The secret is checked even for an unknown ID, so a dead ID answers like a wrong secret, in the time one takes
-        if (!$proofForToken->verify($secret, $token->getAttribute('secret', '')) || $token->isEmpty()) {
+        if (!$proofForToken->verify($secret, $token->getAttribute('token', '')) || $token->isEmpty()) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }
 
