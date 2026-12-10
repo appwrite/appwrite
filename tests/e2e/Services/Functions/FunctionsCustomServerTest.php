@@ -4717,6 +4717,45 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testUpdateDeploymentStatusOutOfOrder(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'runtime' => 'node-22',
+            'name' => 'Out of order builds',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertNotEmpty($functionId);
+
+        // The older build sleeps, so the newer one finishes first
+        $older = $this->createDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'commands' => 'sleep 15',
+            'activate' => 'false',
+        ]);
+        $this->assertEquals(202, $older['headers']['status-code']);
+
+        $newer = $this->createDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'activate' => 'false',
+        ]);
+        $this->assertEquals(202, $newer['headers']['status-code']);
+
+        foreach ([$newer['body']['$id'], $older['body']['$id']] as $deploymentId) {
+            $this->assertEventually(function () use ($functionId, $deploymentId) {
+                $deployment = $this->getDeployment($functionId, $deploymentId);
+                $this->assertEquals('ready', $deployment['body']['status']);
+            }, 120000, 500);
+        }
+
+        $function = $this->getFunction($functionId);
+        $this->assertEquals(200, $function['headers']['status-code']);
+        $this->assertEquals($newer['body']['$id'], $function['body']['latestDeploymentId']);
+        $this->assertEquals('ready', $function['body']['latestDeploymentStatus']);
+
+        $this->cleanupFunction($functionId);
+    }
+
     #[Retry(count: 3)]
     public function testErrorPages(): void
     {

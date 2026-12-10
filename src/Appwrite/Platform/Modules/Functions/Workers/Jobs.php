@@ -1186,11 +1186,12 @@ class Jobs extends Action
      *
      * Builds of one resource finalize in their own transactions, and on MySQL
      * a transaction reads from a snapshot taken at its first read. A newer
-     * build that finalized after that read still reads as building here, and
-     * copying it would undo the 'ready' that build already published. Once
-     * the resource points at the newer build, its own finalize reports its
-     * status, so it is left alone. The locking read sees the committed row,
-     * not the snapshot.
+     * build that finalized after that read still reads as building here, or
+     * is missing if it was created after it, and copying the snapshot would
+     * undo what that build already published. The locking read of the
+     * resource sees the committed row instead, so the fields only ever move
+     * to a newer build, and once they point at another build, that build's
+     * own finalize reports its status.
      */
     protected function updateLatestDeployment(Database $dbForProject, Document $resource, Document $deployment): void
     {
@@ -1205,11 +1206,16 @@ class Jobs extends Action
             return;
         }
 
-        if ($latest->getId() !== $deployment->getId()) {
-            $current = $dbForProject->getDocument($resource->getCollection(), $resource->getId(), forUpdate: true);
-            if ($current->getAttribute('latestDeploymentId') === $latest->getId()) {
-                return;
-            }
+        $current = $dbForProject->getDocument($resource->getCollection(), $resource->getId(), forUpdate: true);
+        $currentId = $current->getAttribute('latestDeploymentId', '');
+        $currentCreatedAt = $current->getAttribute('latestDeploymentCreatedAt', '');
+
+        if ($currentId === $latest->getId() && $currentId !== $deployment->getId()) {
+            return;
+        }
+
+        if (!empty($currentCreatedAt) && new \DateTime($currentCreatedAt) > new \DateTime($latest->getCreatedAt())) {
+            return;
         }
 
         $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document([
