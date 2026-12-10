@@ -74,7 +74,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     }
     let spare = databases_db.adapter().spare_connections();
     let _in_flight = match spare.filter(|_| appwrite_core::fallback::serves(&context.state, &context.request)) {
-        Some(spare) => match LISTS.admit(&context.project.id, &server(&parents.database), spare) {
+        Some(spare) => match LISTS.admit(&context.project.id, spare) {
             Ok(in_flight) => Some(in_flight),
             Err(reason) => return Err(refuse(context, reason)),
         },
@@ -248,18 +248,18 @@ const SHED_WAIT: Duration = Duration::from_millis(500);
 /// The lists of each project in flight in this process.
 static LISTS: LazyLock<Lists> = LazyLock::new(Lists::default);
 
-/// The lists in flight in a process, by project and database server ([`server`]). Where PHP
-/// serves what the process declines,
+/// The lists in flight in a process, by project and the pool they read from
+/// ([`Spare::pool`]). Where PHP serves what the process declines,
 /// a list is left to PHP while its pool is under pressure ([`pressed`]), or while its project already has [`most`] lists in flight here: a project's slow lists hold
 /// a quarter of the pool (half with their totals read at once), and the rest stays for other
 /// projects and reads by id.
 #[derive(Default)]
-struct Lists(Mutex<HashMap<(String, String), usize>>);
+struct Lists(Mutex<HashMap<(String, usize), usize>>);
 
 /// A list counted in its project's [`Lists`] until dropped.
 struct InFlight<'a> {
     lists: &'a Lists,
-    key: (String, String),
+    key: (String, usize),
 }
 
 /// Whether a pool with `spare` is under pressure: a quarter of its size waits for a connection
@@ -268,19 +268,14 @@ fn pressed(spare: Spare) -> bool {
     spare.waiting >= most(spare.size) && spare.longest_wait >= SHED_WAIT
 }
 
-/// The server `database` lives on: its `database` DSN, empty for the project's own.
-fn server(database: &Document) -> String {
-    database.get("database").map(utopia_database::value::to_text).unwrap_or_default()
-}
-
 impl Lists {
-    /// Leave for a list of `project` on `server`'s pool with `spare`, or why PHP serves it.
-    fn admit(&self, project: &str, server: &str, spare: Spare) -> std::result::Result<InFlight<'_>, Unported> {
+    /// Leave for a list of `project` on a pool with `spare`, or why PHP serves it.
+    fn admit(&self, project: &str, spare: Spare) -> std::result::Result<InFlight<'_>, Unported> {
         if pressed(spare) {
             return Err(Unported::PoolWait);
         }
         let mut lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (project.to_owned(), server.to_owned());
+        let key = (project.to_owned(), spare.pool);
         let held = lists.entry(key.clone()).or_default();
         if *held >= most(spare.size) {
             return Err(Unported::ProjectLists);
@@ -393,7 +388,7 @@ mod tests {
     /// 4 while one is; a pool of 1, or one over a transaction, never.
     #[test]
     fn a_list_reads_at_once_only_on_a_pool_less_than_half_busy() {
-        let spare = |free, size| room(Spare { free, size, waiting: 0, longest_wait: Duration::ZERO });
+        let spare = |free, size| room(Spare { free, size, waiting: 0, longest_wait: Duration::ZERO, pool: 1 });
         assert!(spare(24, 24) && spare(13, 24));
         assert!(!spare(12, 24) && !spare(1, 24));
         assert!(spare(4, 4) && spare(3, 4) && !spare(2, 4));
@@ -401,23 +396,23 @@ mod tests {
     }
 
     /// A project has a quarter of its pool's connections in lists at once, the next answered
-    /// by PHP until one ends; other projects, and its lists on another server, are not held by it.
+    /// by PHP until one ends; other projects, and its lists on another pool, are not held by it.
     #[test]
     fn a_project_lists_at_once_on_a_quarter_of_its_pool() {
         let lists = Lists::default();
-        let pool = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO };
-        let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", "", pool).ok().unwrap()).collect();
-        assert!(matches!(lists.admit("p1", "", pool), Err(Unported::ProjectLists)));
-        let other = lists.admit("p2", "", pool).ok().unwrap();
-        let dedicated = lists.admit("p1", "mysql://dedicated", pool).ok().unwrap();
+        let pool = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", pool).ok().unwrap()).collect();
+        assert!(matches!(lists.admit("p1", pool), Err(Unported::ProjectLists)));
+        let other = lists.admit("p2", pool).ok().unwrap();
+        let dedicated = lists.admit("p1", Spare { pool: 2, ..pool }).ok().unwrap();
         held.pop();
-        let again = lists.admit("p1", "", pool).ok().unwrap();
-        assert!(matches!(lists.admit("p1", "", pool), Err(Unported::ProjectLists)));
+        let again = lists.admit("p1", pool).ok().unwrap();
+        assert!(matches!(lists.admit("p1", pool), Err(Unported::ProjectLists)));
         drop((held, again, other, dedicated));
         assert!(lists.0.lock().unwrap().is_empty());
-        let small = Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO };
-        let only = lists.admit("p1", "", small).ok().unwrap();
-        assert!(matches!(lists.admit("p1", "", small), Err(Unported::ProjectLists)));
+        let small = Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
+        let only = lists.admit("p1", small).ok().unwrap();
+        assert!(matches!(lists.admit("p1", small), Err(Unported::ProjectLists)));
         drop(only);
     }
 
@@ -426,11 +421,12 @@ mod tests {
     #[test]
     fn a_list_is_left_to_php_only_under_pool_pressure() {
         let lists = Lists::default();
-        let waited = |waiting, ms| Spare { free: 0, size: 24, waiting, longest_wait: Duration::from_millis(ms) };
-        assert!(matches!(lists.admit("p1", "", waited(6, 500)), Err(Unported::PoolWait)));
-        assert!(matches!(lists.admit("p1", "", waited(40, 15_000)), Err(Unported::PoolWait)));
+        let waited =
+            |waiting, ms| Spare { free: 0, size: 24, waiting, longest_wait: Duration::from_millis(ms), pool: 1 };
+        assert!(matches!(lists.admit("p1", waited(6, 500)), Err(Unported::PoolWait)));
+        assert!(matches!(lists.admit("p1", waited(40, 15_000)), Err(Unported::PoolWait)));
         let short = [waited(0, 0), waited(1, 5_000), waited(5, 2_000), waited(40, 499)]
-            .map(|spare| lists.admit("p1", "", spare).ok().unwrap());
+            .map(|spare| lists.admit("p1", spare).ok().unwrap());
         drop(short);
         assert!(lists.0.lock().unwrap().is_empty());
     }

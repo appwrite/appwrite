@@ -258,6 +258,13 @@ mod tests {
         assert_eq!(pool.count(), 4);
     }
 
+    #[test]
+    fn clones_share_an_identity_no_other_pool_has() {
+        let (one, other) = (pool(1, 0.0), pool(1, 0.0));
+        assert_eq!(one.identity(), one.clone().identity());
+        assert_ne!(one.identity(), other.identity());
+    }
+
     #[utopia_async::test(threads = 2)]
     async fn waiters_are_counted_until_served_or_dropped() {
         let pool = pool(1, 5.0);

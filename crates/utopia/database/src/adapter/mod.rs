@@ -599,6 +599,8 @@ pub struct Spare {
     pub waiting: usize,
     /// How long the caller waiting longest has waited; zero while none waits.
     pub longest_wait: std::time::Duration,
+    /// The pool's identity ([`utopia_pools::Pool::identity`]): equal for handles over one pool.
+    pub pool: usize,
 }
 
 /// A caller's leave to read on a second connection of a pool at once with its first

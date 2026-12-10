@@ -378,6 +378,14 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         Ok(Pool { inner })
     }
 
+    /// What tells this pool apart: the same for every clone of it, and for no other pool
+    /// alive at the same time.
+    ///
+    /// Not in PHP.
+    pub fn identity(&self) -> usize {
+        Arc::as_ptr(&self.inner) as *const () as usize
+    }
+
     /// The pool's name: in errors, connection ids and metrics.
     ///
     /// PHP: `$pool->name`.
