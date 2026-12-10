@@ -5479,6 +5479,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-geo",
  "utopia-http",
  "utopia-image",
  "utopia-locale",

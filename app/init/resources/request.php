@@ -20,7 +20,6 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
 use Appwrite\Functions\EventProcessor;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Geo\Geo;
 use Appwrite\GraphQL\Complexity;
 use Appwrite\GraphQL\ResolverLock;
@@ -44,7 +43,6 @@ use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use OpenRuntimes\Orchestrator\Jobs;
-use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
@@ -1263,9 +1261,5 @@ return function (Container $context): void {
         timeout: (int) System::getEnv('_APP_EMBEDDING_TIMEOUT', '30000'),
     ));
 
-    $context->set('geo', fn (Locale $locale, ?GeoClient $geoClient, Table $geoRecords) => new Geo(
-        $geoClient,
-        $locale,
-        $geoRecords
-    ), ['locale', 'geoClient', 'geoRecords']);
+    $context->set('geo', fn (Locale $locale) => new Geo(null, $locale), ['locale']);
 };
