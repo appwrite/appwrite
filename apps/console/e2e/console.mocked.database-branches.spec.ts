@@ -236,7 +236,9 @@ async function mockAppwriteApi(page: Page, state: MockState) {
     const request = route.request()
     const method = request.method()
     const url = new URL(request.url())
-    const apiPath = url.pathname.match(/^\/v1(\/.*)$/)?.[1]
+    const apiPath = url.pathname.startsWith('/v1/')
+      ? url.pathname.slice('/v1'.length)
+      : undefined
     if (url.origin === localOrigin && !apiPath) return route.continue()
 
     const headers = corsHeaders(route)

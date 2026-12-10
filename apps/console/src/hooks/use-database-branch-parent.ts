@@ -21,20 +21,20 @@ export function useDatabaseBranchParent(
   const t = useT()
   const { project, projectData } = useProject(projectId)
   const { organization } = useOrganizationById(project?.teamId)
-  const status = database?.status
-  const state = databaseBranchParentState({
+  const parent = {
     databaseId: database?.$id ?? '',
-    status,
+    status: database?.status,
     blocks: projectData?.blocks,
     organizationReadonly: isOrganizationBillingReadonlyStatus(
       organization?.status,
     ),
-  })
+  }
+  const state = databaseBranchParentState(parent)
 
   return {
     state,
     notice: databaseBranchParentNotice(state, engine, t),
     createNotice: databaseBranchCreateNotice(state, t),
-    createDisabledReason: databaseBranchCreateDisabledReason(engine, status, t),
+    createDisabledReason: databaseBranchCreateDisabledReason(engine, parent, t),
   }
 }

@@ -2434,6 +2434,8 @@ export const heDatabasesDictionary: Record<string, string> = {
     'ה-Branches אינם זמינים בזמן שמסד הנתונים מושעה',
   'Branches cannot be connected to or woken until the suspension is lifted.':
     'אי אפשר להתחבר ל-Branches או להעיר אותם עד שההשעיה תוסר.',
+  'Branches cannot be created until the suspension is lifted.':
+    'אי אפשר ליצור Branches עד שההשעיה תוסר.',
   'This database is paused. You cannot connect to the new branch until the database is resumed.':
     'מסד נתונים זה מושהה. אי אפשר להתחבר ל-Branch החדש עד שמסד הנתונים יחודש.',
   'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':

@@ -186,7 +186,7 @@ async function mockBilling(page: Page, usagePerProject: boolean) {
 }
 
 async function openProject(summary: Locator, name: string) {
-  const button = summary.getByRole('button', { name: new RegExp(name) })
+  const button = summary.getByRole('button', { name })
   await button.click()
   await expect(button).toHaveAttribute('aria-expanded', 'true')
   return button.locator('..')

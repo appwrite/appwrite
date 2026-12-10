@@ -151,20 +151,41 @@ describe('canCreateDatabaseBranch', () => {
   test('lets PostgreSQL branch a paused database', () => {
     expect(canCreateDatabaseBranch('postgresql', 'paused')).toBe(true)
     expect(canCreateDatabaseBranch('postgresql', 'ready')).toBe(true)
-    expect(databaseBranchCreateDisabledReason('postgresql', 'paused')).toBe(
-      undefined,
-    )
+    expect(
+      databaseBranchCreateDisabledReason(
+        'postgresql',
+        parent({ status: 'paused' }),
+      ),
+    ).toBe(undefined)
   })
 
   test('needs a running database for MySQL', () => {
     expect(canCreateDatabaseBranch('mysql', 'paused')).toBe(false)
     expect(canCreateDatabaseBranch('mysql', 'pausing')).toBe(false)
     expect(canCreateDatabaseBranch('mysql', 'ready')).toBe(true)
-    expect(databaseBranchCreateDisabledReason('mysql', 'paused')).toBe(
+    expect(
+      databaseBranchCreateDisabledReason('mysql', parent({ status: 'paused' })),
+    ).toBe(
       'MySQL needs a running database to create a branch. Resume the database first.',
     )
-    expect(databaseBranchCreateDisabledReason('mysql', 'ready')).toBe(undefined)
+    expect(
+      databaseBranchCreateDisabledReason('mysql', parent({ status: 'ready' })),
+    ).toBe(undefined)
   })
+
+  test.each(['postgresql', 'mysql'] as const)(
+    'disables creating a %s branch while the organization is read-only',
+    (engine) => {
+      for (const status of ['ready', 'paused']) {
+        expect(
+          databaseBranchCreateDisabledReason(
+            engine,
+            parent({ status, organizationReadonly: true }),
+          ),
+        ).toBe('Branches cannot be created until the suspension is lifted.')
+      }
+    },
+  )
 })
 
 describe('databaseBranchParentNotice', () => {

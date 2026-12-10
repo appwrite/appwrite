@@ -77,10 +77,13 @@ export function canCreateDatabaseBranch(
 
 export function databaseBranchCreateDisabledReason(
   engine: NativeDedicatedEngine,
-  status: string | null | undefined,
+  parent: Pick<DatabaseBranchParent, 'status' | 'organizationReadonly'>,
   t: Translator = translate,
 ): string | undefined {
-  if (canCreateDatabaseBranch(engine, status)) return undefined
+  if (parent.organizationReadonly) {
+    return t('Branches cannot be created until the suspension is lifted.')
+  }
+  if (canCreateDatabaseBranch(engine, parent.status)) return undefined
   return t(
     'MySQL needs a running database to create a branch. Resume the database first.',
   )

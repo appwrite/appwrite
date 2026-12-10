@@ -97,6 +97,7 @@ describe('database branch names', () => {
   test('accepts custom id characters', () => {
     expect(isValidDatabaseBranchName('feature-checkout')).toBe(true)
     expect(isValidDatabaseBranchName('v2.1_migration')).toBe(true)
+    expect(isValidDatabaseBranchName('Feature-Checkout')).toBe(true)
     expect(isValidDatabaseBranchName('a'.repeat(36))).toBe(true)
   })
 
@@ -110,6 +111,7 @@ describe('database branch names', () => {
     expect(isValidDatabaseBranchName('-leading')).toBe(false)
     expect(isValidDatabaseBranchName('has space')).toBe(false)
     expect(isValidDatabaseBranchName('feat/a')).toBe(false)
+    expect(isValidDatabaseBranchName('caf\u00e9')).toBe(false)
     expect(isValidDatabaseBranchName('a'.repeat(37))).toBe(false)
   })
 

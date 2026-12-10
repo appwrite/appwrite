@@ -9,8 +9,11 @@ import { translate, type Translator } from '@/lib/i18n/translate'
 
 export const DATABASE_BRANCH_NAME_MAX_LENGTH = 36
 
-const DATABASE_BRANCH_NAME_PATTERN =
-  /^[a-zA-Z0-9](?:[a-zA-Z0-9._-]*[a-zA-Z0-9])?$/
+const DATABASE_BRANCH_NAME_ALPHANUMERICS: ReadonlySet<string> = new Set(
+  'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+)
+
+const DATABASE_BRANCH_NAME_SEPARATORS: ReadonlySet<string> = new Set('._-')
 
 export const DATABASE_BRANCH_PENDING_POLL_INTERVAL_MS = 5_000
 
@@ -99,10 +102,24 @@ export function databaseBranchExpiryTtl(
   )
 }
 
+function isDatabaseBranchNameAlphanumeric(character: string): boolean {
+  return DATABASE_BRANCH_NAME_ALPHANUMERICS.has(character)
+}
+
+function isDatabaseBranchNameCharacter(character: string): boolean {
+  return (
+    isDatabaseBranchNameAlphanumeric(character) ||
+    DATABASE_BRANCH_NAME_SEPARATORS.has(character)
+  )
+}
+
 export function isValidDatabaseBranchName(name: string): boolean {
   return (
+    name.length > 0 &&
     name.length <= DATABASE_BRANCH_NAME_MAX_LENGTH &&
-    DATABASE_BRANCH_NAME_PATTERN.test(name)
+    isDatabaseBranchNameAlphanumeric(name.charAt(0)) &&
+    isDatabaseBranchNameAlphanumeric(name.charAt(name.length - 1)) &&
+    Array.from(name).every(isDatabaseBranchNameCharacter)
   )
 }
 

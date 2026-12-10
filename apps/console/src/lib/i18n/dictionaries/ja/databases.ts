@@ -2370,6 +2370,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'データベースの利用停止中はブランチを利用できません',
   'Branches cannot be connected to or woken until the suspension is lifted.':
     '利用停止が解除されるまで、ブランチへの接続や起動はできません。',
+  'Branches cannot be created until the suspension is lifted.':
+    '利用停止が解除されるまで、ブランチは作成できません。',
   'This database is paused. You cannot connect to the new branch until the database is resumed.':
     'このデータベースは一時停止中です。データベースを再開するまで、新しいブランチには接続できません。',
   'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':
