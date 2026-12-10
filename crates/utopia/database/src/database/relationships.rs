@@ -1056,7 +1056,7 @@ fn attribute_documents(attributes: &[Attribute], without: &[&str]) -> Result<Vec
     let mut without = without.to_vec();
     let mut documents = Vec::with_capacity(attributes.len());
     for attribute in attributes {
-        if let Some(position) = without.iter().position(|w| *w == attribute.key) {
+        if let Some(position) = without.iter().position(|key| *key == attribute.key) {
             without.swap_remove(position);
             continue;
         }

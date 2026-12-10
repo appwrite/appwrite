@@ -8,7 +8,8 @@
 //! `addAttributeColumn()`, `getAttributeSqlType()`, `storesColumn()`,
 //! `addTableColumn()`, `assertVarcharSize()`, `addSpatialColumn()`,
 //! `getSpatialColumnSrid()`, `addVectorColumn()`, Postgres
-//! `refuseSharedColumnsOfAnotherType()` and `assertVectorDimensions()`.
+//! `refuseSharedColumnsOfAnotherType()` and `assertVectorDimensions()`;
+//! SQLite `holdsIndexOn()`.
 
 use php_std::pcre;
 use utopia_query::builder::Statement;

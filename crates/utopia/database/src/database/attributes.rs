@@ -960,12 +960,12 @@ pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) 
     indexes
         .iter()
         .map(|index| {
-            if index.attributes.iter().any(|a| a.eq_ignore_ascii_case(old)) {
+            if index.attributes.iter().any(|key| key.eq_ignore_ascii_case(old)) {
                 index.with_attributes(
                     index
                         .attributes
                         .iter()
-                        .map(|a| if a.eq_ignore_ascii_case(old) { new.to_owned() } else { a.clone() })
+                        .map(|key| if key.eq_ignore_ascii_case(old) { new.to_owned() } else { key.clone() })
                         .collect(),
                 )
             } else {
