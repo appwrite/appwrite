@@ -597,6 +597,8 @@ pub struct Spare {
     pub size: usize,
     /// Callers waiting for one of them to be handed back.
     pub waiting: usize,
+    /// How long the caller waiting longest has waited; zero while none waits.
+    pub longest_wait: std::time::Duration,
 }
 
 /// A caller's leave to read on a second connection of a pool at once with its first

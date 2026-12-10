@@ -119,8 +119,9 @@ struct Inner<T, A> {
     use_time: Histogram,
     /// Callers holding an [`Extra`] of this pool now.
     extras: Arc<AtomicUsize>,
-    /// Callers waiting for a connection to be handed back now ([`Pool::waiting`]).
-    waiting: AtomicUsize,
+    /// Callers waiting for a connection to be handed back now, by when each asked
+    /// ([`Pool::waiting`], [`Pool::longest_wait`]).
+    waiting: Mutex<Waiters>,
     me: Weak<Inner<T, A>>,
 }
 
@@ -135,19 +136,35 @@ impl Drop for Extra {
     }
 }
 
-/// A caller counted in a pool's waiters while it waits, also when its pop is dropped.
-struct Waiting<'a>(&'a AtomicUsize);
+/// The callers of a pool waiting for a connection, each with when it asked.
+#[derive(Default)]
+struct Waiters {
+    next: u64,
+    since: Vec<(u64, Instant)>,
+}
+
+/// A caller counted in a pool's [`Waiters`] while it waits, also when its pop is dropped.
+struct Waiting<'a> {
+    waiters: &'a Mutex<Waiters>,
+    id: u64,
+}
 
 impl<'a> Waiting<'a> {
-    fn enter(waiting: &'a AtomicUsize) -> Self {
-        waiting.fetch_add(1, Ordering::AcqRel);
-        Waiting(waiting)
+    fn enter(waiters: &'a Mutex<Waiters>, since: Instant) -> Self {
+        let mut book = lock(waiters);
+        let id = book.next;
+        book.next += 1;
+        book.since.push((id, since));
+        Waiting { waiters, id }
     }
 }
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        let mut book = lock(self.waiters);
+        if let Some(i) = book.since.iter().position(|(id, _)| *id == self.id) {
+            book.since.swap_remove(i);
+        }
     }
 }
 
@@ -336,7 +353,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
             wait_time,
             use_time,
             extras: Arc::new(AtomicUsize::new(0)),
-            waiting: AtomicUsize::new(0),
+            waiting: Mutex::new(Waiters::default()),
             me: me.clone(),
         });
         type Sample<T, A> = fn(&Inner<T, A>) -> i64;
@@ -412,6 +429,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
 
     async fn acquire(&self, start: Instant, deadline: Instant) -> Result<Connection<T>, Error> {
         let inner = &*self.inner;
+        let mut waiting = None;
         loop {
             let slot = inner.adapter.synchronized(|| {
                 let mut book = lock(&inner.book);
@@ -444,10 +462,8 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
                 };
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            let waiting = Waiting::enter(&inner.waiting);
-            let popped = inner.adapter.pop(left).await;
-            drop(waiting);
-            if let Some(connection) = popped {
+            waiting.get_or_insert_with(|| Waiting::enter(&inner.waiting, start));
+            if let Some(connection) = inner.adapter.pop(left).await {
                 inner.track(&connection, start);
                 return Ok(connection);
             }
@@ -591,7 +607,16 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
     ///
     /// Not in PHP.
     pub fn waiting(&self) -> usize {
-        self.inner.waiting.load(Ordering::Acquire)
+        lock(&self.inner.waiting).since.len()
+    }
+
+    /// How long the caller waiting longest for a connection has waited, counted from its pop;
+    /// zero while none waits.
+    ///
+    /// Not in PHP.
+    pub fn longest_wait(&self) -> Duration {
+        let book = lock(&self.inner.waiting);
+        book.since.iter().map(|(_, since)| since.elapsed()).max().unwrap_or_default()
     }
 
     /// No connection can be had until one is handed back.

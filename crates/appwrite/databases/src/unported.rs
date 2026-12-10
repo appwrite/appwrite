@@ -21,7 +21,7 @@ pub enum Unported {
     /// A list of a project with as many lists in flight in this process as its database's pool
     /// lends one project.
     ProjectLists,
-    /// A list while callers already wait for a connection of its database's pool.
+    /// A list while a caller has waited long for a connection of its database's pool.
     PoolWait,
 }
 
@@ -54,7 +54,7 @@ impl Reason for Unported {
             Unported::Join => "Join queries are not served here yet.",
             Unported::Bulk => "Writes of several documents at once are not served here yet.",
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
-            Unported::PoolWait => "Lists wait for the database's connections here.",
+            Unported::PoolWait => "Lists wait long for the database's connections here.",
         }
     }
 }

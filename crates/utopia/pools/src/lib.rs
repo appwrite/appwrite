@@ -276,9 +276,11 @@ mod tests {
         }
         assert!(dropped.await.unwrap());
         assert_eq!(pool.waiting(), 1);
+        assert!(pool.longest_wait() >= Duration::from_millis(100));
         pool.reclaim(&held);
         assert_eq!(served.await.unwrap().unwrap(), 1);
         assert_eq!(pool.waiting(), 0);
+        assert_eq!(pool.longest_wait(), Duration::ZERO);
     }
 
     #[test]
