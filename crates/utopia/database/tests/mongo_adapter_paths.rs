@@ -58,7 +58,12 @@ fn rebuilt(collection: &str, rename: BsonDocument, index: &str, attributes: &[&s
     vec![
         Write::Update(name.clone(), doc! { "$rename": rename }),
         Write::DropIndexes(name.clone(), vec![index.to_owned()]),
-        Write::CreateIndexes(name, index.to_owned(), attributes.iter().map(|a| (*a).to_owned()).collect(), true),
+        Write::CreateIndexes(
+            name,
+            index.to_owned(),
+            attributes.iter().map(|attribute| (*attribute).to_owned()).collect(),
+            true,
+        ),
     ]
 }
 
