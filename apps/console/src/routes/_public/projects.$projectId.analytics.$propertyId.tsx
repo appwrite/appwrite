@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import {
   analyticsPropertyQueryOptions,
   fetchProject,

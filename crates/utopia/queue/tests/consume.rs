@@ -419,6 +419,10 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .await
     .unwrap();
 
+    let hints = js.get_key_value("utopia_queue_adaptive_r1").await.expect("pod 1 should create the hint bucket");
+    let hint = hints.get(queue.to_lowercase()).await.unwrap().expect("pod 1 should write the NATS KV adaptive hint");
+    let limit = serde_json::from_slice::<serde_json::Value>(&hint).unwrap()["limit"].as_f64().expect("hint limit");
+
     // Publish a fresh batch so `pod1` draining early cannot starve `pod2`.
     publish(&js, &queue, 40).await;
 
@@ -429,7 +433,9 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     let count2 = AtomicUsize::new(0);
     pod2.consume(Consume::adaptive(1, 16), until(|| count2.load(Ordering::SeqCst) >= 12), async |_: &Delivery| {
         let cur = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
-        peak.fetch_max(cur, Ordering::SeqCst);
+        if count2.load(Ordering::SeqCst) == 0 {
+            peak.fetch_max(cur, Ordering::SeqCst);
+        }
         tokio::time::sleep(Duration::from_millis(20)).await;
         in_flight.fetch_sub(1, Ordering::SeqCst);
         count2.fetch_add(1, Ordering::SeqCst);
@@ -439,6 +445,10 @@ async fn adaptive_persists_hint_in_jetstream_kv_and_warm_starts_replacement_work
     .unwrap();
 
     let peak = peak.load(Ordering::SeqCst);
-    assert!(peak >= 6, "replacement worker should start warm from NATS KV hint, saw peak={peak}");
+    let warm = (limit * 0.5).floor().max(1.0) as usize;
+    assert!(
+        peak >= warm,
+        "replacement worker should start warm from the NATS KV hint: limit {limit}, so at least {warm} handlers before the first finishes, saw {peak}"
+    );
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

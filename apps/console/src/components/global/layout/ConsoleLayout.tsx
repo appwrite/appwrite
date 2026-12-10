@@ -1,16 +1,22 @@
-import { ReactNode, useState, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  lazy,
+  ReactNode,
+  Suspense,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react'
 import { ConsoleHeader } from './Header'
-import { ConsoleSidebar } from './Sidebar'
 import { ConsoleFooter } from './Footer'
-import { CloudStatusBanner } from './CloudStatusBanner'
+import { useAuth } from '@/components/global/auth/RequireAuth'
+import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
-import { ZeroBanner } from '@/components/global/shared/ZeroBanner'
 import { ProductHuntPromoBanner } from '@/components/global/shared/ProductHuntPromoBanner'
 import { Mcp1LaunchBanner } from '@/components/global/shared/Mcp1LaunchBanner'
 import { StartPromoBanner } from '@/components/global/shared/StartPromoBanner'
 import { NetworkOfflineCurtain } from '@/components/global/shared/NetworkOfflineCurtain'
 import { SkipToContent } from './SkipToContent'
-import { NativeAppBar } from './NativeAppBar'
 import { APP_HEADER_HEIGHT_VAR } from '@/lib/layout/app-header-height'
 import { cn } from '@/lib/utils'
 import {
@@ -18,6 +24,21 @@ import {
   loadDebugOverrides,
   subscribeToDebugOverrides,
 } from '@/lib/debug-overrides'
+
+const ConsoleSidebarLazy = lazy(() =>
+  import('./Sidebar').then((m) => ({ default: m.ConsoleSidebar })),
+)
+const CloudStatusBannerLazy = lazy(() =>
+  import('./CloudStatusBanner').then((m) => ({ default: m.CloudStatusBanner })),
+)
+const ZeroBannerLazy = lazy(() =>
+  import('@/components/global/shared/ZeroBanner').then((m) => ({
+    default: m.ZeroBanner,
+  })),
+)
+const NativeAppBarLazy = lazy(() =>
+  import('./NativeAppBar').then((m) => ({ default: m.NativeAppBar })),
+)
 
 interface ConsoleLayoutProps {
   /** Main content to render */
@@ -137,6 +158,8 @@ export function ConsoleLayout({
       ? 'project-layout-container'
       : 'org-layout-container')
 
+  const { account, isAuthenticated } = useAuth()
+  const isOperator = isOperatorAccount(account as OperatorAccount | undefined)
   const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
   useEffect(() => {
     setOverrides(loadDebugOverrides())
@@ -189,10 +212,22 @@ export function ConsoleLayout({
           data-app-chrome
           className="sticky top-0 z-[110] flex shrink-0 flex-col overflow-visible bg-background"
         >
-          {showNativeAppBar && <NativeAppBar />}
-          <CloudStatusBanner />
+          {showNativeAppBar ? (
+            <Suspense fallback={null}>
+              <NativeAppBarLazy />
+            </Suspense>
+          ) : null}
+          {isOperator ? (
+            <Suspense fallback={null}>
+              <CloudStatusBannerLazy />
+            </Suspense>
+          ) : null}
           <ConsoleImpersonationBanner />
-          <ZeroBanner />
+          {isAuthenticated ? (
+            <Suspense fallback={null}>
+              <ZeroBannerLazy />
+            </Suspense>
+          ) : null}
           {!hideHeader ? <ProductHuntPromoBanner /> : null}
           {!hideHeader ? <Mcp1LaunchBanner /> : null}
           {!hideHeader ? <StartPromoBanner /> : null}
@@ -230,12 +265,14 @@ export function ConsoleLayout({
           marketing document-scroll mode lift the overflow clip (styles.css). */}
       <div className="console-layout-row @container flex flex-1 min-h-0 overflow-x-visible overflow-y-hidden">
         {sidebar && (
-          <ConsoleSidebar
-            projectId={sidebar.projectId}
-            activeSection={sidebar.activeSection}
-            mobileOpen={sidebar.mobileOpen}
-            onMobileClose={sidebar.onMobileClose}
-          />
+          <Suspense fallback={null}>
+            <ConsoleSidebarLazy
+              projectId={sidebar.projectId}
+              activeSection={sidebar.activeSection}
+              mobileOpen={sidebar.mobileOpen}
+              onMobileClose={sidebar.onMobileClose}
+            />
+          </Suspense>
         )}
 
         {leftSidebar?.content}

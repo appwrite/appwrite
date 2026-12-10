@@ -1,4 +1,3 @@
-import type { Models } from '@appwrite.io/console'
 import {
   generateMockUsageData,
   type UsageCategory,
@@ -36,46 +35,26 @@ import {
   buildAIUsageCategoryMetrics,
 } from './usage-live-categories'
 
-export const DEFAULT_USAGE_CATEGORY_ID = 'requests'
-
-export type UsageNavGroupId = 'resources' | 'products'
-
-export type UsageNavGroupConfig = {
-  id: UsageNavGroupId
-  label: string
-  categoryIds: readonly string[]
+import {
+  DEFAULT_USAGE_CATEGORY_ID,
+  USAGE_NAV_GROUPS,
+  type UsageNavGroupConfig,
+  type UsageNavGroupId,
+  getDefaultUsageCategoryId,
+  getUsageCategoryIdFromPathname,
+  isValidUsageCategoryId,
+  planSupportsAI,
+} from './usage-nav-config'
+export {
+  DEFAULT_USAGE_CATEGORY_ID,
+  USAGE_NAV_GROUPS,
+  type UsageNavGroupConfig,
+  type UsageNavGroupId,
+  getDefaultUsageCategoryId,
+  getUsageCategoryIdFromPathname,
+  isValidUsageCategoryId,
+  planSupportsAI,
 }
-
-/** Sidebar grouping for usage categories. */
-export const USAGE_NAV_GROUPS: readonly UsageNavGroupConfig[] = [
-  {
-    id: 'resources',
-    label: 'Resources',
-    categoryIds: [
-      'requests',
-      'bandwidth',
-      'compute',
-      'realtime',
-      'webhooks',
-    ],
-  },
-  {
-    id: 'products',
-    label: 'Products',
-    categoryIds: [
-      'auth',
-      'apps',
-      'databases',
-      'storage',
-      'functions',
-      'messaging',
-      'sites',
-      'videos',
-      'ai',
-      'avatars',
-    ],
-  },
-]
 
 export type UsageNavGroup = UsageNavGroupConfig & {
   categories: UsageCategory[]
@@ -86,22 +65,6 @@ export type UsageNavOptions = {
   videos?: boolean
   /** AI shows only on plans with the AI service; see `planSupportsAI`. */
   ai?: boolean
-}
-
-/**
- * TEMPORARY: the AI service is only on some plans for now, which report
- * `supportsAI`. Once AI is on every plan, remove this
- * check with its two callers: the `ai` nav option set in Layout.tsx, and the
- * guard in the usage category route.
- */
-export function planSupportsAI(
-  plan: Models.BillingPlan | null | undefined,
-): boolean {
-  // Read as optional: the Console SDK's plan model does not have the flag yet.
-  return (
-    (plan as (Models.BillingPlan & { supportsAI?: boolean }) | null | undefined)
-      ?.supportsAI === true
-  )
 }
 
 export function getUsageNavGroups(
@@ -399,10 +362,6 @@ export function isValidUsageCategory(
   return findUsageCategory(getUsageCategories(plan), categoryId) != null
 }
 
-export function getDefaultUsageCategoryId(): string {
-  return DEFAULT_USAGE_CATEGORY_ID
-}
-
 export function resolveUsageCategoryId(
   categoryId: string | undefined,
   plan: 'free' | 'pro' | 'custom' = 'pro',
@@ -412,12 +371,4 @@ export function resolveUsageCategoryId(
   }
 
   return DEFAULT_USAGE_CATEGORY_ID
-}
-
-/** Read category id from a usage URL (layout route does not include $categoryId in params). */
-export function getUsageCategoryIdFromPathname(pathname: string): string | undefined {
-  const parts = pathname.split('/').filter(Boolean)
-  const usageIndex = parts.findIndex((part) => part === 'usage')
-  if (usageIndex < 0) return undefined
-  return parts[usageIndex + 1] ?? undefined
 }
