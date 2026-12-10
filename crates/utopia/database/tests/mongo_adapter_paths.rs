@@ -2,8 +2,10 @@
 //! against the recording driver of `mongo_probe` as PHP's tests run against
 //! a stand-in `Utopia\Mongo\Client`.
 //!
-//! Ported: `testManyToManyKeysAreRenamedInTheJunctionOfEitherSide` and the
-//! rows of `testRenamingARelationshipKeyRebuildsTheUserIndexesOnTheNewField`.
+//! Ported: `testManyToManyKeysAreRenamedInTheJunctionOfEitherSide`,
+//! `testSharedIndexesAreTheKeysListedByDefinitionsTheOwnerDoesNotOwnAcrossBatches`
+//! and the rows of
+//! `testRenamingARelationshipKeyRebuildsTheUserIndexesOnTheNewField`.
 
 #![cfg(feature = "mongo")]
 
@@ -11,6 +13,7 @@ mod mongo_probe;
 
 use mongo_probe::{Call, Fake, NAMESPACE, adapter, batch};
 use php_std::json::{self, Flags};
+use utopia_database::Adapter;
 use utopia_database::adapter::Relationships;
 use utopia_database::attribute::Attribute;
 use utopia_database::relationship::{Relationship, RelationshipSide, Update};
@@ -262,4 +265,48 @@ async fn test_a_user_index_whose_key_has_the_relationship_prefix_is_rebuilt() {
     .await;
 
     assert_eq!(writes, rebuilt("books", doc! { "author": "writer" }, "_index_custom", &["writer", "title"]));
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_the_keys_listed_by_definitions_the_owner_does_not_own_across_batches() {
+    let fake = Fake::new();
+    fake.on_find(|_, _| {
+        Ok(doc! { "cursor": {
+            "firstBatch": [{ "indexes": r#"[{"$id":"By_Title"},{"$id":"unique_isbn"}]"# }],
+            "id": 7_i64,
+        } })
+    });
+    fake.on_get_more(|_, _, _| {
+        Ok(doc! { "cursor": { "nextBatch": [{ "indexes": r#"[{"$id":"by_year"}]"# }, {}], "id": 0_i64 } })
+    });
+    let adapter = adapter(fake.clone()).await;
+
+    assert!(
+        adapter.shared_indexes("books", &Value::Int(1)).await.unwrap().is_empty(),
+        "Without shared tables no other tenant shares an index"
+    );
+    assert!(fake.calls().iter().all(|call| matches!(call, Call::Connect)));
+
+    adapter.set_shared_tables(true);
+    adapter.set_tenant(Value::Int(1));
+
+    assert_eq!(adapter.shared_indexes("books", &Value::Int(2)).await.unwrap(), ["by_title", "unique_isbn", "by_year"]);
+    let reads: Vec<(String, BsonDocument)> = fake
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::Find { collection, filter, .. } => Some((collection, filter)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [(format!("{NAMESPACE}__metadata"), doc! { "_uid": "books", "_tenant": { "$ne": 2 } })]);
+    let cursors: Vec<i64> = fake
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            Call::GetMore { cursor, .. } => Some(cursor),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(cursors, [7]);
 }
