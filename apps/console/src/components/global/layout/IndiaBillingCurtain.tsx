@@ -38,6 +38,7 @@ export function IndiaBillingCurtain({ orgId }: { orgId?: string | null }) {
     organization.plan !== 'education'
   const { address, isLoading: addressLoading } = useBillingAddress(
     paid ? organization.billingAddressId : undefined,
+    orgId ?? undefined,
   )
   const visitorCountry = useVisitorCountryCode()
   const { access, isLoading: scopesLoading } = useOrganizationScopes(

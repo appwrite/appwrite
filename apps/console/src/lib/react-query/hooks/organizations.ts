@@ -773,11 +773,21 @@ export async function fetchBillingAddresses() {
  * Query function to fetch a specific billing address
  *
  * @param billingAddressId - The billing address ID to fetch
+ * @param organizationId - Reads the organization's address, which another member may have saved
  * @returns Billing address details from the API
  */
-export async function fetchBillingAddress(billingAddressId: string) {
+export async function fetchBillingAddress(
+  billingAddressId: string,
+  organizationId?: string,
+) {
   if (!billingAddressId) {
     return null
+  }
+  if (organizationId) {
+    return await sdk.forConsole.organizations.getBillingAddress({
+      organizationId,
+      billingAddressId,
+    })
   }
   const response = await sdk.forConsole.account.getBillingAddress({
     billingAddressId,
@@ -2365,10 +2375,11 @@ export function seedOrganizationPaymentMethodFromAccountCache(
  */
 export function billingAddressQueryOptions(
   billingAddressId: string | null | undefined,
+  organizationId?: string,
 ) {
   return queryOptions({
-    queryKey: ['billing-address', billingAddressId],
-    queryFn: () => fetchBillingAddress(billingAddressId!),
+    queryKey: ['billing-address', billingAddressId, organizationId],
+    queryFn: () => fetchBillingAddress(billingAddressId!, organizationId),
     enabled: !!billingAddressId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false, // Don't retry on error
@@ -2530,11 +2541,15 @@ export function useBillingAddresses() {
  * Hook to fetch a specific billing address
  *
  * @param billingAddressId - The billing address ID to fetch
+ * @param organizationId - Reads the organization's address, which another member may have saved
  * @returns Billing address details with loading state
  */
-export function useBillingAddress(billingAddressId: string | null | undefined) {
+export function useBillingAddress(
+  billingAddressId: string | null | undefined,
+  organizationId?: string,
+) {
   const { data, isLoading, error, refetch } = useQuery(
-    billingAddressQueryOptions(billingAddressId),
+    billingAddressQueryOptions(billingAddressId, organizationId),
   )
 
   return {
