@@ -32,8 +32,8 @@ describe('favicon and manifest assets', () => {
     expect(manifest.name).toBe('Appwrite')
     expect(manifest.short_name).toBe('Appwrite')
     expect(manifest.start_url).toBe('/')
-    expect(manifest.theme_color).toBe('#19191C')
-    expect(manifest.background_color).toBe('#19191C')
+    expect(manifest.theme_color).toBe('#FD366E')
+    expect(manifest.background_color).toBe('#FFFFFF')
 
     const srcs = manifest.icons.map((icon) => icon.src)
     expect(srcs).toContain('/icon-192.png')
