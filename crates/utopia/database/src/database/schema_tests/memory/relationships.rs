@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{attribute_keys, index_keys, memory};
+use super::attributes::indexed_attributes;
+use super::{attribute_keys, collection, index_keys, memory};
+use crate::adapter::{Adapter as _, Relationships as _};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::database::testing::{Call, Reply, block_on};
@@ -673,5 +675,36 @@ fn deleting_a_self_referencing_collection_deletes_its_relationships_once() {
             assert!(index_keys(&db, "authors").await.is_empty());
             assert_eq!(adapter.count("deleteRelationship"), 2);
         }
+    });
+}
+
+#[test]
+fn renaming_a_relationship_key_in_memory_keeps_its_composite_unique_index_enforced() {
+    block_on(async {
+        let (adapter, _) = memory().await;
+        let memory = adapter.memory();
+        for (id, attribute) in [("books", "title"), ("authors", "name")] {
+            memory.create_collection(id, &[Attribute::string(attribute, 64)], &[]).await.unwrap();
+        }
+        memory.create_relationship("books", &many_to_one()).await.unwrap();
+        let unique = Index::unique("unique_author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap();
+        memory.create_index("books", &unique, &[], &[]).await.unwrap();
+
+        memory.update_relationship("books", &many_to_one(), RelationshipSide::Parent, &rename("writer")).await.unwrap();
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["writer".into(), "title".into()])
+        );
+
+        let books = collection("books", Vec::new(), Vec::new());
+        let book = |id: &str, title: &str| {
+            let mut book = doc(&[(document::ID, id), ("writer", "ada"), ("title", title)]);
+            book.set(document::PERMISSIONS, Value::Array(Array::new())).unwrap();
+            book
+        };
+        memory.create_document(&books, book("notes", "Notes")).await.unwrap();
+        memory.create_document(&books, book("sketches", "Sketches")).await.unwrap();
+        let error = memory.create_document(&books, book("copy", "Notes")).await.unwrap_err();
+        assert!(error.is_a(Kind::Duplicate), "the renamed key still holds the unique pair: {error:?}");
     });
 }
