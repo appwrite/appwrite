@@ -413,8 +413,10 @@ impl Database {
     }
 
     /// Deletes a collection, its relationships and its storage
-    /// (`deleteCollection()`). When the metadata cannot be removed, the
-    /// dropped table is created again (best effort).
+    /// (`deleteCollection()`): the indexes of each related collection over
+    /// a removed key are shrunk as [`Database::delete_relationship`] does.
+    /// When the metadata cannot be removed, the dropped table is created
+    /// again (best effort).
     ///
     /// Fails ([`crate::Kind::NotFound`]) for a missing collection (or one
     /// of another tenant under shared tables), ([`crate::Kind::Refused`])
@@ -436,7 +438,7 @@ impl Database {
                 continue;
             }
 
-            self.delete_relationship(collection, &attribute.key).await?;
+            self.drop_relationship(collection, &attribute.key, Some(definition.id())).await?;
         }
 
         let current = self.silent(self.find_collection(collection)).await?;
