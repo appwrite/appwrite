@@ -18,7 +18,7 @@ import { getLocalePrefetchScript } from '@/lib/locale/prefetch-locale'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ThemeProvider, useTheme } from 'next-themes'
 import {
   applyFaviconHref,
@@ -77,7 +77,7 @@ import { PageDirectionProvider } from '@/lib/layout/page-direction'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { DynamicFavicon } from '@/components/global/shared/DynamicFavicon'
-import { useLocation, useMatches, useRouterState } from '@tanstack/react-router'
+import { useLocation, useMatches, useRouter, useRouterState } from '@tanstack/react-router'
 import { useGlobalAnalyticsTracker } from '@/hooks/use-global-analytics-tracker'
 import {
   getConsoleRouteIds,
@@ -87,6 +87,16 @@ import { getRequestSiteOrigin } from '@/lib/marketing/site-origin'
 import { getSeoRobotsMetaTags, NOINDEX_ROBOTS_META } from '@/lib/seo/indexing'
 import { isSearchNonIndexablePath } from '@/lib/seo/non-indexable-paths'
 import { I18nProvider } from '@/lib/i18n'
+import { getActiveProfileWithoutDebugOverride } from '@/lib/console-profiles'
+import {
+  MARKETING_DOCUMENT_SCROLL_CLASS,
+  setMarketingDocumentScroll,
+} from '@/lib/layout/marketing-document-scroll'
+import {
+  isConsoleAreaPath,
+  isExcludedMarketingSiteLayoutPath,
+  shouldUseMarketingDocumentScroll,
+} from '@/lib/marketing/marketing-route-shell'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
 import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
 import { MarketingSiteLayoutGate } from '@/lib/marketing/MarketingSiteLayoutGate'
@@ -94,6 +104,7 @@ import { DevConstructionStripe } from '@/components/global/layout/DevConstructio
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
+  isRootRedirectPath,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
 
@@ -653,14 +664,72 @@ function RootAppProviders({ children }: { children: React.ReactNode }) {
   )
 }
 
+const useIsomorphicLayoutEffect =
+  typeof document !== 'undefined' ? useLayoutEffect : useEffect
+
+/**
+ * Single client-side owner of `html.marketing-document-scroll`.
+ * Runs before paint in root tree order (before child scroll effects) and never
+ * removes the class in an effect cleanup, so React StrictMode double-effects
+ * during dev hydration cannot clamp `window.scrollY` back to 0.
+ */
+function MarketingDocumentScrollSync() {
+  const pendingPathname = useRouterState({
+    select: (s) => s.location.pathname,
+  })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
+  const matches = useMatches()
+  const { features } = useConsoleProfile()
+  const rootHome = isRootHomeMatch(matches)
+  const pendingRootUndecided =
+    isRootRedirectPath(pendingPathname) && pendingPathname !== resolvedPathname
+  const leavingMarketingShell =
+    !pendingRootUndecided &&
+    (isExcludedMarketingSiteLayoutPath(pendingPathname, { rootHome }) ||
+      isConsoleAreaPath(pendingPathname))
+  const enabled =
+    !leavingMarketingShell &&
+    !isEmbedPlayerPath(resolvedPathname) &&
+    shouldUseMarketingDocumentScroll({
+      marketingEnabled: features.marketing,
+      pathname: resolvedPathname,
+      matches,
+    })
+
+  useIsomorphicLayoutEffect(() => {
+    setMarketingDocumentScroll(enabled)
+  }, [enabled])
+
+  return null
+}
+
 function RootDocument({ children }: { children: React.ReactNode }) {
   // The video player page is embedded on other sites and in the Init page:
   // it renders the player alone, without the site's shell, prompts or trackers.
   const embedPlayer = useRouterState({
     select: (s) => isEmbedPlayerPath(s.location.pathname),
   })
+  const router = useRouter()
+  // Freeze the SSR `<html>` className after initial mount so React never
+  // overwrites imperative `classList` changes (`next-themes`, `THEME_SCRIPT`,
+  // `embed-player`, or client-side `marketing-document-scroll` toggles) on
+  // subsequent renders. Client-side updates are owned by MarketingDocumentScrollSync.
+  const [initialHtmlClassName] = useState(() => {
+    const state = router.state
+    const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
+    if (isEmbedPlayerPath(pathname)) return undefined
+    return shouldUseMarketingDocumentScroll({
+      marketingEnabled: getActiveProfileWithoutDebugOverride().features.marketing,
+      pathname,
+      matches: state.matches,
+    })
+      ? MARKETING_DOCUMENT_SCROLL_CLASS
+      : undefined
+  })
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={initialHtmlClassName} suppressHydrationWarning>
       <head>
         <meta charSet="utf-8" />
         <HeadContent />
@@ -678,6 +747,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         {/* Must run before <Scripts /> so entry/main chunk 404s after deploy can
             auto-recover before the app module graph (and router listeners) load. */}
         <ScriptOnce>{STALE_CHUNK_BOOT_SCRIPT}</ScriptOnce>
+        <MarketingDocumentScrollSync />
         {embedPlayer ? (
           <I18nProvider>{children}</I18nProvider>
         ) : (
