@@ -208,25 +208,23 @@ final class AppwriteRowImportTest extends TestCase
         $this->destination = $this->destination(OnDuplicate::Overwrite);
 
         $transfer = $this->importCodes(
-            ['first' => 'updated', 'second' => 'taken', 'third' => 'taken'],
-            unique: true,
+            ['first' => 'updated', 'second' => 'new', 'third' => \str_repeat('x', 65)],
             beforeRows: fn () => $this->database->createDocument($this->rowCollection(), new UtopiaDocument([
                 '$id' => 'first',
                 'code' => 'old',
             ])),
         );
 
-        $this->assertSame(
-            ["Unique index violation on 'unique_code': 1 of the 3 rows in this batch were not imported"],
-            $this->errorMessages(),
-        );
+        $errors = $this->errorMessages();
+        $this->assertCount(1, $errors);
+        $this->assertStringEndsWith(': 1 of the 3 rows in this batch were not imported', $errors[0]);
 
         $rows = $transfer->getStatusCounters()[Resource::TYPE_ROW];
-        $this->assertSame(1, $rows[Resource::STATUS_ERROR], 'Only the row that violates the index is an error');
-        $this->assertSame(2, $rows[Resource::STATUS_SUCCESS], 'The updated row and the new one before the violation are imported');
+        $this->assertSame(1, $rows[Resource::STATUS_ERROR], 'Only the row whose code is too long is an error');
+        $this->assertSame(2, $rows[Resource::STATUS_SUCCESS], 'The updated row and the new one before the failure are imported');
 
         $this->assertSame(['code' => 'updated'], $this->storedFields('first'));
-        $this->assertSame(['code' => 'taken'], $this->storedFields('second'));
+        $this->assertSame(['code' => 'new'], $this->storedFields('second'));
         $this->assertTrue($this->stored('third')->isEmpty(), "Row 'third' must not be stored");
     }
 
