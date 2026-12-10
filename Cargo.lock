@@ -219,6 +219,7 @@ dependencies = [
  "appwrite-core",
  "async-trait",
  "bytes",
+ "futures-util",
  "http",
  "http-body-util",
  "indexmap",

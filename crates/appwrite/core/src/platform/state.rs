@@ -60,6 +60,8 @@ pub struct State {
     pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
+    /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
+    pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -137,6 +139,7 @@ impl State {
         };
         let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         Ok(state)
     }
 
@@ -240,6 +243,7 @@ impl State {
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
+            runtime_delay: None,
             executions,
         })
     }
