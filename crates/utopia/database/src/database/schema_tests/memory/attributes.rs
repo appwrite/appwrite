@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use super::{attribute_keys, collection, memory};
+use crate::adapter::Adapter;
+use crate::adapter::memory::Memory;
 use crate::attribute::{Attribute, Format, Patch, Update};
 use crate::collection::{self, Collection};
 use crate::database::Database;
@@ -44,8 +46,6 @@ async fn items() -> (Arc<Intercepted>, Database) {
     db.create_collection(collection("items", Vec::new(), Vec::new())).await.unwrap();
     (adapter, db)
 }
-
-// ---- CreateReturnsStoredTest ------------------------------------------
 
 #[test]
 fn create_attribute_returns_the_stored_model() {
@@ -111,8 +111,6 @@ fn create_collection_stores_the_type_filters() {
     });
 }
 
-// ---- RenamePathsTest --------------------------------------------------
-
 async fn renamable() -> Database {
     let (_, db) = memory().await;
     let any = Role::any();
@@ -165,6 +163,154 @@ fn update_attribute_with_a_key_renames() {
     });
 }
 
+#[derive(Clone, Copy)]
+enum RenamePath {
+    RenameAttribute,
+    UpdateAttribute,
+}
+
+impl RenamePath {
+    const ALL: [RenamePath; 2] = [RenamePath::RenameAttribute, RenamePath::UpdateAttribute];
+
+    async fn rename(self, db: &Database, collection: &str, old: &str, new: &str) {
+        match self {
+            RenamePath::RenameAttribute => db.rename_attribute(collection, old, new).await.unwrap(),
+            RenamePath::UpdateAttribute => {
+                let update = Update { key: Some(new.to_owned()), ..Update::default() };
+                db.update_attribute(collection, old, update).await.unwrap();
+            }
+        }
+    }
+}
+
+async fn create_open_collection(db: &Database, id: &str, attributes: Vec<Attribute>, indexes: Vec<Index>) {
+    let any = Role::any();
+    let permissions = vec![Permission::create(&any), Permission::read(&any)];
+    let definition = Collection::create(id, "", attributes, indexes, Some(permissions), true, Array::new()).unwrap();
+    db.create_collection(definition).await.unwrap();
+}
+
+fn unique(key: &str, attribute: &str) -> Index {
+    Index::unique(key, [attribute], Vec::new(), Vec::new()).unwrap()
+}
+
+fn document_of(id: &str, values: Vec<(&str, Value)>) -> Document {
+    let mut document = Document::empty();
+    document.set(document::ID, s(id)).unwrap();
+    for (key, value) in values {
+        document.set(key, value).unwrap();
+    }
+    document
+}
+
+/// The attributes Memory holds for the index
+/// (`$this->data[$this->key($collection)]['indexes'][$index]['attributes']`).
+pub(super) fn indexed_attributes(memory: &Memory, collection: &str, index: &str) -> Option<Vec<String>> {
+    let storage_key = memory.storage_key(collection);
+    let mut value = Value::Array(memory.data());
+    for segment in [storage_key.as_str(), "indexes", index, "attributes"] {
+        value = match value {
+            Value::Array(array) => array.get_str(segment).cloned()?,
+            _ => return None,
+        };
+    }
+    match value {
+        Value::Array(attributes) => Some(attributes.values().map(crate::value::to_text).collect()),
+        _ => None,
+    }
+}
+
+async fn index_attributes(db: &Database, collection: &str) -> Vec<String> {
+    db.get_collection(collection).await.unwrap().indexes().unwrap()[0].attributes.clone()
+}
+
+async fn assert_unique_title_is_enforced(db: &Database) {
+    db.create_document("dotted", document_of("first", vec![("title", s("same"))])).await.unwrap();
+    let error = db.create_document("dotted", document_of("second", vec![("title", s("same"))])).await.unwrap_err();
+    assert!(error.is_a(Kind::Duplicate), "the renamed unique index still refuses a duplicate: {error:?}");
+}
+
+#[test]
+fn a_rename_keeps_the_unique_index_of_a_declared_dotted_attribute() {
+    block_on(async {
+        for path in RenamePath::ALL {
+            let (_, db) = memory().await;
+            create_open_collection(&db, "dotted", vec![Attribute::string("a.b", 64)], vec![unique("unique_ab", "a.b")])
+                .await;
+            path.rename(&db, "dotted", "a.b", "title").await;
+            assert_eq!(index_attributes(&db, "dotted").await, ["title"]);
+            assert_unique_title_is_enforced(&db).await;
+        }
+    });
+}
+
+#[test]
+fn a_rename_keeps_the_unique_index_of_a_declared_dotted_attribute_beside_its_head() {
+    block_on(async {
+        for path in RenamePath::ALL {
+            for head in [Attribute::string("a", 64), Attribute::object("a")] {
+                let (_, db) = memory().await;
+                create_open_collection(
+                    &db,
+                    "dotted",
+                    vec![head, Attribute::string("a.b", 64)],
+                    vec![unique("unique_ab", "a.b")],
+                )
+                .await;
+                path.rename(&db, "dotted", "a.b", "title").await;
+                assert_eq!(index_attributes(&db, "dotted").await, ["title"]);
+                assert_unique_title_is_enforced(&db).await;
+            }
+        }
+    });
+}
+
+#[test]
+fn a_rolled_back_rename_restores_the_indexed_attribute_as_declared() {
+    block_on(async {
+        let (adapter, db) = memory().await;
+        create_open_collection(&db, "dotted", vec![Attribute::string("a.b", 64)], vec![unique("unique_ab", "a.b")])
+            .await;
+        let memory = adapter.memory();
+        memory.start_transaction().await.unwrap();
+        memory.rename_attribute("dotted", "a.b", "title").await.unwrap();
+        assert_eq!(indexed_attributes(memory, "dotted", "unique_ab"), Some(vec!["title".to_owned()]));
+        memory.rollback_transaction().await.unwrap();
+        assert_eq!(
+            indexed_attributes(memory, "dotted", "unique_ab"),
+            Some(vec!["a.b".to_owned()]),
+            "the rollback restores the attribute as the index declared it"
+        );
+    });
+}
+
+#[test]
+fn a_rename_leaves_an_index_on_an_object_path_that_filters_the_same() {
+    block_on(async {
+        for path in RenamePath::ALL {
+            let (_, db) = memory().await;
+            create_open_collection(
+                &db,
+                "notes",
+                vec![Attribute::object("meta"), Attribute::string("metacolour", 64)],
+                vec![unique("unique_colour", "meta.colour")],
+            )
+            .await;
+            path.rename(&db, "notes", "metacolour", "tint").await;
+            assert_eq!(index_attributes(&db, "notes").await, ["meta.colour"]);
+            let meta = || Value::Array([(ArrayKey::Str(Str::from("colour")), s("red"))].into_iter().collect());
+            db.create_document("notes", document_of("first", vec![("meta", meta()), ("tint", s("blue"))]))
+                .await
+                .unwrap();
+            let error = db
+                .create_document("notes", document_of("second", vec![("meta", meta()), ("tint", s("green"))]))
+                .await
+                .unwrap_err();
+            assert!(error.is_a(Kind::Duplicate), "the object path index still refuses a duplicate: {error:?}");
+        }
+    });
+}
+
 #[test]
 fn renaming_onto_a_key_in_use_is_a_duplicate() {
     block_on(async {
@@ -174,8 +320,6 @@ fn renaming_onto_a_key_in_use_is_a_duplicate() {
         assert!(db.update_attribute("items", "name", update).await.unwrap_err().is_a(Kind::Duplicate));
     });
 }
-
-// ---- UpdateAttributeTest ----------------------------------------------
 
 async fn updatable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -345,8 +489,6 @@ fn missing_attributes_and_collections_are_not_found_and_an_empty_update_changes_
     });
 }
 
-// ---- RelaxRequiredTest --------------------------------------------------
-
 async fn relaxable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
     db.create_collection(collection("items", vec![Attribute::string("name", 64).required(true)], Vec::new()))
@@ -392,8 +534,6 @@ fn a_relaxed_attribute_accepts_a_null() {
         assert_eq!(db.get_document("items", "nameless", Vec::new(), false).await.unwrap().get("name"), None);
     });
 }
-
-// ---- CreateAttributesRollbackTest -------------------------------------
 
 const PREFIX: &str =
     "Failed to persist metadata after retries and cleanup encountered errors for attributes creation: ";
@@ -498,8 +638,6 @@ fn an_engine_error_while_dropping_a_column_escapes_the_rollback_unchanged() {
     });
 }
 
-// ---- CheckAttributeTest (Memory limits) --------------------------------
-
 #[test]
 fn the_check_counts_the_collections_attributes_against_the_limit() {
     block_on(async {
@@ -543,8 +681,6 @@ fn pending_attributes_count_towards_the_limit() {
         assert_eq!(attribute_keys(&db, "items").await, ["first", "second", "third"]);
     });
 }
-
-// ---- AdapterRefusalTest ------------------------------------------------
 
 #[test]
 fn attributes_the_adapter_did_not_create_stay_out_of_the_metadata() {
