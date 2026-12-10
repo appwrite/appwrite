@@ -44,6 +44,9 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
 #[derive(Clone)]
 pub struct HttpInstruments {
     request_duration: Histogram,
+    /// `http.server.request.pool_wait`: how long a request waited for database connections,
+    /// all its pops together. Not in PHP.
+    pool_wait: Histogram,
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
@@ -91,6 +94,10 @@ pub struct Served<'a> {
     pub request_size: usize,
     pub response_size: usize,
     pub duration: Duration,
+    /// How long it waited for database connections.
+    pub pool_wait: Duration,
+    /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
+    pub forwarded: Option<&'a str>,
 }
 
 impl HttpInstruments {
@@ -102,6 +109,7 @@ impl HttpInstruments {
                 None,
                 Some(&DURATION_BUCKETS),
             ),
+            pool_wait: telemetry.histogram("http.server.request.pool_wait", Some("s"), None, Some(&DURATION_BUCKETS)),
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
@@ -122,6 +130,7 @@ impl HttpInstruments {
         }
         attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
         self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
     }
@@ -169,6 +178,7 @@ pub fn log_if_slow(
         user_targets = user.targets,
         user_memberships = user.memberships,
         status = served.status,
+        forwarded = served.forwarded.unwrap_or(""),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -474,6 +484,8 @@ mod tests {
             request_size: 0,
             response_size: 12,
             duration: Duration::from_millis(30),
+            pool_wait: Duration::ZERO,
+            forwarded: None,
         }
     }
 
@@ -485,6 +497,7 @@ mod tests {
         instruments.ended(&served(Some("/v1/users/:userId")));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert_eq!(durations.len(), 1);
+        assert_eq!(telemetry.points(Kind::Histogram, "http.server.request.pool_wait").unwrap().len(), 1);
         let attributes: Vec<(String, String)> =
             durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
         let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
