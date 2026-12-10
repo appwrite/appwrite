@@ -24,7 +24,8 @@ const BIG_INTEGER_SIZE: i64 = 8;
 
 /// An index definition the collection can take: a type the adapter
 /// supports, on existing attributes (or paths into object attributes),
-/// relationships only on a side that holds their column, without duplicates, within the length limits, under a key that is not
+/// relationships only on a side that holds their column, without
+/// duplicates, within the length limits, under a key that is not
 /// reserved, and with the constraints of its type (fulltext, array,
 /// spatial, vector, object, trigram and TTL indexes), not identical to an
 /// existing index where the adapter refuses that.
@@ -263,7 +264,7 @@ impl IndexDefinition {
             return true;
         }
         for name in &index.attributes {
-            let Some(attribute) = self.find(name).filter(|a| a.kind == ColumnType::Relationship) else {
+            let Some(attribute) = self.find(name).filter(|attribute| attribute.kind == ColumnType::Relationship) else {
                 continue;
             };
             let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
