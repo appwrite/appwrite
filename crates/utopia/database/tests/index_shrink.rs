@@ -53,16 +53,29 @@ async fn database(
     attributes: Vec<Attribute>,
     indexes: Vec<Index>,
 ) -> Database {
+    database_in("shrink", adapter, shared, attributes, indexes).await
+}
+
+/// [`database()`] in `schema`, dropped first where a server kept it from
+/// an earlier run.
+async fn database_in(
+    schema: &str,
+    adapter: Arc<dyn Adapter>,
+    shared: bool,
+    attributes: Vec<Attribute>,
+    indexes: Vec<Index>,
+) -> Database {
     static NAMESPACES: AtomicUsize = AtomicUsize::new(0);
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
     let database = Database::new(adapter, cache);
     let authorization = Authorization::new(true);
     authorization.add_role(&Role::any().to_string());
     database.set_authorization(Arc::new(authorization));
-    database.set_database("shrink").set_namespace(&format!("shrink_{}", NAMESPACES.fetch_add(1, Ordering::SeqCst)));
+    database.set_database(schema).set_namespace(&format!("shrink_{}", NAMESPACES.fetch_add(1, Ordering::SeqCst)));
     if shared {
         database.set_shared_tables(true).set_tenant(Value::Int(1));
     }
+    let _ = database.delete(None).await;
     database.create(None).await.unwrap();
     database.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
 
@@ -1088,5 +1101,81 @@ async fn test_a_two_way_key_flipped_one_way_and_back_can_be_renamed() {
         assert_eq!(relationship_of(&database, "books", "author").await.two_way_key.as_deref(), Some("x"), "{name}");
         assert_eq!(index_attributes(&database, "authors", "_index_x").await, ["x"], "{name}");
         assert!(index_of(&database, "authors", "_index_book").await.is_none(), "{name}");
+    }
+}
+
+/// The columns the engine indexes under `key` in `people`, without the
+/// tenant column shared tables lead with.
+async fn held_columns(database: &Database, key: &str) -> Option<Vec<String>> {
+    let indexes = database.schema_indexes(COLLECTION).await.unwrap();
+    indexes
+        .into_iter()
+        .find(|index| index.name == key)
+        .map(|index| index.columns.into_iter().filter(|column| column != storage::TENANT).collect())
+}
+
+#[cfg(feature = "postgres")]
+#[utopia_async::test]
+async fn test_deleting_an_attribute_rebuilds_its_shrunk_index_in_the_postgres_schema() {
+    let schema = format!("shrink_pg_{}", std::process::id());
+    for (name, shared) in [("postgres", false), ("postgres shared tables", true)] {
+        let config = Config::postgres("localhost", 16432).user("root").password("password");
+        let adapter = match Sql::connect(Engine::Postgres, config).await {
+            Ok(adapter) => Arc::new(adapter) as Arc<dyn Adapter>,
+            Err(error) => {
+                eprintln!("skipping {name}: {}", error.message());
+                return;
+            }
+        };
+        let database = database_in(
+            &schema,
+            adapter,
+            shared,
+            vec![Attribute::string("status", 255), Attribute::string("name", 255)],
+            vec![
+                key("status_index", &["status"], Vec::new(), Vec::new()),
+                key("status_name", &["status", "name"], Vec::new(), Vec::new()),
+            ],
+        )
+        .await;
+
+        database.delete_attribute(COLLECTION, "status").await.unwrap();
+
+        assert_eq!(
+            indexes(&database).await,
+            expected(&[("status_name", &["name"])]),
+            "{name}: the index over only the deleted attribute is dropped, the other narrowed"
+        );
+        assert_eq!(
+            held_columns(&database, "status_name").await,
+            Some(owned(&["name"])),
+            "{name}: the engine holds the narrowed index rebuilt"
+        );
+        assert_eq!(
+            held_columns(&database, "status_index").await,
+            None,
+            "{name}: the engine holds no index over the deleted attribute"
+        );
+
+        database.create_attribute(COLLECTION, Attribute::string("status", 255)).await.unwrap();
+        database.create_index(COLLECTION, key("status_index", &["status"], Vec::new(), Vec::new())).await.unwrap();
+
+        assert_eq!(
+            indexes(&database).await,
+            expected(&[("status_name", &["name"]), ("status_index", &["status"])]),
+            "{name}: the dropped index can be created again over the attribute created again"
+        );
+        assert_eq!(
+            held_columns(&database, "status_index").await,
+            Some(owned(&["status"])),
+            "{name}: the engine holds the index created again"
+        );
+        assert_eq!(
+            held_columns(&database, "status_name").await,
+            Some(owned(&["name"])),
+            "{name}: the engine keeps the narrowed index"
+        );
+
+        let _ = database.delete(None).await;
     }
 }
