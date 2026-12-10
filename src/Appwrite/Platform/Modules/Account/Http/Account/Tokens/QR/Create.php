@@ -141,6 +141,6 @@ class Create extends Base
      */
     private function getUserAgent(Request $request): string
     {
-        return \substr(\preg_replace('/[^\x20-\x7E]/', '', $request->getUserAgent('UNKNOWN')), 0, self::USER_AGENT_LENGTH);
+        return \mb_strcut(\mb_scrub($request->getUserAgent('UNKNOWN'), 'UTF-8'), 0, self::USER_AGENT_LENGTH, 'UTF-8');
     }
 }
