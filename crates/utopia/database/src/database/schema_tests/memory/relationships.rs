@@ -574,3 +574,104 @@ fn an_index_on_a_relationship_without_a_column_is_refused() {
         );
     });
 }
+
+async fn junction(db: &Database, collection: &str) -> String {
+    let sequence = db.get_collection(collection).await.unwrap().sequence().map(crate::value::to_text).unwrap();
+    format!("_{sequence}_{sequence}")
+}
+
+#[test]
+fn a_two_way_self_relationship_is_created_renamed_and_deleted_on_its_one_collection() {
+    block_on(async {
+        let cases = [
+            (Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children"), true),
+            (Relationship::many_to_many("books").two_way(true).key("cites").two_way_key("cited"), false),
+        ];
+        for (self_relationship, indexed) in cases {
+            let (_, db) = library().await;
+            let key = self_relationship.key.clone().unwrap();
+            let two_way_key = self_relationship.two_way_key.clone().unwrap();
+            let (new_key, new_two_way_key) = (format!("new_{key}"), format!("new_{two_way_key}"));
+
+            db.create_relationship("books", self_relationship.clone()).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title", key.as_str(), two_way_key.as_str()]);
+            assert_eq!(relationship(&db, "books", &two_way_key).await.two_way_key.as_deref(), Some(key.as_str()));
+            assert_eq!(attribute_keys(&db, "authors").await, ["name"], "the other collection is untouched");
+            let junction = junction(&db, "books").await;
+            if indexed {
+                assert_eq!(index(&db, "books", &format!("_index_{key}")).await.unwrap().attributes, [key.as_str()]);
+            } else {
+                let mut junction_keys = attribute_keys(&db, &junction).await;
+                junction_keys.sort();
+                assert_eq!(junction_keys, [two_way_key.as_str(), key.as_str()]);
+            }
+
+            let update =
+                Update { key: Some(new_key.clone()), two_way_key: Some(new_two_way_key.clone()), ..Update::default() };
+            db.update_relationship("books", &key, update).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title", new_key.as_str(), new_two_way_key.as_str()]);
+            assert_eq!(
+                relationship(&db, "books", &new_two_way_key).await.two_way_key.as_deref(),
+                Some(new_key.as_str())
+            );
+            if indexed {
+                let renamed = format!("_index_{new_key}");
+                assert_eq!(index(&db, "books", &renamed).await.unwrap().attributes, [new_key.as_str()]);
+                assert!(index(&db, "books", &format!("_index_{key}")).await.is_none());
+            }
+
+            db.delete_relationship("books", &new_key).await.unwrap();
+            assert_eq!(attribute_keys(&db, "books").await, ["title"]);
+            assert!(index_keys(&db, "books").await.is_empty());
+            assert!(db.find_collection(&junction).await.unwrap().is_none(), "the junction is dropped");
+
+            db.create_relationship("books", self_relationship).await.unwrap();
+            db.delete_collection("books").await.unwrap();
+            assert!(db.find_collection("books").await.unwrap().is_none());
+        }
+    });
+}
+
+#[test]
+fn equal_keys_of_a_self_relationship_are_refused_on_create_and_update() {
+    block_on(async {
+        let (_, db) = library().await;
+        let self_relationship = Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children");
+
+        for refused in [self_relationship.clone().key("link").two_way_key("LINK"), Relationship::many_to_one("books")] {
+            let error = db.create_relationship("books", refused).await.unwrap_err();
+            assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Related attribute already exists"));
+        }
+        assert_eq!(attribute_keys(&db, "books").await, ["title"], "a refused relationship adds no attribute");
+
+        db.create_relationship("books", self_relationship).await.unwrap();
+        let update = Update { key: Some("link".to_owned()), two_way_key: Some("Link".to_owned()), ..Update::default() };
+        let error = db.update_relationship("books", "parent", update).await.unwrap_err();
+        assert_eq!((error.kind(), error.message()), (Kind::Duplicate, "Related attribute already exists"));
+        assert_eq!(attribute_keys(&db, "books").await, ["title", "parent", "children"]);
+    });
+}
+
+#[test]
+fn deleting_a_self_referencing_collection_deletes_its_relationships_once() {
+    block_on(async {
+        for self_relationship in [
+            Relationship::one_to_one("books").two_way(true).key("next").two_way_key("previous"),
+            Relationship::one_to_many("books").two_way(true).key("children").two_way_key("parent"),
+            Relationship::many_to_one("books").two_way(true).key("parent").two_way_key("children"),
+            Relationship::many_to_many("books").two_way(true).key("cites").two_way_key("cited"),
+        ] {
+            let (adapter, db) = library().await;
+            db.create_relationship("books", self_relationship).await.unwrap();
+            let authored = Relationship::one_to_many("authors").two_way(true).key("authors").two_way_key("book");
+            db.create_relationship("books", authored).await.unwrap();
+
+            db.delete_collection("books").await.unwrap();
+
+            assert!(db.find_collection("books").await.unwrap().is_none());
+            assert_eq!(attribute_keys(&db, "authors").await, ["name"]);
+            assert!(index_keys(&db, "authors").await.is_empty());
+            assert_eq!(adapter.count("deleteRelationship"), 2);
+        }
+    });
+}

@@ -4,6 +4,8 @@
 //! PHP: `Trait\Relationships` (`skipRelationships()` and
 //! `skipRelationshipsExistCheck()` are in `scopes.rs`).
 
+use std::slice;
+
 use super::attributes::{rename_indexed_attribute, write_attributes, write_indexes};
 use super::retry::Rollback;
 use super::{Database, METADATA};
@@ -91,6 +93,7 @@ impl Database {
 
         let collection_id = collection.id().to_owned();
         let related_id = related.id().to_owned();
+        let self_referencing = collection_id == related_id;
         let key = or_else(relationship.key.as_deref(), || adapter::filter(&related_id));
         let two_way_key = or_else(relationship.two_way_key.as_deref(), || adapter::filter(&collection_id));
         let relationship = relationship.apply(&Update {
@@ -99,6 +102,10 @@ impl Database {
             ..Default::default()
         });
         let kind = relationship.kind;
+
+        if self_referencing && key.eq_ignore_ascii_case(&two_way_key) {
+            return Err(Error::duplicate("Related attribute already exists"));
+        }
 
         for attribute in collection.attributes()? {
             if attribute.key.eq_ignore_ascii_case(&key) {
@@ -120,7 +127,8 @@ impl Database {
         )?;
 
         self.check_attribute(&collection_id, &parent, &[]).await?;
-        self.check_attribute(&related_id, &child, &[]).await?;
+        self.check_attribute(&related_id, &child, if self_referencing { slice::from_ref(&parent) } else { &[] })
+            .await?;
 
         let mut junction = None;
         if kind == RelationshipType::ManyToMany {
@@ -166,20 +174,14 @@ impl Database {
         let created = self.create_relationship_in_schema(&collection_id, &relationship, junction.as_deref()).await?;
 
         collection.set_with(collection::ATTRIBUTES, Value::from(parent.to_document()?), SetType::Append)?;
-        related.set_with(collection::ATTRIBUTES, Value::from(child.to_document()?), SetType::Append)?;
+        let child_side = if self_referencing { &mut collection } else { &mut related };
+        child_side.set_with(collection::ATTRIBUTES, Value::from(child.to_document()?), SetType::Append)?;
 
         self.silent(async {
             let mut committed_failure = None;
             let written = self
                 .with_retries(
-                    || async {
-                        self.with_transaction(|| async {
-                            self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                            self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                            Ok(())
-                        })
-                        .await
-                    },
+                    || async { self.with_transaction(|| self.update_related_collections(&collection, &related)).await },
                     3,
                     100,
                 )
@@ -187,7 +189,7 @@ impl Database {
             if let Err(error) = written {
                 if !self.may_have_committed(&error) {
                     forget_attribute(&mut collection, &key)?;
-                    forget_attribute(&mut related, &two_way_key)?;
+                    forget_attribute(if self_referencing { &mut collection } else { &mut related }, &two_way_key)?;
 
                     if created {
                         self.cleanup_created_relationship(&collection_id, &relationship, junction.as_deref()).await;
@@ -235,14 +237,8 @@ impl Database {
                 }
 
                 forget_attribute(&mut collection, &key)?;
-                forget_attribute(&mut related, &two_way_key)?;
-                let removed = self
-                    .with_transaction(|| async {
-                        self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                        self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                        Ok(())
-                    })
-                    .await;
+                forget_attribute(if self_referencing { &mut collection } else { &mut related }, &two_way_key)?;
+                let removed = self.with_transaction(|| self.update_related_collections(&collection, &related)).await;
                 let definitions_removed = match removed {
                     Ok(()) => true,
                     Err(cleanup) => {
@@ -341,6 +337,9 @@ impl Database {
         let updated = current.apply(&update);
         let new_key = update.key.clone().unwrap_or_else(|| key.to_owned());
         let new_two_way_key = update.two_way_key.clone().unwrap_or_else(|| old_two_way_key.clone());
+        if collection_id == related_id && new_key.eq_ignore_ascii_case(&new_two_way_key) {
+            return Err(Error::duplicate("Related attribute already exists"));
+        }
         let altering = new_key != key || new_two_way_key != old_two_way_key;
         let renamed = updated.apply(&Update {
             key: Some(new_key.clone()),
@@ -578,8 +577,12 @@ impl Database {
         let collection_id = collection.id().to_owned();
         let related_id = related.id().to_owned();
 
-        let collection_attributes = attribute_documents(collection.attributes()?, key)?;
-        let related_attributes = attribute_documents(related.attributes()?, &two_way_key)?;
+        let collection_attributes = if collection_id == related_id {
+            attribute_documents(collection.attributes()?, &[key, &two_way_key])?
+        } else {
+            attribute_documents(collection.attributes()?, &[key])?
+        };
+        let related_attributes = attribute_documents(related.attributes()?, &[&two_way_key])?;
 
         let mut deleted_indexes: Vec<(String, Index)> = Vec::new();
         let mut deleted_junction: Option<Document> = None;
@@ -626,12 +629,7 @@ impl Database {
         let written = self
             .with_retries(
                 || async {
-                    self.silent(self.with_transaction(|| async {
-                        self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                        self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                        Ok(())
-                    }))
-                    .await
+                    self.silent(self.with_transaction(|| self.update_related_collections(&collection, &related))).await
                 },
                 3,
                 100,
@@ -675,6 +673,17 @@ impl Database {
         })
         .await?;
 
+        Ok(())
+    }
+
+    /// Writes the metadata of both sides of a relationship, once for a
+    /// collection related to itself, whose `collection` must then hold the
+    /// changes of both sides (`updateRelatedCollections()`).
+    async fn update_related_collections(&self, collection: &Collection, related: &Collection) -> Result<()> {
+        self.update_document(METADATA, collection.id(), collection.document().clone()).await?;
+        if related.id() != collection.id() {
+            self.update_document(METADATA, related.id(), related.document().clone()).await?;
+        }
         Ok(())
     }
 
@@ -1056,19 +1065,19 @@ fn rename_left(left: &[(String, String, String)], collection: &str, from: &str, 
 /// Removes the attribute stored under `key` from the collection's
 /// metadata, without writing it (`forgetAttribute()`).
 fn forget_attribute(collection: &mut Collection, key: &str) -> Result<()> {
-    let documents = attribute_documents(collection.attributes()?, key)?;
+    let documents = attribute_documents(collection.attributes()?, &[key])?;
     collection.set(collection::ATTRIBUTES, Value::Array(Array::from_list(documents)))?;
     Ok(())
 }
 
-/// The stored form of `attributes`, the first one under `without` left out
-/// (`attributeDocuments()`).
-fn attribute_documents(attributes: &[Attribute], without: &str) -> Result<Vec<Value>> {
+/// The stored form of `attributes`, the first one under each key in
+/// `without` left out (`attributeDocuments()`).
+fn attribute_documents(attributes: &[Attribute], without: &[&str]) -> Result<Vec<Value>> {
+    let mut without = without.to_vec();
     let mut documents = Vec::with_capacity(attributes.len());
-    let mut removed = false;
     for attribute in attributes {
-        if !removed && attribute.key == without {
-            removed = true;
+        if let Some(position) = without.iter().position(|w| *w == attribute.key) {
+            without.swap_remove(position);
             continue;
         }
         documents.push(Value::from(attribute.to_document()?));
@@ -1078,7 +1087,7 @@ fn attribute_documents(attributes: &[Attribute], without: &str) -> Result<Vec<Va
 
 /// The relationship attribute stored under `key`; `None` when the
 /// attribute under `key` is not a relationship (`relationshipAttribute()`).
-fn relationship_attribute<'a>(attributes: &'a [Attribute], key: &str) -> Option<&'a Attribute> {
+pub(super) fn relationship_attribute<'a>(attributes: &'a [Attribute], key: &str) -> Option<&'a Attribute> {
     let attribute = attributes.iter().find(|a| a.key == key)?;
     attribute.relationship.as_ref().map(|_| attribute)
 }
