@@ -77,7 +77,7 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
     // A shadow request whose long read was shed is answered as shed, and the read was counted
     // and logged ([`crate::shadow::Shadow::shed`]): the failure it led to is not reported.
-    if error.status() >= 500 && !crate::shadow::was_shed() {
+    if reported(error) && !crate::shadow::was_shed() {
         if crate::span::carries_stored_rows(context) {
             tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
         } else {
@@ -85,6 +85,12 @@ fn failed(state: &State, context: Option<&Context>, error: &Error) {
         }
         crate::span::report(state, context, error);
     }
+}
+
+/// Whether a failure is logged and reported: a server error whose type publishes
+/// (`ErrorType::publish`), as PHP's span exporters keep only what `isPublishable()`.
+fn reported(error: &Error) -> bool {
+    error.status() >= 500 && error.kind.publish()
 }
 
 fn json(state: &State, error: &Error) -> Response {
@@ -108,14 +114,27 @@ mod tests {
     use crate::error::{CustomType, ErrorType, POOL_EXHAUSTED};
     use crate::platform::DefaultHooks;
 
-    static UNAVAILABLE: CustomType = CustomType { name: "database_unavailable", code: 503, description: "Retry." };
-    static UNKNOWN: CustomType = CustomType { name: "database_outcome_unknown", code: 503, description: "Read back." };
+    static UNAVAILABLE: CustomType =
+        CustomType { name: "database_unavailable", code: 503, description: "Retry.", publish: false };
+    static UNKNOWN: CustomType =
+        CustomType { name: "database_outcome_unknown", code: 503, description: "Read back.", publish: true };
 
     struct Refusing;
     impl Hooks for Refusing {
         fn pool_exhausted(&self, may_have_applied: bool) -> Option<ErrorType> {
             Some(ErrorType::Custom(if may_have_applied { &UNKNOWN } else { &UNAVAILABLE }))
         }
+    }
+
+    /// A server error is logged and reported unless its type says `'publish' => false`; a client
+    /// error never is.
+    #[test]
+    fn only_a_published_server_error_is_reported() {
+        assert!(reported(&Error::internal("boom")));
+        assert!(reported(&Error::new(ErrorType::Custom(&UNKNOWN))));
+        assert!(!reported(&Error::new(ErrorType::Custom(&UNAVAILABLE))));
+        assert!(!reported(&Error::new(ErrorType::UserAuthMethodUnsupported)));
+        assert!(!reported(&Error::new(ErrorType::DocumentNotFound)));
     }
 
     /// CE answers a pool exhaustion as `general_unknown`; an edition with its own types answers
