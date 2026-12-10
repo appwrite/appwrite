@@ -637,6 +637,27 @@ final class TransactionStateTest extends TestCase
         $this->assertSame(15, $document->getAttribute('total'));
     }
 
+    public function testBulkDeleteKeepsUntouchedEngineFilterOnDatabaseWhenAnotherAttributeWasBulkUpdated(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(10);
+        $this->stage($transaction, 'bulkUpdate', null, [
+            'queries' => [Query::equal('total', [10])->toString()],
+            'data' => ['total' => 25],
+        ], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'bulkDelete', null, [
+            'queries' => [
+                Query::equal('total', [25])->toString(),
+                Query::regex('customerId', '^ad')->toString(),
+            ],
+        ], self::ORDERS_INTERNAL_ID);
+        $this->stage($transaction, 'upsert', $order, ['customerId' => 'cy'], self::ORDERS_INTERNAL_ID);
+
+        $document = $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId());
+        $this->assertSame('cy', $document->getAttribute('customerId'));
+        $this->assertNull($document->getAttribute('total'));
+    }
+
     public function testStagedUpsertMergesIntoAStagedCreateWithoutDroppingAttributesOrPermissions(): void
     {
         $transaction = $this->shop();

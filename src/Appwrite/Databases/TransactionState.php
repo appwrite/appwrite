@@ -1019,17 +1019,30 @@ class TransactionState
         $modified = [];
 
         foreach ($docState['bulkHistory'] as $step) {
-            $filters = $step['filters'];
-            $touched = $modified !== [] && \array_intersect($this->filterAttributes($filters), $modified) !== [];
-            $matched = $touched
-                ? $this->documentMatchesFilters($row, $filters)
-                : $this->authorization->skip(fn (): array => $dbForDatabases->find(
-                    $collectionId,
-                    [...$filters, Query::equal('$id', [$docId]), Query::limit(1)],
-                )) !== [];
+            $localFilters = [];
+            $storedFilters = [];
+            foreach ($step['filters'] as $filter) {
+                if ($modified !== [] && \array_intersect($this->filterAttributes([$filter]), $modified) !== []) {
+                    $localFilters[] = $filter;
+                } else {
+                    $storedFilters[] = $filter;
+                }
+            }
 
-            if (!$matched) {
+            // Evaluate filters on attributes modified by earlier bulkUpdates locally
+            // (matching resolveStaged()); keep untouched filters — including engine-only
+            // filters such as search/regex — on the database engine.
+            if ($localFilters !== [] && !$this->documentMatchesFilters($row, $localFilters)) {
                 continue;
+            }
+            if ($storedFilters !== [] || $localFilters === []) {
+                $matched = $this->authorization->skip(fn (): array => $dbForDatabases->find(
+                    $collectionId,
+                    [...$storedFilters, Query::equal('$id', [$docId]), Query::limit(1)],
+                )) !== [];
+                if (!$matched) {
+                    continue;
+                }
             }
 
             if ($step['action'] === 'bulkDelete') {
