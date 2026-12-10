@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,15 +11,14 @@ import {
 import { IdInput } from '@/components/ui/id-input'
 import { Label } from '@/components/ui/label'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
 import type { SandboxImage } from '@/lib/appwrite/sandboxes'
 import { useT } from '@/lib/i18n/translate'
+import { ImageAvatar } from './ImageAvatar'
 
 /** Images Cloud offers (`app/config/sandboxes.php`); names are product names, not copy. */
 export const SANDBOX_IMAGES: { id: SandboxImage; name: string }[] = [
@@ -28,7 +28,7 @@ export const SANDBOX_IMAGES: { id: SandboxImage; name: string }[] = [
 ]
 
 /** Sizes Cloud offers, as the API names them. */
-const SANDBOX_SPECIFICATIONS = [
+export const SANDBOX_SPECIFICATIONS = [
   { id: 's-0.5vcpu-512mb', label: '0.5 vCPU, 512 MB' },
   { id: 's-1vcpu-1gb', label: '1 vCPU, 1 GB' },
 ]
@@ -88,6 +88,7 @@ export function CreateSandbox({
     SANDBOX_SPECIFICATIONS[0].id,
   )
   const [variablesText, setVariablesText] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [error, setError] = useState('')
 
   const resetForm = () => {
@@ -95,6 +96,7 @@ export function CreateSandbox({
     setImage('node-22')
     setSpecification(SANDBOX_SPECIFICATIONS[0].id)
     setVariablesText('')
+    setAdvancedOpen(false)
     setError('')
   }
 
@@ -111,6 +113,7 @@ export function CreateSandbox({
     event.preventDefault()
     const parsed = parseVariables(variablesText)
     if ('line' in parsed) {
+      setAdvancedOpen(true)
       setError(
         `${t('Line')} ${parsed.line}: ${t('Use NAME=value. Names use letters, digits and underscores, cannot start with a digit or SANDBOX_.')}`,
       )
@@ -125,7 +128,7 @@ export function CreateSandbox({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md p-0">
+      <DialogContent className="sm:max-w-lg p-0">
         <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Create sandbox')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
@@ -138,81 +141,92 @@ export function CreateSandbox({
 
         <form onSubmit={handleSubmit}>
           <div className="px-6 py-4 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-image">{t('Image')}</Label>
-              <Select
-                value={image}
-                onValueChange={(value) => setImage(value as SandboxImage)}
-                disabled={isLoading}
-              >
-                <SelectTrigger id="sandbox-image" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SANDBOX_IMAGES.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
+            <fieldset className="space-y-2" disabled={isLoading}>
+              <legend className="mb-2 text-sm font-medium">{t('Image')}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {SANDBOX_IMAGES.map((option) => (
+                  <OptionCard
+                    key={option.id}
+                    selected={image === option.id}
+                    onSelect={() => setImage(option.id)}
+                  >
+                    <ImageAvatar image={option.id} />
+                    <span className="text-[13px] font-medium text-foreground">
                       {option.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                    </span>
+                  </OptionCard>
+                ))}
+              </div>
+            </fieldset>
 
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-specification">{t('Size')}</Label>
-              <Select
-                value={specification}
-                onValueChange={setSpecification}
-                disabled={isLoading}
-              >
-                <SelectTrigger id="sandbox-specification" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SANDBOX_SPECIFICATIONS.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
+            <fieldset className="space-y-2" disabled={isLoading}>
+              <legend className="mb-2 text-sm font-medium">{t('Size')}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {SANDBOX_SPECIFICATIONS.map((option) => (
+                  <OptionCard
+                    key={option.id}
+                    selected={specification === option.id}
+                    onSelect={() => setSpecification(option.id)}
+                  >
+                    <span className="text-[13px] font-medium text-foreground">
                       {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                    </span>
+                  </OptionCard>
+                ))}
+              </div>
+            </fieldset>
 
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-variables">
-                {t('Environment variables')}
-              </Label>
-              <Textarea
-                id="sandbox-variables"
-                value={variablesText}
-                onChange={(event) => {
-                  setVariablesText(event.target.value)
-                  if (error) setError('')
-                }}
-                placeholder={'API_URL=https://example.com\nDEBUG=true'}
-                rows={4}
-                className="font-mono text-[12px]"
-                disabled={isLoading}
-              />
-              <p className="text-[12px] text-muted-foreground">
-                {t(
-                  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.',
-                )}
-              </p>
-              {error && <p className="text-[12px] text-destructive">{error}</p>}
-            </div>
+            <Collapsible
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+              className="rounded-lg border border-border"
+            >
+              <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2.5 text-start text-[13px] font-medium">
+                {t('Environment variables and ID')}
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+                />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 border-t border-border px-3 py-3">
+                <div className="space-y-2">
+                  <Label htmlFor="sandbox-variables">
+                    {t('Environment variables')}
+                  </Label>
+                  <Textarea
+                    id="sandbox-variables"
+                    value={variablesText}
+                    onChange={(event) => {
+                      setVariablesText(event.target.value)
+                      if (error) setError('')
+                    }}
+                    placeholder={'API_URL=https://example.com\nDEBUG=true'}
+                    rows={4}
+                    className="font-mono text-[12px]"
+                    disabled={isLoading}
+                  />
+                  <p className="text-[12px] text-muted-foreground">
+                    {t(
+                      'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.',
+                    )}
+                  </p>
+                  {error && (
+                    <p className="text-[12px] text-destructive">{error}</p>
+                  )}
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-id">{t('Sandbox ID')}</Label>
-              <IdInput
-                id="sandbox-id"
-                value={sandboxId}
-                onChange={setSandboxId}
-                maxLength={36}
-                disabled={isLoading}
-                placeholder={t('Leave blank to auto-generate')}
-              />
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="sandbox-id">{t('Sandbox ID')}</Label>
+                  <IdInput
+                    id="sandbox-id"
+                    value={sandboxId}
+                    onChange={setSandboxId}
+                    maxLength={36}
+                    disabled={isLoading}
+                    placeholder={t('Leave blank to auto-generate')}
+                  />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
 
           <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -231,5 +245,29 @@ export function CreateSandbox({
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function OptionCard({
+  selected,
+  onSelect,
+  children,
+}: {
+  selected: boolean
+  onSelect: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={`relative flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-start transition-colors disabled:opacity-50 ${selected ? 'border-foreground bg-muted/50' : 'border-border hover:bg-muted/30'}`}
+    >
+      {children}
+      {selected && (
+        <Check className="ms-auto h-3.5 w-3.5 shrink-0 text-foreground" />
+      )}
+    </button>
   )
 }

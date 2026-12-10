@@ -39,8 +39,6 @@ export const heSandboxesDictionary: Record<string, string> = {
   'Sandbox deleted': 'ה-Sandbox נמחק',
 
   // Detail
-  'Starting sandbox...': 'ה-Sandbox מופעל...',
-  'Deleting sandbox...': 'ה-Sandbox נמחק...',
   'Sandbox failed to start': 'הפעלת ה-Sandbox נכשלה',
   'Delete it and create a new one.': 'מחקו אותו וצרו חדש.',
   "You don't have permission to run commands in sandboxes.":
@@ -76,9 +74,33 @@ export const heSandboxesDictionary: Record<string, string> = {
   'Sandbox stopped': 'ה-Sandbox נעצר',
   'Sandbox started': 'ה-Sandbox הופעל',
   'Stop sandbox': 'עצירת Sandbox',
-  'Saving files and stopping...': 'שומרים קבצים ועוצרים...',
-  'Its files are saved. Start it to open a terminal again. Processes that were running do not come back.':
-    'הקבצים שלו שמורים. הפעילו אותו כדי לפתוח שוב טרמינל. תהליכים שרצו לא חוזרים.',
   'Its files are saved and its compute is freed. Running processes and open terminals end. Start it again to pick up where you left off.':
     'הקבצים שלו נשמרים ומשאבי המחשוב משתחררים. תהליכים שרצים וטרמינלים פתוחים מסתיימים. הפעילו אותו שוב כדי להמשיך מאיפה שעצרתם.',
+
+  // Workspace
+  'This sandbox is stopped': 'ה-Sandbox הזה עצור',
+  'Its files are saved and its compute is freed. Start it to get the same workspace back. Processes that were running do not come back.':
+    'הקבצים שלו שמורים ומשאבי המחשוב שוחררו. הפעילו אותו כדי לחזור לאותה סביבת עבודה. תהליכים שרצו לא יחזרו.',
+  'Start sandbox': 'הפעלת Sandbox',
+  'Creating sandbox': 'יוצרים את ה-Sandbox',
+  'This takes longer when no warm sandbox is free.':
+    'זה לוקח יותר זמן כשאין Sandbox מוכן מראש שפנוי.',
+  'Starting sandbox': 'מפעילים את ה-Sandbox',
+  'Restoring saved files. Larger workspaces take longer.':
+    'משחזרים את הקבצים השמורים. סביבות עבודה גדולות יותר לוקחות יותר זמן.',
+  'Saving files and stopping': 'שומרים קבצים ועוצרים',
+  'Larger workspaces take longer to save.':
+    'שמירה של סביבות עבודה גדולות יותר לוקחת יותר זמן.',
+  'Deleting sandbox': 'מוחקים את ה-Sandbox',
+  'Removing its files and processes.': 'מסירים את הקבצים והתהליכים שלו.',
+  'You can leave this page, it keeps going.':
+    'אפשר לעזוב את הדף, התהליך ממשיך.',
+  'Close terminal': 'סגירת הטרמינל',
+  'Close a terminal to open another.': 'סגרו טרמינל כדי לפתוח טרמינל נוסף.',
+  'New preview available': 'תצוגה מקדימה חדשה זמינה',
+  'Stops when idle for': 'נעצר אחרי חוסר פעילות של',
+  'Environment variables and ID': 'משתני סביבה ומזהה',
+  'No sandboxes match this filter': 'אין Sandboxes שתואמים לסינון הזה',
+  'Pick another status to see the rest.': 'בחרו סטטוס אחר כדי לראות את השאר.',
+  Sandbox: 'Sandbox',
 }
