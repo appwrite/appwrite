@@ -22,6 +22,7 @@ import type {
   Stripe,
   StripeElements,
   PaymentElement,
+  StripeAddressElement,
 } from '@stripe/stripe-js'
 import { cn } from '@/lib/utils'
 import {
@@ -58,13 +59,14 @@ export interface PaymentMethodFormProps {
   onError?: (error: unknown) => void
   /**
    * Button sizing and footer layout for the dialog and inline call sites.
-   * `embedded` renders the fields only: no buttons and no success toast, and
-   * a US visitor picks their state up front. The surrounding form submits
-   * through `handleRef`.
+   * `embedded` renders the fields only: no buttons and no success toast. The
+   * surrounding form submits through `handleRef`.
    */
   variant?: 'dialog' | 'inline' | 'embedded'
   /** With `embedded`: lets the surrounding form save the card. */
   handleRef?: Ref<PaymentMethodFormHandle>
+  /** The country entered in the card's billing address. */
+  onAddressCountryChange?: (country: string) => void
 }
 
 export type PaymentMethodFormHandle = {
@@ -144,16 +146,18 @@ export function PaymentMethodForm({
   onError,
   variant = 'dialog',
   handleRef,
+  onAddressCountryChange,
 }: PaymentMethodFormProps) {
   const t = useT()
   const embedded = variant === 'embedded'
-  // Embedded, the loading state holds the loaded card fields' height (compact
-  // appearance, one row each for number, expiry and country), so the page
-  // around it does not move when Stripe arrives.
+  // Only while loading: the loaded card fields are shorter now that the
+  // Address Element below collects the country.
   const stripeMinHeight = embedded ? 'min-h-[276px]' : 'min-h-[200px]'
   // A ref, so a new callback each render does not re-run Stripe init.
   const onErrorRef = useRef(onError)
   onErrorRef.current = onError
+  const onAddressCountryChangeRef = useRef(onAddressCountryChange)
+  onAddressCountryChangeRef.current = onAddressCountryChange
   const { data: localeData } = useLocale()
   const isUsLocale =
     localeData?.countryCode?.trim().toUpperCase() === 'US'
@@ -189,6 +193,7 @@ export function PaymentMethodForm({
   const elementsRef = useRef<StripeElements | null>(null)
   const paymentElementRef = useRef<PaymentElement | null>(null)
   const stripeContainerRef = useRef<HTMLDivElement>(null)
+  const addressContainerRef = useRef<HTMLDivElement>(null)
   const createPaymentMethodMutationRef = useRef(
     null as ReturnType<typeof useCreatePaymentMethod> | null,
   )
@@ -229,6 +234,7 @@ export function PaymentMethodForm({
 
     let mounted = true
     let currentPaymentElement: PaymentElement | null = null
+    let currentAddressElement: StripeAddressElement | null = null
     let hasInitialized = false
     let containerForCleanup: HTMLDivElement | null = null
 
@@ -337,6 +343,17 @@ export function PaymentMethodForm({
         const paymentElement = elements.create('payment')
         currentPaymentElement = paymentElement
         paymentElementRef.current = paymentElement
+        // In the same Elements group, confirmSetup attaches the address to the
+        // card, and Cloud copies the primary card's address onto the org.
+        const addressElement = elements.create('address', { mode: 'billing' })
+        currentAddressElement = addressElement
+        addressElement.on('change', ({ value }) => {
+          setCardholderName(value.name)
+          setSelectedState(
+            value.address.country === 'US' ? value.address.state : '',
+          )
+          onAddressCountryChangeRef.current?.(value.address.country)
+        })
 
         // Wait for the container ref to be attached by React.
         await new Promise((resolve) => setTimeout(resolve, 50))
@@ -349,6 +366,9 @@ export function PaymentMethodForm({
 
         try {
           paymentElement.mount(container)
+          if (addressContainerRef.current) {
+            addressElement.mount(addressContainerRef.current)
+          }
           if (mounted) setIsStripeLoading(false)
         } catch (mountError) {
           if (mounted) {
@@ -387,11 +407,13 @@ export function PaymentMethodForm({
         if (currentPaymentElement && containerForCleanup?.parentNode) {
           try {
             currentPaymentElement.unmount()
+            currentAddressElement?.unmount()
           } catch {
             // React may have already cleaned up the node.
           }
         }
         currentPaymentElement = null
+        currentAddressElement = null
         containerForCleanup = null
         paymentElementRef.current = null
         if (elementsRef.current) elementsRef.current = null
@@ -440,20 +462,14 @@ export function PaymentMethodForm({
     }
   }, [])
 
-  // Embedded, a US visitor picks their state with the card, so one submit
-  // finishes it instead of stopping at a confirm step.
-  const stateUpfront = embedded && isUsLocale
-
   /** Saves the card; the payment method's id, or null when it did not. */
   const saveCard = async (): Promise<string | null> => {
-    if (!cardholderName.trim()) {
+    // On the card form the Address Element checks the name on submit.
+    if (isRecovery && !cardholderName.trim()) {
       setError(t('Please enter a cardholder name'))
       return null
     }
-    if (
-      ((showConfirmStep && requiresState) || stateUpfront) &&
-      !selectedState
-    ) {
+    if (showConfirmStep && requiresState && !selectedState) {
       setError(t('Please select a state'))
       return null
     }
@@ -514,9 +530,6 @@ export function PaymentMethodForm({
                   typeof window !== 'undefined'
                     ? `${window.location.origin}${window.location.pathname}`
                     : '',
-                payment_method_data: {
-                  billing_details: { name: cardholderName.trim() },
-                },
                 expand: ['payment_method'],
               },
               redirect: 'if_required',
@@ -606,15 +619,6 @@ export function PaymentMethodForm({
             expMonth: pmCard.exp_month ?? 0,
             expYear: pmCard.exp_year ?? 0,
           })
-        }
-
-        // Only collect US state when locale.get() countryCode is US.
-        // Non-US IPs skip this step even if Stripe reports a US-issued card.
-        if (isUsLocaleRef.current && !showConfirmStep && !stateUpfront) {
-          setProviderMethodId(resolvedProviderMethodId)
-          setRequiresState(true)
-          setShowConfirmStep(true)
-          return null
         }
       }
 
@@ -753,25 +757,14 @@ export function PaymentMethodForm({
     >
       {!showConfirmStep ? (
         <>
-          <div className="space-y-2">
-            <Label htmlFor="cardholder-name" className="text-[13px]">
-              {t('Cardholder name')} <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="cardholder-name"
-              value={cardholderName}
-              onChange={(e) => setCardholderName(e.target.value)}
-              placeholder="John Doe"
-              className="h-9 text-[13px]"
-              disabled={isLoading}
-            />
-          </div>
-
           <div
             key={open ? `stripe-${paymentMethodId || 'new'}` : 'stripe-closed'}
-            className={cn('relative', stripeMinHeight)}
+            className={cn('relative', isStripeLoading && stripeMinHeight)}
           >
-            <div ref={stripeContainerRef} className={stripeMinHeight} />
+            <div
+              ref={stripeContainerRef}
+              className={isStripeLoading ? stripeMinHeight : undefined}
+            />
             {isStripeLoading && (
               <div
                 className={cn(
@@ -787,7 +780,7 @@ export function PaymentMethodForm({
             )}
           </div>
 
-          {stateUpfront && stateSelect}
+          <div ref={addressContainerRef} />
         </>
       ) : (
         <div className="space-y-4">
@@ -916,7 +909,7 @@ export function PaymentMethodForm({
           className={buttonClass}
           disabled={
             isLoading ||
-            !cardholderName.trim() ||
+            (isRecovery && !cardholderName.trim()) ||
             (showConfirmStep && requiresState && !selectedState)
           }
         >

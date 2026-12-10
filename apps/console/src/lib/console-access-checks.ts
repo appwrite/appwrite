@@ -521,6 +521,17 @@ export function canShowOrgBillingNav(
   return !!(features.billing && (!features.orgRoles || access.canSeeBilling))
 }
 
+/** Owners and billing members: the roles that hold `billing.write`. */
+export function canManageOrgBilling(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return (
+    !!features.billing &&
+    whenOrgRoles(access, features, access.isOwner || access.isBilling)
+  )
+}
+
 export function canShowOrgComplianceNav(
   access: ConsoleAccess,
   features: AccessCheckFeatures,

@@ -203,6 +203,13 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': 'כתובת החיוב הוסרה מ',
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
+  'Add a billing address': 'הוספת כתובת חיוב',
+  'Billing address saved': 'כתובת החיוב נשמרה',
+  'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    'החשבוניות משתמשות בכתובת החיוב של הכרטיס הראשי.',
+  'Postal code can be at most 10 characters.': 'המיקוד יכול להכיל עד 10 תווים.',
   'Billing alerts': 'התראות חיוב',
   'Billing and payment management only.': 'ניהול חיוב ותשלומים בלבד.',
   'Billing, team, cross-project. One key for the whole org.':

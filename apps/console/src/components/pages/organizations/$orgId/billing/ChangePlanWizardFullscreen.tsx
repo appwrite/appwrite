@@ -1217,7 +1217,6 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
-        billingAddressId: undefined,
         couponId: selectedCoupon?.code ?? selectedCoupon?.$id,
         invites: [],
         budget: billingBudget,

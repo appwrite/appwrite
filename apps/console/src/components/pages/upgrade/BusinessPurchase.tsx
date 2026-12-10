@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { useT } from '@/lib/i18n/translate'
 
 /**
@@ -14,16 +15,20 @@ export function BusinessPurchase({
   onEnabledChange,
   taxId,
   onTaxIdChange,
+  gstin,
   disabled,
 }: {
   enabled: boolean
   onEnabledChange: (enabled: boolean) => void
   taxId: string
   onTaxIdChange: (taxId: string) => void
+  /** An Indian billing address: the tax ID is a GSTIN, checked here. */
+  gstin: boolean
   disabled: boolean
 }) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
+  const invalid = gstin && !!taxId.trim() && !GSTIN_PATTERN.test(taxId.trim())
 
   return (
     <div className="space-y-3">
@@ -49,17 +54,25 @@ export function BusinessPurchase({
       {enabled ? (
         <div className="space-y-2">
           <Label htmlFor="tax-id" className="text-[12px] text-muted-foreground">
-            {t('Tax ID')}
+            {gstin ? t('GSTIN') : t('Tax ID')}
           </Label>
           <Input
             ref={inputRef}
             id="tax-id"
             value={taxId}
             onChange={(event) => onTaxIdChange(event.target.value)}
-            placeholder={t('VAT, GST, EIN or ABN number')}
+            placeholder={
+              gstin ? '22AAAAA0000A1Z5' : t('VAT, GST, EIN or ABN number')
+            }
+            aria-invalid={invalid}
             disabled={disabled}
             className="h-9 text-[13px]"
           />
+          {invalid ? (
+            <p className="text-[12px] text-destructive">
+              {t('Enter a valid 15-character GSTIN.')}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>
