@@ -4,6 +4,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
   getDedicatedDatabaseCapacitySignals,
   getDedicatedDatabaseCapacityUpgrade,
+  getDedicatedDatabaseCpuSamples,
   type DedicatedDatabaseCapacitySignal,
 } from '@/lib/databases/dedicated-database-capacity'
 import { planSupportsDedicatedDatabases } from '@/lib/databases/dedicated-database-plan'
@@ -59,7 +60,7 @@ export function useDedicatedDatabaseCapacity({
   )
 
   const cpuSamples = useMemo(
-    () => (cpu.data?.chartPoints ?? []).map((point) => point.total),
+    () => getDedicatedDatabaseCpuSamples(cpu.data?.chartPoints ?? []),
     [cpu.data?.chartPoints],
   )
 

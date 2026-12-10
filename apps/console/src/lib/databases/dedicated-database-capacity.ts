@@ -1,3 +1,8 @@
+import type {
+  GaugeChartPoint,
+  UsageChartPoint,
+} from '@/lib/usage/usage-events-common'
+
 export type DedicatedDatabaseCapacitySignal = 'cpu'
 
 export type DedicatedDatabaseCapacityUpgrade = 'compute' | 'plan'
@@ -44,6 +49,16 @@ export function isDedicatedDatabaseCpuSaturated(
     (sample) => sample / cores >= DEDICATED_DB_CAPACITY_CPU_BUSY_PERCENT,
   ).length
   return busy / samples.length >= DEDICATED_DB_CAPACITY_CPU_BUSY_SAMPLE_SHARE
+}
+
+function isSampled(point: UsageChartPoint): point is GaugeChartPoint {
+  return 'sampled' in point && point.sampled === true
+}
+
+export function getDedicatedDatabaseCpuSamples(
+  points: readonly UsageChartPoint[],
+): number[] {
+  return points.filter(isSampled).map((point) => point.total)
 }
 
 export function getDedicatedDatabaseCapacitySignals(

@@ -6,9 +6,11 @@ import {
   describeDedicatedDatabaseCapacitySignal,
   getDedicatedDatabaseCapacitySignals,
   getDedicatedDatabaseCapacityUpgrade,
+  getDedicatedDatabaseCpuSamples,
   hasDedicatedDatabaseCapacityPlanUpgrade,
   isDedicatedDatabaseCpuSaturated,
 } from '@/lib/databases/dedicated-database-capacity'
+import { fillGaugeChartPointsGaps } from '@/lib/usage/usage-events-common'
 
 const ONE_CORE = 1000
 const TWO_CORES = 2000
@@ -113,6 +115,89 @@ describe('getDedicatedDatabaseCapacitySignals', () => {
         ONE_CORE,
       ),
     ).toEqual([])
+  })
+})
+
+describe('getDedicatedDatabaseCpuSamples', () => {
+  const from = new Date(Date.UTC(2026, 11, 9, 0))
+  const to = new Date(Date.UTC(2026, 11, 9, 23))
+
+  function hourly(readings: Record<number, number>) {
+    const merged = new Map(
+      Object.entries(readings).map(([hour, value]) => [
+        new Date(Date.UTC(2026, 11, 9, Number(hour))).toISOString(),
+        value,
+      ]),
+    )
+    return fillGaugeChartPointsGaps(merged, from, to, '1h')
+  }
+
+  function quietHours(first: number, last: number) {
+    return Object.fromEntries(
+      Array.from({ length: last - first + 1 }, (_, index) => [
+        first + index,
+        10,
+      ]),
+    )
+  }
+
+  test('ignores a first reading backfilled over the leading buckets', () => {
+    const points = hourly({ 4: 95, ...quietHours(5, 23) })
+
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        { cpu: points.map((point) => point.total) },
+        ONE_CORE,
+      ),
+    ).toEqual(['cpu'])
+    expect(getDedicatedDatabaseCpuSamples(points)).toHaveLength(20)
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        { cpu: getDedicatedDatabaseCpuSamples(points) },
+        ONE_CORE,
+      ),
+    ).toEqual([])
+  })
+
+  test('ignores a reading carried forward across a gap', () => {
+    const points = hourly({
+      ...quietHours(0, 9),
+      10: 95,
+      ...quietHours(15, 23),
+    })
+
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        { cpu: points.map((point) => point.total) },
+        ONE_CORE,
+      ),
+    ).toEqual(['cpu'])
+    expect(getDedicatedDatabaseCpuSamples(points)).toHaveLength(20)
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        { cpu: getDedicatedDatabaseCpuSamples(points) },
+        ONE_CORE,
+      ),
+    ).toEqual([])
+  })
+
+  test('keeps every sampled bucket', () => {
+    const points = hourly({
+      ...quietHours(0, 18),
+      19: 95,
+      20: 95,
+      21: 95,
+      22: 95,
+      23: 95,
+    })
+
+    expect(getDedicatedDatabaseCpuSamples(points)).toHaveLength(24)
+    expect(
+      getDedicatedDatabaseCapacitySignals(
+        { cpu: getDedicatedDatabaseCpuSamples(points) },
+        ONE_CORE,
+      ),
+    ).toEqual(['cpu'])
   })
 })
 
