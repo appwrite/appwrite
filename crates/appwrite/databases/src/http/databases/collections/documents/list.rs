@@ -2,8 +2,9 @@
 //! `Modules/Databases/Http/Databases/Collections/Documents/XList.php`, which TablesDB's
 //! `listRows` extends ([`list`]).
 
-use std::sync::Arc;
-use std::time::Instant;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
 use utopia_database::adapter::{ExtraConnection, Spare};
@@ -71,6 +72,14 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     if queries.iter().any(|q| q.method().is_join()) {
         return Err(refuse(context, Unported::Join));
     }
+    let spare = databases_db.adapter().spare_connections();
+    let _in_flight = match spare.filter(|_| appwrite_core::fallback::serves(&context.state, &context.request)) {
+        Some(spare) => match LISTS.admit(&context.project.id, spare) {
+            Ok(in_flight) => Some(in_flight),
+            Err(reason) => return Err(refuse(context, reason)),
+        },
+        None => None,
+    };
     let selects = queries.iter().any(|q| q.method() == Method::Select);
     let graph = Graph::load(&db, &parents, selects).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
@@ -82,15 +91,28 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
             Some(Method::CursorBefore) => CursorDirection::Before,
             _ => CursorDirection::After,
         };
+        let not_found = || {
+            let kind = php_std::string::ucfirst(api.resource().as_bytes()).into_owned();
+            let kind = String::from_utf8_lossy(&kind);
+            Error::with_message(
+                ErrorType::GeneralCursorNotFound,
+                format!("{kind} '{id}' for the 'cursor' value not found."),
+            )
+        };
+        // `resolve_cursor()` reads the cursor with authorization skipped and copies its order
+        // values into the cursor: read it as the caller first, so a cursor they cannot read
+        // answers exactly like one that does not exist (`XList.php`).
+        if !api::trusted(context) {
+            let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
+            let readable = databases_db.skip_relationships(read).await.map_err(|e| failed(api, &collection_id, e))?;
+            if readable.is_empty() {
+                return Err(not_found());
+            }
+        }
         let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
         let document = resolved.map_err(|e| failed(api, &collection_id, e))?;
         if document.is_empty() {
-            let kind = php_std::string::ucfirst(api.resource().as_bytes()).into_owned();
-            let kind = String::from_utf8_lossy(&kind);
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("{kind} '{id}' for the 'cursor' value not found."),
-            ));
+            return Err(not_found());
         }
         set_cursor(&mut queries, document);
     }
@@ -219,6 +241,62 @@ fn room(spare: Spare) -> bool {
     spare.free >= 2 && spare.free * 2 > spare.size
 }
 
+/// How long the longest waiter for a connection of a pool has waited, with a quarter of the
+/// pool's size waiting ([`most`]), before its new lists are left to PHP.
+const SHED_WAIT: Duration = Duration::from_millis(500);
+
+/// The lists of each project in flight in this process.
+static LISTS: LazyLock<Lists> = LazyLock::new(Lists::default);
+
+/// The lists in flight in a process, by project and the pool they read from
+/// ([`Spare::pool`]). Where PHP serves what the process declines,
+/// a list is left to PHP while its pool is under pressure ([`pressed`]), or while its project already has [`most`] lists in flight here: a project's slow lists hold
+/// a quarter of the pool (half with their totals read at once), and the rest stays for other
+/// projects and reads by id.
+#[derive(Default)]
+struct Lists(Mutex<HashMap<(String, usize), usize>>);
+
+/// A list counted in its project's [`Lists`] until dropped.
+struct InFlight<'a> {
+    lists: &'a Lists,
+    key: (String, usize),
+}
+
+/// Whether a pool with `spare` is under pressure: a quarter of its size waits for a connection
+/// ([`most`]), the longest of them for [`SHED_WAIT`] or more.
+fn pressed(spare: Spare) -> bool {
+    spare.waiting >= most(spare.size) && spare.longest_wait >= SHED_WAIT
+}
+
+impl Lists {
+    /// Leave for a list of `project` on a pool with `spare`, or why PHP serves it.
+    fn admit(&self, project: &str, spare: Spare) -> std::result::Result<InFlight<'_>, Unported> {
+        if pressed(spare) {
+            return Err(Unported::PoolWait);
+        }
+        let mut lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = (project.to_owned(), spare.pool);
+        let held = lists.entry(key.clone()).or_default();
+        if *held >= most(spare.size) {
+            return Err(Unported::ProjectLists);
+        }
+        *held += 1;
+        Ok(InFlight { lists: self, key })
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        let mut lists = self.lists.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(held) = lists.get_mut(&self.key) {
+            *held -= 1;
+            if *held == 0 {
+                lists.remove(&self.key);
+            }
+        }
+    }
+}
+
 /// The page and its total (`0` without `total`): read at once, on two connections, when
 /// `together`, else the page first. The page's error comes first either way, as PHP reads them,
 /// and answers as soon as the page fails: the count still running is dropped with its statement.
@@ -310,11 +388,47 @@ mod tests {
     /// 4 while one is; a pool of 1, or one over a transaction, never.
     #[test]
     fn a_list_reads_at_once_only_on_a_pool_less_than_half_busy() {
-        let spare = |free, size| room(Spare { free, size });
+        let spare = |free, size| room(Spare { free, size, waiting: 0, longest_wait: Duration::ZERO, pool: 1 });
         assert!(spare(24, 24) && spare(13, 24));
         assert!(!spare(12, 24) && !spare(1, 24));
         assert!(spare(4, 4) && spare(3, 4) && !spare(2, 4));
         assert!(spare(2, 2) && !spare(1, 1) && !spare(0, 24));
+    }
+
+    /// A project has a quarter of its pool's connections in lists at once, the next answered
+    /// by PHP until one ends; other projects, and its lists on another pool, are not held by it.
+    #[test]
+    fn a_project_lists_at_once_on_a_quarter_of_its_pool() {
+        let lists = Lists::default();
+        let pool = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let mut held: Vec<_> = (0..6).map(|_| lists.admit("p1", pool).ok().unwrap()).collect();
+        assert!(matches!(lists.admit("p1", pool), Err(Unported::ProjectLists)));
+        let other = lists.admit("p2", pool).ok().unwrap();
+        let dedicated = lists.admit("p1", Spare { pool: 2, ..pool }).ok().unwrap();
+        held.pop();
+        let again = lists.admit("p1", pool).ok().unwrap();
+        assert!(matches!(lists.admit("p1", pool), Err(Unported::ProjectLists)));
+        drop((held, again, other, dedicated));
+        assert!(lists.0.lock().unwrap().is_empty());
+        let small = Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: 3 };
+        let only = lists.admit("p1", small).ok().unwrap();
+        assert!(matches!(lists.admit("p1", small), Err(Unported::ProjectLists)));
+        drop(only);
+    }
+
+    /// A list joins a short or thin wait for the pool, and is left to PHP once a quarter of the
+    /// pool waits and the longest waiter has waited [`SHED_WAIT`].
+    #[test]
+    fn a_list_is_left_to_php_only_under_pool_pressure() {
+        let lists = Lists::default();
+        let waited =
+            |waiting, ms| Spare { free: 0, size: 24, waiting, longest_wait: Duration::from_millis(ms), pool: 1 };
+        assert!(matches!(lists.admit("p1", waited(6, 500)), Err(Unported::PoolWait)));
+        assert!(matches!(lists.admit("p1", waited(40, 15_000)), Err(Unported::PoolWait)));
+        let short = [waited(0, 0), waited(1, 5_000), waited(5, 2_000), waited(40, 499)]
+            .map(|spare| lists.admit("p1", spare).ok().unwrap());
+        drop(short);
+        assert!(lists.0.lock().unwrap().is_empty());
     }
 
     type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;

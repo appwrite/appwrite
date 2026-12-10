@@ -15,6 +15,7 @@ mod context;
 mod hooks;
 mod layers;
 mod lifecycle;
+mod read_ahead;
 mod state;
 
 pub mod pwned;
@@ -33,6 +34,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
+pub use read_ahead::remember;
 pub use state::{Backends, BootError, State};
 
 use crate::Result;
@@ -47,6 +49,31 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// An HTTP action.
 pub type Action = for<'a> fn(&'a mut Context) -> BoxFuture<'a, Result<Response>>;
+
+/// A route's [`Labels::read_ahead`]: starts the cache loads its action will make, as far as
+/// they can be told before the request is authenticated, with
+/// [`Database::read_ahead_document`]. A guess that turns out wrong costs a load run alongside,
+/// and the action reads as it would without it.
+pub type ReadAheadFn = for<'a> fn(&'a ReadAhead<'a>) -> BoxFuture<'a, ()>;
+
+/// What a [`ReadAheadFn`] reads ahead from: the project the request most likely acts in (the
+/// copy kept in process, before its lookup confirms it), its database, and the route's
+/// parameters.
+pub struct ReadAhead<'a> {
+    pub state: &'a State,
+    pub project: &'a Project,
+    pub db: &'a Database,
+    pub authorization: &'a Arc<Authorization>,
+    /// The route's path parameters.
+    pub params: &'a [(String, Value)],
+}
+
+impl ReadAhead<'_> {
+    /// Path parameter `key`, when it is a string.
+    pub fn param(&self, key: &str) -> Option<&str> {
+        self.params.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.as_str())
+    }
+}
 
 /// Audit labels (`audits.event`, `audits.resource`).
 #[derive(Debug, Clone, Copy)]
@@ -185,6 +212,9 @@ pub struct Labels {
     /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
     /// edition's [`Hooks::usage_resource_path`] says so.
     pub usage_resource: &'static str,
+    /// Rust only: the cache loads the route's action makes that can be started while the
+    /// request is authenticated ([`ReadAhead`]); `None` for none.
+    pub read_ahead: Option<ReadAheadFn>,
 }
 
 impl Labels {
@@ -204,6 +234,7 @@ impl Labels {
         dry_run: false,
         resource_type: None,
         usage_resource: "",
+        read_ahead: None,
     };
 }
 

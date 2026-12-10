@@ -603,6 +603,9 @@ export function organizationInvoiceQueryOptions(
     retry: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    // Outlive the billing loader: the client's gcTime of 0 would drop it
+    // before the page mounts, and the plan card would grow when it refetched.
+    gcTime: organizationId && invoiceId ? 5 * 60 * 1000 : 0,
   })
 }
 
@@ -652,6 +655,7 @@ export function organizationBillingAggregationQueryOptions(
     retry: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    gcTime: organizationId && aggregationId ? 5 * 60 * 1000 : 0,
   })
 }
 
@@ -2260,6 +2264,7 @@ export function paymentMethodsQueryOptions() {
     refetchOnMount: false, // Data is prefetched in route loader, no need to refetch on mount
     refetchOnWindowFocus: false, // Prevent refetch when switching tabs/windows
     refetchOnReconnect: false, // Prevent refetch on network reconnect
+    gcTime: 5 * 60 * 1000,
   })
 }
 
@@ -2277,6 +2282,7 @@ export function billingAddressesQueryOptions() {
     refetchOnMount: false, // Data is prefetched in route loader, no need to refetch on mount
     refetchOnWindowFocus: false, // Prevent refetch when switching tabs/windows
     refetchOnReconnect: false, // Prevent refetch on network reconnect
+    gcTime: 5 * 60 * 1000,
   })
 }
 

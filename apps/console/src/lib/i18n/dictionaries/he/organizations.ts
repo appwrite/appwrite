@@ -1936,6 +1936,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'New card': 'כרטיס חדש',
   'Compare all features': 'השוואת כל התכונות',
   'Downgrade to {plan}': 'שנמוך ל-{plan}',
+  'Back to plans': 'חזרה לתוכניות',
   'Continue with {plan}': 'המשך עם {plan}',
   'Create free organization': 'יצירת ארגון חינמי',
   'No longer available.': 'כבר לא זמין.',

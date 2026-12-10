@@ -86,9 +86,20 @@ impl Database {
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
             let definition = self.silent(self.get_collection(collection)).await?;
-            let queries = self.rewrite_queries(Event::DocumentFind, &definition, queries).await?;
-            self.fetch(&definition, queries, for_permission, false).await
+            self.find_in(&definition, queries, for_permission).await
         })
+    }
+
+    /// [`Database::find`] of a collection whose definition the caller has
+    /// already read, which it does not read again.
+    pub(crate) async fn find_in(
+        &self,
+        definition: &Collection,
+        queries: Vec<Query>,
+        for_permission: PermissionType,
+    ) -> Result<Vec<Document>> {
+        let queries = self.rewrite_queries(Event::DocumentFind, definition, queries).await?;
+        self.fetch(definition, queries, for_permission, false).await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share

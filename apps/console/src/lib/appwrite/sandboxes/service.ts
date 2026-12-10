@@ -96,6 +96,22 @@ export class Sandboxes {
     )
   }
 
+  /**
+   * Stop or start a sandbox. `stopped` saves its files and frees its compute;
+   * `ready` brings it back with them, at a new sandbox URL.
+   */
+  updateStatus(params: {
+    sandboxId: string
+    status: 'stopped' | 'ready'
+  }): Promise<Sandbox> {
+    return this.client.call(
+      'PATCH',
+      this.uri(`${this.sandbox(params.sandboxId)}/status`),
+      this.json(),
+      { status: params.status },
+    )
+  }
+
   /** Run a command to completion. 409 while another command runs. */
   createExecution(params: {
     sandboxId: string

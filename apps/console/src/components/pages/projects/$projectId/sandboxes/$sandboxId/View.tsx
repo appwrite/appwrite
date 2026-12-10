@@ -1,6 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
-import { AlertCircle, ArrowLeft, Loader2, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  Loader2,
+  Play,
+  Square,
+  Trash2,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -16,8 +23,10 @@ import {
   useOrganizationScopes,
   useProject,
   useSandbox,
+  useUpdateSandboxStatus,
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
+import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { ServiceHeader } from '../../shared/ServiceHeader'
 import { Files } from '../_components/Files'
@@ -51,6 +60,8 @@ export function View({ initialSandbox }: ViewProps = {}) {
   const [tab, setTab] = useState('terminal')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const deleteMutation = useDeleteSandbox(projectId)
+  const [stopOpen, setStopOpen] = useState(false)
+  const statusMutation = useUpdateSandboxStatus(projectId)
 
   const backToList = () =>
     navigate({ to: '/projects/$projectId/sandboxes', params: { projectId } })
@@ -61,6 +72,18 @@ export function View({ initialSandbox }: ViewProps = {}) {
       toast.success(t('Sandbox deleted'))
       setDeleteOpen(false)
       backToList()
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const handleStatus = async (status: 'stopped' | 'ready') => {
+    try {
+      await statusMutation.mutateAsync({ sandboxId, status })
+      toast.success(
+        status === 'stopped' ? t('Sandbox stopped') : t('Sandbox started'),
+      )
+      setStopOpen(false)
     } catch (error) {
       toast.error(getErrorMessage(error))
     }
@@ -102,16 +125,46 @@ export function View({ initialSandbox }: ViewProps = {}) {
           </div>
         }
         titleRightContent={
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 text-[13px]"
-            disabled={!canWrite || sandbox.status === 'deleting'}
-            onClick={() => setDeleteOpen(true)}
-          >
-            <Trash2 className="h-3.5 w-3.5 me-1.5" />
-            {t('Delete')}
-          </Button>
+          <div className="flex items-center gap-2">
+            {sandbox.status === 'ready' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-[13px]"
+                disabled={!canWrite}
+                onClick={() => setStopOpen(true)}
+              >
+                <Square className="h-3.5 w-3.5 me-1.5" />
+                {t('Stop')}
+              </Button>
+            )}
+            {sandbox.status === 'stopped' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 text-[13px]"
+                disabled={!canWrite || statusMutation.isPending}
+                onClick={() => void handleStatus('ready')}
+              >
+                {statusMutation.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 me-1.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 me-1.5" />
+                )}
+                {t('Start')}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-[13px]"
+              disabled={!canWrite || sandbox.status === 'deleting'}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5 me-1.5" />
+              {t('Delete')}
+            </Button>
+          </div>
         }
         fullWidthBorder
       />
@@ -137,6 +190,21 @@ export function View({ initialSandbox }: ViewProps = {}) {
                   className="text-[12px] text-muted-foreground font-mono"
                 />
               </Detail>
+              {sandbox.stoppedAt && (
+                <Detail label={t('Stopped')}>
+                  <DateTooltip
+                    date={sandbox.stoppedAt}
+                    className="text-[12px] text-muted-foreground font-mono"
+                  />
+                </Detail>
+              )}
+              {sandbox.storage > 0 && (
+                <Detail label={t('Saved files')}>
+                  <span className="font-mono text-[12px]">
+                    {formatDecimalBytes(sandbox.storage)}
+                  </span>
+                </Detail>
+              )}
             </div>
           </div>
 
@@ -177,6 +245,15 @@ export function View({ initialSandbox }: ViewProps = {}) {
                 <Ports projectId={projectId} sandboxId={sandbox.$id} />
               </TabsContent>
             </Tabs>
+          ) : sandbox.status === 'stopped' ? (
+            <EmptyState
+              icon={Square}
+              variant="card"
+              title={t('Sandbox stopped')}
+              description={t(
+                'Its files are saved. Start it to open a terminal again. Processes that were running do not come back.',
+              )}
+            />
           ) : (
             <SandboxNotReady status={sandbox.status} />
           )}
@@ -194,6 +271,18 @@ export function View({ initialSandbox }: ViewProps = {}) {
         confirmVariant="destructive"
         onConfirm={handleDelete}
         isConfirming={deleteMutation.isPending}
+      />
+
+      <ConfirmActionDialog
+        open={stopOpen}
+        onOpenChange={setStopOpen}
+        title={t('Stop sandbox')}
+        description={t(
+          'Its files are saved and its compute is freed. Running processes and open terminals end. Start it again to pick up where you left off.',
+        )}
+        confirmLabel={t('Stop')}
+        onConfirm={() => void handleStatus('stopped')}
+        isConfirming={statusMutation.isPending}
       />
     </div>
   )
@@ -216,7 +305,9 @@ function SandboxNotReady({ status }: { status: Sandbox['status'] }) {
       <Loader2 className="h-4 w-4 animate-spin" />
       {status === 'deleting'
         ? t('Deleting sandbox...')
-        : t('Starting sandbox...')}
+        : status === 'stopping'
+          ? t('Saving files and stopping...')
+          : t('Starting sandbox...')}
     </div>
   )
 }
