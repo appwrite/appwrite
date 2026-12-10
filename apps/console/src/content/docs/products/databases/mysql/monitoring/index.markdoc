@@ -196,6 +196,16 @@ curl -X GET \
 
 For the database lifecycle state (`ready`, `scaling`, `restoring`, and friends), read the `status` field of the database object itself. Use that field from deploy pipelines to wait for the database; see [lifecycle states](/docs/products/databases/mysql/maintenance#states).
 
+# Engine logs {% #logs %}
+
+Appwrite Cloud keeps what MySQL writes to its own log, such as errors, crashes, checkpoints, and failed authentication attempts. To read it, open your project's **Logs** page under **Observe** in the project sidebar, then pick the database, or **All databases**, in the resource picker.
+
+The project **Logs** page lists these lines newest first, next to your functions and sites, with level filters, search, a volume chart, and live tail. See [project Logs page](/docs/products/functions/logs#project) for how the viewer works.
+
+To read the lines from your own code, call `list` on the Logs service with `resourceType` set to `databases` and your database ID as `resourceId`. Databases have no deployments, so no `deploymentId` query is needed. See [read logs with the API](/docs/products/functions/logs#api). How far back you can read depends on your plan's [log retention](/docs/products/functions/logs#retention).
+
+Engine logs hold the engine's own output only. Slow query logs and audit logs aren't included.
+
 # Inspect activity in the engine {% #activity %}
 
 MySQL's own instrumentation works unmodified. From the `mysql` client or any driver:

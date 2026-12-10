@@ -8,6 +8,8 @@ Each time an Appwrite Function runs, an **execution** is created.
 Each execution has a unique ID. If [you enable execution logs](/docs/products/functions/functions#execution-logs) in your function,
 you can find function executions logged in the **Executions** tab.
 
+On Appwrite Cloud, your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See [runtime logs](/docs/products/functions/logs).
+
 # Execution table {% #execution-table %}
 
 In your function's **Executions** tab, you will see a table of your recent executions.

@@ -38,7 +38,7 @@ export const sitesProductContent: ProductPageContent = {
     {
       question: 'Can I inspect site traffic and debug SSR output?',
       answer:
-        'Yes. Usage charts show requests, bandwidth, builds, and compute over selectable ranges, with breakdowns to see where traffic comes from. The Logs tab records every request with status code, method, path, and duration. Open a log entry for request and response headers. For SSR sites, console.log and console.error output appears in response logs.',
+        'Yes. Usage charts show requests, bandwidth, builds, and compute over selectable ranges, with breakdowns to see where traffic comes from. The Requests tab records every request with status code, method, path, and duration. Open a request for its request and response headers. On Appwrite Cloud, the Logs tab keeps everything your SSR code writes to stdout and stderr, with levels, filters, search, and live tail.',
       links: [{ label: 'Site logs', href: '/docs/products/sites/logs' }],
     },
     {

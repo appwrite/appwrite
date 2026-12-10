@@ -86,7 +86,7 @@ export const sitesProductFeatures: ProductFeatureContent[] = [
     id: 'observability',
     title: 'Logs, traffic, and usage insights',
     description:
-      'Track requests, bandwidth, builds, and compute over time with breakdowns by path, asset type, or region. Inspect individual requests with status, headers, and SSR console output in the same view.',
+      'Track requests, bandwidth, builds, and compute over time with breakdowns by path, asset type, or region. Inspect individual requests with status and headers, and read everything your SSR code writes to stdout and stderr in runtime logs.',
     docsHref: '/docs/products/sites/logs',
     docsLabel: 'Logs docs',
     layout: 'stacked',
