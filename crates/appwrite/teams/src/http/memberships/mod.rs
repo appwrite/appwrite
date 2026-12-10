@@ -140,6 +140,9 @@ fn mfa(user: &User) -> bool {
 /// [`Database::fan_out`], which each user's cold sub-queries share.
 const READ_AT_ONCE: usize = 4;
 
+/// How many members' cache slots load ahead of their reads at most.
+const READ_AHEAD: usize = 32;
+
 /// The users `ids` name that the caller may read, by `$id`: PHP's
 /// `getDocument('users', $userId)` for each membership, through the document
 /// cache and with the user's sub-queries, up to [`READ_AT_ONCE`] at a time. A
@@ -148,13 +151,24 @@ const READ_AT_ONCE: usize = 4;
 pub(crate) async fn members(db: &Database, ids: &[&str]) -> Result<HashMap<String, User>> {
     let mut seen = HashSet::new();
     let distinct: Vec<&str> = ids.iter().copied().filter(|id| !id.is_empty() && seen.insert(*id)).collect();
-    // Their cache slots load together, however few of the reads run at once.
-    for id in &distinct {
+    // Their cache slots load ahead of the reads, however few of those run at once: the first
+    // READ_AHEAD now, then each read starts the one READ_AHEAD places after it.
+    for id in distinct.iter().take(READ_AHEAD) {
         db.read_ahead_document("users", id).await;
     }
     let branches = db.fan_out(distinct.len().min(READ_AT_ONCE).saturating_sub(1));
     let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
-    let reads = distinct.into_iter().map(str::to_owned).map(|id| async move { documents::load_user(db, &id).await });
+    let reads: Vec<(String, Option<String>)> = distinct
+        .iter()
+        .enumerate()
+        .map(|(i, id)| ((*id).to_owned(), distinct.get(i + READ_AHEAD).map(|next| (*next).to_owned())))
+        .collect();
+    let reads = reads.into_iter().map(|(id, next)| async move {
+        if let Some(next) = next {
+            db.read_ahead_document("users", &next).await;
+        }
+        documents::load_user(db, &id).await
+    });
     let read: Vec<Option<User>> = futures_util::stream::iter(reads).buffer_unordered(width).try_collect().await?;
     Ok(read.into_iter().flatten().map(|user| (user.id.clone(), user)).collect())
 }
