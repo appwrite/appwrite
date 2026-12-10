@@ -439,6 +439,21 @@ test.describe('auth overview (mocked API)', () => {
     await expect(page.getByPlaceholder('user@example.com')).toBeVisible()
   })
 
+  test('counts QR code sign-in on the overview', async ({ page }) => {
+    await mockAppwriteApi(page, { qr: true })
+    await page.goto(`/projects/${PROJECT_ID}/auth`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const methods = card(page, 'Auth methods')
+    await expect(methods.getByText('3 of 10 enabled')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(methods.getByText('QR code', { exact: true })).toBeVisible()
+    // The tile above the card.
+    await expect(page.getByText('3 of 10', { exact: true })).toBeVisible()
+  })
+
   test('turns QR code sign-in off and on', async ({ page }) => {
     await mockAppwriteApi(page, { qr: true })
     await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
