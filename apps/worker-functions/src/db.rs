@@ -19,8 +19,8 @@ use tokio_postgres::{Client as PgClient, NoTls};
 use utopia_dsn::Dsn;
 
 use crate::config::{Config, OpenSslKeys};
-use crate::environment;
 use crate::events::{DeploymentPayload, FunctionRecord, ProjectContext, UserContext};
+use crate::overrides;
 
 /// Decrypted claim of a one-shot execution schedule (`schedules` collection).
 #[derive(Debug, Clone)]
@@ -1023,53 +1023,52 @@ impl Databases {
         }
     }
 
-    pub async fn get_deployment_environment(
+    pub async fn get_deployment_overrides(
         &self,
         project: &ProjectContext,
         deployment_id: &str,
-    ) -> Result<Vec<(String, String)>, environment::Failure> {
+    ) -> Result<Vec<(String, String)>, overrides::Failure> {
         if deployment_id.is_empty() {
             return Ok(Vec::new());
         }
-        let target = self.resolve_project_shard(project).map_err(environment::Failure::Query)?;
+        let target = self.resolve_project_shard(project).map_err(overrides::Failure::Query)?;
         let table = target.table("deployments");
         let stored: Option<String> = match target.backend {
             Backend::Mongo(db) => {
                 let row = mongo::by_id(db, &table, deployment_id, target.tenant)
                     .await
-                    .map_err(|e| environment::Failure::Query(format!("select deployment environment: {e}")))?;
-                mongo_environment(row.as_ref().and_then(|row| row.get("environment")))?
+                    .map_err(|e| overrides::Failure::Query(format!("select deployment overrides: {e}")))?;
+                mongo_overrides(row.as_ref().and_then(|row| row.get("overrides")))?
             }
             Backend::Mysql(pool) => {
                 let mut connection =
-                    pool.get_conn().await.map_err(|e| environment::Failure::Query(format!("project db conn: {e}")))?;
-                let row: Result<Option<MysqlRow>, mysql_async::Error> = if let Some(tenant) =
-                    target.numeric_tenant::<i64>().map_err(environment::Failure::Query)?
-                {
-                    connection
-                        .exec_first(
-                            format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
-                            (deployment_id, tenant),
-                        )
-                        .await
-                } else {
-                    connection
-                        .exec_first(
-                            format!("SELECT `environment` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
-                            (deployment_id,),
-                        )
-                        .await
-                };
-                mysql_environment(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
+                    pool.get_conn().await.map_err(|e| overrides::Failure::Query(format!("project db conn: {e}")))?;
+                let row: Result<Option<MysqlRow>, mysql_async::Error> =
+                    if let Some(tenant) = target.numeric_tenant::<i64>().map_err(overrides::Failure::Query)? {
+                        connection
+                            .exec_first(
+                                format!("SELECT `overrides` FROM `{table}` WHERE `_uid` = ? AND `_tenant` = ? LIMIT 1"),
+                                (deployment_id, tenant),
+                            )
+                            .await
+                    } else {
+                        connection
+                            .exec_first(
+                                format!("SELECT `overrides` FROM `{table}` WHERE `_uid` = ? LIMIT 1"),
+                                (deployment_id,),
+                            )
+                            .await
+                    };
+                mysql_overrides(row.map(|row| row.map(|row| mysql_str(&row, 0))))?
             }
             Backend::Postgres { cfg, client } => {
-                let guard = pg_guard(cfg, client).await.map_err(environment::Failure::Query)?;
+                let guard = pg_guard(cfg, client).await.map_err(overrides::Failure::Query)?;
                 let client = guard.as_ref().expect("pg_guard ensures client");
-                let row = if let Some(tenant) = target.numeric_tenant::<i32>().map_err(environment::Failure::Query)? {
+                let row = if let Some(tenant) = target.numeric_tenant::<i32>().map_err(overrides::Failure::Query)? {
                     client
                         .query_opt(
                             &format!(
-                                r#"SELECT COALESCE("environment", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#
+                                r#"SELECT COALESCE("overrides", '') FROM "{table}" WHERE "_uid" = $1 AND "_tenant" = $2 LIMIT 1"#
                             ),
                             &[&deployment_id, &tenant],
                         )
@@ -1077,15 +1076,15 @@ impl Databases {
                 } else {
                     client
                         .query_opt(
-                            &format!(r#"SELECT COALESCE("environment", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
+                            &format!(r#"SELECT COALESCE("overrides", '') FROM "{table}" WHERE "_uid" = $1 LIMIT 1"#),
                             &[&deployment_id],
                         )
                         .await
                 };
-                postgres_environment(row.map(|row| row.map(|row| row.get(0))))?
+                postgres_overrides(row.map(|row| row.map(|row| row.get(0))))?
             }
         };
-        decode_environment(stored, |stored| {
+        decode_overrides(stored, |stored| {
             decrypt_openssl_aes128_gcm(stored, |version| self.keys.versions.get(version).cloned())
         })
     }
@@ -1110,31 +1109,29 @@ impl Databases {
 
 const MYSQL_UNKNOWN_COLUMN: u16 = 1054;
 
-fn mysql_environment(
-    result: Result<Option<String>, mysql_async::Error>,
-) -> Result<Option<String>, environment::Failure> {
+fn mysql_overrides(result: Result<Option<String>, mysql_async::Error>) -> Result<Option<String>, overrides::Failure> {
     match result {
         Ok(stored) => Ok(stored),
         Err(mysql_async::Error::Server(error)) if error.code == MYSQL_UNKNOWN_COLUMN => Ok(None),
-        Err(error) => Err(environment::Failure::Query(format!("select deployment environment: {error}"))),
+        Err(error) => Err(overrides::Failure::Query(format!("select deployment overrides: {error}"))),
     }
 }
 
-fn postgres_environment(
+fn postgres_overrides(
     result: Result<Option<String>, tokio_postgres::Error>,
-) -> Result<Option<String>, environment::Failure> {
+) -> Result<Option<String>, overrides::Failure> {
     match result {
         Ok(stored) => Ok(stored),
         Err(error) if is_undefined_column(error.code()) => Ok(None),
-        Err(error) => Err(environment::Failure::Query(format!("select deployment environment: {}", pg_err(&error)))),
+        Err(error) => Err(overrides::Failure::Query(format!("select deployment overrides: {}", pg_err(&error)))),
     }
 }
 
-fn mongo_environment(stored: Option<&Bson>) -> Result<Option<String>, environment::Failure> {
+fn mongo_overrides(stored: Option<&Bson>) -> Result<Option<String>, overrides::Failure> {
     match stored {
         None | Some(Bson::Null) => Ok(None),
         Some(Bson::String(stored)) => Ok(Some(stored.clone())),
-        Some(_) => Err(environment::Failure::Unreadable("deployment environment is not a string".to_owned())),
+        Some(_) => Err(overrides::Failure::Unreadable("deployment overrides are not a string".to_owned())),
     }
 }
 
@@ -1142,16 +1139,16 @@ fn is_undefined_column(code: Option<&SqlState>) -> bool {
     code == Some(&SqlState::UNDEFINED_COLUMN)
 }
 
-fn decode_environment(
+fn decode_overrides(
     stored: Option<String>,
     decrypt: impl Fn(&str) -> Option<String>,
-) -> Result<Vec<(String, String)>, environment::Failure> {
+) -> Result<Vec<(String, String)>, overrides::Failure> {
     let Some(stored) = stored.filter(|stored| !stored.is_empty()) else {
         return Ok(Vec::new());
     };
     let plain = decrypt(&stored)
-        .ok_or_else(|| environment::Failure::Unreadable("deployment environment could not be decrypted".to_owned()))?;
-    environment::parse(&plain).map_err(environment::Failure::Unreadable)
+        .ok_or_else(|| overrides::Failure::Unreadable("deployment overrides could not be decrypted".to_owned()))?;
+    overrides::parse(&plain).map_err(overrides::Failure::Unreadable)
 }
 
 struct ProjectTarget<'a> {
@@ -1315,8 +1312,8 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_mysql_column_reads_as_no_environment() {
-        assert_eq!(mysql_environment(Err(mysql_server_error(MYSQL_UNKNOWN_COLUMN))), Ok(None));
+    fn a_missing_mysql_column_reads_as_no_overrides() {
+        assert_eq!(mysql_overrides(Err(mysql_server_error(MYSQL_UNKNOWN_COLUMN))), Ok(None));
     }
 
     #[test]
@@ -1326,9 +1323,9 @@ mod tests {
             mysql_server_error(1205),
             mysql_async::Error::Io(mysql_async::IoError::Io(std::io::Error::other("reset"))),
         ] {
-            let result = mysql_environment(Err(error));
+            let result = mysql_overrides(Err(error));
             assert!(
-                matches!(result, Err(environment::Failure::Query(_))),
+                matches!(result, Err(overrides::Failure::Query(_))),
                 "{result:?} must be retried, not fall back to the production variables"
             );
         }
@@ -1336,12 +1333,12 @@ mod tests {
 
     #[test]
     fn a_mysql_row_passes_through() {
-        assert_eq!(mysql_environment(Ok(Some("stored".to_owned()))), Ok(Some("stored".to_owned())));
-        assert_eq!(mysql_environment(Ok(None)), Ok(None));
+        assert_eq!(mysql_overrides(Ok(Some("stored".to_owned()))), Ok(Some("stored".to_owned())));
+        assert_eq!(mysql_overrides(Ok(None)), Ok(None));
     }
 
     #[test]
-    fn only_an_undefined_postgres_column_reads_as_no_environment() {
+    fn only_an_undefined_postgres_column_reads_as_no_overrides() {
         assert!(is_undefined_column(Some(&SqlState::from_code("42703"))));
         for code in [SqlState::UNDEFINED_TABLE, SqlState::T_R_SERIALIZATION_FAILURE, SqlState::ADMIN_SHUTDOWN] {
             assert!(!is_undefined_column(Some(&code)), "{code:?} must be an error");
@@ -1350,51 +1347,51 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_mongo_field_reads_as_no_environment() {
-        assert_eq!(mongo_environment(None), Ok(None));
-        assert_eq!(mongo_environment(Some(&Bson::Null)), Ok(None));
-        assert_eq!(mongo_environment(Some(&Bson::String("stored".to_owned()))), Ok(Some("stored".to_owned())));
+    fn a_missing_mongo_field_reads_as_no_overrides() {
+        assert_eq!(mongo_overrides(None), Ok(None));
+        assert_eq!(mongo_overrides(Some(&Bson::Null)), Ok(None));
+        assert_eq!(mongo_overrides(Some(&Bson::String("stored".to_owned()))), Ok(Some("stored".to_owned())));
     }
 
     #[test]
-    fn a_non_string_mongo_environment_is_unreadable() {
-        let result = mongo_environment(Some(&Bson::Int32(1)));
+    fn a_non_string_mongo_overrides_is_unreadable() {
+        let result = mongo_overrides(Some(&Bson::Int32(1)));
         assert!(
-            matches!(result, Err(environment::Failure::Unreadable(_))),
-            "a non-string Mongo environment must be refused, got {result:?}"
+            matches!(result, Err(overrides::Failure::Unreadable(_))),
+            "non-string Mongo overrides must be refused, got {result:?}"
         );
     }
 
     #[test]
-    fn an_unset_environment_is_empty() {
+    fn unset_overrides_are_empty() {
         let never = |_: &str| -> Option<String> { panic!("an unset value must not be decrypted") };
-        assert_eq!(decode_environment(None, never), Ok(Vec::new()));
-        assert_eq!(decode_environment(Some(String::new()), never), Ok(Vec::new()));
+        assert_eq!(decode_overrides(None, never), Ok(Vec::new()));
+        assert_eq!(decode_overrides(Some(String::new()), never), Ok(Vec::new()));
     }
 
     #[test]
-    fn an_undecryptable_environment_is_an_error() {
-        let result = decode_environment(Some("ciphertext".to_owned()), |_| None);
+    fn undecryptable_overrides_are_an_error() {
+        let result = decode_overrides(Some("ciphertext".to_owned()), |_| None);
         assert!(
-            matches!(result, Err(environment::Failure::Unreadable(_))),
+            matches!(result, Err(overrides::Failure::Unreadable(_))),
             "a value the keys cannot open must fail the execution, not fall back to the production variables"
         );
     }
 
     #[test]
-    fn an_unparseable_environment_is_an_error() {
+    fn unparseable_overrides_are_an_error() {
         for plain in ["{not json", "\"text\"", "5"] {
-            let result = decode_environment(Some("ciphertext".to_owned()), |_| Some(plain.to_owned()));
+            let result = decode_overrides(Some("ciphertext".to_owned()), |_| Some(plain.to_owned()));
             assert!(
-                matches!(result, Err(environment::Failure::Unreadable(_))),
+                matches!(result, Err(overrides::Failure::Unreadable(_))),
                 "{plain} must fail the execution, not fall back to the production variables"
             );
         }
     }
 
     #[test]
-    fn a_decrypted_environment_is_parsed() {
-        let result = decode_environment(Some("ciphertext".to_owned()), |_| {
+    fn decrypted_overrides_are_parsed() {
+        let result = decode_overrides(Some("ciphertext".to_owned()), |_| {
             Some(r#"{"DATABASE_URL":"postgres://branch"}"#.to_owned())
         });
         assert_eq!(result, Ok(vec![("DATABASE_URL".to_owned(), "postgres://branch".to_owned())]));

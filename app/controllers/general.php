@@ -11,7 +11,7 @@ use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\RequestCompleted;
 use Appwrite\Bus\Events\RuleCreated;
 use Appwrite\Deployment\Deployments;
-use Appwrite\Deployment\Environment;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Certificate;
@@ -522,7 +522,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
 
-        $vars = Environment::merge($vars, $deployment, $version === 'v2' ? [
+        $vars = Overrides::merge($vars, $deployment, $version === 'v2' ? [
             'APPWRITE_FUNCTION_TRIGGER' => $headers['x-appwrite-trigger'],
             'APPWRITE_FUNCTION_DATA' => $body,
             'APPWRITE_FUNCTION_USER_ID' => $headers['x-appwrite-user-id'],

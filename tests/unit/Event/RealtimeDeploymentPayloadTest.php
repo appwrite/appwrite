@@ -10,7 +10,7 @@ use Utopia\Database\Document;
 
 final class RealtimeDeploymentPayloadTest extends TestCase
 {
-    public function testDeploymentEventDropsTheEnvironment(): void
+    public function testDeploymentEventDropsTheOverrides(): void
     {
         $realtime = new Realtime();
         $realtime
@@ -21,31 +21,31 @@ final class RealtimeDeploymentPayloadTest extends TestCase
 
         $payload = $realtime->getRealtimePayload();
 
-        $this->assertArrayNotHasKey('environment', $payload, 'The preview database credentials must never reach a realtime subscriber');
+        $this->assertArrayNotHasKey('overrides', $payload, 'The preview database credentials must never reach a realtime subscriber');
         $this->assertArrayNotHasKey('runtimeDropPending', $payload, 'Internal activation state must never reach a realtime subscriber');
         $this->assertSame('deployment1', $payload['$id']);
         $this->assertSame('building', $payload['status']);
     }
 
-    public function testFunctionDeploymentEventDropsTheEnvironment(): void
+    public function testFunctionDeploymentEventDropsTheOverrides(): void
     {
         $payload = (new Realtime())
             ->setEvent('functions.[functionId].deployments.[deploymentId].update')
             ->setPayload($this->deployment()->getArrayCopy())
             ->getRealtimePayload();
 
-        $this->assertArrayNotHasKey('environment', $payload);
+        $this->assertArrayNotHasKey('overrides', $payload);
         $this->assertArrayNotHasKey('runtimeDropPending', $payload);
         $this->assertSame('deployment1', $payload['$id']);
     }
 
-    public function testDeploymentDocumentDropsTheEnvironmentWhateverTheEvent(): void
+    public function testDeploymentDocumentDropsTheOverridesWhateverTheEvent(): void
     {
         $payload = (new Realtime())
             ->setPayload($this->deployment()->getArrayCopy())
             ->getRealtimePayload();
 
-        $this->assertArrayNotHasKey('environment', $payload);
+        $this->assertArrayNotHasKey('overrides', $payload);
         $this->assertArrayNotHasKey('runtimeDropPending', $payload);
         $this->assertSame('deployment1', $payload['$id']);
     }
@@ -54,10 +54,10 @@ final class RealtimeDeploymentPayloadTest extends TestCase
     {
         $payload = (new Realtime())
             ->setEvent('functions.[functionId].executions.[executionId].update')
-            ->setPayload(['$id' => 'execution1', '$collection' => 'executions', 'environment' => 'kept'])
+            ->setPayload(['$id' => 'execution1', '$collection' => 'executions', 'overrides' => 'kept'])
             ->getRealtimePayload();
 
-        $this->assertSame('kept', $payload['environment']);
+        $this->assertSame('kept', $payload['overrides']);
     }
 
     private function deployment(): Document
@@ -67,7 +67,7 @@ final class RealtimeDeploymentPayloadTest extends TestCase
             '$collection' => 'deployments',
             'status' => 'building',
             'runtimeDropPending' => true,
-            'environment' => [
+            'overrides' => [
                 'DATABASE_URL' => 'postgres://user:secret@branch.internal:5432/app',
                 'APPWRITE_DATABASE_PASSWORD' => 'secret',
             ],

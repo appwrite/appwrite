@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Functions\Http\Deployments\Duplicate;
 
 use Appwrite\Deployment\Deployments;
-use Appwrite\Deployment\Environment;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -145,8 +145,8 @@ class Create extends Action
             'buildSize' => null,
             'buildPath' => '',
             'buildLogs' => '',
-            Environment::ATTRIBUTE => [],
-            Environment::PENDING => false,
+            Overrides::ATTRIBUTE => [],
+            Overrides::PENDING => false,
             // Not inherited: a redeploy always goes live, and the source's own
             // flag is unset by deactivateOthers() once anything newer builds.
             'activate' => true,

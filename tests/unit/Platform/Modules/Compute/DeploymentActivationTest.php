@@ -27,7 +27,7 @@ final class DeploymentActivationTest extends TestCase
 
     private const array PREVIEW = ['DATABASE_URL' => 'postgres://preview'];
 
-    private const array CLEARED = ['environment' => [], 'runtimeDropPending' => true];
+    private const array CLEARED = ['overrides' => [], 'runtimeDropPending' => true];
 
     private const array RELEASED = ['runtimeDropPending' => false];
 
@@ -36,7 +36,7 @@ final class DeploymentActivationTest extends TestCase
 
     private bool $restorable = true;
 
-    public function testActivatingASiteDeploymentClearsItsEnvironmentAndDropsTheWarmRuntime(): void
+    public function testActivatingASiteDeploymentClearsItsOverridesAndDropsTheWarmRuntime(): void
     {
         $dbForProject = $this->project('sites', 'site1', self::PREVIEW);
         $executor = $this->expectRuntimeDeletion();
@@ -54,7 +54,7 @@ final class DeploymentActivationTest extends TestCase
         $this->assertSame(self::RELEASED, $this->updates[1][2], 'A dropped runtime leaves nothing for the next activation to drop');
     }
 
-    public function testActivatingAFunctionDeploymentClearsItsEnvironmentAndDropsTheWarmRuntime(): void
+    public function testActivatingAFunctionDeploymentClearsItsOverridesAndDropsTheWarmRuntime(): void
     {
         $dbForProject = $this->project('functions', 'function1', self::PREVIEW);
         $executor = $this->expectRuntimeDeletion();
@@ -129,7 +129,7 @@ final class DeploymentActivationTest extends TestCase
 
         $this->assertActivated(fn () => $this->activate($endpoint, $resourceId, $dbForProject, $executor));
 
-        $this->assertSame(['deployments', $resourceType], \array_column($this->updates, 0), 'A runtime emptied of its environment may still hold the preview credentials');
+        $this->assertSame(['deployments', $resourceType], \array_column($this->updates, 0), 'A runtime emptied of its overrides may still hold the preview credentials');
         $this->assertSame(self::RELEASED, $this->updates[0][2]);
     }
 
@@ -159,7 +159,7 @@ final class DeploymentActivationTest extends TestCase
         $this->assertSame([], $this->updates, 'Nothing may change, so a retry repeats the whole sequence');
     }
 
-    public function testAFailedRuntimeDeletionAfterTheClearRestoresTheEnvironmentAndLeavesTheFunctionOnItsCurrentDeployment(): void
+    public function testAFailedRuntimeDeletionAfterTheClearRestoresTheOverridesAndLeavesTheFunctionOnItsCurrentDeployment(): void
     {
         $dbForProject = $this->project('functions', 'function1', self::PREVIEW);
         $executor = $this->createStub(Executor::class);
@@ -169,7 +169,7 @@ final class DeploymentActivationTest extends TestCase
 
         $this->assertSame(['deployments', 'deployments'], \array_column($this->updates, 0), 'The function must not go live while a runtime may still hold the preview credentials');
         $this->assertSame(self::CLEARED, $this->updates[0][2]);
-        $this->assertSame(['environment' => self::PREVIEW, 'runtimeDropPending' => false], $this->updates[1][2], 'A retry must still see the environment, or it skips dropping the runtime');
+        $this->assertSame(['overrides' => self::PREVIEW, 'runtimeDropPending' => false], $this->updates[1][2], 'A retry must still see the overrides, or it skips dropping the runtime');
     }
 
     public function testAFailedRestoreAfterAFailedRuntimeDeletionRefusesActivationWithAnExplicitError(): void
@@ -181,9 +181,9 @@ final class DeploymentActivationTest extends TestCase
 
         try {
             (new SiteDeploymentUpdate())->action('site1', 'deployment1', new Document(['$id' => 'project1']), $this->createStub(Response::class), $dbForProject, $this->createStub(Event::class), $this->createStub(Database::class), $this->createStub(Authorization::class), $this->createStub(Bus::class), $executor);
-            $this->fail('Activation must fail when the environment was removed and could not be restored');
+            $this->fail('Activation must fail when the overrides were removed and could not be restored');
         } catch (Exception $error) {
-            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, $error->getType());
+            $this->assertSame(Exception::DEPLOYMENT_OVERRIDES_REMOVED, $error->getType());
             $this->assertSame(500, $error->getCode());
             $this->assertStringContainsString('Redeploy from its git branch', $error->getMessage());
         }
@@ -228,7 +228,7 @@ final class DeploymentActivationTest extends TestCase
             ->method('deleteRuntime')
             ->with('project1', 'deployment1')
             ->willReturnCallback(function () use (&$expected): bool {
-                $this->assertSame(\array_shift($expected), \array_column($this->updates, 0), 'The warm runtime must be dropped before the environment is cleared and again after, or a runtime started in between keeps the preview credentials');
+                $this->assertSame(\array_shift($expected), \array_column($this->updates, 0), 'The warm runtime must be dropped before the overrides are cleared and again after, or a runtime started in between keeps the preview credentials');
 
                 return true;
             });
@@ -237,9 +237,9 @@ final class DeploymentActivationTest extends TestCase
     }
 
     /**
-     * @param array<string, string> $environment
+     * @param array<string, string> $overrides
      */
-    private function project(string $resourceType, string $resourceId, array $environment, bool $pending = false): Database
+    private function project(string $resourceType, string $resourceId, array $overrides, bool $pending = false): Database
     {
         $dbForProject = $this->createStub(Database::class);
         $dbForProject->method('getDocument')->willReturnCallback(fn (string $collection, string $id): Document => match ($collection) {
@@ -249,7 +249,7 @@ final class DeploymentActivationTest extends TestCase
                 'resourceId' => $resourceId,
                 'resourceType' => $resourceType,
                 'status' => 'ready',
-                'environment' => $environment,
+                'overrides' => $overrides,
                 'runtimeDropPending' => $pending,
             ]),
             default => new Document(['$id' => $id, '$sequence' => '1']),
@@ -257,7 +257,7 @@ final class DeploymentActivationTest extends TestCase
         $dbForProject->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update): Document {
             $this->updates[] = [$collection, $id, $update->getArrayCopy()];
 
-            if (! $this->restorable && $collection === 'deployments' && ($update->getAttribute('environment') ?? []) !== []) {
+            if (! $this->restorable && $collection === 'deployments' && ($update->getAttribute('overrides') ?? []) !== []) {
                 throw new DatabaseException('database unavailable');
             }
 

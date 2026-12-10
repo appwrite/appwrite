@@ -8,7 +8,7 @@ use Appwrite\Auth\Key;
 use Appwrite\Bus\Events\ExecutionCompleted;
 use Appwrite\Bus\Events\ExecutionScheduled;
 use Appwrite\Deployment\Deployments;
-use Appwrite\Deployment\Environment;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Func as FunctionMessage;
@@ -399,7 +399,7 @@ class Create extends Base
             $vars[$var->getAttribute('key')] = $var->getAttribute('value', '');
         }
 
-        $vars = Environment::merge($vars, $deployment, $version === 'v2' ? [
+        $vars = Overrides::merge($vars, $deployment, $version === 'v2' ? [
             'APPWRITE_FUNCTION_TRIGGER' => $headers['x-appwrite-trigger'],
             'APPWRITE_FUNCTION_DATA' => $body,
             'APPWRITE_FUNCTION_USER_ID' => $headers['x-appwrite-user-id'],

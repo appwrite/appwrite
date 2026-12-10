@@ -53,7 +53,7 @@ final class JobsTest extends TestCase
 
     private const string RUNTIME_DELETED = 'runtime deleted';
 
-    private const string ENVIRONMENT_CLEARED = 'environment cleared';
+    private const string OVERRIDES_CLEARED = 'overrides cleared';
 
     private const string MARK_RELEASED = 'mark released';
 
@@ -188,7 +188,7 @@ final class JobsTest extends TestCase
         $this->assertSame('deleted', $this->span->get('skipped'));
     }
 
-    public function testAutoActivatedBuildClearsItsPreviewEnvironmentBeforeGoingLive(): void
+    public function testAutoActivatedBuildClearsItsPreviewOverridesBeforeGoingLive(): void
     {
         $dbForProject = $this->builtFunction(self::PREVIEW);
         $executor = $this->createMock(Executor::class);
@@ -205,12 +205,12 @@ final class JobsTest extends TestCase
         $this->finish($dbForProject, $executor);
 
         $this->assertSame(
-            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED],
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED, self::TRANSACTION_OPENED, self::POINTER_SWITCHED],
             $this->steps,
             'Production must never serve the preview branch\'s credentials, nor a runtime started with them',
         );
         $this->assertGreaterThan(2 * self::RUNTIME_DELETION_TIMEOUT, $this->ttl, 'A renewed lease must outlast both runtime deletions');
-        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['overrides']);
         $this->assertFalse($this->documents['deployments'][self::DEPLOYMENT]['runtimeDropPending'], 'A dropped runtime leaves nothing for the next activation to drop');
         $this->assertSame(self::DEPLOYMENT, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
@@ -230,11 +230,11 @@ final class JobsTest extends TestCase
         $this->finish($dbForProject, $executor, renewals: [true, false], publisherForJobs: $publisherForJobs);
 
         $this->assertSame(
-            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED],
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED],
             $this->steps,
             'Another holder may own the deployment once the lease lapses, so activation must not commit',
         );
-        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback finds nothing left to clear');
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['overrides'], 'The requeued callback finds nothing left to clear');
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status']);
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
@@ -250,7 +250,7 @@ final class JobsTest extends TestCase
         $this->finish($dbForProject, $executor, renewals: [false], publisherForJobs: $publisherForJobs);
 
         $this->assertSame([self::LEASE_RENEWED], $this->steps);
-        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['overrides']);
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
@@ -304,7 +304,7 @@ final class JobsTest extends TestCase
         $this->assertSame('executor unavailable', $this->span->get('activation.skipped'));
     }
 
-    public function testAutoActivationRequeuedAfterTheEnvironmentWasRemovedDropsTheRuntimeBeforeGoingLive(): void
+    public function testAutoActivationRequeuedAfterTheOverridesWereRemovedDropsTheRuntimeBeforeGoingLive(): void
     {
         $dbForProject = $this->builtFunction(self::PREVIEW);
         $this->restorable = false;
@@ -324,9 +324,9 @@ final class JobsTest extends TestCase
 
         $this->finish($dbForProject, $executor, renewals: [true, false], publisherForJobs: $publisherForJobs);
 
-        $this->assertSame([self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED], $this->steps);
+        $this->assertSame([self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::LEASE_RENEWED], $this->steps);
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The lost lease requeues the callback');
-        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback finds no environment left');
+        $this->assertSame([], $this->documents['deployments'][self::DEPLOYMENT]['overrides'], 'The requeued callback finds no overrides left');
         $this->assertTrue($this->documents['deployments'][self::DEPLOYMENT]['runtimeDropPending'], 'The mark stored with the clear outlives the failed drop');
 
         $this->steps = [];
@@ -348,7 +348,7 @@ final class JobsTest extends TestCase
     public static function runtimeFailures(): \Iterator
     {
         yield 'first deletion unavailable' => [1, new ExecutorException('executor unavailable', 503), [self::LEASE_RENEWED, self::LEASE_RENEWED, self::TRANSACTION_OPENED]];
-        yield 'second deletion timed out' => [2, new ExecutorTimeout('Executor request timed out after 30 seconds'), [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED]];
+        yield 'second deletion timed out' => [2, new ExecutorTimeout('Executor request timed out after 30 seconds'), [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED]];
     }
 
     /**
@@ -374,13 +374,13 @@ final class JobsTest extends TestCase
         $this->finish($dbForProject, $executor, publisherForJobs: $publisherForJobs);
 
         $deployment = $this->documents['deployments'][self::DEPLOYMENT];
-        $this->assertSame($expected, $this->steps, 'The pointer must never switch to a deployment whose environment was not cleared');
+        $this->assertSame($expected, $this->steps, 'The pointer must never switch to a deployment whose overrides were not cleared');
         $this->assertSame('ready', $deployment['status'], 'A rejected callback is never redelivered, so the build outcome must still be written');
         $this->assertStringContainsString(
             'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.',
             (string) $deployment['buildLogs'],
         );
-        $this->assertSame(self::PREVIEW, $deployment['environment'], 'Manual activation must still see the environment, so it clears it');
+        $this->assertSame(self::PREVIEW, $deployment['overrides'], 'Manual activation must still see the overrides, so it clears it');
         $this->assertFalse($deployment['runtimeDropPending']);
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
         $this->assertSame($error->getMessage(), $this->span->get('activation.skipped'));
@@ -398,11 +398,11 @@ final class JobsTest extends TestCase
 
         $this->assertSame([self::LEASE_RENEWED, self::LEASE_RENEWED], $this->steps);
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The requeued callback finalizes the build itself');
-        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback clears the environment again');
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['overrides'], 'The requeued callback clears the overrides again');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
-    public function testAutoActivationWhosePreviewEnvironmentWasRemovedFinalizesWithoutGoingLive(): void
+    public function testAutoActivationWhosePreviewOverridesWereRemovedFinalizesWithoutGoingLive(): void
     {
         $dbForProject = $this->builtFunction(self::PREVIEW);
         $this->restorable = false;
@@ -423,15 +423,15 @@ final class JobsTest extends TestCase
 
         $deployment = $this->documents['deployments'][self::DEPLOYMENT];
         $this->assertSame(
-            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED],
+            [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::LEASE_RENEWED, self::TRANSACTION_OPENED],
             $this->steps,
             'A runtime that may still hold the preview credentials must never go live',
         );
         $this->assertSame('ready', $deployment['status'], 'The build outcome must be recorded, not left building');
-        $this->assertSame([], $deployment['environment']);
+        $this->assertSame([], $deployment['overrides']);
         $this->assertTrue($deployment['runtimeDropPending'], 'A manual activation must drop the runtime the failed restore left behind');
         $this->assertStringContainsString(
-            'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.',
+            'Automatic activation skipped: the preview overrides were removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.',
             (string) $deployment['buildLogs'],
         );
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
@@ -444,17 +444,17 @@ final class JobsTest extends TestCase
     public static function leaseFailures(): \Iterator
     {
         yield 'renewal before the clear' => [[new \RedisException(self::REDIS_FAILURE)], true, [self::LEASE_RENEWED], self::PREVIEW];
-        yield 'renewal after the clear' => [[true, new \RedisException(self::REDIS_FAILURE)], true, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED], []];
-        yield 'renewal after the clear, with the release failing too' => [[true, new \RedisException(self::REDIS_FAILURE)], false, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::ENVIRONMENT_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED], []];
+        yield 'renewal after the clear' => [[true, new \RedisException(self::REDIS_FAILURE)], true, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED], []];
+        yield 'renewal after the clear, with the release failing too' => [[true, new \RedisException(self::REDIS_FAILURE)], false, [self::LEASE_RENEWED, self::RUNTIME_DELETED, self::OVERRIDES_CLEARED, self::RUNTIME_DELETED, self::MARK_RELEASED, self::LEASE_RENEWED], []];
     }
 
     /**
      * @param list<bool|\Throwable> $renewals
      * @param list<string> $expected
-     * @param array<string, string> $environment
+     * @param array<string, string> $overrides
      */
     #[DataProvider('leaseFailures')]
-    public function testAutoActivationWhoseLeaseCouldNotBeRenewedIsRequeuedWithoutGoingLive(array $renewals, bool $releasable, array $expected, array $environment): void
+    public function testAutoActivationWhoseLeaseCouldNotBeRenewedIsRequeuedWithoutGoingLive(array $renewals, bool $releasable, array $expected, array $overrides): void
     {
         $dbForProject = $this->builtFunction(self::PREVIEW);
         $executor = $this->createStub(Executor::class);
@@ -470,7 +470,7 @@ final class JobsTest extends TestCase
 
         $this->assertSame($expected, $this->steps, 'Nothing may commit under a lease that could not be renewed');
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status'], 'The requeued callback finalizes the build itself');
-        $this->assertSame($environment, $this->documents['deployments'][self::DEPLOYMENT]['environment'], 'The requeued callback repeats the runtime drop, which is idempotent');
+        $this->assertSame($overrides, $this->documents['deployments'][self::DEPLOYMENT]['overrides'], 'The requeued callback repeats the runtime drop, which is idempotent');
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
@@ -486,7 +486,7 @@ final class JobsTest extends TestCase
 
         $this->assertSame([], $this->steps);
         $this->assertSame('building', $this->documents['deployments'][self::DEPLOYMENT]['status']);
-        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['environment']);
+        $this->assertSame(self::PREVIEW, $this->documents['deployments'][self::DEPLOYMENT]['overrides']);
         $this->assertSame(self::LIVE, $this->documents['functions'][self::FUNCTION]['deploymentId']);
     }
 
@@ -494,9 +494,9 @@ final class JobsTest extends TestCase
      * A function deployment that asked to be activated, built and only waiting
      * for its exit callback to go live.
      *
-     * @param array<string, string> $environment
+     * @param array<string, string> $overrides
      */
-    private function builtFunction(array $environment, bool $pending = false): Database
+    private function builtFunction(array $overrides, bool $pending = false): Database
     {
         $this->documents = [
             'functions' => [
@@ -524,7 +524,7 @@ final class JobsTest extends TestCase
                     'buildStartedAt' => DateTime::now(),
                     'buildEndedAt' => DateTime::now(),
                     'buildDuration' => null,
-                    'environment' => $environment,
+                    'overrides' => $overrides,
                     'runtimeDropPending' => $pending,
                 ],
             ],
@@ -556,13 +556,13 @@ final class JobsTest extends TestCase
         });
         $dbForProject->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update): Document {
             $changes = $update->getArrayCopy();
-            if ($collection === 'deployments' && \array_key_exists('environment', $changes) && $changes['environment'] === []) {
-                $this->steps[] = self::ENVIRONMENT_CLEARED;
+            if ($collection === 'deployments' && \array_key_exists('overrides', $changes) && $changes['overrides'] === []) {
+                $this->steps[] = self::OVERRIDES_CLEARED;
             }
             if ($collection === 'deployments' && $changes === ['runtimeDropPending' => false]) {
                 $this->steps[] = self::MARK_RELEASED;
             }
-            if (! $this->restorable && $collection === 'deployments' && ($changes['environment'] ?? []) !== []) {
+            if (! $this->restorable && $collection === 'deployments' && ($changes['overrides'] ?? []) !== []) {
                 throw new DatabaseException(self::RESTORE_FAILURE);
             }
             if ($collection === 'functions' && \array_key_exists('deploymentId', $changes)) {

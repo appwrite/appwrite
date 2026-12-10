@@ -209,7 +209,7 @@ final class DeploymentsTest extends TestCase
         $this->assertSame(['users.read'], Deployments::scopes($site));
     }
 
-    private function buildPayload(array $vars, string $projectId = 'project1', mixed $environment = []): array
+    private function buildPayload(array $vars, string $projectId = 'project1', mixed $overrides = []): array
     {
         // Presigned-URL and ephemeral-key signing both run before the
         // variables are assembled, and refuse an empty key.
@@ -229,50 +229,50 @@ final class DeploymentsTest extends TestCase
                     \array_values($vars),
                 ),
             ]),
-            new Document(['$id' => 'deployment1', 'buildCommands' => 'npm install', 'environment' => $environment]),
+            new Document(['$id' => 'deployment1', 'buildCommands' => 'npm install', 'overrides' => $overrides]),
             ['apiHostname' => 'localhost'],
         );
     }
 
-    public function testPayloadEnvironmentOverridesVariables(): void
+    public function testPayloadOverridesReplaceVariables(): void
     {
-        $payload = $this->buildPayload(['DATABASE_URL' => 'user', 'KEPT' => 'user'], environment: ['DATABASE_URL' => 'preview']);
+        $payload = $this->buildPayload(['DATABASE_URL' => 'user', 'KEPT' => 'user'], overrides: ['DATABASE_URL' => 'preview']);
 
         $this->assertSame('preview', $payload['environment']['DATABASE_URL']);
         $this->assertSame('user', $payload['environment']['KEPT']);
     }
 
-    public function testPayloadPlatformKeysOverrideEnvironment(): void
+    public function testPayloadPlatformKeysWinOverOverrides(): void
     {
-        $payload = $this->buildPayload([], environment: ['APPWRITE_FUNCTION_ID' => 'forged', 'APPWRITE_FUNCTION_API_KEY' => 'forged']);
+        $payload = $this->buildPayload([], overrides: ['APPWRITE_FUNCTION_ID' => 'forged', 'APPWRITE_FUNCTION_API_KEY' => 'forged']);
 
         $this->assertSame('function1', $payload['environment']['APPWRITE_FUNCTION_ID']);
         $this->assertNotSame('forged', $payload['environment']['APPWRITE_FUNCTION_API_KEY']);
     }
 
-    public function testPayloadDropsEnvironmentKeysTheClusterWouldRefuse(): void
+    public function testPayloadDropsOverrideKeysTheClusterWouldRefuse(): void
     {
-        $payload = $this->buildPayload([], environment: ["BAD\tKEY" => 'value', 'GOOD_KEY' => 'value']);
+        $payload = $this->buildPayload([], overrides: ["BAD\tKEY" => 'value', 'GOOD_KEY' => 'value']);
 
         $this->assertArrayNotHasKey("BAD\tKEY", $payload['environment']);
         $this->assertSame('value', $payload['environment']['GOOD_KEY']);
     }
 
-    public function testBuildIsRefusedWhenTheEnvironmentCannotBeRead(): void
+    public function testBuildIsRefusedWhenTheOverridesCannotBeRead(): void
     {
         try {
-            $this->buildPayload(['DATABASE_URL' => 'postgres://production'], environment: false);
-            $this->fail('A build must not run on the user variables when its environment cannot be read');
+            $this->buildPayload(['DATABASE_URL' => 'postgres://production'], overrides: false);
+            $this->fail('A build must not run on the user variables when its overrides cannot be read');
         } catch (Exception $error) {
-            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE, $error->getType());
+            $this->assertSame(Exception::DEPLOYMENT_OVERRIDES_UNREADABLE, $error->getType());
             $this->assertStringNotContainsString('postgres://production', $error->getMessage());
         }
     }
 
-    public function testBuildWithoutAnEnvironmentUsesTheUserVariables(): void
+    public function testBuildWithoutOverridesUsesTheUserVariables(): void
     {
-        foreach ([null, '', []] as $environment) {
-            $payload = $this->buildPayload(['DATABASE_URL' => 'user'], environment: $environment);
+        foreach ([null, '', []] as $overrides) {
+            $payload = $this->buildPayload(['DATABASE_URL' => 'user'], overrides: $overrides);
 
             $this->assertSame('user', $payload['environment']['DATABASE_URL']);
         }

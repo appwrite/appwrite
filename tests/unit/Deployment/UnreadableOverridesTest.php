@@ -17,7 +17,7 @@ use Utopia\Database\Document;
 use Utopia\Psr7\Response;
 use Utopia\Psr7\Stream;
 
-final class UnreadableEnvironmentTest extends TestCase
+final class UnreadableOverridesTest extends TestCase
 {
     private const string KEY = '_APP_OPENSSL_KEY_V1';
 
@@ -34,16 +34,16 @@ final class UnreadableEnvironmentTest extends TestCase
         \putenv($this->previousKey === false ? self::KEY : self::KEY . '=' . $this->previousKey);
     }
 
-    public function testABuildWhoseEnvironmentCannotBeReadFailsWithTheReasonAndSubmitsNoJob(): void
+    public function testABuildWhoseOverridesCannotBeReadFailsWithTheReasonAndSubmitsNoJob(): void
     {
-        $deployment = new Document(['$id' => 'deployment', '$sequence' => '1', 'type' => 'manual', 'activate' => true, 'environment' => false]);
+        $deployment = new Document(['$id' => 'deployment', '$sequence' => '1', 'type' => 'manual', 'activate' => true, 'overrides' => false]);
         $requests = 0;
 
         try {
             $this->deployments($deployment, $requests)->createFromUpload($this->function(), clone $deployment, 137);
-            $this->fail('A build must not run on the project variables when its environment cannot be read');
+            $this->fail('A build must not run on the project variables when its overrides cannot be read');
         } catch (Exception $error) {
-            $this->assertSame(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE, $error->getType());
+            $this->assertSame(Exception::DEPLOYMENT_OVERRIDES_UNREADABLE, $error->getType());
         }
 
         $this->assertSame('failed', $deployment->getAttribute('status'));
@@ -86,6 +86,6 @@ final class UnreadableEnvironmentTest extends TestCase
 
     private function description(): string
     {
-        return Config::getParam('errors')[Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE]['description'];
+        return Config::getParam('errors')[Exception::DEPLOYMENT_OVERRIDES_UNREADABLE]['description'];
     }
 }

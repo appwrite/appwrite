@@ -2,7 +2,7 @@
 
 namespace Appwrite\Event;
 
-use Appwrite\Deployment\Environment;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Messaging\Adapter;
 use Appwrite\Messaging\Adapter\Realtime as RealtimeAdapter;
 use Utopia\Console\Console;
@@ -105,7 +105,7 @@ class Realtime extends Event
             return [];
         }
 
-        return [Environment::ATTRIBUTE => true, Environment::PENDING => true];
+        return [Overrides::ATTRIBUTE => true, Overrides::PENDING => true];
     }
 
     /**

@@ -157,8 +157,8 @@ pub const DEPLOYMENTS: Schema = Schema {
     ],
 };
 
-/// What a `select` of `Queries\Deployments` may name: every attribute of `deployments`, in the
-/// order the collection config declares them.
+/// What a `select` of `Queries\Deployments` may name: every attribute of `deployments` but
+/// [`DEPLOYMENTS_INTERNAL`], in the order the collection config declares them.
 pub const DEPLOYMENTS_SELECTABLE: &[&str] = &[
     "resourceInternalId",
     "resourceId",
@@ -203,9 +203,11 @@ pub const DEPLOYMENTS_SELECTABLE: &[&str] = &[
     "buildLogs",
     "adapter",
     "fallbackFile",
-    "environment",
-    "runtimeDropPending",
+    "overrides",
 ];
+
+/// The attributes of `deployments` only the platform reads or writes.
+pub const DEPLOYMENTS_INTERNAL: &[&str] = &["runtimeDropPending"];
 
 /// `Queries\Variables`.
 pub const VARIABLES: Schema = Schema {
@@ -394,8 +396,8 @@ pub fn project_global_collections() -> Vec<String> {
 #[cfg(test)]
 mod tests {
 
-    /// `DEPLOYMENTS_SELECTABLE` is every attribute of the `deployments` collection, in the order
-    /// `app/config/collections/projects.php` declares them.
+    /// `DEPLOYMENTS_SELECTABLE` is every attribute of the `deployments` collection but
+    /// `DEPLOYMENTS_INTERNAL`, in the order `app/config/collections/projects.php` declares them.
     #[test]
     fn deployments_selectable_is_the_collection_s_attributes() {
         let path =
@@ -403,8 +405,12 @@ mod tests {
         let source = std::fs::read_to_string(path).unwrap();
         let (_, rest) = source.split_once("'$id' => Id::custom('deployments'),").unwrap();
         let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
-        let keys: Vec<&str> =
-            attributes.split("(key: '").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+        let keys: Vec<&str> = attributes
+            .split("(key: '")
+            .skip(1)
+            .map(|rest| rest.split_once('\'').unwrap().0)
+            .filter(|key| !DEPLOYMENTS_INTERNAL.contains(key))
+            .collect();
         assert_eq!(keys, DEPLOYMENTS_SELECTABLE);
     }
 

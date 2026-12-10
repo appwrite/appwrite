@@ -11,9 +11,9 @@
 
 mod config;
 mod db;
-mod environment;
 mod events;
 mod executor;
+mod overrides;
 mod runtimes;
 
 use std::collections::HashMap;
@@ -725,10 +725,10 @@ async fn execute(
         None => data.unwrap_or(""),
     };
 
-    let environment = match state.db.get_deployment_environment(project, &deployment.id).await {
-        Ok(environment) => Ok(environment),
-        Err(environment::Failure::Unreadable(error)) => Err(error),
-        Err(environment::Failure::Query(error)) => return Err((QueueFailure::Retry, error)),
+    let overrides = match state.db.get_deployment_overrides(project, &deployment.id).await {
+        Ok(overrides) => Ok(overrides),
+        Err(overrides::Failure::Unreadable(error)) => Err(error),
+        Err(overrides::Failure::Query(error)) => return Err((QueueFailure::Retry, error)),
     };
     let mut platform_variables = Map::new();
     if function.version == "v2" {
@@ -778,7 +778,7 @@ async fn execute(
         .insert("APPWRITE_VCS_COMMIT_AUTHOR_URL".into(), Value::String(deployment.provider_commit_author_url.clone()));
     platform_variables
         .insert("APPWRITE_VCS_ROOT_DIRECTORY".into(), Value::String(deployment.provider_root_directory.clone()));
-    let variables = environment.map(|environment| environment::merge(function, &environment, platform_variables));
+    let variables = overrides.map(|overrides| overrides::merge(function, &overrides, platform_variables));
 
     let cmd = start_command(&deployment.start_command, runtime.start_command);
     let runtime_entrypoint =
@@ -789,9 +789,9 @@ async fn execute(
 
     match variables {
         Err(error) => {
-            span.set("execution.environment.error", error);
-            environment::refuse(&mut execution);
-            exec_error = Some((environment::UNREADABLE.to_owned(), environment::UNREADABLE_CODE));
+            span.set("execution.overrides.error", error);
+            overrides::refuse(&mut execution);
+            exec_error = Some((overrides::UNREADABLE.to_owned(), overrides::UNREADABLE_CODE));
         }
         Ok(variables) => match state
             .executor

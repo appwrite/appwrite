@@ -73,7 +73,7 @@ readonly class Deployments
 {
     private const array EXPLAINED_REFUSALS = [
         Exception::VARIABLE_INVALID_KEY,
-        Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE,
+        Exception::DEPLOYMENT_OVERRIDES_UNREADABLE,
     ];
 
     public function __construct(
@@ -1079,7 +1079,7 @@ readonly class Deployments
             }
         }
 
-        $vars = Environment::merge($vars, $deployment);
+        $vars = Overrides::merge($vars, $deployment);
 
         $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,

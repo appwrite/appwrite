@@ -27,7 +27,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_CONNECTIONS_CACHE` / `_APP_CACHE_NAMESPACE` | `redis.cache*` | `_APP_REDIS_*` / `""` | Redis cache for redelivery dedup and `accessedAt` throttling |
 | `_APP_CONNECTIONS_LOCKS` | `redis.locks` | `_APP_REDIS_*` | Distributed lock Redis DSN |
 | `_APP_CONNECTIONS_PUBSUB` | `redis.pubsub` | `_APP_REDIS_*` | Realtime Redis Pub/Sub DSN (`none://` disables) |
-| `_APP_OPENSSL_KEY_V<n>` / `_APP_OPENSSL_KEY_CURRENT` | `openssl.current` | `1` | OpenSSL decryption keys for encrypted variables, deployment environments and schedules |
+| `_APP_OPENSSL_KEY_V<n>` / `_APP_OPENSSL_KEY_CURRENT` | `openssl.current` | `1` | OpenSSL decryption keys for encrypted variables, deployment overrides and schedules |
 | `_APP_WORKER_MAX_COROUTINES` | `concurrency` | `1` | Maximum concurrent in-flight executions (`1..=1024`) |
 | `_APP_DOMAIN` / `_APP_OPTIONS_FORCE_HTTPS` | `domain` / `force_https` | `localhost` / `disabled` | Fallback API endpoint for `APPWRITE_FUNCTION_API_ENDPOINT` |
 | `_APP_FUNCTIONS_RUNTIMES` | `functions.runtimes` | `""` | Comma-separated allowlist for legacy v2 runtimes |

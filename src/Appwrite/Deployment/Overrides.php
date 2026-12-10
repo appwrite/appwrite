@@ -8,9 +8,9 @@ use Executor\Executor;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
-final class Environment
+final class Overrides
 {
-    public const string ATTRIBUTE = 'environment';
+    public const string ATTRIBUTE = 'overrides';
 
     public const string PENDING = 'runtimeDropPending';
 
@@ -18,7 +18,7 @@ final class Environment
      * @param array<string, mixed> $variables
      * @param array<string, mixed> $platform
      * @return array<string, mixed>
-     * @throws Exception When the deployment stores an environment that cannot be read.
+     * @throws Exception When the deployment stores overrides that cannot be read.
      */
     public static function merge(array $variables, Document $deployment, array $platform = []): array
     {
@@ -27,23 +27,23 @@ final class Environment
 
     /**
      * @return array<string, string>
-     * @throws Exception When the deployment stores an environment that cannot be read.
+     * @throws Exception When the deployment stores overrides that cannot be read.
      */
     public static function read(Document $deployment): array
     {
-        $environment = $deployment->getAttribute(self::ATTRIBUTE);
+        $overrides = $deployment->getAttribute(self::ATTRIBUTE);
 
-        if (self::isAbsent($environment)) {
+        if (self::isAbsent($overrides)) {
             return [];
         }
 
-        if (!\is_array($environment)) {
-            throw new Exception(Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE);
+        if (!\is_array($overrides)) {
+            throw new Exception(Exception::DEPLOYMENT_OVERRIDES_UNREADABLE);
         }
 
         $variables = [];
 
-        foreach ($environment as $key => $value) {
+        foreach ($overrides as $key => $value) {
             $key = (string) $key;
 
             if (!VariableKey::isEnvVarName($key) || !\is_scalar($value)) {
@@ -58,10 +58,10 @@ final class Environment
 
     /**
      * Drop the deployment's runtime before it goes live when it may hold
-     * preview state, clearing its environment first when it stores one. A
-     * deployment that never carried an environment is left untouched.
+     * preview state, clearing its overrides first when it stores them. A
+     * deployment that never carried overrides is left untouched.
      *
-     * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
+     * @throws Exception When the runtime could not be stopped and the cleared overrides could not be restored.
      */
     public static function promote(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
@@ -88,13 +88,13 @@ final class Environment
     }
 
     /**
-     * @throws Exception When the runtime could not be stopped and the cleared environment could not be restored.
+     * @throws Exception When the runtime could not be stopped and the cleared overrides could not be restored.
      */
     public static function clear(Database $dbForProject, Executor $executor, string $projectId, Document $deployment): void
     {
-        $environment = $deployment->getAttribute(self::ATTRIBUTE);
+        $overrides = $deployment->getAttribute(self::ATTRIBUTE);
 
-        if (self::isEmpty($environment)) {
+        if (self::isEmpty($overrides)) {
             return;
         }
 
@@ -106,7 +106,7 @@ final class Environment
         try {
             $executor->deleteRuntime($projectId, $deployment->getId());
         } catch (\Throwable $error) {
-            self::restore($dbForProject, $deployment, [self::ATTRIBUTE => $environment, self::PENDING => $pending]);
+            self::restore($dbForProject, $deployment, [self::ATTRIBUTE => $overrides, self::PENDING => $pending]);
 
             throw $error;
         }
@@ -114,14 +114,14 @@ final class Environment
         self::store($dbForProject, $deployment, [self::PENDING => false]);
     }
 
-    private static function isAbsent(mixed $environment): bool
+    private static function isAbsent(mixed $overrides): bool
     {
-        return $environment === null || $environment === '';
+        return $overrides === null || $overrides === '';
     }
 
-    private static function isEmpty(mixed $environment): bool
+    private static function isEmpty(mixed $overrides): bool
     {
-        return self::isAbsent($environment) || $environment === [];
+        return self::isAbsent($overrides) || $overrides === [];
     }
 
     private static function isPending(Document $deployment): bool
@@ -137,7 +137,7 @@ final class Environment
         try {
             self::store($dbForProject, $deployment, $changes);
         } catch (\Throwable $error) {
-            throw new Exception(Exception::DEPLOYMENT_ENVIRONMENT_REMOVED, previous: $error);
+            throw new Exception(Exception::DEPLOYMENT_OVERRIDES_REMOVED, previous: $error);
         }
     }
 

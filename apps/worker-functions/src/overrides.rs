@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 
 use crate::events::FunctionRecord;
 
-pub const UNREADABLE: &str = "The deployment's environment could not be read, so it was not started on the project's variables in its place. Please try again later.";
+pub const UNREADABLE: &str = "The deployment's overrides could not be read, so it was not started on the project's variables in its place. Please try again later.";
 
 pub const UNREADABLE_CODE: i64 = 500;
 
@@ -34,14 +34,14 @@ pub fn parse(plain: &str) -> Result<Vec<(String, String)>, String> {
     if plain.trim().is_empty() {
         return Ok(Vec::new());
     }
-    let environment = match serde_json::from_str::<Value>(plain) {
-        Ok(Value::Object(environment)) => environment,
+    let overrides = match serde_json::from_str::<Value>(plain) {
+        Ok(Value::Object(overrides)) => overrides,
         // PHP encodes an empty array as a JSON list.
         Ok(Value::Null | Value::Array(_)) => return Ok(Vec::new()),
-        Ok(_) => return Err("deployment environment is not a JSON object".to_owned()),
-        Err(error) => return Err(format!("invalid deployment environment JSON: {error}")),
+        Ok(_) => return Err("deployment overrides are not a JSON object".to_owned()),
+        Err(error) => return Err(format!("invalid deployment overrides JSON: {error}")),
     };
-    Ok(environment
+    Ok(overrides
         .into_iter()
         .filter(|(key, _)| is_name(key))
         .filter_map(|(key, value)| scalar(&value).map(|value| (key, value)))
@@ -66,11 +66,11 @@ fn scalar(value: &Value) -> Option<String> {
 
 pub fn merge(
     function: &FunctionRecord,
-    environment: &[(String, String)],
+    overrides: &[(String, String)],
     platform: Map<String, Value>,
 ) -> Map<String, Value> {
     let mut variables = Map::new();
-    for (key, value) in function.vars_project.iter().chain(&function.vars).chain(environment) {
+    for (key, value) in function.vars_project.iter().chain(&function.vars).chain(overrides) {
         variables.insert(key.clone(), Value::String(value.clone()));
     }
     variables.extend(platform);
@@ -133,18 +133,18 @@ mod tests {
     #[test]
     fn parse_refuses_a_corrupt_value() {
         for plain in ["\"text\"", "5", "true", "{not json"] {
-            assert!(parse(plain).is_err(), "{plain} must not read as an empty environment");
+            assert!(parse(plain).is_err(), "{plain} must not read as empty overrides");
         }
     }
 
     #[test]
-    fn environment_overrides_user_variables_and_never_platform_keys() {
+    fn overrides_win_over_user_variables_and_never_platform_keys() {
         let function = FunctionRecord {
             vars_project: vec![("SHARED".into(), "project".into()), ("DATABASE_URL".into(), "project".into())],
             vars: vec![("DATABASE_URL".into(), "function".into()), ("OWN".into(), "function".into())],
             ..FunctionRecord::default()
         };
-        let environment = vec![
+        let overrides = vec![
             ("DATABASE_URL".to_owned(), "branch".to_owned()),
             ("APPWRITE_FUNCTION_JWT".to_owned(), "forged".to_owned()),
         ];
@@ -152,7 +152,7 @@ mod tests {
         platform.insert("APPWRITE_FUNCTION_JWT".into(), json!("caller"));
         platform.insert("APPWRITE_FUNCTION_ID".into(), json!("function"));
 
-        let variables = merge(&function, &environment, platform);
+        let variables = merge(&function, &overrides, platform);
 
         assert_eq!(variables["SHARED"], json!("project"));
         assert_eq!(variables["OWN"], json!("function"));
@@ -181,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_environment_keeps_the_user_variables() {
+    fn empty_overrides_keep_the_user_variables() {
         let function = FunctionRecord { vars: vec![("OWN".into(), "function".into())], ..FunctionRecord::default() };
         let variables = merge(&function, &[], Map::new());
         assert_eq!(variables, json!({"OWN": "function"}).as_object().cloned().unwrap());

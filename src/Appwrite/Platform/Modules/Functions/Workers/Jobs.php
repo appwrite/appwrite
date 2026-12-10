@@ -6,9 +6,9 @@ use Appwrite\Bus\Events\RuleUpdated;
 use Appwrite\Deployment\BuildRedactor;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
-use Appwrite\Deployment\Environment;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Deployment\Output;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
@@ -91,7 +91,7 @@ class Jobs extends Action
 
     private const string ACTIVATION_SKIPPED_MESSAGE = 'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.';
 
-    private const string ENVIRONMENT_REMOVED_MESSAGE = 'Automatic activation skipped: the preview environment was removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.';
+    private const string OVERRIDES_REMOVED_MESSAGE = 'Automatic activation skipped: the preview overrides were removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.';
 
     private const array USER_ARTIFACT_ERRORS = [
         ErrorCode::ArchiveEmpty->value => 'The source archive is empty.',
@@ -1210,7 +1210,7 @@ class Jobs extends Action
 
     /**
      * Drop the runtime of a deployment that carries preview state, and its
-     * preview environment when it still stores one, outside the activation
+     * preview overrides when it still stores them, outside the activation
      * transaction. The lease is renewed first so the executor calls get a
      * full TTL, and again after so neither activation nor the outcome commits
      * under a lapsed one. A deployment without preview state skips all of it.
@@ -1224,7 +1224,7 @@ class Jobs extends Action
      */
     private function promote(Database $dbForProject, Document $project, Document $deployment): ?string
     {
-        if (! Environment::isStale($deployment)) {
+        if (! Overrides::isStale($deployment)) {
             return null;
         }
 
@@ -1235,10 +1235,10 @@ class Jobs extends Action
         $skipped = null;
 
         try {
-            Environment::promote($dbForProject, $this->executor, $project->getId(), $deployment);
+            Overrides::promote($dbForProject, $this->executor, $project->getId(), $deployment);
         } catch (\Throwable $error) {
-            $skipped = $error instanceof Exception && $error->getType() === Exception::DEPLOYMENT_ENVIRONMENT_REMOVED
-                ? self::ENVIRONMENT_REMOVED_MESSAGE
+            $skipped = $error instanceof Exception && $error->getType() === Exception::DEPLOYMENT_OVERRIDES_REMOVED
+                ? self::OVERRIDES_REMOVED_MESSAGE
                 : self::ACTIVATION_SKIPPED_MESSAGE;
             $this->skip($deployment, $error);
         }
@@ -1286,8 +1286,8 @@ class Jobs extends Action
      */
     protected function activate(Database $dbForProject, Database $dbForPlatform, Document $project, Document $resource, Document $deployment, Bus $bus): void
     {
-        if (Environment::isStale($deployment)) {
-            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its environment is cleared and its runtime dropped.");
+        if (Overrides::isStale($deployment)) {
+            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its overrides are cleared and its runtime dropped.");
         }
 
         // Template deployments reuse providerBranch for their resolved ref (tags

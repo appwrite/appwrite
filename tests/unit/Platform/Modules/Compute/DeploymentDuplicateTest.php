@@ -24,7 +24,7 @@ final class DeploymentDuplicateTest extends TestCase
 
     private ?Document $duplicate = null;
 
-    public function testDuplicatingASiteDeploymentDropsItsEnvironment(): void
+    public function testDuplicatingASiteDeploymentDropsItsOverrides(): void
     {
         try {
             (new SiteDuplicate())->action(
@@ -51,11 +51,11 @@ final class DeploymentDuplicateTest extends TestCase
 
         $this->assertInstanceOf(Document::class, $this->duplicate);
         $this->assertNotSame('deployment1', $this->duplicate->getId());
-        $this->assertSame([], $this->duplicate->getAttribute('environment'), 'A redeploy activates, so it must not carry the preview branch\'s credentials');
+        $this->assertSame([], $this->duplicate->getAttribute('overrides'), 'A redeploy activates, so it must not carry the preview branch\'s credentials');
         $this->assertFalse($this->duplicate->getAttribute('runtimeDropPending'), 'A fresh deployment has no runtime of the source to drop');
     }
 
-    public function testDuplicatingAFunctionDeploymentDropsItsEnvironment(): void
+    public function testDuplicatingAFunctionDeploymentDropsItsOverrides(): void
     {
         try {
             (new FunctionDuplicate())->action(
@@ -77,7 +77,7 @@ final class DeploymentDuplicateTest extends TestCase
         }
 
         $this->assertInstanceOf(Document::class, $this->duplicate);
-        $this->assertSame([], $this->duplicate->getAttribute('environment'));
+        $this->assertSame([], $this->duplicate->getAttribute('overrides'));
         $this->assertFalse($this->duplicate->getAttribute('runtimeDropPending'));
     }
 
@@ -95,7 +95,7 @@ final class DeploymentDuplicateTest extends TestCase
                 'providerRepositoryOwner' => 'appwrite',
                 'providerRepositoryName' => 'templates',
                 'providerBranch' => 'main',
-                'environment' => ['DATABASE_URL' => 'postgres://preview'],
+                'overrides' => ['DATABASE_URL' => 'postgres://preview'],
                 'runtimeDropPending' => true,
             ]),
             default => new Document(['$id' => $id, '$sequence' => '1']),

@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Sites\Http\Sites\Deployment;
 
 use Appwrite\Bus\Events\RuleUpdated;
-use Appwrite\Deployment\Environment;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
@@ -105,7 +105,7 @@ class Update extends Base
             throw new Exception(Exception::BUILD_NOT_READY);
         }
 
-        Environment::promote($dbForProject, $executor, $project->getId(), $deployment);
+        Overrides::promote($dbForProject, $executor, $project->getId(), $deployment);
 
         $site = $dbForProject->updateDocument('sites', $site->getId(), new Document(array_merge($site->getArrayCopy(), [
             'deploymentInternalId' => $deployment->getSequence(),

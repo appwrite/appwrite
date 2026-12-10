@@ -232,25 +232,25 @@ final class FunctionsTest extends TestCase
         );
     }
 
-    #[DataProvider('unreadableEnvironmentProvider')]
-    public function testAnExecutionWhoseEnvironmentCannotBeReadFailsWithoutRunning(mixed $environment): void
+    #[DataProvider('unreadableOverridesProvider')]
+    public function testAnExecutionWhoseOverridesCannotBeReadFailsWithoutRunning(mixed $overrides): void
     {
         $executor = $this->createMock(Executor::class);
         $executor->expects($this->never())->method('createExecution');
 
-        $completed = $this->invoke($environment, $executor);
+        $completed = $this->invoke($overrides, $executor);
 
         $this->assertSame('execution-id', $completed['$id']);
         $this->assertSame('failed', $completed['status']);
         $this->assertSame(500, $completed['responseStatusCode']);
         $this->assertSame(
-            Config::getParam('errors')[Exception::DEPLOYMENT_ENVIRONMENT_UNREADABLE]['description'] . "\nError Code: 500",
+            Config::getParam('errors')[Exception::DEPLOYMENT_OVERRIDES_UNREADABLE]['description'] . "\nError Code: 500",
             $completed['errors'],
         );
     }
 
-    #[DataProvider('readableEnvironmentProvider')]
-    public function testAnExecutionRunsOnItsReadableEnvironment(mixed $environment, string $expected): void
+    #[DataProvider('readableOverridesProvider')]
+    public function testAnExecutionRunsOnItsReadableOverrides(mixed $overrides, string $expected): void
     {
         $variables = [];
         $executor = $this->createMock(Executor::class);
@@ -262,7 +262,7 @@ final class FunctionsTest extends TestCase
             }
         );
 
-        $completed = $this->invoke($environment, $executor);
+        $completed = $this->invoke($overrides, $executor);
 
         $this->assertSame('completed', $completed['status']);
         $this->assertSame($expected, $variables['DATABASE_URL']);
@@ -272,7 +272,7 @@ final class FunctionsTest extends TestCase
     /**
      * @return \Iterator<string, array{mixed}>
      */
-    public static function unreadableEnvironmentProvider(): \Iterator
+    public static function unreadableOverridesProvider(): \Iterator
     {
         yield 'decryption failed' => [false];
         yield 'json scalar' => [5432];
@@ -282,7 +282,7 @@ final class FunctionsTest extends TestCase
     /**
      * @return \Iterator<string, array{mixed, string}>
      */
-    public static function readableEnvironmentProvider(): \Iterator
+    public static function readableOverridesProvider(): \Iterator
     {
         yield 'never stored' => [null, 'postgres://production'];
         yield 'cleared' => [[], 'postgres://production'];
@@ -324,7 +324,7 @@ final class FunctionsTest extends TestCase
     /**
      * @return array<string, mixed> The execution the worker completed.
      */
-    private function invoke(mixed $environment, Executor $executor): array
+    private function invoke(mixed $overrides, Executor $executor): array
     {
         $previousKey = \getenv('_APP_OPENSSL_KEY_V1');
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
@@ -335,7 +335,7 @@ final class FunctionsTest extends TestCase
             '$sequence' => '1',
             'resourceId' => 'function-id',
             'status' => 'ready',
-            'environment' => $environment,
+            'overrides' => $overrides,
         ]));
 
         $completed = [];

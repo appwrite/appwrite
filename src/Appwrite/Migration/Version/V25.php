@@ -424,7 +424,7 @@ class V25 extends Migration
                             Console::warning("Failed to create index \"_key_commitHash_branch\" from {$id}: {$th->getMessage()}");
                         }
 
-                        $attributes = ['environment', 'runtimeDropPending'];
+                        $attributes = ['overrides', 'runtimeDropPending'];
                         try {
                             $this->createAttributesFromCollection($this->dbForProject, $id, $attributes);
                         } catch (Throwable $th) {
