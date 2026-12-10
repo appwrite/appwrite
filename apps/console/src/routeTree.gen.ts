@@ -69,6 +69,7 @@ import { Route as MarketingTermsRouteImport } from './routes/_marketing/terms'
 import { Route as MarketingZeroRouteImport } from './routes/_marketing/zero'
 import { Route as ProtectedExampleProtectedRouteRouteImport } from './routes/_protected/example-protected-route'
 import { Route as PublicAccountRouteImport } from './routes/_public/account'
+import { Route as PublicAdminRouteImport } from './routes/_public/admin'
 import { Route as PublicAgentRouteImport } from './routes/_public/agent'
 import { Route as PublicAppRouteImport } from './routes/_public/app'
 import { Route as PublicAssistantRouteImport } from './routes/_public/assistant'
@@ -137,11 +138,22 @@ import { Route as PublicAccountPaymentMethodsRouteImport } from './routes/_publi
 import { Route as PublicAccountPaymentsRouteImport } from './routes/_public/account.payments'
 import { Route as PublicAccountSecurityRouteImport } from './routes/_public/account.security'
 import { Route as PublicAccountSessionsRouteImport } from './routes/_public/account.sessions'
+import { Route as PublicAdminIndexRouteImport } from './routes/_public/admin.index'
+import { Route as PublicAdminBlocksRouteImport } from './routes/_public/admin.blocks'
+import { Route as PublicAdminCacheRouteImport } from './routes/_public/admin.cache'
+import { Route as PublicAdminCreditsRouteImport } from './routes/_public/admin.credits'
+import { Route as PublicAdminExplorerRouteImport } from './routes/_public/admin.explorer'
+import { Route as PublicAdminInvoicesRouteImport } from './routes/_public/admin.invoices'
+import { Route as PublicAdminLinksRouteImport } from './routes/_public/admin.links'
+import { Route as PublicAdminPaymentsRouteImport } from './routes/_public/admin.payments'
+import { Route as PublicAdminStaffRouteImport } from './routes/_public/admin.staff'
+import { Route as PublicAdminThreatsRouteImport } from './routes/_public/admin.threats'
 import { Route as PublicAgentIndexRouteImport } from './routes/_public/agent.index'
 import { Route as PublicAgentAgentIdRouteImport } from './routes/_public/agent.$agentId'
 import { Route as PublicAgentAutomationsRouteImport } from './routes/_public/agent.automations'
 import { Route as PublicAgentSettingsRouteImport } from './routes/_public/agent.settings'
 import { Route as PublicAuthPreviewRouteImport } from './routes/_public/auth.preview'
+import { Route as PublicBlocksApplyRouteImport } from './routes/_public/blocks_.apply'
 import { Route as PublicDebugAuthorizeContributorPreviewRouteImport } from './routes/_public/debug.authorize-contributor-preview'
 import { Route as PublicDebugCodeEditorPreviewRouteImport } from './routes/_public/debug.code-editor-preview'
 import { Route as PublicDebugCommunityShareExamplesRouteImport } from './routes/_public/debug.community-share-examples'
@@ -186,6 +198,9 @@ import { Route as MarketingBlogCategoriesCategoryRouteImport } from './routes/_m
 import { Route as MarketingBlogPostSlugRouteImport } from './routes/_marketing/blog.post.$slug'
 import { Route as MarketingChangelogEntryEntryRouteImport } from './routes/_marketing/changelog.entry.$entry'
 import { Route as MarketingThreadsAuthorsAuthorIdRouteImport } from './routes/_marketing/threads.authors.$authorId'
+import { Route as PublicAdminOrganizationsOrganizationIdRouteImport } from './routes/_public/admin.organizations.$organizationId'
+import { Route as PublicAdminProjectsProjectIdRouteImport } from './routes/_public/admin.projects.$projectId'
+import { Route as PublicAdminUsersUserIdRouteImport } from './routes/_public/admin.users.$userId'
 import { Route as PublicAgentAutomationsIndexRouteImport } from './routes/_public/agent.automations.index'
 import { Route as PublicAgentAutomationsAutomationIdRouteImport } from './routes/_public/agent.automations.$automationId'
 import { Route as PublicAgentAutomationsCreateRouteImport } from './routes/_public/agent.automations.create'
@@ -849,6 +864,11 @@ const PublicAccountRoute = PublicAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => PublicRoute,
 } as any)
+const PublicAdminRoute = PublicAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => PublicRoute,
+} as any)
 const PublicAgentRoute = PublicAgentRouteImport.update({
   id: '/agent',
   path: '/agent',
@@ -1200,6 +1220,56 @@ const PublicAccountSessionsRoute = PublicAccountSessionsRouteImport.update({
   path: '/sessions',
   getParentRoute: () => PublicAccountRoute,
 } as any)
+const PublicAdminIndexRoute = PublicAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminBlocksRoute = PublicAdminBlocksRouteImport.update({
+  id: '/blocks',
+  path: '/blocks',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminCacheRoute = PublicAdminCacheRouteImport.update({
+  id: '/cache',
+  path: '/cache',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminCreditsRoute = PublicAdminCreditsRouteImport.update({
+  id: '/credits',
+  path: '/credits',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminExplorerRoute = PublicAdminExplorerRouteImport.update({
+  id: '/explorer',
+  path: '/explorer',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminInvoicesRoute = PublicAdminInvoicesRouteImport.update({
+  id: '/invoices',
+  path: '/invoices',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminLinksRoute = PublicAdminLinksRouteImport.update({
+  id: '/links',
+  path: '/links',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminPaymentsRoute = PublicAdminPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminStaffRoute = PublicAdminStaffRouteImport.update({
+  id: '/staff',
+  path: '/staff',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminThreatsRoute = PublicAdminThreatsRouteImport.update({
+  id: '/threats',
+  path: '/threats',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
 const PublicAgentIndexRoute = PublicAgentIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -1223,6 +1293,11 @@ const PublicAgentSettingsRoute = PublicAgentSettingsRouteImport.update({
 const PublicAuthPreviewRoute = PublicAuthPreviewRouteImport.update({
   id: '/auth/preview',
   path: '/auth/preview',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicBlocksApplyRoute = PublicBlocksApplyRouteImport.update({
+  id: '/blocks_/apply',
+  path: '/blocks/apply',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicDebugAuthorizeContributorPreviewRoute =
@@ -1472,6 +1547,23 @@ const MarketingThreadsAuthorsAuthorIdRoute =
     path: '/threads/authors/$authorId',
     getParentRoute: () => MarketingRoute,
   } as any)
+const PublicAdminOrganizationsOrganizationIdRoute =
+  PublicAdminOrganizationsOrganizationIdRouteImport.update({
+    id: '/organizations/$organizationId',
+    path: '/organizations/$organizationId',
+    getParentRoute: () => PublicAdminRoute,
+  } as any)
+const PublicAdminProjectsProjectIdRoute =
+  PublicAdminProjectsProjectIdRouteImport.update({
+    id: '/projects/$projectId',
+    path: '/projects/$projectId',
+    getParentRoute: () => PublicAdminRoute,
+  } as any)
+const PublicAdminUsersUserIdRoute = PublicAdminUsersUserIdRouteImport.update({
+  id: '/users/$userId',
+  path: '/users/$userId',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
 const PublicAgentAutomationsIndexRoute =
   PublicAgentAutomationsIndexRouteImport.update({
     id: '/',
@@ -3950,6 +4042,7 @@ export interface FileRoutesByFullPath {
   '/zero': typeof MarketingZeroRoute
   '/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/account': typeof PublicAccountRouteWithChildren
+  '/admin': typeof PublicAdminRouteWithChildren
   '/agent': typeof PublicAgentRouteWithChildren
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
@@ -4013,10 +4106,20 @@ export interface FileRoutesByFullPath {
   '/account/payments': typeof PublicAccountPaymentsRoute
   '/account/security': typeof PublicAccountSecurityRoute
   '/account/sessions': typeof PublicAccountSessionsRoute
+  '/admin/blocks': typeof PublicAdminBlocksRoute
+  '/admin/cache': typeof PublicAdminCacheRoute
+  '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
+  '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
+  '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
+  '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/auth/preview': typeof PublicAuthPreviewRoute
+  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -4047,6 +4150,7 @@ export interface FileRoutesByFullPath {
   '/integrations/': typeof MarketingIntegrationsIndexRoute
   '/threads/': typeof MarketingThreadsIndexRoute
   '/account/': typeof PublicAccountIndexRoute
+  '/admin/': typeof PublicAdminIndexRoute
   '/agent/': typeof PublicAgentIndexRoute
   '/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
@@ -4067,6 +4171,9 @@ export interface FileRoutesByFullPath {
   '/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -4548,8 +4655,18 @@ export interface FileRoutesByTo {
   '/account/payments': typeof PublicAccountPaymentsRoute
   '/account/security': typeof PublicAccountSecurityRoute
   '/account/sessions': typeof PublicAccountSessionsRoute
+  '/admin/blocks': typeof PublicAdminBlocksRoute
+  '/admin/cache': typeof PublicAdminCacheRoute
+  '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
+  '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
+  '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
+  '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/auth/preview': typeof PublicAuthPreviewRoute
+  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -4578,6 +4695,7 @@ export interface FileRoutesByTo {
   '/integrations': typeof MarketingIntegrationsIndexRoute
   '/threads': typeof MarketingThreadsIndexRoute
   '/account': typeof PublicAccountIndexRoute
+  '/admin': typeof PublicAdminIndexRoute
   '/agent': typeof PublicAgentIndexRoute
   '/impersonate': typeof PublicImpersonateIndexRoute
   '/docs/partners': typeof DocsPartnersIndexRoute
@@ -4598,6 +4716,9 @@ export interface FileRoutesByTo {
   '/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -4973,6 +5094,7 @@ export interface FileRoutesById {
   '/_marketing/zero': typeof MarketingZeroRoute
   '/_protected/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/_public/account': typeof PublicAccountRouteWithChildren
+  '/_public/admin': typeof PublicAdminRouteWithChildren
   '/_public/agent': typeof PublicAgentRouteWithChildren
   '/_public/app': typeof PublicAppRoute
   '/_public/assistant': typeof PublicAssistantRoute
@@ -5037,10 +5159,20 @@ export interface FileRoutesById {
   '/_public/account/payments': typeof PublicAccountPaymentsRoute
   '/_public/account/security': typeof PublicAccountSecurityRoute
   '/_public/account/sessions': typeof PublicAccountSessionsRoute
+  '/_public/admin/blocks': typeof PublicAdminBlocksRoute
+  '/_public/admin/cache': typeof PublicAdminCacheRoute
+  '/_public/admin/credits': typeof PublicAdminCreditsRoute
+  '/_public/admin/explorer': typeof PublicAdminExplorerRoute
+  '/_public/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/_public/admin/links': typeof PublicAdminLinksRoute
+  '/_public/admin/payments': typeof PublicAdminPaymentsRoute
+  '/_public/admin/staff': typeof PublicAdminStaffRoute
+  '/_public/admin/threats': typeof PublicAdminThreatsRoute
   '/_public/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/_public/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/_public/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/_public/auth/preview': typeof PublicAuthPreviewRoute
+  '/_public/blocks_/apply': typeof PublicBlocksApplyRoute
   '/_public/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/_public/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/_public/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -5071,6 +5203,7 @@ export interface FileRoutesById {
   '/_marketing/integrations/': typeof MarketingIntegrationsIndexRoute
   '/_marketing/threads/': typeof MarketingThreadsIndexRoute
   '/_public/account/': typeof PublicAccountIndexRoute
+  '/_public/admin/': typeof PublicAdminIndexRoute
   '/_public/agent/': typeof PublicAgentIndexRoute
   '/_public/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
@@ -5091,6 +5224,9 @@ export interface FileRoutesById {
   '/_marketing/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/_marketing/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/_marketing/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/_public/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/_public/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/_public/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/_public/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/_public/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/_public/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -5515,6 +5651,7 @@ export interface FileRouteTypes {
     | '/zero'
     | '/example-protected-route'
     | '/account'
+    | '/admin'
     | '/agent'
     | '/app'
     | '/assistant'
@@ -5578,10 +5715,20 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/security'
     | '/account/sessions'
+    | '/admin/blocks'
+    | '/admin/cache'
+    | '/admin/credits'
+    | '/admin/explorer'
+    | '/admin/invoices'
+    | '/admin/links'
+    | '/admin/payments'
+    | '/admin/staff'
+    | '/admin/threats'
     | '/agent/$agentId'
     | '/agent/automations'
     | '/agent/settings'
     | '/auth/preview'
+    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -5612,6 +5759,7 @@ export interface FileRouteTypes {
     | '/integrations/'
     | '/threads/'
     | '/account/'
+    | '/admin/'
     | '/agent/'
     | '/impersonate/'
     | '/docs/partners/'
@@ -5632,6 +5780,9 @@ export interface FileRouteTypes {
     | '/blog/post/$slug'
     | '/changelog/entry/$entry'
     | '/threads/authors/$authorId'
+    | '/admin/organizations/$organizationId'
+    | '/admin/projects/$projectId'
+    | '/admin/users/$userId'
     | '/agent/automations/$automationId'
     | '/agent/automations/create'
     | '/agent/settings/mcp'
@@ -6113,8 +6264,18 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/security'
     | '/account/sessions'
+    | '/admin/blocks'
+    | '/admin/cache'
+    | '/admin/credits'
+    | '/admin/explorer'
+    | '/admin/invoices'
+    | '/admin/links'
+    | '/admin/payments'
+    | '/admin/staff'
+    | '/admin/threats'
     | '/agent/$agentId'
     | '/auth/preview'
+    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -6143,6 +6304,7 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/threads'
     | '/account'
+    | '/admin'
     | '/agent'
     | '/impersonate'
     | '/docs/partners'
@@ -6163,6 +6325,9 @@ export interface FileRouteTypes {
     | '/blog/post/$slug'
     | '/changelog/entry/$entry'
     | '/threads/authors/$authorId'
+    | '/admin/organizations/$organizationId'
+    | '/admin/projects/$projectId'
+    | '/admin/users/$userId'
     | '/agent/automations/$automationId'
     | '/agent/automations/create'
     | '/agent/settings/mcp'
@@ -6537,6 +6702,7 @@ export interface FileRouteTypes {
     | '/_marketing/zero'
     | '/_protected/example-protected-route'
     | '/_public/account'
+    | '/_public/admin'
     | '/_public/agent'
     | '/_public/app'
     | '/_public/assistant'
@@ -6601,10 +6767,20 @@ export interface FileRouteTypes {
     | '/_public/account/payments'
     | '/_public/account/security'
     | '/_public/account/sessions'
+    | '/_public/admin/blocks'
+    | '/_public/admin/cache'
+    | '/_public/admin/credits'
+    | '/_public/admin/explorer'
+    | '/_public/admin/invoices'
+    | '/_public/admin/links'
+    | '/_public/admin/payments'
+    | '/_public/admin/staff'
+    | '/_public/admin/threats'
     | '/_public/agent/$agentId'
     | '/_public/agent/automations'
     | '/_public/agent/settings'
     | '/_public/auth/preview'
+    | '/_public/blocks_/apply'
     | '/_public/debug/authorize-contributor-preview'
     | '/_public/debug/code-editor-preview'
     | '/_public/debug/community-share-examples'
@@ -6635,6 +6811,7 @@ export interface FileRouteTypes {
     | '/_marketing/integrations/'
     | '/_marketing/threads/'
     | '/_public/account/'
+    | '/_public/admin/'
     | '/_public/agent/'
     | '/_public/impersonate/'
     | '/docs/partners/'
@@ -6655,6 +6832,9 @@ export interface FileRouteTypes {
     | '/_marketing/blog/post/$slug'
     | '/_marketing/changelog/entry/$entry'
     | '/_marketing/threads/authors/$authorId'
+    | '/_public/admin/organizations/$organizationId'
+    | '/_public/admin/projects/$projectId'
+    | '/_public/admin/users/$userId'
     | '/_public/agent/automations/$automationId'
     | '/_public/agent/automations/create'
     | '/_public/agent/settings/mcp'
@@ -7505,6 +7685,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAccountRouteImport
       parentRoute: typeof PublicRoute
     }
+    '/_public/admin': {
+      id: '/_public/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof PublicAdminRouteImport
+      parentRoute: typeof PublicRoute
+    }
     '/_public/agent': {
       id: '/_public/agent'
       path: '/agent'
@@ -7981,6 +8168,76 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAccountSessionsRouteImport
       parentRoute: typeof PublicAccountRoute
     }
+    '/_public/admin/': {
+      id: '/_public/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof PublicAdminIndexRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/blocks': {
+      id: '/_public/admin/blocks'
+      path: '/blocks'
+      fullPath: '/admin/blocks'
+      preLoaderRoute: typeof PublicAdminBlocksRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/cache': {
+      id: '/_public/admin/cache'
+      path: '/cache'
+      fullPath: '/admin/cache'
+      preLoaderRoute: typeof PublicAdminCacheRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/credits': {
+      id: '/_public/admin/credits'
+      path: '/credits'
+      fullPath: '/admin/credits'
+      preLoaderRoute: typeof PublicAdminCreditsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/explorer': {
+      id: '/_public/admin/explorer'
+      path: '/explorer'
+      fullPath: '/admin/explorer'
+      preLoaderRoute: typeof PublicAdminExplorerRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/invoices': {
+      id: '/_public/admin/invoices'
+      path: '/invoices'
+      fullPath: '/admin/invoices'
+      preLoaderRoute: typeof PublicAdminInvoicesRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/links': {
+      id: '/_public/admin/links'
+      path: '/links'
+      fullPath: '/admin/links'
+      preLoaderRoute: typeof PublicAdminLinksRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/payments': {
+      id: '/_public/admin/payments'
+      path: '/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof PublicAdminPaymentsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/staff': {
+      id: '/_public/admin/staff'
+      path: '/staff'
+      fullPath: '/admin/staff'
+      preLoaderRoute: typeof PublicAdminStaffRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/threats': {
+      id: '/_public/admin/threats'
+      path: '/threats'
+      fullPath: '/admin/threats'
+      preLoaderRoute: typeof PublicAdminThreatsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
     '/_public/agent/': {
       id: '/_public/agent/'
       path: '/'
@@ -8014,6 +8271,13 @@ declare module '@tanstack/react-router' {
       path: '/auth/preview'
       fullPath: '/auth/preview'
       preLoaderRoute: typeof PublicAuthPreviewRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/blocks_/apply': {
+      id: '/_public/blocks_/apply'
+      path: '/blocks/apply'
+      fullPath: '/blocks/apply'
+      preLoaderRoute: typeof PublicBlocksApplyRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/debug/authorize-contributor-preview': {
@@ -8323,6 +8587,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/threads/authors/$authorId'
       preLoaderRoute: typeof MarketingThreadsAuthorsAuthorIdRouteImport
       parentRoute: typeof MarketingRoute
+    }
+    '/_public/admin/organizations/$organizationId': {
+      id: '/_public/admin/organizations/$organizationId'
+      path: '/organizations/$organizationId'
+      fullPath: '/admin/organizations/$organizationId'
+      preLoaderRoute: typeof PublicAdminOrganizationsOrganizationIdRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/projects/$projectId': {
+      id: '/_public/admin/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/admin/projects/$projectId'
+      preLoaderRoute: typeof PublicAdminProjectsProjectIdRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/users/$userId': {
+      id: '/_public/admin/users/$userId'
+      path: '/users/$userId'
+      fullPath: '/admin/users/$userId'
+      preLoaderRoute: typeof PublicAdminUsersUserIdRouteImport
+      parentRoute: typeof PublicAdminRoute
     }
     '/_public/agent/automations/': {
       id: '/_public/agent/automations/'
@@ -11041,6 +11326,43 @@ const PublicAccountRouteWithChildren = PublicAccountRoute._addFileChildren(
   PublicAccountRouteChildren,
 )
 
+interface PublicAdminRouteChildren {
+  PublicAdminBlocksRoute: typeof PublicAdminBlocksRoute
+  PublicAdminCacheRoute: typeof PublicAdminCacheRoute
+  PublicAdminCreditsRoute: typeof PublicAdminCreditsRoute
+  PublicAdminExplorerRoute: typeof PublicAdminExplorerRoute
+  PublicAdminInvoicesRoute: typeof PublicAdminInvoicesRoute
+  PublicAdminLinksRoute: typeof PublicAdminLinksRoute
+  PublicAdminPaymentsRoute: typeof PublicAdminPaymentsRoute
+  PublicAdminStaffRoute: typeof PublicAdminStaffRoute
+  PublicAdminThreatsRoute: typeof PublicAdminThreatsRoute
+  PublicAdminIndexRoute: typeof PublicAdminIndexRoute
+  PublicAdminOrganizationsOrganizationIdRoute: typeof PublicAdminOrganizationsOrganizationIdRoute
+  PublicAdminProjectsProjectIdRoute: typeof PublicAdminProjectsProjectIdRoute
+  PublicAdminUsersUserIdRoute: typeof PublicAdminUsersUserIdRoute
+}
+
+const PublicAdminRouteChildren: PublicAdminRouteChildren = {
+  PublicAdminBlocksRoute: PublicAdminBlocksRoute,
+  PublicAdminCacheRoute: PublicAdminCacheRoute,
+  PublicAdminCreditsRoute: PublicAdminCreditsRoute,
+  PublicAdminExplorerRoute: PublicAdminExplorerRoute,
+  PublicAdminInvoicesRoute: PublicAdminInvoicesRoute,
+  PublicAdminLinksRoute: PublicAdminLinksRoute,
+  PublicAdminPaymentsRoute: PublicAdminPaymentsRoute,
+  PublicAdminStaffRoute: PublicAdminStaffRoute,
+  PublicAdminThreatsRoute: PublicAdminThreatsRoute,
+  PublicAdminIndexRoute: PublicAdminIndexRoute,
+  PublicAdminOrganizationsOrganizationIdRoute:
+    PublicAdminOrganizationsOrganizationIdRoute,
+  PublicAdminProjectsProjectIdRoute: PublicAdminProjectsProjectIdRoute,
+  PublicAdminUsersUserIdRoute: PublicAdminUsersUserIdRoute,
+}
+
+const PublicAdminRouteWithChildren = PublicAdminRoute._addFileChildren(
+  PublicAdminRouteChildren,
+)
+
 interface PublicAgentAutomationsRouteChildren {
   PublicAgentAutomationsAutomationIdRoute: typeof PublicAgentAutomationsAutomationIdRoute
   PublicAgentAutomationsCreateRoute: typeof PublicAgentAutomationsCreateRoute
@@ -12975,6 +13297,7 @@ const PublicProjectsProjectIdRouteWithChildren =
 
 interface PublicRouteChildren {
   PublicAccountRoute: typeof PublicAccountRouteWithChildren
+  PublicAdminRoute: typeof PublicAdminRouteWithChildren
   PublicAgentRoute: typeof PublicAgentRouteWithChildren
   PublicAppRoute: typeof PublicAppRoute
   PublicAssistantRoute: typeof PublicAssistantRoute
@@ -12987,6 +13310,7 @@ interface PublicRouteChildren {
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
   PublicAuthPreviewRoute: typeof PublicAuthPreviewRoute
+  PublicBlocksApplyRoute: typeof PublicBlocksApplyRoute
   PublicDebugAuthorizeContributorPreviewRoute: typeof PublicDebugAuthorizeContributorPreviewRoute
   PublicDebugCodeEditorPreviewRoute: typeof PublicDebugCodeEditorPreviewRoute
   PublicDebugCommunityShareExamplesRoute: typeof PublicDebugCommunityShareExamplesRoute
@@ -13016,6 +13340,7 @@ interface PublicRouteChildren {
 
 const PublicRouteChildren: PublicRouteChildren = {
   PublicAccountRoute: PublicAccountRouteWithChildren,
+  PublicAdminRoute: PublicAdminRouteWithChildren,
   PublicAgentRoute: PublicAgentRouteWithChildren,
   PublicAppRoute: PublicAppRoute,
   PublicAssistantRoute: PublicAssistantRoute,
@@ -13028,6 +13353,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
   PublicAuthPreviewRoute: PublicAuthPreviewRoute,
+  PublicBlocksApplyRoute: PublicBlocksApplyRoute,
   PublicDebugAuthorizeContributorPreviewRoute:
     PublicDebugAuthorizeContributorPreviewRoute,
   PublicDebugCodeEditorPreviewRoute: PublicDebugCodeEditorPreviewRoute,
@@ -13198,7 +13524,6 @@ const rootRouteChildren: RootRouteChildren = {
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>()
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'

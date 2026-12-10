@@ -40,13 +40,13 @@ import {
 } from '@/lib/analytics-actions'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import {
   LayoutDashboard,
   Database,
   Users,
   Folder,
   Zap,
-  SquareTerminal,
   MessageSquare,
   Settings,
   BarChart3,
@@ -241,7 +241,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
         {
           id: 'sandboxes',
           label: sidebarCopy.items.sandboxes,
-          icon: SquareTerminal,
+          icon: SANDBOXES_PRODUCT_ICON,
           path: `/projects/${projectId}/sandboxes`,
         },
         {

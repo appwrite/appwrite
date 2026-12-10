@@ -12,7 +12,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS ffmpeg
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS ffmpeg
 
 # Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
 # Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS extension-toolchain
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -80,7 +80,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS base
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -224,7 +224,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.6.4-xdebug@sha256:d81fa585cccf5589f25696de29b65f21e5e342e5672ed616c1e801ac1e9b7875 AS xdebug
+FROM appwrite/base:2.6.5-xdebug@sha256:c1106ea03397f5a79c75796579c3253f29efa2ce5a1ae56945f2e86b7d8cbee7 AS xdebug
 
 FROM base AS development
 

@@ -15,6 +15,7 @@ import type {
   SandboxImage,
   SandboxList,
   SandboxOutput,
+  SandboxPortList,
   SandboxProcess,
   SandboxProcessList,
 } from './models'
@@ -92,6 +93,22 @@ export class Sandboxes {
       this.uri(this.sandbox(params.sandboxId)),
       this.json(),
       {},
+    )
+  }
+
+  /**
+   * Stop or start a sandbox. `stopped` saves its files and frees its compute;
+   * `ready` brings it back with them, at a new sandbox URL.
+   */
+  updateStatus(params: {
+    sandboxId: string
+    status: 'stopped' | 'ready'
+  }): Promise<Sandbox> {
+    return this.client.call(
+      'PATCH',
+      this.uri(`${this.sandbox(params.sandboxId)}/status`),
+      this.json(),
+      { status: params.status },
     )
   }
 
@@ -264,6 +281,20 @@ export class Sandboxes {
       this.uri(`${this.process(params.sandboxId, params.processId)}/size`),
       this.json(),
       { cols: params.cols, rows: params.rows },
+    )
+  }
+
+  /**
+   * Ports processes in the sandbox listen on, each with its preview URL.
+   * Read on demand, so a server started a moment ago is listed. 409 while
+   * another command runs in the sandbox.
+   */
+  listPorts(params: { sandboxId: string }): Promise<SandboxPortList> {
+    return this.client.call(
+      'GET',
+      this.uri(`${this.sandbox(params.sandboxId)}/ports`),
+      this.headers(),
+      {},
     )
   }
 

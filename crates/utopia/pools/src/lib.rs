@@ -259,6 +259,38 @@ mod tests {
     }
 
     #[test]
+    fn clones_share_an_identity_no_other_pool_has() {
+        let (one, other) = (pool(1, 0.0), pool(1, 0.0));
+        assert_eq!(one.identity(), one.clone().identity());
+        assert_ne!(one.identity(), other.identity());
+    }
+
+    #[utopia_async::test(threads = 2)]
+    async fn waiters_are_counted_until_served_or_dropped() {
+        let pool = pool(1, 5.0);
+        let held = pool.pop().await.unwrap();
+        assert_eq!(pool.waiting(), 0);
+        let served = utopia_async::spawn({
+            let pool = pool.clone();
+            async move { pool.pop().await.map(|connection| pool.reclaim(&connection).count()) }
+        });
+        let dropped = utopia_async::spawn({
+            let pool = pool.clone();
+            async move { utopia_async::timeout(Duration::from_millis(100), pool.pop()).await.is_err() }
+        });
+        while pool.waiting() < 2 {
+            utopia_async::sleep(Duration::from_millis(1)).await;
+        }
+        assert!(dropped.await.unwrap());
+        assert_eq!(pool.waiting(), 1);
+        assert!(pool.longest_wait() >= Duration::from_millis(100));
+        pool.reclaim(&held);
+        assert_eq!(served.await.unwrap().unwrap(), 1);
+        assert_eq!(pool.waiting(), 0);
+        assert_eq!(pool.longest_wait(), Duration::ZERO);
+    }
+
+    #[test]
     fn rejects_invalid_sizes() {
         let error = Pool::new(Stack::<String>::new(), "p", 0, || async { Ok::<_, std::io::Error>(String::new()) }, 0.0)
             .unwrap_err();

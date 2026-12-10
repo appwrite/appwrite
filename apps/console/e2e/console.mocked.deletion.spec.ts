@@ -7,8 +7,8 @@ import { appwriteApiPath } from './helpers/appwrite-url'
 /**
  * Account and organization deletion (mocked API).
  *
- * Nobody deletes without seeing what is lost and telling the team why, the
- * feedback is filed before the DELETE (an account has no session after it),
+ * Nobody deletes without seeing what is lost, feedback is optional and filed
+ * before the DELETE (an account has no session after it),
  * a paid organization is offered a downgrade first, and an account cannot be
  * deleted while it is the only owner of an organization that still bills.
  */
@@ -236,7 +236,7 @@ function indexOfCall(state: MockState, method: string, path: string): number {
 }
 
 test.describe('organization deletion', () => {
-  test('offers a downgrade, requires feedback and files it before deleting', async ({
+  test('offers a downgrade and files feedback before deleting', async ({
     page,
   }) => {
     // Arrange
@@ -270,16 +270,11 @@ test.describe('organization deletion', () => {
 
     // Act: why
     await dialog.getByRole('button', { name: 'Continue' }).click()
-    const next = dialog.getByRole('button', { name: 'Continue' })
-    await expect(next).toBeDisabled()
-    await dialog.getByText("It's too expensive").click()
-    await dialog.getByLabel('Tell us more').fill('Too much')
-    await expect(dialog.getByText('Write a few more words')).toBeVisible()
-    await expect(next).toBeDisabled()
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
     await dialog
-      .getByLabel('Tell us more')
+      .getByLabel('Feedback')
       .fill('Pro costs more than our side project earns.')
-    await next.click()
+    await dialog.getByRole('button', { name: 'Continue' }).click()
 
     // Act: confirm
     const remove = dialog.getByRole('button', { name: 'Delete organization' })
@@ -302,8 +297,34 @@ test.describe('organization deletion', () => {
       subject: 'feedback-organization-deletion',
       organizationId: ORG_ID,
     })
-    expect(String(feedback.message)).toContain("Reason: It's too expensive")
-    expect(String(feedback.message)).toContain('side project earns')
+    expect(feedback.message).toBe('Pro costs more than our side project earns.')
+  })
+
+  test('deletes without feedback and files none', async ({ page }) => {
+    // Arrange
+    const state: MockState = { plan: FREE_PLAN, calls: [] }
+    await mockAppwriteApi(page, state)
+    await page.goto(`/organizations/${ORG_ID}/settings`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    // Act
+    await page
+      .getByRole('button', { name: 'Delete organization' })
+      .click({ timeout: 45_000 })
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    const next = dialog.getByRole('button', { name: 'Continue' })
+    await expect(next).toBeEnabled()
+    await next.click()
+    await dialog.getByRole('textbox').fill(ORG_NAME)
+    await dialog.getByRole('button', { name: 'Delete organization' }).click()
+
+    // Assert
+    await expect
+      .poll(() => indexOfCall(state, 'DELETE', `/organizations/${ORG_ID}`))
+      .toBeGreaterThan(-1)
+    expect(indexOfCall(state, 'POST', '/growth/conversations')).toBe(-1)
   })
 
   test('downgrade instead opens the plan wizard on Free', async ({ page }) => {
@@ -417,9 +438,8 @@ test.describe('account deletion', () => {
       dialog.getByText('Keeps billing after your account is deleted.'),
     ).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Continue' }).click()
-    await dialog.getByText("I'm moving to another service").click()
     await dialog
-      .getByLabel('Tell us more')
+      .getByLabel('Feedback')
       .fill('Moving everything to our own servers.')
     await dialog.getByRole('button', { name: 'Continue' }).click()
     const remove = dialog.getByRole('button', { name: 'Delete account' })
@@ -437,6 +457,7 @@ test.describe('account deletion', () => {
     expect(state.calls[feedbackIndex].body).toMatchObject({
       type: 'feedback',
       subject: 'feedback-account-deletion',
+      message: 'Moving everything to our own servers.',
     })
   })
 })
