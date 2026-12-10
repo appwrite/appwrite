@@ -497,10 +497,8 @@ impl Sql {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
             } else {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
-                let remaining = Index {
-                    attributes: index.attributes.iter().filter(|attribute| **attribute != id).cloned().collect(),
-                    ..index.clone()
-                };
+                let remaining = index
+                    .with_attributes(index.attributes.iter().filter(|attribute| **attribute != id).cloned().collect());
                 self.create_index_with_event(&name, &remaining, &[], &[], Event::AttributeDelete).await?;
             }
         }

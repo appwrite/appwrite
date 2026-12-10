@@ -26,9 +26,6 @@ use crate::validator::spatial::Spatial;
 use crate::validator::structure::formats;
 use crate::value::{Array, Value};
 
-/// The `attributes` field of a stored index (`INDEX_ATTRIBUTES`).
-const INDEX_ATTRIBUTES: &str = "attributes";
-
 /// `number_format($n)`.
 fn number_format(n: Number) -> String {
     String::from_utf8_lossy(&php_std::format::number_format(n, 0, b".", b",")).into_owned()

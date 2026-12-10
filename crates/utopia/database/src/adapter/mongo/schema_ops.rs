@@ -712,7 +712,9 @@ impl Mongo {
         let types: Vec<(String, ColumnType)> =
             definition.attributes()?.iter().map(|attribute| (renamed(&attribute.key), attribute.kind)).collect();
         let generated = |key: &str| {
-            renames.iter().any(|(from, to)| [from, to].iter().any(|field| key == format!("_index_{field}")))
+            renames.iter().any(|(from, to)| {
+                [from, to].iter().any(|field| key == format!("{}{field}", Index::RELATIONSHIP_PREFIX))
+            })
         };
         for index in definition.indexes()? {
             let attributes: Vec<String> = index.attributes.iter().map(|attribute| renamed(attribute)).collect();
@@ -729,7 +731,7 @@ impl Mongo {
                 }
             }
             self.delete_index(collection, &index.key).await?;
-            self.create_index_impl(collection, &Index { attributes, ..index.clone() }, &index_types, false).await?;
+            self.create_index_impl(collection, &index.with_attributes(attributes), &index_types, false).await?;
         }
         Ok(())
     }

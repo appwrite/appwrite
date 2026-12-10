@@ -1666,7 +1666,7 @@ pub(crate) fn regex_matched(
 
 /// The lowercased `$id` of each index a stored index list holds, given as
 /// its JSON text or as an array (`indexKeys()`).
-#[cfg(any(feature = "memory", feature = "mongo", feature = "redis", feature = "mariadb"))]
+#[cfg(feature = "memory")]
 pub(crate) fn index_keys(indexes: &Value) -> Vec<String> {
     let decoded;
     let indexes = match indexes {

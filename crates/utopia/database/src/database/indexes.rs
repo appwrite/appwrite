@@ -438,12 +438,10 @@ impl Database {
             } else {
                 let lengths = kept.iter().filter_map(|&at| index.lengths.get(at).copied()).collect();
                 let orders = kept.iter().filter_map(|&at| index.orders.get(at).copied()).collect();
-                let narrowed = Index {
-                    attributes: kept.iter().map(|&at| index.attributes[at].clone()).collect(),
-                    ..index.clone()
-                }
-                .with_lengths(lengths)?
-                .with_orders(orders)?;
+                let narrowed = index
+                    .with_attributes(kept.iter().map(|&at| index.attributes[at].clone()).collect())
+                    .with_lengths(lengths)?
+                    .with_orders(orders)?;
                 Some(self.fit_index_to_attributes(&narrowed, attributes)?)
             };
 
