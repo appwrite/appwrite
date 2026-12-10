@@ -835,6 +835,31 @@ impl Store {
         });
     }
 
+    /// `getSharedIndexes($collection, $owner)`: under shared tables, the
+    /// keys of the indexes every other tenant's definition of the collection
+    /// lists.
+    pub(crate) fn shared_indexes(&self, ctx: &Ctx, collection: &str, owner: &Value) -> Vec<String> {
+        if !ctx.shared {
+            return Vec::new();
+        }
+        let Some(rows) = store::get_array(&self.data, &[Self::key(ctx, METADATA), k("documents")]) else {
+            return Vec::new();
+        };
+        let wanted = collection.to_ascii_lowercase();
+        let mut keys = Vec::new();
+        for row in rows.values() {
+            let Value::Array(row) = row else { continue };
+            let Some(Value::Str(uid)) = row.get_str(crate::storage::UID) else { continue };
+            let tenant = row.get_str(crate::storage::TENANT).unwrap_or(&Value::Null);
+            if tenant != owner && uid.as_bytes().to_ascii_lowercase() == wanted.as_bytes() {
+                keys.extend(crate::adapter::index_keys(
+                    row.get_str(crate::collection::INDEXES).unwrap_or(&Value::Null),
+                ));
+            }
+        }
+        keys
+    }
+
     /// `getSizeOfCollection($collection)`: `strlen(serialize($this->data[$key]))`.
     pub(crate) fn size_of_collection(&self, ctx: &Ctx, collection: &str) -> i64 {
         let key = Self::key(ctx, collection);
