@@ -120,6 +120,7 @@ export function CreateSandbox({
       return
     }
     if (Object.keys(parsed.variables).length > VARIABLES_MAX) {
+      setAdvancedOpen(true)
       setError(t('A sandbox takes at most 100 variables.'))
       return
     }

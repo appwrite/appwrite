@@ -25,6 +25,7 @@ import { DEFAULT_STALE_TIME } from './constants'
 
 /** A sandbox is claimed from a warm pool or created cold, and saves its files when it stops, so poll until it settles. */
 const SANDBOX_POLL_INTERVAL = 3 * 1000
+const SANDBOX_READY_POLL_INTERVAL = 15 * 1000
 
 export function isSandboxSettling(sandbox: Pick<Sandbox, 'status'>): boolean {
   return (
@@ -137,10 +138,14 @@ export function sandboxQueryOptions(
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
     refetchOnWindowFocus: false,
-    refetchInterval: (query) =>
-      query.state.data && isSandboxSettling(query.state.data)
-        ? SANDBOX_POLL_INTERVAL
-        : false,
+    // A ready sandbox can still be stopped by its idle timeout. Keep reading
+    // its status, slowly, so the page stops polling its ports (a read that
+    // would start it again) once it is stopped.
+    refetchInterval: (query) => {
+      const sandbox = query.state.data
+      if (sandbox && isSandboxSettling(sandbox)) return SANDBOX_POLL_INTERVAL
+      return sandbox?.status === 'ready' ? SANDBOX_READY_POLL_INTERVAL : false
+    },
   })
 }
 
