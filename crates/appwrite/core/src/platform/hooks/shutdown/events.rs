@@ -38,7 +38,9 @@ impl Job {
             None => event::realtime_target(first, member.as_deref()),
         };
         let Some(target) = target else { return };
-        let message = event::realtime_message(&self.project.id, &target, user_id, events, payload);
+        let Some(message) = event::realtime_message(&self.project.id, &target, user_id, events, payload) else {
+            return;
+        };
         if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
