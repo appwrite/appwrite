@@ -76,6 +76,13 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
   /**
+   * Internal only, switched on from the debug menu. Distribution product
+   * (build, sign and submit iOS and Android apps to the stores) via the
+   * `distribution` service. Even when on, it shows only where the server
+   * reports `_APP_DISTRIBUTION_ENABLED`.
+   */
+  distribution: boolean
+  /**
    * Internal only, switched on from the debug menu. Sandboxes product (live
    * workspaces you run commands, files, processes and terminals in) via the
    * Cloud-only `sandboxes` service.
@@ -175,6 +182,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
   alertCtas: 'Alert CTAs',
+  distribution: 'Distribution',
   sandboxes: 'Sandboxes',
   sso: 'Single sign-on',
   alerts: 'Alerts',
@@ -235,6 +243,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
+      distribution: false,
       sandboxes: false,
       sso: true,
       alerts: true,
@@ -284,6 +293,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
+      distribution: false,
       sandboxes: false,
       sso: false,
       alerts: true,

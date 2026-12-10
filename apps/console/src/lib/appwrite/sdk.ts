@@ -7,6 +7,7 @@
 
 import { Account, Activities, Admin, Affiliates, Analytics, Apps, Avatars, Backups, Client, Console, Functions, Growth, ImageFormat, Locale, Logs, Manager, Messaging, Migrations, Oauth2, Project, Project as ProjectApi, Projects, Proxy, Realtime, Storage, Teams, Users, Vcs, Sites, Tokens, TablesDB, DocumentsDB, VectorsDB, Postgresql, Mysql, Mongo, Domains, Organization, Organizations, Presences, Usage, Webhooks, Notifications, Waf, Videos, Alerts, Monitors, Reviews } from '@appwrite.io/console'
 import { Agent } from '@/lib/appwrite/agent'
+import { Distribution } from '@/lib/appwrite/distribution'
 import { Sandboxes } from '@/lib/appwrite/sandboxes'
 import { Zero } from '@/lib/appwrite/zero'
 import {
@@ -581,6 +582,7 @@ const createProjectSdkRaw = (clientProject: Client) => ({
   vcs: new Vcs(clientProject),
   proxy: new Proxy(clientProject),
   reviews: new Reviews(clientProject),
+  distribution: new Distribution(clientProject),
   // Hand-written until a Console SDK release carries the sandboxes service.
   sandboxes: new Sandboxes(clientProject),
   migrations: new Migrations(clientProject),
