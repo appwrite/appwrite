@@ -2,10 +2,9 @@
 
 The `v1-stats-usage` queue's worker in Rust: folds queued usage events into rows of `projects_usage_events` and writes each batch to ClickHouse in one insert. A batch's messages are acknowledged only once ClickHouse has stored it.
 
-It writes the rows `Appwrite\Platform\Workers\StatsUsage` writes, with two differences:
+It writes the rows `Appwrite\Platform\Workers\StatsUsage` writes, with one difference:
 
 - Messages are acknowledged after the insert, not when they are taken, so a stopped or killed worker loses nothing.
-- A message may hold a list of events under `events`.
 
 ## Build and test
 
@@ -28,9 +27,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_USAGE_PASS` | env-only | `""` | Password of the install's own ClickHouse (`http://appwrite:<password>@clickhouse:8123/appwrite`), used when no DSN is set |
 | `_APP_USAGE_STATS` | `usage.stats` | `enabled` | `disabled` takes messages and drops them |
 | `_APP_STATS_USAGE_BATCH_WAIT` | `batch.wait` | `5` | Seconds a batch has to fill after its first message (`0..=3600`) |
-| `_APP_STATS_USAGE_GEO_ENDPOINT` | `geo.endpoint` | unset | Base URL of a geo service that locates each event's client; without it events keep only the country their producer sent |
-| `_APP_GEO_SECRET` | env-only | `""` | The geo service's bearer token |
-| `_APP_REGION` | `region` | unset | Region written for a metric that names none, and the `region` span attribute |
+| `_APP_REGION` | `region` | unset | The `region` span attribute |
 | `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | unset | OTLP HTTP endpoint for `utopia-queue` and `usage.worker.*` metrics |
 | `_APP_EDITION` | `edition` | `self-hosted` | Metrics `service.namespace` (`cloud` on Appwrite Cloud) |
 | `_APP_LOGGING_CONFIG` | `logging.config` | unset | Sentry DSN (`sentry://PROJECT_ID:KEY@HOST/`); errors are reported to Sentry when set |

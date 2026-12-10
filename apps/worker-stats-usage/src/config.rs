@@ -13,8 +13,6 @@ pub struct Config {
     pub redis: Redis,
     #[config]
     pub database: Database,
-    #[config]
-    pub geo: Geo,
     /// `disabled` stops usage being written: the worker then takes messages and drops them, as
     /// the PHP worker did. Producers publish none while it is disabled.
     #[key(env = "_APP_USAGE_STATS", path = "usage.stats", default = "enabled")]
@@ -120,18 +118,6 @@ pub struct Database {
     /// The password of the install's own ClickHouse, used when no DSN is set. It has no place in a file.
     #[key(env = "_APP_USAGE_PASS", default = "")]
     pub password: Secret<String>,
-}
-
-/// A geo service that locates each event's client. Without an endpoint, events keep only the
-/// country their producer sent.
-#[derive(utopia_config::Config, Debug)]
-pub struct Geo {
-    /// The service's base URL, e.g. `http://appwrite-geo-premium/v1`.
-    #[key(env = "_APP_STATS_USAGE_GEO_ENDPOINT", path = "geo.endpoint")]
-    pub endpoint: Option<String>,
-    /// The service's bearer token. It has no place in a file.
-    #[key(env = "_APP_GEO_SECRET", default = "")]
-    pub secret: Secret<String>,
 }
 
 #[cfg(test)]

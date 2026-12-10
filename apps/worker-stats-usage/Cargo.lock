@@ -840,12 +840,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "lru"
-version = "0.19.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
-
-[[package]]
 name = "md-5"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1896,17 +1890,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "utopia-geo"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "lru",
- "serde_json",
- "thiserror",
- "utopia-client",
-]
-
-[[package]]
 name = "utopia-php-std"
 version = "0.1.1"
 dependencies = [
@@ -2205,7 +2188,6 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-dsn",
- "utopia-geo",
  "utopia-php-std",
  "utopia-queue",
  "utopia-span",

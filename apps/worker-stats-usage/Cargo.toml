@@ -23,7 +23,6 @@ tokio = { version = "1", features = ["rt"] }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
 utopia-config = { path = "../../crates/utopia/config" }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
-utopia-geo = { path = "../../crates/utopia/geo", features = ["client"] }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-span = { path = "../../crates/utopia/span" }
 utopia-user-agent = { path = "../../crates/utopia/user-agent" }

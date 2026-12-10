@@ -1,12 +1,11 @@
 //! The stats-usage queue's worker: writes queued usage events to ClickHouse.
 //!
 //! It is the only consumer of the `v1-stats-usage` queue. A message is one event, an
-//! `Appwrite\Event\Message\Usage` array of a project and its metrics, or `{events: [...]}`, a
-//! list of them.
+//! `Appwrite\Event\Message\Usage` array of a project and its metrics.
 //!
 //! Each metric becomes a row of `projects_usage_events`, which is shared and keyed by tenant, as
 //! `Appwrite\Platform\Workers\StatsUsage` wrote it: tagged with the request and the client's OS,
-//! client and device, and, when a geo service is configured, with the client's location. Rows
+//! client and device. Rows
 //! of the same minute with the same tenant, metric and tags are folded into one, their values
 //! summed, at the earliest time. A batch is written in one insert, and its messages are
 //! acknowledged only once ClickHouse has stored it, so a stopped or killed worker loses nothing.
@@ -27,7 +26,6 @@ use opentelemetry::metrics::{Counter, Histogram};
 use php_std::datetime::{DateTime, TzInfo};
 use serde_json::{Map, Value};
 use utopia_clickhouse::{Client as ClickHouse, datetime64};
-use utopia_geo::{Client as Geo, Record as GeoRecord};
 use utopia_queue::{self as queue, Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Level, Span, Stdout};
 use utopia_user_agent::{Text, UserAgent};
@@ -36,8 +34,7 @@ use crate::config::Config;
 
 /// The queue named on the span of a start that failed before the configuration was read.
 const QUEUE: &str = "v1-stats-usage";
-/// Most messages taken in one batch, each up to `EventBatch::MAX_EVENTS` (100) events. The worker
-/// holds two batches' worth, well inside the consumer's maxAckPending of 5,120.
+/// Most messages taken in one batch.
 const BATCH: usize = 200;
 /// In-process deduplicated retry waits before failing a batch back to the queue.
 const RETRIES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
@@ -48,10 +45,9 @@ const ACTION: &str = "worker.stats-usage";
 const TABLE: &str = "projects_usage_events";
 
 /// Counted by `StatsResources` as gauges: an event for one would count it twice.
-const GAUGES: [&str; 32] = [
+const GAUGES: [&str; 30] = [
     "databases",
     "buckets",
-    "analytics.properties",
     "users",
     "functions",
     "teams",
@@ -72,7 +68,6 @@ const GAUGES: [&str; 32] = [
     "targets",
     "files",
     "files.storage",
-    "files.imagesTransformed",
     "deployments.storage",
     "builds.storage",
     "videos.storage",
@@ -177,27 +172,11 @@ async fn connect(config: &Config) -> Result<(Usage, Worker), Failure> {
                 .with_retries(RETRIES),
         ),
     };
-    let geo = match config.geo.endpoint.as_deref().filter(|endpoint| !endpoint.is_empty()) {
-        Some(endpoint) => Some(
-            Geo::new(endpoint)
-                .map_err(|error| Failure::from_error(&error))?
-                .with_token(config.geo.secret.expose().clone()),
-        ),
-        None => None,
-    };
-    // The region a metric that names none is written for.
-    let region = config.worker.region.clone().filter(|region| !region.is_empty());
     // Provisions the queue from the DSN's query, as a PHP worker does on its first receive.
     let worker =
         Worker::connect(&config.queue_dsn(), &config.queue.name).await.map_err(|error| Failure::from_error(&error))?;
-    let usage = Usage {
-        config: config.worker.clone(),
-        queue: config.queue.name.clone(),
-        clickhouse,
-        geo,
-        region,
-        metrics: Metrics::new(),
-    };
+    let usage =
+        Usage { config: config.worker.clone(), queue: config.queue.name.clone(), clickhouse, metrics: Metrics::new() };
     Ok((usage, worker))
 }
 
@@ -206,9 +185,6 @@ struct Usage {
     queue: String,
     /// `None` when usage is disabled: messages are taken and dropped.
     clickhouse: Option<ClickHouse>,
-    /// `None` without a geo service: events keep only the country their producer sent.
-    geo: Option<Geo>,
-    region: Option<String>,
     metrics: Metrics,
 }
 
@@ -233,7 +209,7 @@ impl Metrics {
             lag: meter
                 .f64_histogram("usage.worker.ingest.lag")
                 .with_unit("s")
-                .with_description("Time from a usage event to its stored row, by where the event came from")
+                .with_description("Time from a usage event to its stored row")
                 .with_boundaries(LAG_BOUNDARIES.to_vec())
                 .build(),
             received: meter.u64_counter("usage.worker.events.received").with_unit("{event}").build(),
@@ -243,7 +219,7 @@ impl Metrics {
     }
 }
 
-/// A metric to write, before its client is located.
+/// A metric to write.
 #[derive(Debug)]
 struct Metric {
     tenant: String,
@@ -258,10 +234,8 @@ struct Metric {
 struct Events<'a> {
     usage: &'a Usage,
     metrics: Vec<Metric>,
-    /// When each event with a metric to write happened, in Unix milliseconds, and where it came
-    /// from. Events with no time, as relayed edge lines, are left out: they are stamped when
-    /// they are written.
-    times: Vec<(i64, &'static str)>,
+    /// When each event that carries its own time happened, in Unix milliseconds.
+    times: Vec<i64>,
     received: u64,
     /// Events written, even when every metric in them was filtered out.
     collected: u64,
@@ -283,35 +257,21 @@ impl<'a> Events<'a> {
         }
     }
 
-    /// Collects a message's events. `sent` is when the message was published, in Unix seconds.
-    fn read(&mut self, payload: &Value, sent: i64) {
-        let events = match payload.get("events") {
-            Some(Value::Array(events)) => events.as_slice(),
-            Some(_) => &[],
-            None => std::slice::from_ref(payload),
-        };
-        // The edge worker marks the units it reads from the access log. Those lines are minutes
-        // old when the CDN delivers them, so their lag is kept apart from the origin's events. A
-        // batch of origin events has the same shape as a unit, so the shape says nothing.
-        let source = match payload.get("source").and_then(Value::as_str) {
-            Some("access_log") => "access_log",
-            _ => "origin",
-        };
-        self.received += events.len() as u64;
-        for event in events {
-            match collect(event, self.usage.region.as_deref()) {
-                Ok(mut metrics) => {
-                    let time = metrics.first().and_then(|metric| metric.time);
-                    self.times.extend(time.map(|time| (time, source)));
-                    // An event with no time of its own happened about when it was published.
-                    if sent > 0 {
-                        metrics.iter_mut().for_each(|metric| metric.time = metric.time.or(Some(sent * 1_000)));
-                    }
-                    self.metrics.extend(metrics);
-                    self.collected += 1;
+    /// Collects a message's event. `sent` is when the message was published, in Unix seconds.
+    fn read(&mut self, event: &Value, sent: i64) {
+        self.received += 1;
+        match collect(event) {
+            Ok(mut metrics) => {
+                let time = metrics.first().and_then(|metric| metric.time);
+                self.times.extend(time);
+                // An event with no time of its own happened about when it was published.
+                if sent > 0 {
+                    metrics.iter_mut().for_each(|metric| metric.time = metric.time.or(Some(sent * 1_000)));
                 }
-                Err(reason) => *self.skipped.entry(reason).or_default() += 1,
+                self.metrics.extend(metrics);
+                self.collected += 1;
             }
+            Err(reason) => *self.skipped.entry(reason).or_default() += 1,
         }
     }
 }
@@ -346,12 +306,8 @@ impl Batch for Events<'_> {
         let Some(clickhouse) = &self.usage.clickhouse else {
             return Ok(Vec::new());
         };
-        let located = match &self.usage.geo {
-            Some(geo) => geo.locate(self.metrics.iter().map(|metric| tag(&metric.tags, "ip"))).await,
-            None => HashMap::new(),
-        };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
-        let (rows, body) = fold(self.metrics, &located, now);
+        let (rows, body) = fold(self.metrics, now);
 
         if rows > 0 {
             let insert = self.usage.span(ACTION);
@@ -365,8 +321,8 @@ impl Batch for Events<'_> {
 
         // Counted once written, so a retried batch is not counted twice.
         let stored = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64;
-        for (time, source) in &self.times {
-            self.usage.metrics.lag.record((stored - time).max(0) as f64 / 1000.0, &[KeyValue::new("source", *source)]);
+        for time in &self.times {
+            self.usage.metrics.lag.record((stored - time).max(0) as f64 / 1000.0, &[]);
         }
         self.usage.metrics.received.add(self.received, &[]);
         for (reason, count) in self.skipped {
@@ -377,9 +333,8 @@ impl Batch for Events<'_> {
     }
 }
 
-/// An event's metrics, as `StatsUsage::action()` collected them, or why it was skipped. `region`
-/// is written for a metric that names none.
-fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static str> {
+/// An event's metrics, as `StatsUsage::action()` collected them, or why it was skipped.
+fn collect(event: &Value) -> Result<Vec<Metric>, &'static str> {
     let empty = Map::new();
     let Some(event) = event.as_object() else {
         return Err("unreadable");
@@ -397,9 +352,6 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
     if empty_php(&sequence) {
         return Err("no_sequence");
     }
-    // An environment's events are billed to its parent project, except its dedicated databases,
-    // which billing reads per database under the environment's own sequence.
-    let parent = text(project.get("parentInternalId"));
     let time = event
         .get("timestamp")
         .map(|time| text(Some(time)))
@@ -454,13 +406,7 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
             if parsed.is_bot() { Vec::new() } else { agent(&user_agent, &parsed) }
         };
         tags.extend([
-            (
-                "region",
-                match metric.get("region") {
-                    None | Some(Value::Null) => region.unwrap_or("").to_string(),
-                    region => text(region),
-                },
-            ),
+            ("region", field("region")),
             ("path", field("path")),
             ("method", field("method")),
             ("status", if empty_php(&status) { String::new() } else { status }),
@@ -482,17 +428,8 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
                     (true, false) => String::new(),
                 },
             ),
-            // The metric's own team, else the project's, for producers that send it there.
-            (
-                "teamId",
-                Some(field("teamId")).filter(|id| !id.is_empty()).unwrap_or_else(|| text(project.get("teamId"))),
-            ),
-            (
-                "teamInternalId",
-                Some(field("teamInternalId"))
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or_else(|| text(project.get("teamInternalId"))),
-            ),
+            ("teamId", field("teamId")),
+            ("teamInternalId", field("teamInternalId")),
             ("country", field("country")),
             ("hostname", field("hostname")),
             ("ip", field("ip")),
@@ -503,28 +440,21 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
             ("acceptLanguage", field("acceptLanguage")),
             ("queryKeys", field("queryKeys")),
         ]);
-        let tenant = if !parent.is_empty() && kind.as_deref() != Some("dedicatedDatabases") {
-            parent.clone()
-        } else {
-            sequence.clone()
-        };
+        let tenant = sequence.clone();
         collected.push(Metric { tenant, metric: mirror.unwrap_or(key).to_string(), value, time, tags });
     }
     Ok(collected)
 }
 
-/// The rows of `projects_usage_events` the metrics make once located: `Utopia\Usage\Accumulator`
+/// The rows of `projects_usage_events` the metrics make: `Utopia\Usage\Accumulator`
 /// folds those with the same tenant, metric and tags, and the ClickHouse adapter writes them. A
 /// folded row keeps the earliest time it absorbed, so only metrics of the same minute fold, or
 /// usage would slide into an earlier minute, hour or day.
 /// Returns how many rows there are and their `JSONEachRow` body, each row written as it is made
 /// so the batch is never held as rows as well.
-fn fold(metrics: Vec<Metric>, located: &HashMap<String, GeoRecord>, now: i64) -> (usize, Vec<u8>) {
+fn fold(metrics: Vec<Metric>, now: i64) -> (usize, Vec<u8>) {
     let mut folded = HashMap::new();
     for mut metric in metrics {
-        if let Some(record) = located.get(tag(&metric.tags, "ip")) {
-            metric.tags.extend(geo_tags(record));
-        }
         metric.tags.retain(|(_, value)| !value.is_empty());
         metric.tags.sort_unstable();
         let minute = metric.time.map(|time| time.div_euclid(60_000));
@@ -554,10 +484,6 @@ fn fold(metrics: Vec<Metric>, located: &HashMap<String, GeoRecord>, now: i64) ->
         body.push(b'\n');
     }
     (rows, body)
-}
-
-fn tag<'a>(tags: &'a [(&'static str, String)], key: &str) -> &'a str {
-    tags.iter().find(|(name, _)| *name == key).map_or("", |(_, value)| value)
 }
 
 /// A scalar as PHP's `(string)` casts it; anything else is empty.
@@ -591,17 +517,14 @@ fn empty_php(text: &str) -> bool {
 fn infer(metric: &str) -> &'static str {
     match metric.split('.').next().unwrap_or("") {
         "files" | "buckets" => "storage",
-        "databases" | "collections" | "documents" | "documentsdb" | "vectorsdb" | "dedicatedDatabases" => "databases",
+        "databases" | "collections" | "documents" | "documentsdb" | "vectorsdb" => "databases",
         "functions" | "deployments" | "builds" | "executions" => "functions",
         "sites" => "sites",
         "renditions" => "videos",
-        "apps" => "apps",
         "users" | "sessions" | "auth" | "mau" | "dau" | "wau" | "teams" => "users",
         "messages" | "targets" | "topics" | "providers" => "messaging",
         "webhooks" => "webhooks",
         "network" => "network",
-        "embeddings" => "embeddings",
-        "ai" => "ai",
         "domains" | "platforms" | "keys" => "project",
         _ => "",
     }
@@ -653,28 +576,6 @@ fn agent(user_agent: &str, parsed: &UserAgent) -> Vec<(&'static str, String)> {
     tags
 }
 
-/// The location columns a geo service's record fills.
-fn geo_tags(record: &GeoRecord) -> [(&'static str, String); 14] {
-    let opt = |value: Option<&String>| value.cloned().unwrap_or_default();
-    let deg = |value: Option<f64>| value.map(|n| n.to_string()).unwrap_or_default();
-    [
-        ("city", opt(record.city.as_ref())),
-        ("continentCode", opt(record.continent_code.as_ref())),
-        ("subdivisions", record.subdivisions.join(", ")),
-        ("postalCode", opt(record.postal_code.as_ref())),
-        ("latitude", deg(record.latitude)),
-        ("longitude", deg(record.longitude)),
-        ("timeZone", opt(record.time_zone.as_ref())),
-        ("weatherCode", opt(record.weather_code.as_ref())),
-        ("isp", opt(record.isp.as_ref())),
-        ("autonomousSystemNumber", opt(record.autonomous_system_number.as_ref())),
-        ("autonomousSystemOrganization", opt(record.autonomous_system_organization.as_ref())),
-        ("connectionType", opt(record.connection_type.as_ref())),
-        ("connectionUsageType", opt(record.connection_usage_type.as_ref())),
-        ("connectionOrganization", opt(record.connection_organization.as_ref())),
-    ]
-}
-
 /// `bin2hex(random_bytes(16))`, the adapter's row id.
 fn id() -> String {
     let mut bytes = [0u8; 16];
@@ -721,8 +622,8 @@ mod tests {
         ClickHouse::from_dsn(&format!("clickhouse://127.0.0.1:{port}/usage")).unwrap()
     }
 
-    /// How many lags were recorded for each source, and their sum in seconds.
-    fn lags(meters: &SdkMeterProvider, exporter: &InMemoryMetricExporter) -> HashMap<String, (u64, f64)> {
+    /// How many lags were recorded, and their sum in seconds.
+    fn lags(meters: &SdkMeterProvider, exporter: &InMemoryMetricExporter) -> (u64, f64) {
         exporter.reset();
         meters.force_flush().unwrap();
         let exported = exporter.get_finished_metrics().unwrap();
@@ -736,69 +637,39 @@ mod tests {
                 _ => None,
             })
             .flat_map(|histogram| histogram.data_points())
-            .map(|point| {
-                let source = point
-                    .attributes()
-                    .find(|attribute| attribute.key.as_str() == "source")
-                    .map(|attribute| attribute.value.to_string())
-                    .unwrap_or_default();
-                (source, (point.count(), point.sum()))
-            })
-            .collect()
+            .fold((0, 0.0), |(count, sum), point| (count + point.count(), sum + point.sum()))
     }
 
     /// One test, as the meter provider is the process's.
     #[tokio::test]
     async fn the_lag_is_recorded_once_stored_for_each_event_with_a_time() {
-        use utopia_config::Config as _;
-
         let exporter = InMemoryMetricExporter::default();
         let meters = SdkMeterProvider::builder().with_reader(PeriodicReader::builder(exporter.clone()).build()).build();
         opentelemetry::global::set_meter_provider(meters.clone());
 
-        let nothing = utopia_config::Environment::from_iter([("", ""); 0]);
         let metric = |value: i64| json!({"key": "network.requests", "value": value});
-        // A unit the edge worker marked as the access log's.
-        let unit = json!({"id": "unit", "source": "access_log", "events": [
+        let events = [
             // Two metrics, one event: one lag, of an hour or more.
-            {"project": project(), "timestamp": atom(3600), "metrics": [metric(1), metric(2)]},
-            // Ahead of the clock: no time at all.
-            {"project": project(), "timestamp": atom(-3600), "metrics": [metric(1)]},
-            // Stamped when it is written.
-            {"project": project(), "metrics": [metric(1)]},
+            json!({"project": project(), "timestamp": atom(3600), "metrics": [metric(1), metric(2)]}),
+            // Ahead of the clock: a lag of none.
+            json!({"project": project(), "timestamp": atom(-3600), "metrics": [metric(1)]}),
+            // No time of its own.
+            json!({"project": project(), "metrics": [metric(1)]}),
             // Nothing to write.
-            {"project": project(), "timestamp": atom(3600), "metrics": [metric(0)]},
-        ]});
-        // An event on its own is the origin's, and so is a batch of them, whatever its shape.
-        let event = json!({"project": project(), "timestamp": atom(60), "metrics": [metric(1)]});
-        let batch = json!({"events": [
-            {"project": project(), "timestamp": atom(60), "metrics": [metric(1)]},
-        ]});
+            json!({"project": project(), "timestamp": atom(3600), "metrics": [metric(0)]}),
+        ];
 
         for (status, recorded) in [(400, 0), (200, 2)] {
-            let usage = Usage {
-                config: appwrite_worker::Config::load(&[&nothing]).unwrap(),
-                queue: QUEUE.to_string(),
-                clickhouse: Some(clickhouse(status).await),
-                geo: None,
-                region: Some("fra".to_string()),
-                metrics: Metrics::new(),
-            };
-            let mut events = Events::new(&usage);
-            events.read(&unit, 0);
-            events.read(&event, 0);
-            events.read(&batch, 0);
+            let usage = usage(Some(clickhouse(status).await));
+            let mut batch = Events::new(&usage);
+            events.iter().for_each(|event| batch.read(event, 0));
 
-            assert_eq!(status == 200, events.flush().await.is_ok());
+            assert_eq!(status == 200, batch.flush().await.is_ok());
 
-            let lags = lags(&meters, &exporter);
-            let (count, sum) = lags.get("access_log").copied().unwrap_or_default();
+            let (count, sum) = lags(&meters, &exporter);
             assert_eq!(recorded, count, "ClickHouse answered {status}");
-            let (origin, short) = lags.get("origin").copied().unwrap_or_default();
-            assert_eq!(recorded, origin, "ClickHouse answered {status}");
             if recorded > 0 {
                 assert!((3600.0..3660.0).contains(&sum), "{sum} seconds");
-                assert!((120.0..240.0).contains(&short), "{short} seconds");
             }
         }
     }
@@ -814,18 +685,13 @@ mod tests {
     const FIREFOX: &str = "Mozilla/5.0 (Windows NT 6.1; Win64; x64; rv:47.0) Gecko/20100101 Firefox/47.0";
 
     fn project() -> Value {
-        json!({"$id": "p1", "$sequence": "7", "teamId": "t1", "teamInternalId": "3"})
+        json!({"$id": "p1", "$sequence": "7"})
     }
 
-    fn rows(events: Value, located: &HashMap<&str, GeoRecord>) -> Vec<Map<String, Value>> {
-        let metrics = events
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|event| collect(event, Some("fra")).unwrap())
-            .collect::<Vec<Metric>>();
-        let located = located.iter().map(|(ip, record)| (ip.to_string(), record.clone())).collect();
-        let (count, body) = fold(metrics, &located, 0);
+    fn rows(events: Value) -> Vec<Map<String, Value>> {
+        let metrics =
+            events.as_array().unwrap().iter().flat_map(|event| collect(event).unwrap()).collect::<Vec<Metric>>();
+        let (count, body) = fold(metrics, 0);
         let mut rows: Vec<Map<String, Value>> = body
             .split(|byte| *byte == b'\n')
             .filter(|line| !line.is_empty())
@@ -852,18 +718,14 @@ mod tests {
                 "method": "POST",
                 "status": 201,
                 "country": "DE",
+                "region": "FRA",
+                "teamId": "t1",
+                "teamInternalId": "3",
                 "ip": "1.2.3.4",
                 "userAgent": FIREFOX,
             }],
         });
-        let geo = GeoRecord::from_json(&json!({
-            "city": {"en": "Berlin"},
-            "latitude": 52.0,
-            "connection": "Cable/DSL",
-        }))
-        .unwrap();
-        let located = HashMap::from([("1.2.3.4", geo)]);
-        let rows = rows(json!([event]), &located);
+        let rows = rows(json!([event]));
 
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
@@ -879,13 +741,9 @@ mod tests {
         assert_eq!(column(row, "resourceInternalId"), "7");
         assert_eq!(column(row, "teamInternalId"), "3");
         assert_eq!(column(row, "country"), "de");
-        assert_eq!(column(row, "city"), "Berlin");
-        assert_eq!(column(row, "latitude"), "52");
-        assert_eq!(column(row, "connectionType"), "Cable/DSL");
         assert_eq!(column(row, "clientName"), "Firefox");
         assert_eq!(column(row, "osName"), "Windows");
         assert!(!row.contains_key("sdk"), "an empty tag is NULL");
-        assert!(!row.contains_key("isp"), "a location the record lacks is NULL");
         assert_eq!(column(row, "id").as_str().unwrap().len(), 32);
     }
 
@@ -898,14 +756,11 @@ mod tests {
                 "metrics": [{"key": "network.requests", "value": value, "method": method}],
             })
         };
-        let rows = rows(
-            json!([
-                event("2025-11-29T19:00:05+00:00", 1, "GET"),
-                event("2025-11-29T19:00:01+00:00", 2, "GET"),
-                event("2025-11-29T19:00:00+00:00", 4, "POST"),
-            ]),
-            &HashMap::new(),
-        );
+        let rows = rows(json!([
+            event("2025-11-29T19:00:05+00:00", 1, "GET"),
+            event("2025-11-29T19:00:01+00:00", 2, "GET"),
+            event("2025-11-29T19:00:00+00:00", 4, "POST"),
+        ]));
 
         let folded: Vec<_> = rows
             .iter()
@@ -928,7 +783,7 @@ mod tests {
                 {"key": "realtime.connections", "value": -1},
             ],
         });
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
         assert_eq!(rows.len(), 1, "a gauge, a zero, a negative and no key are dropped");
         assert_eq!(column(&rows[0], "metric"), "realtime.connections");
@@ -942,7 +797,7 @@ mod tests {
             "project": project(),
             "metrics": [{"key": "sites.inbound", "value": 10, "resourceType": "project"}],
         });
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
         assert_eq!(column(&rows[0], "metric"), "network.inbound");
         assert_eq!(column(&rows[0], "resourceType"), "site");
@@ -957,9 +812,9 @@ mod tests {
             "project": project(),
             "metrics": [{"key": "ai.requests", "value": 1, "status": 429, "resourceType": "aiModel", "resourceId": "appwrite/ergo-1.0"}],
         });
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
-        assert_eq!(column(&rows[0], "service"), "ai", "inferred from the metric");
+        assert!(!rows[0].contains_key("service"), "none is inferred, as PHP inferred none");
         assert_eq!(column(&rows[0], "status"), "429");
         assert_eq!(column(&rows[0], "resourceType"), "aiModel");
         assert_eq!(column(&rows[0], "resourceId"), "appwrite/ergo-1.0");
@@ -971,28 +826,10 @@ mod tests {
             "project": project(),
             "metrics": [{"key": "files.downloads", "value": 1, "resourceType": "", "resourcePath": "bucket/b1/file/f1"}],
         });
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
         assert_eq!(column(&rows[0], "resourceType"), "project");
         assert_eq!(column(&rows[0], "resourceId"), "p1");
-    }
-
-    #[test]
-    fn an_environment_is_billed_to_its_parent_but_its_dedicated_databases_are_not() {
-        let project = json!({"$id": "env", "$sequence": "9", "parentInternalId": "7"});
-        let event = json!({
-            "project": project,
-            "metrics": [
-                {"key": "executions", "value": 1},
-                {"key": "dedicatedDatabases.reads", "value": 1, "resourceType": "dedicatedDatabases", "resourceId": "d1"},
-            ],
-        });
-        let rows = rows(json!([event]), &HashMap::new());
-
-        assert_eq!(column(&rows[0], "metric"), "dedicatedDatabases.reads");
-        assert_eq!(column(&rows[0], "tenant"), "9");
-        assert_eq!(column(&rows[1], "tenant"), "7");
-        assert_eq!(column(&rows[1], "resourceId"), "env", "the environment's own id");
     }
 
     #[test]
@@ -1004,14 +841,11 @@ mod tests {
                 "metrics": [{"key": "network.requests", "value": 1}],
             })
         };
-        let rows = rows(
-            json!([
-                event("2025-11-29T19:00:59+00:00"),
-                event("2025-11-29T19:01:00+00:00"),
-                event("2025-11-29T19:01:30+00:00")
-            ]),
-            &HashMap::new(),
-        );
+        let rows = rows(json!([
+            event("2025-11-29T19:00:59+00:00"),
+            event("2025-11-29T19:01:00+00:00"),
+            event("2025-11-29T19:01:30+00:00")
+        ]));
 
         let mut folded: Vec<_> =
             rows.iter().map(|row| (column(row, "time").clone(), column(row, "value").clone())).collect();
@@ -1024,27 +858,12 @@ mod tests {
     }
 
     #[test]
-    fn a_metric_names_its_own_team_and_no_region_is_written_without_one() {
-        let event = json!({
-            "project": {"$id": "p1", "$sequence": "7"},
-            "metrics": [{"key": "executions", "value": 1, "teamId": "t9", "teamInternalId": "12"}],
-        });
-        let metrics = collect(&event, None).unwrap();
-        let (_, body) = fold(metrics, &HashMap::new(), 0);
-        let row: Map<String, Value> = serde_json::from_slice(body.strip_suffix(b"\n").unwrap()).unwrap();
-
-        assert_eq!(column(&row, "teamId"), "t9");
-        assert_eq!(column(&row, "teamInternalId"), "12");
-        assert!(!row.contains_key("region"), "a self-hosted install names no region");
-    }
-
-    #[test]
     fn a_metric_with_an_empty_resource_type_is_the_project_s() {
         let event = json!({
             "project": project(),
             "metrics": [{"key": "executions", "value": 1, "resourceType": "", "resourceId": "", "resourceInternalId": "", "resourcePath": "", "region": ""}],
         });
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
         assert_eq!(column(&rows[0], "resourceType"), "project");
         assert_eq!(column(&rows[0], "resourceId"), "p1");
@@ -1055,7 +874,7 @@ mod tests {
     #[test]
     fn a_video_rendition_is_the_videos_service() {
         let event = json!({"project": project(), "metrics": [{"key": "renditions.seconds", "value": 3}]});
-        let rows = rows(json!([event]), &HashMap::new());
+        let rows = rows(json!([event]));
 
         assert_eq!(column(&rows[0], "service"), "videos");
     }
@@ -1069,8 +888,6 @@ mod tests {
             config: appwrite_worker::Config::load(&[&nothing]).unwrap(),
             queue: QUEUE.to_string(),
             clickhouse,
-            geo: None,
-            region: None,
             metrics: Metrics::new(),
         }
     }
@@ -1092,11 +909,11 @@ mod tests {
 
     #[test]
     fn unusable_events_are_skipped_with_a_reason() {
-        assert_eq!(collect(&json!("x"), None).unwrap_err(), "unreadable");
-        assert_eq!(collect(&json!({"project": "x"}), None).unwrap_err(), "unreadable");
-        assert_eq!(collect(&json!({"project": project()}), None).unwrap_err(), "empty");
+        assert_eq!(collect(&json!("x")).unwrap_err(), "unreadable");
+        assert_eq!(collect(&json!({"project": "x"})).unwrap_err(), "unreadable");
+        assert_eq!(collect(&json!({"project": project()})).unwrap_err(), "empty");
         let unsequenced = json!({"project": {"$sequence": ""}, "metrics": [{"key": "a", "value": 1}]});
-        assert_eq!(collect(&unsequenced, None).unwrap_err(), "no_sequence");
+        assert_eq!(collect(&unsequenced).unwrap_err(), "no_sequence");
     }
 
     #[test]
@@ -1120,7 +937,7 @@ mod tests {
             "project": project(),
             "metrics": [{"key": "executions", "value": 1, "userAgent": "AppwriteCLI/6.2.1 (darwin)"}],
         });
-        let cli_rows = rows(json!([cli]), &HashMap::new());
+        let cli_rows = rows(json!([cli]));
         assert_eq!(column(&cli_rows[0], "clientName"), "Appwrite CLI");
         assert_eq!(column(&cli_rows[0], "clientVersion"), "6.2.1");
 
@@ -1128,7 +945,7 @@ mod tests {
             "project": project(),
             "metrics": [{"key": "executions", "value": 1, "userAgent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"}],
         });
-        let bot_rows = rows(json!([bot]), &HashMap::new());
+        let bot_rows = rows(json!([bot]));
         assert!(!bot_rows[0].contains_key("clientName"));
         assert!(!bot_rows[0].contains_key("osName"));
     }
