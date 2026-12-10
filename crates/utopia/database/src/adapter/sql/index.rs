@@ -6,7 +6,7 @@
 //! `createFulltextIndex()`, `getTenantSqlLiteral()`,
 //! `dropFulltextIndexById()`, `resolveFulltextTableById()`,
 //! `getFulltextTablesByIndexId()`, `findFulltextTables()`,
-//! `escapeLikePattern()`.
+//! `escapeLikePattern()`; MariaDB `getSharedIndexes()`.
 
 use utopia_query::schema::{ColumnType, IndexOptions, IndexType};
 
@@ -442,6 +442,33 @@ impl Sql {
     pub(crate) async fn sqlite_run(&self, sql: &str, event: Option<Event>) -> Result<bool> {
         let mut prepared = self.sqlite_prepare(sql, event).await?;
         self.execute(&mut prepared).await
+    }
+
+    /// MariaDB `getSharedIndexes()`: the lowercased keys of the indexes the
+    /// stored definitions of `collection` list for every tenant but `owner`,
+    /// under shared tables; empty otherwise, and on Postgres and SQLite.
+    #[cfg(feature = "mariadb")]
+    pub(crate) async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.engine.is_mariadb_family() || !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT {} FROM {} WHERE {} = ? AND NOT ({} <=> ?)",
+            self.quote(crate::collection::INDEXES),
+            self.table(database::METADATA),
+            self.quote(storage::UID),
+            self.quote(storage::TENANT)
+        );
+        let mut prepared = self.prepare_statement(&sql, Some(Event::IndexDelete)).await?;
+        prepared.bind_value(1, string(collection), ParamType::Str)?;
+        prepared.bind_value(2, owner.clone(), ParamType::Str)?;
+        let definitions = async {
+            self.execute(&mut prepared).await?;
+            prepared.column(0)
+        }
+        .await
+        .map_err(|e| self.process_exception(e))?;
+        Ok(definitions.iter().flat_map(crate::adapter::index_keys).collect())
     }
 
     /// `deleteIndex()`

@@ -617,8 +617,20 @@ mod env {
 
         /// Stores the definition of `collection` in the metadata collection
         /// (created when missing), as `Database::createCollection()` stores
-        /// it: its attributes and indexes as JSON.
+        /// it: its attributes and indexes as JSON. A definition stored before
+        /// is replaced.
         pub async fn define(&self, collection: utopia_database::Collection) {
+            self.write_definition(collection, true).await;
+        }
+
+        /// Stores the definition of `collection` as [`Env::define`] does,
+        /// beside the definitions stored before (another tenant's, under
+        /// shared tables).
+        pub async fn store(&self, collection: utopia_database::Collection) {
+            self.write_definition(collection, false).await;
+        }
+
+        async fn write_definition(&self, collection: utopia_database::Collection, replacing: bool) {
             use utopia_database::value::{Value, list, string};
             let metadata = utopia_database::database::collection_definition();
             let _ = self
@@ -634,9 +646,10 @@ mod env {
             }
             document.set("$permissions", list([])).unwrap();
             let recording = std::mem::replace(&mut *self.recorder.recording.lock().unwrap(), false);
-            // A definition stored before is replaced.
-            let uid = if self.adapter.engine() == Engine::Postgres { "\"_uid\"" } else { "`_uid`" };
-            self.raw(&format!("DELETE FROM {} WHERE {uid} = '{}'", self.table("_metadata"), collection.id())).await;
+            if replacing {
+                let uid = if self.adapter.engine() == Engine::Postgres { "\"_uid\"" } else { "`_uid`" };
+                self.raw(&format!("DELETE FROM {} WHERE {uid} = '{}'", self.table("_metadata"), collection.id())).await;
+            }
             self.adapter.create_document(&metadata, document).await.unwrap();
             *self.recorder.recording.lock().unwrap() = recording;
         }
@@ -1689,6 +1702,66 @@ mod maria_db_delete_collection_test {
             let main = format!("DROP TABLE {}; DROP TABLE IF EXISTS {}", e.table("places"), e.table("places_perms"));
             assert_eq!(e.take(), [main, format!("DROP TABLE IF EXISTS {}", e.table("places_perms"))]);
             assert!(!e.adapter.collection_exists(&e.db, "places_perms").await.unwrap());
+            e.drop().await;
+        }
+    }
+}
+
+/// MariaDB and MySQL `getSharedIndexes()`: the keys every other tenant's
+/// stored definition lists, under shared tables.
+mod maria_db_shared_indexes_test {
+    use super::documents::collection;
+    use super::env::{Env, env};
+    use super::*;
+    use utopia_database::value::Value;
+
+    const ENGINES: [(Engine, &str); 2] = [(Engine::MariaDb, "l3c_mshared_m"), (Engine::MySql, "l3c_mshared_y")];
+
+    fn books(keys: &[&str]) -> utopia_database::Collection {
+        let indexes = keys.iter().map(|key| Index::key(*key, ["title"], vec![], vec![]).unwrap()).collect();
+        collection("books", vec![Attribute::string("title", 64)], indexes, false)
+    }
+
+    /// The shared indexes of `collection` for `owner`, sorted: the rows of
+    /// the metadata table come back in no set order.
+    async fn shared(e: &Env, collection: &str, owner: Value) -> Vec<String> {
+        let mut keys = e.adapter.shared_indexes(collection, &owner).await.unwrap();
+        keys.sort();
+        keys
+    }
+
+    #[utopia_async::test]
+    async fn test_the_shared_indexes_are_the_lowercased_keys_other_tenants_list() {
+        for (engine, db) in ENGINES {
+            let Some(e) = env(engine, db, true, Value::Int(1)).await else { continue };
+            e.store(books(&["own"])).await;
+            e.adapter.set_tenant(Value::Int(2));
+            e.store(books(&["Listed", "titled"])).await;
+            e.adapter.set_tenant(Value::Null);
+            e.store(books(&["global"])).await;
+            e.take();
+
+            assert_eq!(shared(&e, "books", Value::Int(1)).await, ["global", "listed", "titled"]);
+            assert_eq!(shared(&e, "books", Value::Int(2)).await, ["global", "own"]);
+            assert_eq!(shared(&e, "books", Value::Null).await, ["listed", "own", "titled"]);
+            assert!(e.adapter.shared_indexes("authors", &Value::Int(1)).await.unwrap().is_empty());
+            let select =
+                format!("SELECT `indexes` FROM {} WHERE `_uid` = ? AND NOT (`_tenant` <=> ?)", e.table("_metadata"));
+            assert_eq!(e.take(), vec![select; 4]);
+            e.drop().await;
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_no_index_is_shared_without_shared_tables() {
+        for (engine, db) in ENGINES {
+            let Some(e) = env(engine, db, false, Default::default()).await else { continue };
+            e.define(books(&["own"])).await;
+            e.take();
+
+            assert!(e.adapter.shared_indexes("books", &Value::Int(1)).await.unwrap().is_empty());
+            assert!(e.adapter.shared_indexes("books", &Value::Null).await.unwrap().is_empty());
+            assert!(e.take().is_empty(), "nothing is read without shared tables");
             e.drop().await;
         }
     }
