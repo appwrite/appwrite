@@ -6,10 +6,10 @@ use redis::aio::ConnectionLike;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Redis, SCAN_BATCH_SIZE, SEP, assoc, field, index_identifier, json_decode_plain, json_encode, meta_flags,
-    payload_flags, record_identifier, reply_pairs, string, upsert_attribute_record, utf8,
+    Redis, SCAN_BATCH_SIZE, SEP, assoc, field, index_identifier, json_decode_plain, json_encode, lower, meta_flags,
+    payload_flags, payload_of, record_identifier, reply_pairs, string, upsert_attribute_record, utf8,
 };
-use crate::adapter::{Adapter, filter};
+use crate::adapter::{Adapter, filter, index_keys};
 use crate::attribute::Attribute;
 use crate::database;
 use crate::document::{self, Document};
@@ -816,6 +816,33 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             Ok(true)
         })
         .await
+    }
+
+    /// `getSharedIndexes()`: under shared tables, the keys of the indexes
+    /// the definitions of the collection in every bucket but the owner's
+    /// list.
+    pub(super) async fn shared_index_keys(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let metadata = filter(database::METADATA);
+        let id = lower(collection);
+        let owned = if matches!(owner, Value::Null) { "_".to_owned() } else { crate::value::to_text(owner) };
+        let definitions: Vec<String> = self
+            .tenant_buckets(&self.ns(), "doc", &Self::key(&[&metadata, &id]))
+            .await?
+            .into_iter()
+            .filter(|bucket| *bucket != owned)
+            .map(|bucket| self.doc_key(&metadata, &id, Some(&string(bucket))))
+            .collect();
+        let mut keys = Vec::new();
+        for payload in self.mget(&definitions).await? {
+            if let Some(payload) = payload_of(Some(&payload)) {
+                let definition = Self::decode(&payload)?;
+                keys.extend(index_keys(definition.get(crate::collection::INDEXES).unwrap_or(&Value::Null)));
+            }
+        }
+        Ok(keys)
     }
 }
 
