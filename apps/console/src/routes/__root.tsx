@@ -3,6 +3,7 @@ import interRegularUrl from '../assets/fonts/inter/inter-v8-latin-regular.woff2?
 import interSemiboldUrl from '../assets/fonts/inter/inter-v8-latin-600.woff2?url'
 import aeonikRegularUrl from '../assets/fonts/aeonik-pro/AeonikPro-Regular.woff2?url'
 import interLatinRegularUrl from '../assets/fonts/inter/inter-latin-400-normal.woff2?url'
+import debugThemesCssUrl from '@/styles/debug-themes.css?url'
 import {
   HeadContent,
   Scripts,
@@ -298,6 +299,29 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
   shellComponent: RootDocument,
 })
 
+/** Load debug-only theme stylesheets on demand when a hidden debug theme is active. */
+function DebugThemeStylesLoader() {
+  const { theme, resolvedTheme } = useTheme()
+  useEffect(() => {
+    const active = theme ?? resolvedTheme
+    if (
+      !active ||
+      active === 'dark' ||
+      active === 'light' ||
+      active === 'system'
+    ) {
+      return
+    }
+    if (document.querySelector('link[data-debug-themes-css]')) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = debugThemesCssUrl
+    link.setAttribute('data-debug-themes-css', '')
+    document.head.appendChild(link)
+  }, [theme, resolvedTheme])
+  return null
+}
+
 /** Remap removed themes so old localStorage values do not leave stale classes. */
 function MigrateRemovedThemes() {
   const { theme, setTheme } = useTheme()
@@ -361,6 +385,7 @@ function RootThemeProvider({ children }: { children: React.ReactNode }) {
       ]}
     >
       <MigrateRemovedThemes />
+      <DebugThemeStylesLoader />
       <LegacyThemeFavicon />
       {children}
     </ThemeProvider>
@@ -728,6 +753,15 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       ? MARKETING_DOCUMENT_SCROLL_CLASS
       : undefined
   })
+  const [shouldPrefetchLocale] = useState(() => {
+    const state = router.state
+    const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
+    if (isEmbedPlayerPath(pathname)) return false
+    const normalized = pathname.replace(/\/+$/, '') || '/'
+    if (normalized === '/pricing') return true
+    if (normalized === '/' || isRootHomeMatch(state.matches)) return false
+    return !isMarketingPage({ pathname: normalized })
+  })
   return (
     <html lang="en" className={initialHtmlClassName} suppressHydrationWarning>
       <head>
@@ -740,7 +774,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ScriptOnce>{getRuntimeConfigScript()}</ScriptOnce>
         <ScriptOnce>{getSsrClientIpScript()}</ScriptOnce>
         <ScriptOnce>{getSsrVisitorCountryScript()}</ScriptOnce>
-        <ScriptOnce>{getLocalePrefetchScript()}</ScriptOnce>
+        {shouldPrefetchLocale ? (
+          <ScriptOnce>{getLocalePrefetchScript()}</ScriptOnce>
+        ) : null}
         <ScriptOnce>{THEME_SCRIPT}</ScriptOnce>
         <ScriptOnce>{PRE_LAUNCH_BOOT_SCRIPT}</ScriptOnce>
         <ScriptOnce>{MARKETING_DISABLED_BOOT_SCRIPT}</ScriptOnce>

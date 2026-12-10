@@ -19,8 +19,8 @@
  * ASSET_PRELOAD_MAX_SIZE (number)
  *   - Maximum file size in bytes to preload into memory
  *   - Files larger than this will be served on-demand from disk
- *   - Default: 1048576 (1MB)
- *   - Example: ASSET_PRELOAD_MAX_SIZE=1048576 (1MB)
+ *   - Default: 1572864 (1.5MB)
+ *   - Example: ASSET_PRELOAD_MAX_SIZE=1572864 (1.5MB)
  *
  * ASSET_PRELOAD_INCLUDE_PATTERNS (string)
  *   - Comma-separated list of glob patterns for files to include
@@ -136,6 +136,11 @@ import {
   injectSsrVisitorCountryIntoHtml,
   resolveVisitorCountryFromRequest,
 } from './src/lib/visitor-country-shared.ts'
+import { hasConsoleSessionCookieFromHeader } from './src/lib/console-session-cookie.ts'
+import {
+  MARKETING_PAGE_PATHS,
+  normalizeMarketingPath,
+} from './src/lib/marketing/marketing-page-paths.ts'
 
 // Configuration
 const SERVER_PORT = Number(process.env.PORT ?? 3000)
@@ -163,6 +168,105 @@ const PRE_LAUNCH_PRERENDER_ALLOWED = new Set([
   '/cookies',
 ])
 const MARKDOWN_TWIN_PAGE_SET = new Set<string>(MARKDOWN_TWIN_PAGES)
+const PUBLIC_MARKETING_PATH_SET = new Set<string>([
+  '/',
+  '/init',
+  ...MARKETING_PAGE_PATHS,
+])
+
+function isPublicMarketingHtmlPath(pathname: string): boolean {
+  const normalized = normalizeMarketingPath(pathname)
+  if (PUBLIC_MARKETING_PATH_SET.has(normalized)) return true
+  if (normalized === '/docs' || normalized.startsWith('/docs/')) return true
+  if (normalized === '/blog' || normalized.startsWith('/blog/')) return true
+  if (normalized === '/changelog' || normalized.startsWith('/changelog/')) return true
+  if (normalized === '/threads' || normalized.startsWith('/threads/')) return true
+  if (normalized.startsWith('/products/')) return true
+  if (normalized.startsWith('/alternative-to/')) return true
+  if (normalized.startsWith('/integrations/')) return true
+  if (normalized.startsWith('/init/')) return true
+  return false
+}
+
+function hasPersonalizedRequestCookie(cookieHeader: string | null): boolean {
+  if (!cookieHeader) return false
+  return (
+    hasConsoleSessionCookieFromHeader(cookieHeader) ||
+    cookieHeader.includes('debug_console_profile=') ||
+    cookieHeader.includes('debug_locale_country=')
+  )
+}
+
+/**
+ * Public guest marketing/blog/product/docs HTML is visitor-independent when no
+ * session or debug cookies are present, so CDN edges (Cloudflare) can cache it
+ * while browsers still revalidate on deploys (`max-age=0, must-revalidate`).
+ */
+function isPublicCacheableHtmlRequest(
+  req: Request,
+  status: number,
+): boolean {
+  if (status !== 200) return false
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false
+  if (SELF_HOSTED_PROFILE || PRE_LAUNCH_ENABLED || BLOG_DRAFTS_ENABLED) {
+    return false
+  }
+  if (hasPersonalizedRequestCookie(req.headers.get('cookie'))) return false
+
+  let url: URL
+  try {
+    url = new URL(req.url)
+  } catch {
+    return false
+  }
+  if (!isPublicMarketingHtmlPath(url.pathname)) return false
+  // Blog index with dynamic search/category filters stays uncached at the edge.
+  if (
+    isBlogIndexOrPaginationPath(url.pathname) &&
+    (url.searchParams.has('search') || url.searchParams.has('category'))
+  ) {
+    return false
+  }
+  // Markdown twin pages vary by agent User-Agent; keep edge cache safe by
+  // skipping CDN caching when an AI agent UA requests them.
+  if (
+    MARKDOWN_TWIN_PAGE_SET.has(normalizeMarketingPath(url.pathname)) &&
+    classifyAgentUserAgent(req.headers.get('user-agent')).kind === 'agent'
+  ) {
+    return false
+  }
+  return true
+}
+
+const PUBLIC_HTML_CACHE_HEADERS = {
+  'Cache-Control': 'public, max-age=0, must-revalidate',
+  'CDN-Cache-Control': 'public, s-maxage=300, stale-while-revalidate=86400',
+  'Cloudflare-CDN-Cache-Control':
+    'public, s-maxage=300, stale-while-revalidate=86400',
+  Vary: 'Accept-Encoding',
+} as const
+
+function getOnDemandStaticCacheControl(route: string, req: Request): string {
+  if (route.startsWith('/assets/')) {
+    return 'public, max-age=31536000, immutable'
+  }
+  if (
+    route.startsWith('/images/') ||
+    route.startsWith('/icons/') ||
+    route.startsWith('/fonts/') ||
+    route.startsWith('/videos/')
+  ) {
+    try {
+      if (new URL(req.url).searchParams.has('v')) {
+        return 'public, max-age=31536000, immutable'
+      }
+    } catch {
+      // Ignore malformed URLs and fall back to the 30-day TTL.
+    }
+    return 'public, max-age=2592000, stale-while-revalidate=86400'
+  }
+  return 'public, max-age=3600'
+}
 
 function isBlogIndexOrPaginationPath(urlPath: string): boolean {
   if (urlPath === '/blog') return true
@@ -231,8 +335,6 @@ function respondWithPrerenderedHtml(
 ): Response {
   const res = htmlResponse(req, html, {
     'Content-Type': 'text/html; charset=utf-8',
-    // Same as SSR HTML: hashed script URLs must not outlive a deploy.
-    'Cache-Control': 'no-store',
   })
   if (req.method === 'HEAD') {
     return new Response(null, {
@@ -248,9 +350,19 @@ function injectRuntimeConfig(html: string): string {
   return injectRuntimeConfigIntoHtml(html, RUNTIME_CONFIG_JSON)
 }
 
-function injectDocumentHtml(req: Request, html: string): string {
+function injectDocumentHtml(
+  req: Request,
+  html: string,
+  cacheablePublic: boolean,
+): string {
+  const withConfig = injectRuntimeConfig(html)
+  // Keep public CDN-cacheable HTML visitor-independent so edge caches never
+  // stamp one visitor's CF-IPCountry into HTML served to another visitor.
+  if (cacheablePublic) {
+    return injectSsrVisitorCountryIntoHtml(withConfig, null)
+  }
   return injectSsrVisitorCountryIntoHtml(
-    injectRuntimeConfig(html),
+    withConfig,
     resolveVisitorCountryFromRequest(req),
   )
 }
@@ -317,12 +429,29 @@ function htmlResponse(
   const responseHeaders = new Headers(headers)
   // Runtime config injection changes the body length.
   responseHeaders.delete('content-length')
+  const cacheablePublic = isPublicCacheableHtmlRequest(req, status)
+  if (cacheablePublic) {
+    responseHeaders.set('Cache-Control', PUBLIC_HTML_CACHE_HEADERS['Cache-Control'])
+    responseHeaders.set(
+      'CDN-Cache-Control',
+      PUBLIC_HTML_CACHE_HEADERS['CDN-Cache-Control'],
+    )
+    responseHeaders.set(
+      'Cloudflare-CDN-Cache-Control',
+      PUBLIC_HTML_CACHE_HEADERS['Cloudflare-CDN-Cache-Control'],
+    )
+    if (!responseHeaders.has('vary')) {
+      responseHeaders.set('Vary', PUBLIC_HTML_CACHE_HEADERS.Vary)
+    }
+  } else if (!responseHeaders.has('cache-control')) {
+    responseHeaders.set('Cache-Control', 'private, no-store')
+  }
   // Auth screens refuse to render inside another site's frame (clickjacking).
   applyFrameDenyHeaders(responseHeaders, new URL(req.url).pathname)
 
   return withSeoIndexingHeaders(
     req,
-    new Response(injectDocumentHtml(req, html), {
+    new Response(injectDocumentHtml(req, html, cacheablePublic), {
       headers: responseHeaders,
       status,
       statusText,
@@ -362,7 +491,7 @@ if (
 
 // Preloading configuration from environment variables
 const MAX_PRELOAD_BYTES = Number(
-  process.env.ASSET_PRELOAD_MAX_SIZE ?? 1024 * 1024, // 1MB default
+  process.env.ASSET_PRELOAD_MAX_SIZE ?? 1536 * 1024, // 1.5MB default
 )
 
 // Default to hashed JS/CSS/fonts only. Without include patterns every file under
@@ -708,11 +837,8 @@ async function initializeStaticRoutes(
           // build-time config frozen into window.__APP_CONFIG__).
           routes[route] = async (req: Request) => {
             if (metadata.type.includes('text/html')) {
-              // Never cache HTML: it embeds hashed asset URLs. Caching across
-              // deploys leaves tabs on a shell that 404s deleted /assets/*.js.
               return htmlResponse(req, await Bun.file(filepath).text(), {
                 'Content-Type': metadata.type,
-                'Cache-Control': 'no-store',
               })
             }
             const fileOnDemand = Bun.file(filepath)
@@ -721,7 +847,7 @@ async function initializeStaticRoutes(
               new Response(fileOnDemand, {
                 headers: {
                   'Content-Type': metadata.type,
-                  'Cache-Control': 'public, max-age=3600',
+                  'Cache-Control': getOnDemandStaticCacheControl(route, req),
                 },
               }),
             )
@@ -1009,9 +1135,6 @@ async function initializeServer() {
       }
       const html = await res.text()
       const headers = new Headers(res.headers)
-      if (!headers.has('cache-control')) {
-        headers.set('Cache-Control', 'no-store')
-      }
       return htmlResponse(req, html, headers, res.status, res.statusText)
     } catch (error) {
       log.error(`Server handler error: ${String(error)}`)

@@ -22,7 +22,6 @@ import {
 import { shouldServerRenderRootHome } from '@/lib/root-home-ssr'
 import { MARKETING_PAGE_ROUTE_STATIC_DATA } from '@/lib/marketing/route-static-data'
 import { requiresConsoleEmailVerification } from '@/lib/post-auth-navigation'
-import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 import { isHttpForbiddenError } from '@/lib/utils/error-formatting'
 import {
@@ -60,7 +59,6 @@ export const Route = createFileRoute('/_marketing/')({
           })
         }
       }
-      await prefetchVisitorCountry(queryClient)
       return HOME_VIEW
     }
 

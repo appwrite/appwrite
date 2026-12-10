@@ -63,13 +63,21 @@ function useHasClientPainted(): boolean {
   return painted
 }
 
-function useVisitorCountryQueries() {
-  const localeQuery = useQuery(localeQueryOptions())
+type VisitorCountryQueryOptions = {
+  enabled?: boolean
+}
+
+function useVisitorCountryQueries(options?: VisitorCountryQueryOptions) {
+  const queryEnabled = options?.enabled ?? true
+  const localeQuery = useQuery({
+    ...localeQueryOptions(),
+    enabled: queryEnabled && typeof window !== 'undefined',
+  })
   const localeFailed =
     localeQuery.isError && !localeQuery.isFetching && !localeQuery.isSuccess
   const visitorQuery = useQuery({
     ...visitorCountryQueryOptions(),
-    enabled: typeof window !== 'undefined' && localeFailed,
+    enabled: queryEnabled && typeof window !== 'undefined' && localeFailed,
   })
 
   return { localeQuery, visitorQuery, localeFailed }
@@ -82,9 +90,12 @@ function useVisitorCountryQueries() {
  * CDN/cookie geo is applied only after locale.get() has failed, so we never paint
  * the 3-plan grid from Cloudflare and then swap to the Indian 4-plan grid.
  */
-export function useVisitorCountryCode(): string | null {
+export function useVisitorCountryCode(
+  options?: VisitorCountryQueryOptions,
+): string | null {
   const [allowDomStorage, setAllowDomStorage] = useState(false)
-  const { localeQuery, visitorQuery, localeFailed } = useVisitorCountryQueries()
+  const { localeQuery, visitorQuery, localeFailed } =
+    useVisitorCountryQueries(options)
   const mockCountry = useMockVisitorCountry()
   const prefetchedLocale = usePrefetchedLocale()
 
@@ -108,8 +119,10 @@ export function useVisitorCountryCode(): string | null {
   })
 }
 
-export function useVisitorCountryQueryState() {
-  const { localeQuery, visitorQuery } = useVisitorCountryQueries()
+export function useVisitorCountryQueryState(
+  options?: VisitorCountryQueryOptions,
+) {
+  const { localeQuery, visitorQuery } = useVisitorCountryQueries(options)
   const prefetchedLocale = usePrefetchedLocale()
 
   return {
@@ -122,11 +135,13 @@ export function useVisitorCountryQueryState() {
   }
 }
 
-export function useVisitorCountryResolutionComplete(): boolean {
+export function useVisitorCountryResolutionComplete(
+  options?: VisitorCountryQueryOptions,
+): boolean {
   const clientPainted = useHasClientPainted()
-  const countryCode = useVisitorCountryCode()
+  const countryCode = useVisitorCountryCode(options)
   const requestCountry = readRequestVisitorCountry()
-  const queries = useVisitorCountryQueryState()
+  const queries = useVisitorCountryQueryState(options)
   const mockCountry = useMockVisitorCountry()
 
   if (!clientPainted) return false
