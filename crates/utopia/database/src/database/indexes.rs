@@ -739,3 +739,54 @@ pub(crate) fn index_attribute_types(index: &Index, attributes: &[Attribute]) -> 
     }
     types
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{HashMap, HashSet};
+
+    use utopia_query::OrderDirection;
+    use utopia_query::schema::ColumnType;
+
+    use super::{has_identical_index, is_removed};
+    use crate::index::Index;
+
+    fn key(name: &str, attributes: &[&str], lengths: Vec<Option<i64>>) -> Index {
+        Index::key(name, attributes.iter().copied(), lengths, Vec::new()).unwrap()
+    }
+
+    #[test]
+    fn a_prefix_length_tells_indexes_apart_only_where_the_engine_does() {
+        let prefix = key("prefix", &["b"], vec![Some(8)]);
+        let full = key("full", &["b"], Vec::new());
+        assert!(!has_identical_index([&prefix], &full, true));
+        assert!(has_identical_index([&prefix], &full, false));
+        assert!(has_identical_index([&key("zero", &["b"], vec![Some(0)])], &full, true), "a length of 0 is none");
+        assert!(has_identical_index([&key("same", &["b"], vec![Some(8)])], &prefix, true));
+    }
+
+    #[test]
+    fn an_index_is_never_identical_to_itself_nor_to_another_type_or_order() {
+        let pair = key("pair", &["a", "b"], Vec::new());
+        assert!(!has_identical_index([&pair], &pair, true));
+        let unique = Index::unique("unique", ["a", "b"], Vec::new(), Vec::new()).unwrap();
+        assert!(!has_identical_index([&unique], &pair, true));
+        let descending =
+            Index::key("descending", ["a", "b"], Vec::new(), vec![None, Some(OrderDirection::Desc)]).unwrap();
+        assert!(!has_identical_index([&descending], &pair, true));
+        let ascending = Index::key("ascending", ["a", "b"], Vec::new(), vec![Some(OrderDirection::Asc), None]).unwrap();
+        assert!(has_identical_index([&ascending], &pair, true), "a missing order is ascending");
+    }
+
+    #[test]
+    fn a_path_goes_with_the_object_it_is_under_and_a_declared_dotted_key_stays() {
+        let removed: HashSet<String> = ["profile".to_owned()].into();
+        let declared: HashMap<String, ColumnType> =
+            [("profile".to_owned(), ColumnType::Object), ("profile.name".to_owned(), ColumnType::String)].into();
+        assert!(is_removed("profile", &removed, &declared));
+        assert!(is_removed("profile.city", &removed, &declared));
+        assert!(!is_removed("profile.name", &removed, &declared));
+        assert!(!is_removed("name", &removed, &declared));
+        let strings: HashMap<String, ColumnType> = [("profile".to_owned(), ColumnType::String)].into();
+        assert!(!is_removed("profile.city", &removed, &strings), "only an object attribute has paths under it");
+    }
+}
