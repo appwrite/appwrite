@@ -357,3 +357,33 @@ async fn a_parent_side_relationship_filter_matching_many_children() {
     }
     probe.abort();
 }
+
+/// A read may select a relationship attribute's stored column only inside
+/// `selecting_relationship_columns`, as the relationship filter reads the children's
+/// back-references: a query's own select of it is still refused.
+#[utopia_async::test]
+async fn only_the_hook_s_own_reads_select_a_relationship_column() {
+    let spy = Spy::memory();
+    let db = parent_fixture(&spy, 30).await;
+    let queries = || vec![Query::select(["$id", "wallet"]), Query::limit(i64::MAX)];
+    let refused = db.skip_relationships(db.find("transactions", queries(), PermissionType::Read)).await;
+    assert_eq!(refused.unwrap_err().message(), "Cannot select attributes: wallet");
+    let read = db.skip_relationships(db.find("transactions", queries(), PermissionType::Read));
+    let children = db.selecting_relationship_columns(read).await.unwrap();
+    assert_eq!(children.len(), 30);
+    for (t, child) in children.iter().enumerate() {
+        assert_eq!(child.id(), format!("t{t:07}"));
+        assert_eq!(child.get("wallet"), Some(&s(&format!("w{:05}", t % 1000))));
+        assert!(child.get("currency").is_none());
+    }
+    let found = db
+        .find(
+            "wallets",
+            vec![Query::select(["name"]), Query::equal("transactions.currency", ["GBP"]), Query::limit(100)],
+            PermissionType::Read,
+        )
+        .await
+        .unwrap();
+    let ids: Vec<&str> = found.iter().map(|w| w.id()).collect();
+    assert_eq!(ids, ["w00009", "w00019", "w00029"]);
+}

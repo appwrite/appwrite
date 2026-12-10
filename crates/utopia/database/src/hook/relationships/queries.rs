@@ -517,15 +517,9 @@ impl Relationships {
         }
 
         if needs_parent_resolution {
-            let matching_docs = self
-                .find_related(
-                    &db,
-                    related_collection,
-                    &related_queries,
-                    path_ids.as_deref(),
-                    vec![Query::limit(i64::MAX)],
-                )
-                .await?;
+            let queries = vec![Query::select([document::ID, two_way_key.as_str()]), Query::limit(i64::MAX)];
+            let read = self.find_related(&db, related_collection, &related_queries, path_ids.as_deref(), queries);
+            let matching_docs = db.selecting_relationship_columns(read).await?;
             let mut parent_ids = References::default();
             add_references(&mut parent_ids, matching_docs, &two_way_key, true).await;
             return Ok((!parent_ids.ids.is_empty()).then(|| (document::ID.to_owned(), parent_ids.ids)));
