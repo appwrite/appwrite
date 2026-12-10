@@ -1764,14 +1764,18 @@ class Appwrite extends Destination
                     }
                 }
                 $collectionId = $this->tableCollectionId($database, $table);
-                $existing = $this->onDuplicate === OnDuplicate::Skip
-                    ? []
-                    : $this->storedRowIds($dbForDatabases, $collectionId);
+                $existing = $this->onDuplicate === OnDuplicate::Fail
+                    ? $this->storedRowIds($dbForDatabases, $collectionId)
+                    : [];
 
                 try {
                     match ($this->onDuplicate) {
+                        // The write encodes the documents it is given, and a failed overwrite is written again from the buffer.
                         OnDuplicate::Overwrite => $dbForDatabases->skipRelationshipsExistCheck(
-                            fn () => $dbForDatabases->upsertDocuments($collectionId, $this->rowBuffer)
+                            fn () => $dbForDatabases->upsertDocuments($collectionId, \array_map(
+                                static fn (UtopiaDocument $document): UtopiaDocument => clone $document,
+                                $this->rowBuffer,
+                            ))
                         ),
                         OnDuplicate::Skip => $dbForDatabases->ignoreDuplicates(
                             fn () => $dbForDatabases->skipRelationshipsExistCheck(
@@ -1783,17 +1787,16 @@ class Appwrite extends Destination
                         ),
                     };
                 } catch (\Throwable $e) {
-                    $reason = match (true) {
-                        $e instanceof UniqueException => $this->uniqueViolationMessage($dbForDatabases, $collectionId, $e),
-                        $e instanceof DuplicateException => 'Document already exists',
-                        default => $e->getMessage(),
-                    };
+                    if ($this->onDuplicate === OnDuplicate::Overwrite) {
+                        return $this->overwriteRowByRow($dbForDatabases, $collectionId);
+                    }
+
                     try {
                         $stored = \array_values(\array_diff($this->storedRowIds($dbForDatabases, $collectionId), $existing));
                     } catch (\Throwable) {
                         $stored = [];
                     }
-                    $this->failBufferedRows($resource, $reason, $e, $stored);
+                    $this->failBufferedRows($resource, $this->failureReason($dbForDatabases, $collectionId, $e), $e, $stored);
 
                     return \in_array($resource->getId(), $stored, true);
                 }
@@ -1813,9 +1816,7 @@ class Appwrite extends Destination
     /**
      * The buffered rows the destination holds. A bulk write is only as atomic as its adapter:
      * without a transaction, the rows written before the one that failed stay stored. Read before
-     * the write as well, it tells those rows from the ones that were already there. One of those
-     * never counts as stored, even where an overwrite reached it before failing: nothing confirms
-     * that it did, and an error is the side a retry corrects.
+     * the write as well, it tells those rows from the ones that were already there.
      *
      * @return array<string>
      */
@@ -1840,12 +1841,49 @@ class Appwrite extends Destination
     }
 
     /**
-     * A row of a failed bulk write is an error unless the write stored it, not only the row that
-     * happened to close the batch.
+     * A failed overwrite is written again one row at a time, up to the row that fails. No adapter
+     * says which rows a failed batch reached, and writing a row twice changes nothing, so every
+     * adapter ends where one without a transaction already was, with each row's outcome known.
+     */
+    private function overwriteRowByRow(UtopiaDatabase $dbForDatabases, string $collectionId): bool
+    {
+        $stored = [];
+
+        foreach ($this->rowBuffer as $position => $document) {
+            $row = $this->bufferedRows[$position];
+
+            try {
+                $dbForDatabases->skipRelationshipsExistCheck(
+                    fn () => $dbForDatabases->upsertDocuments($collectionId, [$document])
+                );
+            } catch (\Throwable $e) {
+                $this->failBufferedRows($row, $this->failureReason($dbForDatabases, $collectionId, $e), $e, $stored);
+
+                return false;
+            }
+
+            $stored[] = $row->getId();
+        }
+
+        return true;
+    }
+
+    private function failureReason(UtopiaDatabase $dbForDatabases, string $collectionId, \Throwable $failure): string
+    {
+        return match (true) {
+            $failure instanceof UniqueException => $this->uniqueViolationMessage($dbForDatabases, $collectionId, $failure),
+            $failure instanceof DuplicateException => 'Document already exists',
+            default => $failure->getMessage(),
+        };
+    }
+
+    /**
+     * A row of a failed bulk write is an error unless the write stored it, not only the row the
+     * failure is reported against.
      *
      * @param array<string> $stored
      */
-    private function failBufferedRows(Row $last, string $reason, \Throwable $cause, array $stored = []): void
+    private function failBufferedRows(Row $subject, string $reason, \Throwable $cause, array $stored = []): void
     {
         $count = \count($this->bufferedRows);
         $lost = \array_filter($this->bufferedRows, static fn (Row $row): bool => !\in_array($row->getId(), $stored, true));
@@ -1860,9 +1898,9 @@ class Appwrite extends Destination
         }
 
         $this->addError(new Exception(
-            resourceName: $last->getName(),
-            resourceGroup: $last->getGroup(),
-            resourceId: $last->getId(),
+            resourceName: $subject->getName(),
+            resourceGroup: $subject->getGroup(),
+            resourceId: $subject->getId(),
             message: $message,
             code: $cause->getCode(),
             previous: $cause,

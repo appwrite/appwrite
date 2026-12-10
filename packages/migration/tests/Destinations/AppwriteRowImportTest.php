@@ -13,6 +13,7 @@ use Utopia\Database\Database as UtopiaDatabase;
 use Utopia\Database\Document as UtopiaDocument;
 use Utopia\Database\Query;
 use Utopia\Migration\Destinations\Appwrite as AppwriteDestination;
+use Utopia\Migration\Destinations\OnDuplicate;
 use Utopia\Migration\Resource;
 use Utopia\Migration\Resources\Database\Columns\Text;
 use Utopia\Migration\Resources\Database\Database as DatabaseResource;
@@ -115,13 +116,16 @@ final class AppwriteRowImportTest extends TestCase
      */
     public function testARowStoredByAFailedBatchIsNotAnError(): void
     {
-        $this->database = $this->projectDatabase(new class () extends MemoryAdapter {
-            #[Override]
-            public function withTransaction(callable $callback): mixed
-            {
-                return $callback();
-            }
-        });
+        $this->database = $this->projectDatabase(new UtopiaDatabase(
+            new class () extends MemoryAdapter {
+                #[Override]
+                public function withTransaction(callable $callback): mixed
+                {
+                    return $callback();
+                }
+            },
+            new Cache(new MemoryCache()),
+        ));
         $this->destination = $this->destination();
 
         $transfer = $this->importOverUniqueIndex();
@@ -166,6 +170,64 @@ final class AppwriteRowImportTest extends TestCase
 
         $this->assertSame(['code' => 'kept'], $this->storedFields('first'));
         $this->assertTrue($this->stored('second')->isEmpty(), "Row 'second' must not be stored");
+    }
+
+    /**
+     * An overwrite outside a transaction updates the rows before the one that fails. Written again
+     * row by row, each row's outcome is known: one that was there before and took the update is
+     * imported, not an error for having existed.
+     */
+    public function testARowAnOverwriteUpdatedBeforeFailingIsNotAnError(): void
+    {
+        $this->database = $this->projectDatabase(new class (new MemoryAdapter(), new Cache(new MemoryCache())) extends UtopiaDatabase {
+            /**
+             * The Memory adapter has no upsert. Each row is written on its own here, which is how
+             * an adapter without a transaction leaves a batch that fails partway.
+             *
+             * @param array<UtopiaDocument> $documents
+             */
+            #[Override]
+            public function upsertDocuments(
+                string $collection,
+                array $documents,
+                int $batchSize = self::BATCH_SIZE,
+                ?callable $onNext = null,
+                ?string $increase = null,
+            ): int {
+                foreach ($documents as $document) {
+                    if ($this->getDocument($collection, $document->getId())->isEmpty()) {
+                        $this->createDocument($collection, $document);
+                    } else {
+                        $this->updateDocument($collection, $document->getId(), $document);
+                    }
+                }
+
+                return \count($documents);
+            }
+        });
+        $this->destination = $this->destination(OnDuplicate::Overwrite);
+
+        $transfer = $this->importCodes(
+            ['first' => 'updated', 'second' => 'taken', 'third' => 'taken'],
+            unique: true,
+            beforeRows: fn () => $this->database->createDocument($this->rowCollection(), new UtopiaDocument([
+                '$id' => 'first',
+                'code' => 'old',
+            ])),
+        );
+
+        $this->assertSame(
+            ["Unique index violation on 'unique_code': 1 of the 3 rows in this batch were not imported"],
+            $this->errorMessages(),
+        );
+
+        $rows = $transfer->getStatusCounters()[Resource::TYPE_ROW];
+        $this->assertSame(1, $rows[Resource::STATUS_ERROR], 'Only the row that violates the index is an error');
+        $this->assertSame(2, $rows[Resource::STATUS_SUCCESS], 'The updated row and the new one before the violation are imported');
+
+        $this->assertSame(['code' => 'updated'], $this->storedFields('first'));
+        $this->assertSame(['code' => 'taken'], $this->storedFields('second'));
+        $this->assertTrue($this->stored('third')->isEmpty(), "Row 'third' must not be stored");
     }
 
     /**
@@ -419,7 +481,7 @@ final class AppwriteRowImportTest extends TestCase
         );
     }
 
-    private function destination(): AppwriteDestination
+    private function destination(OnDuplicate $onDuplicate = OnDuplicate::Fail): AppwriteDestination
     {
         $database = $this->database;
 
@@ -445,15 +507,13 @@ final class AppwriteRowImportTest extends TestCase
             ],
             dbForPlatform: $database,
             projectInternalId: '1',
+            onDuplicate: $onDuplicate,
         );
     }
 
-    private function projectDatabase(MemoryAdapter $adapter = new MemoryAdapter()): UtopiaDatabase
-    {
-        $database = new UtopiaDatabase(
-            $adapter,
-            new Cache(new MemoryCache()),
-        );
+    private function projectDatabase(
+        UtopiaDatabase $database = new UtopiaDatabase(new MemoryAdapter(), new Cache(new MemoryCache())),
+    ): UtopiaDatabase {
         $database
             ->setDatabase('appwrite')
             ->setNamespace('_project');
