@@ -8,6 +8,7 @@
 //! the holdings are resolved once, deepest first, as PHP's shared objects
 //! would have shown them.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use futures_util::StreamExt;
@@ -40,14 +41,28 @@ pub(super) struct Tree {
     /// Every document: the populated ones first, then each batch of related
     /// documents in the order they were read.
     pub(super) docs: Vec<Document>,
-    /// `(holder, key, held)`, in the order they were set.
-    pub(super) links: Vec<(usize, String, Link)>,
+    /// `(holder, key, held)`, in the order they were set; `None` for one
+    /// set again or removed since.
+    links: Vec<Option<(usize, String, Link)>>,
+    /// Where the holding each holder's keys hold now is in `links`.
+    live: HashMap<usize, Vec<(String, usize)>>,
 }
 
 impl Tree {
     /// A tree of the documents to populate.
     pub(super) fn new(documents: Vec<Document>) -> Self {
-        Tree { docs: documents, links: Vec::new() }
+        Tree { docs: documents, links: Vec::new(), live: HashMap::new() }
+    }
+
+    /// Drops what `key` of `node` holds: a key holds one holding at most.
+    fn unlink(&mut self, node: usize, key: &str) {
+        let Some(slots) = self.live.get_mut(&node) else {
+            return;
+        };
+        if let Some(at) = slots.iter().position(|(k, _)| k == key) {
+            let (_, slot) = slots.swap_remove(at);
+            self.links[slot] = None;
+        }
     }
 
     /// Adds documents; returns their range.
@@ -59,14 +74,14 @@ impl Tree {
 
     /// `$document->removeAttribute($key)`.
     pub(super) fn remove(&mut self, node: usize, key: &str) {
-        self.links.retain(|(holder, k, _)| !(*holder == node && k == key));
+        self.unlink(node, key);
         self.docs[node].remove(key);
     }
 
     /// `$document->setAttribute($key, $value)` with a value that holds no
     /// document of the tree.
     pub(super) fn set(&mut self, node: usize, key: &str, value: Value) {
-        self.links.retain(|(holder, k, _)| !(*holder == node && k == key));
+        self.unlink(node, key);
         self.docs[node].put(key, value);
     }
 
@@ -75,14 +90,18 @@ impl Tree {
     /// resolved.
     pub(super) fn link(&mut self, node: usize, key: &str, link: Link) {
         self.set(node, key, Value::Null);
-        self.links.push((node, key.to_owned(), link));
+        self.live.entry(node).or_default().push((key.to_owned(), self.links.len()));
+        self.links.push(Some((node, key.to_owned(), link)));
     }
 
     /// The first `count` documents with every holding resolved, the latest
     /// set first: a held document is complete when it is copied into its
     /// holder, as the levels below set their holdings after it was set.
     pub(super) fn resolve(mut self, count: usize) -> Vec<Document> {
-        while let Some((holder, key, link)) = self.links.pop() {
+        while let Some(entry) = self.links.pop() {
+            let Some((holder, key, link)) = entry else {
+                continue;
+            };
             let value = match link {
                 Link::One(held) => Value::from(self.docs[held].clone()),
                 Link::Many(held) => value::list(held.iter().map(|&h| Value::from(self.docs[h].clone()))),
@@ -131,10 +150,22 @@ fn reference(value: Option<&Value>) -> Option<String> {
 }
 
 /// `(key, nodes)` pairs grouped in first-seen order.
-fn group(groups: &mut Vec<(String, Vec<usize>)>, key: String, node: usize) {
-    match groups.iter_mut().find(|(k, _)| *k == key) {
-        Some((_, nodes)) => nodes.push(node),
-        None => groups.push((key, vec![node])),
+#[derive(Default)]
+struct Groups {
+    groups: Vec<(String, Vec<usize>)>,
+    /// The position of each key in `groups`.
+    at: HashMap<String, usize>,
+}
+
+impl Groups {
+    fn push(&mut self, key: String, node: usize) {
+        match self.at.get(&key) {
+            Some(&at) => self.groups[at].1.push(node),
+            None => {
+                self.at.insert(key.clone(), self.groups.len());
+                self.groups.push((key, vec![node]));
+            }
+        }
     }
 }
 
@@ -146,14 +177,14 @@ fn assign_pages(
     tree: &mut Tree,
     docs: &[usize],
     key: &str,
-    related_by_document: &[(String, Vec<usize>)],
+    related_by_document: &HashMap<String, Vec<usize>>,
     page: Option<&Page>,
 ) -> Vec<usize> {
     let mut assigned: Vec<usize> = Vec::new();
+    // The position of each id in `assigned`.
+    let mut positions: HashMap<String, usize> = HashMap::new();
     for &node in docs {
-        let id = tree.docs[node].id().to_owned();
-        let mut held =
-            related_by_document.iter().find(|(d, _)| *d == id).map(|(_, held)| held.clone()).unwrap_or_default();
+        let mut held = related_by_document.get(tree.docs[node].id()).cloned().unwrap_or_default();
         if let Some(page) = page {
             let ids: Vec<&str> = held.iter().map(|&h| tree.docs[h].id()).collect();
             let window = page.window(&ids);
@@ -161,9 +192,12 @@ fn assign_pages(
         }
         for &h in &held {
             let held_id = tree.docs[h].id();
-            match assigned.iter().position(|&a| tree.docs[a].id() == held_id) {
-                Some(position) => assigned[position] = h,
-                None => assigned.push(h),
+            match positions.get(held_id) {
+                Some(&position) => assigned[position] = h,
+                None => {
+                    positions.insert(held_id.to_owned(), assigned.len());
+                    assigned.push(h);
+                }
             }
         }
         tree.link(node, key, Link::Many(held));
@@ -332,21 +366,21 @@ fn planned<'a>(level: &Level, attribute: &'a crate::attribute::Attribute) -> Opt
 /// The ids `key` of `docs` holds, and which documents hold each.
 fn by_id(tree: &Tree, docs: &[usize], key: &str) -> Plan {
     let mut related_ids = Vec::new();
-    let mut holders: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut holders = Groups::default();
     for &node in docs {
         match tree.docs[node].get(key) {
             None | Some(Value::Ext(Ext::Document(_))) => continue,
             Some(v) => {
                 let id = value::to_text(v);
                 related_ids.push(id.clone());
-                group(&mut holders, id, node);
+                holders.push(id, node);
             }
         }
     }
     if related_ids.is_empty() {
         return Plan::Nothing;
     }
-    Plan::ById { ids: unique(related_ids), holders }
+    Plan::ById { ids: unique(related_ids), holders: holders.groups }
 }
 
 /// The ids of `docs`, for the related documents referencing them.
@@ -358,15 +392,11 @@ fn back_referenced(tree: &Tree, docs: &[usize]) -> Plan {
     Plan::BackReferenced { ids }
 }
 
-/// The first node of each id among `range`, the last read winning.
-fn nodes_by_id(tree: &Tree, range: Range<usize>) -> Vec<(String, usize)> {
-    let mut by_id: Vec<(String, usize)> = Vec::new();
+/// The node of each id among `range`, the last read winning.
+fn nodes_by_id(tree: &Tree, range: Range<usize>) -> HashMap<String, usize> {
+    let mut by_id = HashMap::with_capacity(range.len());
     for node in range {
-        let id = tree.docs[node].id().to_owned();
-        match by_id.iter_mut().find(|(i, _)| *i == id) {
-            Some((_, n)) => *n = node,
-            None => by_id.push((id, node)),
-        }
+        by_id.insert(tree.docs[node].id().to_owned(), node);
     }
     by_id
 }
@@ -445,6 +475,8 @@ impl Relationships {
                                 _ => None,
                             };
                             self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
+                            // Setting a large read holds the thread; let other tasks run between them.
+                            utopia_async::yield_now().await;
                         }
                     }
                 } else {
@@ -452,6 +484,8 @@ impl Relationships {
                     let fetched = self.fetch_level(&db, &steps).await;
                     for (step, fetched) in steps.into_iter().zip(fetched) {
                         self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
+                        // Setting a large read holds the thread; let other tasks run between them.
+                        utopia_async::yield_now().await;
                     }
                     if let Some(error) = failed {
                         return Err(error);
@@ -745,6 +779,7 @@ impl Relationships {
 
                 let mut related_ids = Vec::new();
                 let mut by_document: Vec<(String, Vec<String>)> = Vec::new();
+                let mut at: HashMap<String, usize> = HashMap::new();
                 for junction in &junctions {
                     let (Some(document_id), Some(related_id)) = (junction.get(&two_way_key), junction.get(key)) else {
                         continue;
@@ -754,9 +789,12 @@ impl Relationships {
                     else {
                         continue;
                     };
-                    match by_document.iter_mut().find(|(d, _)| *d == document_id) {
-                        Some((_, ids)) => ids.push(related_id.clone()),
-                        None => by_document.push((document_id, vec![related_id.clone()])),
+                    match at.get(&document_id) {
+                        Some(&at) => by_document[at].1.push(related_id.clone()),
+                        None => {
+                            at.insert(document_id.clone(), by_document.len());
+                            by_document.push((document_id, vec![related_id.clone()]));
+                        }
                     }
                     related_ids.push(related_id);
                 }
@@ -849,8 +887,8 @@ impl Relationships {
                 db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
 
                 for (related_id, holders) in holders {
-                    match by_id.iter().find(|(i, _)| i == related_id) {
-                        Some(&(_, held)) => {
+                    match by_id.get(related_id.as_str()) {
+                        Some(&held) => {
                             for &node in holders {
                                 tree.link(node, key, Link::One(held));
                             }
@@ -870,10 +908,10 @@ impl Relationships {
                 let (page, _) = Page::from(other_queries);
                 let range = tree.add(found.unwrap_or_default());
 
-                let mut by_holder: Vec<(String, Vec<usize>)> = Vec::new();
+                let mut by_holder: HashMap<String, Vec<usize>> = HashMap::new();
                 for node in range.clone() {
                     if let Some(holder) = reference(tree.docs[node].get(&two_way_key)) {
-                        group(&mut by_holder, holder, node);
+                        by_holder.entry(holder).or_default().push(node);
                     }
                 }
 
@@ -885,7 +923,7 @@ impl Relationships {
             Plan::Junction { .. } => {
                 let (page, other_queries) = Page::from(other_queries);
 
-                let mut related: Vec<(String, Vec<usize>)> = Vec::new();
+                let mut related: HashMap<String, Vec<usize>> = HashMap::new();
                 if let Some(found) = found {
                     let range = tree.add(found);
                     let by_id = nodes_by_id(tree, range.clone());
@@ -904,22 +942,31 @@ impl Relationships {
                         sort_documents(&tree.docs, &mut found, &attributes, &directions);
                     }
 
+                    // The positions in `found` of each id, when ordered.
+                    let mut ranks: HashMap<&str, Vec<usize>> = HashMap::new();
+                    if ordered {
+                        for (rank, &node) in found.iter().enumerate() {
+                            ranks.entry(tree.docs[node].id()).or_default().push(rank);
+                        }
+                    }
                     for (document_id, ids) in by_document {
                         let held: Vec<usize> = if ordered {
-                            found
-                                .iter()
-                                .copied()
-                                .filter(|&node| ids.iter().any(|id| id == tree.docs[node].id()))
-                                .collect()
+                            // `found` filtered by `ids`: each found document once, in its order.
+                            let mut wanted: Vec<usize> = Vec::new();
+                            let mut seen: HashSet<&str> = HashSet::new();
+                            for id in &ids {
+                                if seen.insert(id.as_str())
+                                    && let Some(ranks) = ranks.get(id.as_str())
+                                {
+                                    wanted.extend_from_slice(ranks);
+                                }
+                            }
+                            wanted.sort_unstable();
+                            wanted.into_iter().map(|rank| found[rank]).collect()
                         } else {
-                            ids.iter()
-                                .filter_map(|id| by_id.iter().find(|(i, _)| i == id).map(|&(_, node)| node))
-                                .collect()
+                            ids.iter().filter_map(|id| by_id.get(id.as_str()).copied()).collect()
                         };
-                        match related.iter_mut().find(|(d, _)| *d == document_id) {
-                            Some((_, h)) => *h = held,
-                            None => related.push((document_id, held)),
-                        }
+                        related.insert(document_id, held);
                     }
                 }
 

@@ -1,8 +1,13 @@
 //! The API's metrics, under PHP's instrument names, and its slow-request log.
 
+use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
-use std::sync::Arc;
-use std::time::Duration;
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
@@ -279,6 +284,112 @@ const DELAY_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 
 /// A delay from which a stall is also logged.
 const DELAY_LOGGED: Duration = Duration::from_secs(1);
 
+/// A delay from which the stall's log names the requests whose polls held a thread during it.
+const DELAY_ATTRIBUTED: Duration = Duration::from_secs(2);
+
+/// A poll of a request from which it is kept for [`RuntimeDelay`]'s log ([`HeldPolls`]).
+const POLL_KEPT: Duration = Duration::from_millis(250);
+
+/// How many of the latest long polls are kept.
+const POLLS_KEPT: usize = 16;
+
+/// One poll of a request that held its runtime thread for [`POLL_KEPT`] or longer.
+struct HeldPoll {
+    method: String,
+    path: String,
+    /// A hash of the project's ID: enough to tell two stalls' projects apart.
+    project: u64,
+    /// `first` (the request's first poll: routing, reads started before any wait), `running`,
+    /// or `finishing` (the poll that completed it: whatever ran after its last wait, building
+    /// and serialising the response included).
+    phase: &'static str,
+    held: Duration,
+    ended: Instant,
+}
+
+/// The latest long polls, newest last.
+static HELD_POLLS: Mutex<VecDeque<HeldPoll>> = Mutex::new(VecDeque::new());
+
+/// A request's future, timing each of its polls: a poll of [`POLL_KEPT`] or longer is kept
+/// for [`RuntimeDelay`] to name the request that held a thread. Two clock reads a poll.
+pub struct HeldPolls<F> {
+    inner: Pin<Box<F>>,
+    method: String,
+    path: String,
+    project: u64,
+    polls: u32,
+}
+
+impl<F> HeldPolls<F> {
+    pub fn new(inner: F, method: &str, path: &str, project: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        project.hash(&mut hasher);
+        Self {
+            inner: Box::pin(inner),
+            method: method.to_owned(),
+            path: path.to_owned(),
+            project: hasher.finish(),
+            polls: 0,
+        }
+    }
+}
+
+impl<F: Future> Future for HeldPolls<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        let this = self.get_mut();
+        let started = Instant::now();
+        let polled = this.inner.as_mut().poll(context);
+        let held = started.elapsed();
+        this.polls = this.polls.saturating_add(1);
+        if held >= POLL_KEPT {
+            let phase = match (&polled, this.polls) {
+                (Poll::Ready(_), _) => "finishing",
+                (Poll::Pending, 1) => "first",
+                (Poll::Pending, _) => "running",
+            };
+            let poll = HeldPoll {
+                method: this.method.clone(),
+                path: this.path.clone(),
+                project: this.project,
+                phase,
+                held,
+                ended: Instant::now(),
+            };
+            let mut polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if polls.len() == POLLS_KEPT {
+                polls.pop_front();
+            }
+            polls.push_back(poll);
+        }
+        polled
+    }
+}
+
+/// The long polls that ended within `window` of now, as
+/// `GET /v1/x{project:1a2b...,phase:finishing,held_ms:2100}`, separated by `; `.
+fn held_during(window: Duration) -> String {
+    let now = Instant::now();
+    let polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut out = String::new();
+    for poll in polls.iter().filter(|poll| now.saturating_duration_since(poll.ended) <= window) {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        let _ = write!(
+            out,
+            "{} {}{{project:{:016x},phase:{},held_ms:{}}}",
+            poll.method,
+            poll.path,
+            poll.project,
+            poll.phase,
+            millis(poll.held)
+        );
+    }
+    out
+}
+
 /// Measures how long a woken task waits for a runtime thread: every [`DELAY_INTERVAL`], how much
 /// later than due a timer's task runs, as the `runtime.task.delay` histogram (seconds), and a
 /// warning from [`DELAY_LOGGED`]. A task waits when every runtime thread is busy, or one ran
@@ -303,7 +414,10 @@ impl RuntimeDelay {
                 utopia_async::sleep(DELAY_INTERVAL).await;
                 let delay = std::time::Instant::now().saturating_duration_since(due);
                 delays.record(delay.as_secs_f64(), &[]);
-                if delay >= DELAY_LOGGED {
+                if delay >= DELAY_ATTRIBUTED {
+                    let held = held_during(delay + DELAY_INTERVAL * 2);
+                    tracing::warn!(delay_ms = millis(delay), held = %held, "runtime stalled: a ready task waited");
+                } else if delay >= DELAY_LOGGED {
                     tracing::warn!(delay_ms = millis(delay), "runtime stalled: a ready task waited");
                 }
             }
@@ -401,6 +515,30 @@ mod tests {
         assert!(delays.len() >= 3, "{delays:?}");
         assert!(delays.iter().any(|&d| d >= DELAY_INTERVAL.as_secs_f64()), "{delays:?}");
         assert!(delays.iter().any(|&d| d < 0.05), "{delays:?}");
+    }
+
+    /// A poll held past [`POLL_KEPT`] is kept with its request, its phase and how long it held.
+    #[utopia_async::test]
+    async fn a_long_poll_names_its_request() {
+        let path = "/v1/held-polls-test";
+        let held = HeldPolls::new(
+            async {
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+            },
+            "GET",
+            path,
+            "p1",
+        );
+        held.await;
+        let named = held_during(Duration::from_secs(5));
+        let mine: Vec<&str> = named.split("; ").filter(|poll| poll.contains(path)).collect();
+        assert_eq!(mine.len(), 2, "{named}");
+        assert!(mine[0].starts_with("GET /v1/held-polls-test{project:"), "{named}");
+        assert!(mine[0].contains("phase:first,held_ms:2"), "{named}");
+        assert!(mine[1].contains("phase:finishing,held_ms:2"), "{named}");
+        assert!(held_during(Duration::ZERO).split("; ").all(|poll| !poll.contains(path)), "{named}");
     }
 
     #[test]

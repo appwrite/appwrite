@@ -392,7 +392,12 @@ where
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
-        let response = pools.clone().scope(self.inner.call(request));
+        let response = telemetry::HeldPolls::new(
+            pools.clone().scope(self.inner.call(request)),
+            &method,
+            &unfinished.path,
+            &unfinished.project,
+        );
         Box::pin(async move {
             let mut response = response.await?;
             unfinished.finished();
