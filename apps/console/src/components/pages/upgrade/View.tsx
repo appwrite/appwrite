@@ -583,10 +583,23 @@ function Checkout({
       upgradeAnalytics.completed(attempt, { authenticated })
       if (!isCreateMode && organization?.billingTaxId && !businessTaxId) {
         // The plan update keeps a saved tax ID on null. The plan is paid for,
-        // so a failed clear is left to the billing settings, not surfaced.
+        // so a failed clear only warns and points to the billing settings.
         const cleared = await updateTaxId
           .mutateAsync({ organizationId: targetOrgId, billingTaxId: '' })
-          .catch(() => undefined)
+          .catch(() => {
+            toast.warning(t("Your tax ID couldn't be removed"), {
+              description: t('Remove it from the billing settings.'),
+              action: {
+                label: t('Billing settings'),
+                onClick: () =>
+                  void navigate({
+                    to: '/organizations/$orgId/settings/billing',
+                    params: { orgId: targetOrgId },
+                  }),
+              },
+            })
+            return undefined
+          })
         if (isOrganizationWriteResult(cleared)) seed = cleared
       }
       await refreshOrganizationBilling(
