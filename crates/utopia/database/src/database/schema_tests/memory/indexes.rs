@@ -684,6 +684,36 @@ fn an_index_the_engine_no_longer_holds_is_shrunk() {
 }
 
 #[test]
+fn an_attribute_delete_drops_the_emptied_index_and_rebuilds_the_shrunk_one_in_the_engine_before_the_column() {
+    block_on(async {
+        let (adapter, db) = shrinking(&["a", "b"], vec![key("only_a", &["a"]), key("pair", &["a", "b"])]).await;
+
+        db.delete_attribute(PEOPLE, "a").await.unwrap();
+
+        let changes: Vec<String> = adapter
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::DeleteIndex { collection, key } => Some((collection, format!("delete index {key}"), key)),
+                Call::CreateIndex { collection, index } => {
+                    let change = format!("create index {}({})", index.key, index.attributes.join(", "));
+                    Some((collection, change, index.key))
+                }
+                Call::DeleteAttribute { collection, key } => Some((collection, format!("delete attribute {key}"), key)),
+                _ => None,
+            })
+            .filter(|(collection, _, key)| collection == PEOPLE && !key.starts_with('_'))
+            .map(|(_, change, _)| change)
+            .collect();
+        assert_eq!(
+            changes,
+            ["delete index only_a", "delete index pair", "create index pair(b)", "delete attribute a"],
+            "the engine drops every changed index in order, rebuilds the shrunk ones, then drops the column"
+        );
+    });
+}
+
+#[test]
 fn memory_lists_the_indexes_other_tenants_define_in_a_shared_table() {
     block_on(async {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
