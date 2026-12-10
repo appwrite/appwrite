@@ -50,6 +50,20 @@ final class AccountConsoleClientTest extends Scope
         $this->assertStringContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
     }
 
+    public function testQRTokensAreDisabled(): void
+    {
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/qr', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], [
+            'url' => 'http://localhost/approve',
+        ]);
+
+        $this->assertEquals(501, $response['headers']['status-code']);
+        $this->assertEquals('user_auth_method_unsupported', $response['body']['type']);
+    }
+
     /**
      * Test that account deletion succeeds even with active team memberships.
      * When the user is the sole owner and only member of a team, the team

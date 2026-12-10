@@ -1,12 +1,12 @@
 ---
 layout: changelog
 title: Announcing Appwrite 2.8 for self-hosted deployments
-date: 2026-12-08
+date: 2026-12-10
 cover: /images/changelog/2026-12-08.avif
 tags: infrastructure, functions, sites, auth, storage
 ---
 
-Appwrite 2.8 is now available for self-hosting. It starts Appwrite's move to Rust and brings the products we launched at Init 5 to your own server.
+Appwrite 2.8 is now available for self-hosting. It brings the products we launched at Init 5 last week to your own server, and it is the first release to run parts of Appwrite's move to Rust.
 
 This release includes:
 
@@ -16,6 +16,10 @@ This release includes:
 - Account switching, about 20 new OAuth2 providers, streaming responses for Functions and Sites, leaner storage encryption and signed webhooks.
 
 Passwordless sign-in, origin checks and MFA become stricter, so read the breaking changes in the release notes before you upgrade. Upgrading from 2.7.5 or 1.9.6 is one command and one migration.
+
+{% arrow_link href="/blog/post/appwrite-2-8-self-hosted" %}
+Read the announcement
+{% /arrow_link %}
 
 {% arrow_link href="/docs/advanced/self-hosting/installation" %}
 Install Appwrite 2.8.0

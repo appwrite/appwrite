@@ -7,7 +7,8 @@ import {
   reviewStatusCountsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { listSearchSchema, queryParamToMap } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { queryParamToMap } from '@/lib/table-filters/url'
 import { pageTitle } from '@/lib/utils/page-title'
 
 const searchSchema = listSearchSchema.pick({ page: true, query: true })

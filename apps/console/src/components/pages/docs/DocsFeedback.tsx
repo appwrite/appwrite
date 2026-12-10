@@ -8,8 +8,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { submitDocsFeedback, type DocsFeedbackType } from '@/lib/feedback'
-import { GrowthError } from '@/lib/growth'
+import type { DocsFeedbackType } from '@/lib/feedback'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -100,6 +99,7 @@ export function DocsFeedback() {
     setError(null)
 
     try {
+      const { submitDocsFeedback } = await import('@/lib/feedback')
       await submitDocsFeedback({
         type: feedbackType,
         route: pathname,
@@ -111,6 +111,7 @@ export function DocsFeedback() {
 
       setSubmitted(true)
     } catch (error) {
+      const { GrowthError } = await import('@/lib/growth')
       setError(
         error instanceof GrowthError && error.isRateLimited
           ? t(error.message)

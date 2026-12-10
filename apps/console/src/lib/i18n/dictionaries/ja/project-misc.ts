@@ -4350,6 +4350,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'カスタムモニター',
   'Create a monitor for this site': 'このサイトのモニターを作成',
   'Create a monitor for this function': 'この関数のモニターを作成',
+  'Monitor uptime': '稼働状況を監視',
+  'Verify the domain to monitor its uptime.':
+    '稼働状況を監視するにはドメインを検証してください。',
   'Add a domain to check its uptime.':
     '稼働状況を確認するにはドメインを追加してください。',
   Uptime: '稼働状況',
@@ -5029,4 +5032,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Release {version}': 'リリース {version}',
   'Show releases': 'リリースを表示',
   'Hide releases': 'リリースを非表示',
+  // Project activation bar (project header)
+  'Project activation': 'プロジェクトの有効化',
+  'Project created': 'プロジェクト作成:',
+  'Hide for 24 hours': '24時間非表示',
+  'First request received.': '最初のリクエストを受信しました。',
+  'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
+  'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
+  'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  'Your project is live.': 'プロジェクトが稼働しています。',
+  'Waiting for your first request.': '最初のリクエストを待っています。',
+  'Connect with an SDK': 'SDK で接続',
+  'Connect with MCP': 'MCP で接続',
+  'Copy MCP prompt': 'MCP 用プロンプトをコピー',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
 }

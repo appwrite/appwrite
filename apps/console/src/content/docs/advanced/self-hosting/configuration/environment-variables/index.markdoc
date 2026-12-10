@@ -210,7 +210,18 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_VCS_GITHUB_CLIENT_ID`     | **version >= 1.4.0** - GitHub client ID. You can find it in your GitHub application details.                    |
 | `_APP_VCS_GITHUB_CLIENT_SECRET` | **version >= 1.4.0** - GitHub client secret. You can generate secrets in your GitHub application settings.    |
 | `_APP_VCS_GITHUB_WEBHOOK_SECRET`| **version >= 1.4.0** - GitHub webhook secret. You can configure it in your GitHub application settings under webhook section. |
-
+| `_APP_VCS_GITLAB_ENDPOINT` | **version >= 2.0.0** URL of your self-hosted GitLab instance, reachable from the Appwrite server and the browser. Defaults to `https://gitlab.com` when unset. |
+| `_APP_VCS_GITLAB_CLIENT_ID` | **version >= 2.0.0** GitLab OAuth2 application client ID. You can generate one in your GitLab instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITLAB_CLIENT_SECRET` | **version >= 2.0.0** GitLab OAuth2 application client secret. You can generate one in your GitLab instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITLAB_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming GitLab webhook payloads. |
+| `_APP_VCS_GITEA_ENDPOINT` | **version >= 2.0.0** URL of your self-hosted Gitea instance, reachable from the Appwrite server, for API calls and webhook token exchange. |
+| `_APP_VCS_GITEA_BROWSER_ENDPOINT` | **version >= 2.0.0** URL of your Gitea instance as the browser reaches it, if different from `_APP_VCS_GITEA_ENDPOINT`. For example, when Appwrite and Gitea share a Docker network but the browser reaches Gitea on another host. Falls back to `_APP_VCS_GITEA_ENDPOINT` when unset. |
+| `_APP_VCS_GITEA_CLIENT_ID` | **version >= 2.0.0** Gitea OAuth2 application client ID. You can generate one in your Gitea instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITEA_CLIENT_SECRET` | **version >= 2.0.0** Gitea OAuth2 application client secret. You can generate one in your Gitea instance under **Settings** > **Applications**. |
+| `_APP_VCS_GITEA_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming Gitea webhook payloads. |
+| `_APP_VCS_BITBUCKET_CLIENT_ID` | **version >= 2.0.0** Bitbucket OAuth2 consumer key. You can generate one in your Bitbucket workspace under **Settings** > **OAuth consumers**. |
+| `_APP_VCS_BITBUCKET_CLIENT_SECRET` | **version >= 2.0.0** Bitbucket OAuth2 consumer secret. You can generate one in your Bitbucket workspace under **Settings** > **OAuth consumers**. |
+| `_APP_VCS_BITBUCKET_WEBHOOK_SECRET` | **version >= 2.0.0** Secret used to validate incoming Bitbucket webhook payloads. |
 | `_APP_VCS_ENTIRE_PLUGIN` | **version >= 2.6.0** Entire plugin slug registered with the provider. The pinned self-hosted Console does not expose new Entire connections. Defaults to empty. |
 | `_APP_VCS_ENTIRE_PRIVATE_KEY` | **version >= 2.6.0** Entire plugin Ed25519 private key in PKCS#8 PEM format. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ISSUER` | **version >= 2.6.0** Issuer registered on the Entire plugin, usually the server URL. Defaults to empty. |
@@ -228,6 +239,15 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | `_APP_REVIEWS_AI_KEY` | **version >= 2.8.0** API key of the models' provider. Required when reviews are on, except with `openai-compatible`. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
 | `_APP_REVIEWS_AI_BASE_URL` | **version >= 2.8.0** URL of the models' provider API, such as `http://host.docker.internal:11434/v1` for Ollama. Required with `openai-compatible`; optional otherwise, for a proxy or gateway. |
 
+# Monitors {% #monitors %}
+
+Settings for [usage monitors](/docs/products/monitors/usage) and the alerts they raise. Self-hosted Appwrite supports usage monitors; endpoint checks are available on Appwrite Cloud.
+
+| **Name** | **Description** |
+|---|---|
+| `_APP_ALERTS_INTERVAL` | **version >= 2.7.0** Interval in seconds between two evaluations of each monitor. Each monitor is evaluated once per interval, at a slot spread across it. The default value is `60` seconds. |
+| `_APP_ALERTS_USAGE_LAG` | **version >= 2.7.0** Seconds behind the evaluation time that usage monitors read usage, so events still being written are counted by a later evaluation instead of missed. The default value is `120` seconds. |
+
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |
 |-------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -240,6 +260,7 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | `_APP_MAINTENANCE_RETENTION_ABUSE`              | **version >= 0.7.0** - The maximum duration (in seconds) upto which to retain abuse logs. The default value is `86400` seconds (1 day).                                               |
 | `_APP_MAINTENANCE_RETENTION_SCHEDULES`          | Schedules deletion interval (in seconds).                                                                                                                     |
 | `_APP_MAINTENANCE_RETENTION_USAGE_TTL`          | **version >= 2.2.0** Retention in days for raw and daily usage events stored in ClickHouse. Gauges have no TTL. The default value is `180`. Set to `0` to disable event TTLs. |
+| `_APP_MAINTENANCE_RETENTION_ALERTS` | **version >= 2.7.0** How long a resolved alert is kept, in seconds. A firing alert is always kept. The default value is `7776000` seconds (90 days). |
 | `_APP_MAINTENANCE_RETENTION_RENDITION` | **version >= 2.8.0** - The maximum age (in seconds) of an in-flight video rendition (`pending`, `started`, or `ended`) or caption (`pending` or `started`) before maintenance marks it as `aborted`. The default value is `43200` seconds (12 hours). |
 
 # GraphQL {% #graphql %}
