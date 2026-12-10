@@ -249,3 +249,111 @@ async fn a_relationship_filter_matching_many_documents_does_not_hold_the_thread(
     }
     probe.abort();
 }
+
+/// A list filtered on an attribute of the children of a one-to-many relationship, read from the
+/// parent (`equal("transactions.currency", ["EUR"])` on `wallets`): the children that match are
+/// read in full to collect their parents' ids.
+async fn parent_fixture(spy: &Arc<Spy>, children: usize) -> Database {
+    let db = database_on(spy.clone(), "large_parent_filter").await;
+    db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
+    db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
+    db.set_preserve_dates(true);
+    collection(&db, "wallets", vec![string("name", 32)], crud(), false).await;
+    let mut attributes = vec![string("currency", 8), Attribute::integer("amount"), Attribute::float("rate")];
+    for i in 0..8 {
+        attributes.push(string(&format!("note{i}"), 64));
+    }
+    attributes.push(Attribute::datetime("bookedAt"));
+    attributes.push(Attribute::boolean("settled"));
+    collection(&db, "transactions", attributes, crud(), false).await;
+    relate(
+        &db,
+        "wallets",
+        Relationship::one_to_many("transactions").key("transactions").two_way(true).two_way_key("wallet"),
+    )
+    .await;
+    let wallets: Vec<Document> =
+        (0..1000).map(|w| dated(&[("$id", s(&format!("w{w:05}"))), ("name", s("wallet"))])).collect();
+    for batch in wallets.chunks(BATCH_SIZE as usize) {
+        db.create_documents("wallets", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    let transactions: Vec<Document> = (0..children)
+        .map(|t| {
+            let mut d = dated(&[
+                ("$id", s(&format!("t{t:07}"))),
+                ("currency", s(if t % 10 == 9 { "GBP" } else { "EUR" })),
+                ("amount", Value::Int(t as i64)),
+                ("rate", Value::Float(1.25)),
+                ("bookedAt", s(DATE)),
+                ("settled", Value::Bool(t % 2 == 0)),
+                ("wallet", s(&format!("w{:05}", t % 1000))),
+            ]);
+            for i in 0..8 {
+                d.put(format!("note{i}"), s(&format!("note {i} of transaction {t} with some text")));
+            }
+            d
+        })
+        .collect();
+    for batch in transactions.chunks(BATCH_SIZE as usize) {
+        db.create_documents("transactions", batch.to_vec(), BATCH_SIZE, None).await.unwrap();
+    }
+    db
+}
+
+// Not in PHP: scale (`--ignored --nocapture`, `POPULATION_CHILDREN`).
+#[utopia_async::test]
+#[ignore = "measures a large parent-side relationship filter; run with --ignored --nocapture"]
+async fn a_parent_side_relationship_filter_matching_many_children() {
+    let spy = adapter().await;
+    let db = parent_fixture(&spy, sized("POPULATION_CHILDREN", 100_000)).await;
+    let longest = Arc::new(std::sync::Mutex::new(Duration::ZERO));
+    let probe = {
+        let longest = longest.clone();
+        utopia_async::spawn(async move {
+            loop {
+                let due = Instant::now() + Duration::from_millis(1);
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                let late = Instant::now().saturating_duration_since(due);
+                let mut longest = longest.lock().unwrap();
+                *longest = (*longest).max(late);
+            }
+        })
+    };
+    for _ in 0..sized("POPULATION_ROUNDS", 3) {
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        *longest.lock().unwrap() = Duration::ZERO;
+        let started = Instant::now();
+        let find = db.find(
+            "wallets",
+            vec![
+                Query::select(["name"]),
+                Query::equal("transactions.currency", ["EUR"]),
+                Query::order_desc("$createdAt", None),
+                Query::limit(25),
+            ],
+            PermissionType::Read,
+        );
+        let find = crate::cooperative::cooperative(find);
+        #[cfg(feature = "pool")]
+        let timings = Arc::new(utopia_pools::Timings::default());
+        #[cfg(feature = "pool")]
+        let find = timings.clone().scope(find);
+        let found = find.await.unwrap();
+        let elapsed = started.elapsed();
+        #[cfg(feature = "pool")]
+        for phase in timings.phases() {
+            eprintln!(
+                "  {:<22} count {:>3}  total {:>10.1?}  longest {:>10.1?}",
+                phase.phase(),
+                phase.count(),
+                phase.took(),
+                phase.longest()
+            );
+        }
+        utopia_async::sleep(Duration::from_millis(5)).await;
+        let stalled = *longest.lock().unwrap();
+        let digest = xxhash_rust::xxh3::xxh3_64(format!("{found:?}").as_bytes());
+        eprintln!("{} found: {elapsed:>10.1?}  longest stall {stalled:>10.1?}  digest {digest:016x}", found.len());
+    }
+    probe.abort();
+}
