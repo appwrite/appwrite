@@ -90,7 +90,13 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         error
     };
     let selects = queries.iter().any(|q| q.method() == Method::Select);
-    let graph = Graph::load(&db, &parents, selects).await?;
+    let graph = Graph::load(&db, &parents, selects).await.map_err(|error| {
+        let error = Error::from(error);
+        if let Some(in_flight) = &in_flight {
+            in_flight.answered(&error);
+        }
+        error
+    })?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
