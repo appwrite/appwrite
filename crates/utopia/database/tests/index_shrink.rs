@@ -1375,3 +1375,77 @@ async fn test_deleting_an_attribute_rebuilds_its_shrunk_index_in_the_postgres_sc
     }
 }
 
+/// The user indexes MongoDB holds on `people`, with the fields they cover
+/// (`listIndexes`): the Mongo adapter lists no schema indexes of its own.
+#[cfg(feature = "mongo")]
+async fn mongo_indexes(mongo: &utopia_database::adapter::mongo::Mongo, database: &Database) -> Shape {
+    let collection = format!("{}_{COLLECTION}", database.namespace());
+    let reply = mongo.driver().query(None, utopia_mongo::bson::doc! { "listIndexes": collection }, None).await.unwrap();
+    let utopia_mongo::Reply::Document(reply) = reply else {
+        panic!("listIndexes must answer with a cursor");
+    };
+    let batch = reply
+        .get_document("cursor")
+        .and_then(|cursor| cursor.get_array("firstBatch"))
+        .expect("the cursor must hold its first batch");
+    let mut held: Shape = batch
+        .iter()
+        .map(|index| index.as_document().expect("a listed index must be a document"))
+        .map(|index| {
+            let name = index.get_str("name").expect("a listed index must have a name").to_owned();
+            let fields = index.get_document("key").expect("a listed index must have a key").keys().cloned().collect();
+            (name, fields)
+        })
+        .filter(|(name, _)| !name.starts_with('_'))
+        .collect();
+    held.sort();
+    held
+}
+
+#[cfg(feature = "mongo")]
+#[utopia_async::test]
+async fn test_deleting_an_attribute_rebuilds_its_shrunk_index_in_the_mongo_schema() {
+    let schema = format!("shrink_mongo_{}", std::process::id());
+    let mut config = utopia_mongo::Config::new(&schema, "localhost", 16717, "root", "password");
+    config.connect_timeout = Some(5.0);
+    let client = utopia_mongo::Client::new(config).expect("the settings are valid");
+    let mongo = match utopia_database::adapter::mongo::Mongo::new(Arc::new(client)).await {
+        Ok(mongo) => Arc::new(mongo),
+        Err(error) => {
+            eprintln!("skipping mongo: {}", error.message());
+            return;
+        }
+    };
+    let database = database_in(
+        &schema,
+        mongo.clone(),
+        false,
+        vec![Attribute::string("status", 255), Attribute::string("name", 255)],
+        vec![
+            key("status_index", &["status"], Vec::new(), Vec::new()),
+            key("status_name", &["status", "name"], Vec::new(), Vec::new()),
+        ],
+    )
+    .await;
+    assert_eq!(
+        mongo_indexes(&mongo, &database).await,
+        expected(&[("status_index", &["status"]), ("status_name", &["status", "name"])]),
+        "the engine holds both indexes before the delete"
+    );
+
+    database.delete_attribute(COLLECTION, "status").await.unwrap();
+
+    let shrunk = expected(&[("status_name", &["name"])]);
+    assert_eq!(
+        indexes(&database).await,
+        shrunk,
+        "the index over only the deleted attribute is dropped, the other narrowed"
+    );
+    assert_eq!(
+        mongo_indexes(&mongo, &database).await,
+        shrunk,
+        "the engine drops the emptied index and holds the narrowed one rebuilt"
+    );
+
+    let _ = database.delete(None).await;
+}
