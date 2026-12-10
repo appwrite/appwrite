@@ -821,10 +821,9 @@ final class VideosCustomServerTest extends Scope
         $xywh = \explode(',', \explode("\n", \explode('#xywh=', (string) $response['body'], 2)[1], 2)[0]);
         $this->assertSame(480, (int) $xywh[2], 'timeline thumbnails should be 480px wide');
 
-        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
-        $this->assertEquals(200, $video['headers']['status-code']);
-        $this->assertSame('ready', $video['body']['timelineStatus']);
-        $this->assertSame('', $video['body']['timelineError']);
+        $video = $this->waitForTimelineTerminalState($videoId);
+        $this->assertSame('ready', $video['timelineStatus']);
+        $this->assertSame('', $video['timelineError']);
 
         $thumbnailId = $this->playlistToken(
             (string) $response['body'],
