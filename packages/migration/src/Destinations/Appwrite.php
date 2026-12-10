@@ -1764,6 +1764,9 @@ class Appwrite extends Destination
                     }
                 }
                 $collectionId = $this->tableCollectionId($database, $table);
+                $existing = $this->onDuplicate === OnDuplicate::Skip
+                    ? []
+                    : $this->storedRowIds($dbForDatabases, $collectionId);
 
                 try {
                     match ($this->onDuplicate) {
@@ -1785,7 +1788,11 @@ class Appwrite extends Destination
                         $e instanceof DuplicateException => 'Document already exists',
                         default => $e->getMessage(),
                     };
-                    $stored = $this->storedRowIds($dbForDatabases, $collectionId);
+                    try {
+                        $stored = \array_values(\array_diff($this->storedRowIds($dbForDatabases, $collectionId), $existing));
+                    } catch (\Throwable) {
+                        $stored = [];
+                    }
                     $this->failBufferedRows($resource, $reason, $e, $stored);
 
                     return \in_array($resource->getId(), $stored, true);
@@ -1804,8 +1811,9 @@ class Appwrite extends Destination
     }
 
     /**
-     * A bulk write is only as atomic as its adapter: where it runs without a transaction, the rows
-     * written before the one that failed stay stored. Unreadable after the failure, none count.
+     * The buffered rows the destination holds. A bulk write is only as atomic as its adapter:
+     * without a transaction, the rows written before the one that failed stay stored. Read before
+     * the write as well, it tells those rows from the ones that were already there.
      *
      * @return array<string>
      */
@@ -1814,28 +1822,24 @@ class Appwrite extends Destination
         $ids = \array_map(static fn (Row $row): string => $row->getId(), $this->bufferedRows);
         $stored = [];
 
-        try {
-            foreach (\array_chunk($ids, \max(1, $dbForDatabases->getMaxQueryValues())) as $chunk) {
-                $documents = $dbForDatabases->getAuthorization()->skip(fn (): array => $dbForDatabases->find($collectionId, [
-                    Query::equal('$id', $chunk),
-                    Query::select(['$id']),
-                    Query::limit(\count($chunk)),
-                ]));
+        foreach (\array_chunk($ids, \max(1, $dbForDatabases->getMaxQueryValues())) as $chunk) {
+            $documents = $dbForDatabases->getAuthorization()->skip(fn (): array => $dbForDatabases->find($collectionId, [
+                Query::equal('$id', $chunk),
+                Query::select(['$id']),
+                Query::limit(\count($chunk)),
+            ]));
 
-                foreach ($documents as $document) {
-                    $stored[] = $document->getId();
-                }
+            foreach ($documents as $document) {
+                $stored[] = $document->getId();
             }
-        } catch (\Throwable) {
-            return [];
         }
 
         return $stored;
     }
 
     /**
-     * A row of a failed bulk write is an error unless it is stored, not only the row that happened
-     * to close the batch.
+     * A row of a failed bulk write is an error unless the write stored it, not only the row that
+     * happened to close the batch.
      *
      * @param array<string> $stored
      */

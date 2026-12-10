@@ -142,6 +142,33 @@ final class AppwriteRowImportTest extends TestCase
     }
 
     /**
+     * A row the destination already held is not one a failed batch stored: read as imported, the
+     * rejected row would hide behind whatever was there before it.
+     */
+    public function testARowAlreadyInTheDestinationIsAnErrorOfAFailedBatch(): void
+    {
+        $transfer = $this->importCodes(
+            ['first' => 'incoming', 'second' => 'new'],
+            beforeRows: fn () => $this->database->createDocument($this->rowCollection(), new UtopiaDocument([
+                '$id' => 'first',
+                'code' => 'kept',
+            ])),
+        );
+
+        $this->assertSame(
+            ['Document already exists: none of the 2 rows in this batch were imported'],
+            $this->errorMessages(),
+        );
+
+        $rows = $transfer->getStatusCounters()[Resource::TYPE_ROW];
+        $this->assertSame(2, $rows[Resource::STATUS_ERROR], 'The row that was already there was not imported either');
+        $this->assertSame(0, $rows[Resource::STATUS_SUCCESS]);
+
+        $this->assertSame(['code' => 'kept'], $this->storedFields('first'));
+        $this->assertTrue($this->stored('second')->isEmpty(), "Row 'second' must not be stored");
+    }
+
+    /**
      * A source can list a unique index it never built, over rows that violate it. Built after the
      * rows land, it cannot exist: the rows stay, and the index is a warning, not a failed migration.
      */
@@ -214,6 +241,15 @@ final class AppwriteRowImportTest extends TestCase
      */
     private function importOverUniqueIndex(): Transfer
     {
+        return $this->importCodes(['first' => 'shared', 'second' => 'shared', 'third' => 'distinct'], unique: true);
+    }
+
+    /**
+     * @param array<string, string> $codes each row's code, by row ID, imported as one batch
+     * @param (\Closure(): mixed)|null $beforeRows run once the table exists and before its rows are imported
+     */
+    private function importCodes(array $codes, bool $unique = false, ?\Closure $beforeRows = null): Transfer
+    {
         $database = new DatabaseResource(
             id: self::DATABASE_ID,
             name: 'Shop',
@@ -233,23 +269,30 @@ final class AppwriteRowImportTest extends TestCase
         $source->pushMockResource($database);
         $source->pushMockResource($table);
         $source->pushMockResource((new Text('code', $table, size: 64))->setId('code'));
-        $source->pushMockResource(new Index(
-            id: 'unique_code',
-            key: 'unique_code',
-            table: $table,
-            type: 'unique',
-            columns: ['code'],
-        ));
-        $source->pushMockResource(new Row('first', $table, ['code' => 'shared']));
-        $source->pushMockResource(new Row('second', $table, ['code' => 'shared']));
-        $source->pushMockResource(new Row('third', $table, ['code' => 'distinct']));
+        if ($unique) {
+            $source->pushMockResource(new Index(
+                id: 'unique_code',
+                key: 'unique_code',
+                table: $table,
+                type: 'unique',
+                columns: ['code'],
+            ));
+        }
+        foreach ($codes as $rowId => $code) {
+            $source->pushMockResource(new Row($rowId, $table, ['code' => $code]));
+        }
 
         $transfer = new Transfer($source, $this->destination);
-        $this->database->getAuthorization()->skip(static function () use ($transfer): void {
+        $this->database->getAuthorization()->skip(static function () use ($transfer, $unique, $beforeRows): void {
             $noop = static function (): void {
             };
             $transfer->run([Resource::TYPE_DATABASE, Resource::TYPE_TABLE, Resource::TYPE_COLUMN], $noop);
-            $transfer->run([Resource::TYPE_INDEX], $noop);
+            if ($unique) {
+                $transfer->run([Resource::TYPE_INDEX], $noop);
+            }
+            if ($beforeRows !== null) {
+                $beforeRows();
+            }
             $transfer->run([Resource::TYPE_ROW], $noop);
         });
 
@@ -329,16 +372,20 @@ final class AppwriteRowImportTest extends TestCase
 
     private function stored(string $rowId): UtopiaDocument
     {
+        return $this->database->getAuthorization()->skip(
+            fn (): UtopiaDocument => $this->database->getDocument($this->rowCollection(), $rowId),
+        );
+    }
+
+    private function rowCollection(): string
+    {
         $database = $this->database;
 
-        return $database->getAuthorization()->skip(static function () use ($database, $rowId): UtopiaDocument {
+        return $database->getAuthorization()->skip(static function () use ($database): string {
             $metadata = $database->getDocument('databases', self::DATABASE_ID);
             $table = $database->getDocument('database_'.$metadata->getSequence(), self::TABLE_ID);
 
-            return $database->getDocument(
-                'database_'.$metadata->getSequence().'_collection_'.$table->getSequence(),
-                $rowId,
-            );
+            return 'database_'.$metadata->getSequence().'_collection_'.$table->getSequence();
         });
     }
 
