@@ -164,11 +164,11 @@ trait RelationshipIndexes
         $this->waitForAttribute($databaseId, $linesId, 'order');
 
         foreach ([
-            ['order_sku_unique', IndexType::Unique, ['order', 'sku']],
-            ['order_sku_key', IndexType::Key, ['sku', 'order']],
-            ['sku_key', IndexType::Key, ['sku']],
-        ] as [$key, $type, $attributes]) {
-            $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, $key, $type, $attributes);
+            ['order_sku_unique', IndexType::Unique, ['order', 'sku'], []],
+            ['order_sku_key', IndexType::Key, ['order', 'sku'], [OrderDirection::Desc, OrderDirection::Asc]],
+            ['sku_key', IndexType::Key, ['sku'], []],
+        ] as [$key, $type, $attributes, $orders]) {
+            $index = $this->relationshipIndexCreateIndex($databaseId, $linesId, $key, $type, $attributes, $orders);
             $this->assertSame(202, $index['headers']['status-code'], "the {$type->value} index {$key} is created: " . ($index['body']['message'] ?? ''));
             $this->waitForIndex($databaseId, $linesId, $key);
         }
