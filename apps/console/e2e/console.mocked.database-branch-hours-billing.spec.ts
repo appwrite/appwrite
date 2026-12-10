@@ -10,7 +10,9 @@ import { CONSOLE_SESSION_COOKIE_NAME } from '../src/lib/console-session-cookie'
  * row compares usage with it; each project row shows that project's hours
  * alone. A plan that bills usage per project (Pro, Scale) includes the
  * allowance per project and compares every project with it. Cloud records
- * the usage in seconds and the plan allowance in hours.
+ * the usage in seconds and the plan allowance in hours. An organization-level
+ * plan reads usage from the aggregation; a per-project plan reads it from the
+ * invoice's per-project items.
  */
 
 const orgId = 'branch-hours'
@@ -24,29 +26,55 @@ const PERIOD = {
   to: '2026-12-01T00:00:00.000+00:00',
 }
 
-const invoice = {
-  $id: invoiceId,
-  $updatedAt: '2026-11-20T00:00:00.000+00:00',
-  grossAmount: 8,
-  creditsUsed: 0,
-  currency: 'USD',
-  status: 'pending',
-  dueAt: PERIOD.to,
-  items: [
-    {
-      type: 'usage',
-      description: 'Database branch hours',
-      amount: 8,
-      resourceId: 'databaseBranchHours',
-      quantity: 900 * SECONDS_PER_HOUR,
-      ...PERIOD,
-    },
-  ],
+const branchHoursItem = {
+  type: 'usage',
+  description: 'Database branch hours',
+  resourceId: 'databaseBranchHours',
+  ...PERIOD,
 }
+
+function invoice(usagePerProject: boolean) {
+  return {
+    $id: invoiceId,
+    $updatedAt: '2026-11-20T00:00:00.000+00:00',
+    grossAmount: usagePerProject ? 0 : 8,
+    creditsUsed: 0,
+    currency: 'USD',
+    status: 'pending',
+    dueAt: PERIOD.to,
+    items: usagePerProject
+      ? [
+          {
+            ...branchHoursItem,
+            projectId: 'project-a',
+            amount: 0,
+            quantity: 400 * SECONDS_PER_HOUR,
+          },
+          {
+            ...branchHoursItem,
+            projectId: 'project-b',
+            amount: 0,
+            quantity: 500 * SECONDS_PER_HOUR,
+          },
+        ]
+      : [
+          {
+            ...branchHoursItem,
+            amount: 800,
+            quantity: 900 * SECONDS_PER_HOUR,
+          },
+        ],
+  }
+}
+
+const projects = [
+  { $id: 'project-a', name: 'Checkout', teamId: orgId },
+  { $id: 'project-b', name: 'Search', teamId: orgId },
+]
 
 const aggregation = {
   $id: aggregationId,
-  $updatedAt: invoice.$updatedAt,
+  $updatedAt: '2026-11-20T00:00:00.000+00:00',
   amount: 8,
   resources: [
     {
@@ -154,7 +182,9 @@ async function mockBilling(page: Page, usagePerProject: boolean) {
       '/health/version': { version: '1.9.0' },
       '/locale': { countryCode: 'US', eu: false },
       '/console/variables': {},
-      '/organization/projects': { total: 0, projects: [] },
+      '/organization/projects': usagePerProject
+        ? { total: projects.length, projects }
+        : { total: 0, projects: [] },
       '/account/billing-addresses': { total: 0, billingAddresses: [] },
       [`/organizations/${orgId}/credits`]: { total: 0, credits: [] },
       [`/teams/${orgId}`]: organization,
@@ -166,7 +196,8 @@ async function mockBilling(page: Page, usagePerProject: boolean) {
       [`/organizations/${orgId}/plan`]: plan(usagePerProject),
       [`/organizations/${orgId}/aggregations/${aggregationId}`]: aggregation,
       [`/organizations/${orgId}/invoices`]: { total: 0, invoices: [] },
-      [`/organizations/${orgId}/invoices/${invoiceId}`]: invoice,
+      [`/organizations/${orgId}/invoices/${invoiceId}`]:
+        invoice(usagePerProject),
     }
     const found = path in responses
     return route.fulfill({
@@ -242,4 +273,7 @@ test('compares each project with a per-project allowance', async ({ page }) => {
   await expect(page.getByRole('tooltip')).not.toContainText(
     'beyond the allowance',
   )
+
+  const search = await openProject(summary, 'Search')
+  await expect(branchHoursRow(search)).toContainText('500 / 500')
 })
