@@ -10,11 +10,13 @@ import {
   useBillingPlans,
   useOrganizationById,
   useOrganizationScopes,
+  usePaymentMethods,
 } from '@/lib/react-query/hooks'
 
 /**
  * Blocks a paid organization whose primary card has no billing address until
- * someone who manages billing adds one. Cloud copies that address onto the
+ * its owner adds one, if they manage billing: the address endpoint is
+ * account-scoped, so nobody else can. Cloud copies that address onto the
  * organization as `billingAddressId`. With `checkCard`, the card itself is
  * read from Stripe too: switching to a card without one keeps the old id.
  */
@@ -42,10 +44,12 @@ export function CardAddressRequired({
     !!paymentMethodId &&
     (plans[organization?.billingPlan ?? '']?.price ?? 0) > 0 &&
     canManageOrgBilling(access, features)
+  const { paymentMethods } = usePaymentMethods({ enabled: eligible })
+  const owned = paymentMethods.some((pm) => pm.$id === paymentMethodId)
   const { data: cardAddress } = useQuery({
     queryKey: ['payment-method', paymentMethodId, 'billing-address'],
     queryFn: () => fetchCardBillingAddress(paymentMethodId!),
-    enabled: checkCard && eligible && !!organization?.billingAddressId,
+    enabled: checkCard && eligible && owned && !!organization?.billingAddressId,
     retry: false,
   })
 
@@ -53,6 +57,7 @@ export function CardAddressRequired({
     !organization ||
     !paymentMethodId ||
     !eligible ||
+    !owned ||
     savedId === paymentMethodId ||
     (organization.billingAddressId && cardAddress !== null)
   ) {
