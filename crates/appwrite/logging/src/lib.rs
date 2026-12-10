@@ -21,7 +21,7 @@ pub struct Logging {
 }
 
 /// The attributes sent as Sentry tags; every other one goes to the event's context.
-pub const TAGS: [&str; 10] = [
+pub const TAGS: [&str; 12] = [
     "region",
     "project.id",
     "project.region",
@@ -32,6 +32,8 @@ pub const TAGS: [&str; 10] = [
     "resource.region",
     "domain",
     "type",
+    "mail.template",
+    "mail.smtp_type",
 ];
 
 /// Where an attribute goes in a Sentry event: a tag when [`TAGS`] lists it, the context

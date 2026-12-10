@@ -249,7 +249,17 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert_eq!(slow.len(), 1, "{:?}", captured.lines());
     let line = &slow[0];
     assert!(line.contains("WARN"), "{line}");
-    for field in ["method=\"GET\"", "route=\"/v1/users\"", "project=\"active\"", &format!("status={status}")] {
+    // A key's request has no user: its ID and sizes are empty.
+    for field in [
+        "method=\"GET\"",
+        "route=\"/v1/users\"",
+        "project=\"active\"",
+        "user=\"\"",
+        "user_sessions=0",
+        "user_targets=0",
+        "user_memberships=0",
+        &format!("status={status}"),
+    ] {
         assert!(line.contains(field), "{field} is not in {line}");
     }
     let connections = line.split("connections=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();

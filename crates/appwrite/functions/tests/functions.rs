@@ -12,7 +12,7 @@ use support::{ADA, Commands, fake_redis, get, key, platform_with, pools, query, 
 use utopia_telemetry::{Kind, MemoryTelemetry, NoTelemetry, Value};
 
 /// `Response\Model\Func`'s rules, in order.
-const FUNCTION_KEYS: [&str; 37] = [
+const FUNCTION_KEYS: [&str; 38] = [
     "$id",
     "$createdAt",
     "$updatedAt",
@@ -37,6 +37,7 @@ const FUNCTION_KEYS: [&str; 37] = [
     "timeout",
     "entrypoint",
     "commands",
+    "framework",
     "version",
     "installationId",
     "providerRepositoryId",

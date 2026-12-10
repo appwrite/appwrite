@@ -29,11 +29,7 @@ import {
   useOrganizationPlan,
   useOrganizations,
 } from '@/lib/react-query/hooks'
-import {
-  type DeletionFeedbackDraft,
-  isDeletionFeedbackReady,
-  submitDeletionFeedback,
-} from '@/lib/feedback'
+import { submitDeletionFeedback } from '@/lib/feedback'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { isPayingBillingPlan } from '@/lib/utils/plan-filter'
@@ -125,10 +121,7 @@ export function DeleteOrganization({
   )
   const [stepIndex, setStepIndex] = useState(0)
   const step = steps[stepIndex]
-  const [feedback, setFeedback] = useState<DeletionFeedbackDraft>({
-    reason: null,
-    message: '',
-  })
+  const [feedback, setFeedback] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [error, setError] = useState<string | null>(null)
   const feedbackSent = useRef(false)
@@ -143,12 +136,11 @@ export function DeleteOrganization({
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
-      if (collectFeedback && feedback.reason && !feedbackSent.current) {
+      if (collectFeedback && feedback.trim() && !feedbackSent.current) {
         try {
           await submitDeletionFeedback({
             subject: 'organization',
-            reason: feedback.reason,
-            message: feedback.message,
+            message: feedback,
             email: account?.email ?? '',
             name: account?.name,
             organizationId,
@@ -165,7 +157,7 @@ export function DeleteOrganization({
       onDeleted()
       trackEvent('Resource Deleted', {
         resource: 'organization',
-        reason: feedback.reason ?? undefined,
+        feedback: feedback.trim().length > 0,
         paying,
         downgradeOffered: canDowngrade,
       })
@@ -217,7 +209,7 @@ export function DeleteOrganization({
 
   const canContinue =
     (step === 'impact' && projectsReady) ||
-    (step === 'feedback' && isDeletionFeedbackReady(feedback))
+    step === 'feedback'
   const confirmed = !!name && confirmation === name
   const isLastStep = stepIndex === steps.length - 1
 

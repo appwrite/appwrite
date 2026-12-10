@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Account;
 
 use Appwrite\Extend\Exception;
+use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Tests\Retry;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
@@ -17,6 +18,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
 
 use function sleep;
 use function Swoole\Coroutine\run;
@@ -938,6 +940,94 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(400, $response['headers']['status-code']);
+    }
+
+    public function testCreateAccountWithSession(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $data = $this->createFreshAccountWithSession();
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $data['id'] . '/labels', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'labels' => ['admin'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/phone', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/mfa', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/prefs', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'prefs' => ['theme' => 'dark'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $email = uniqid('', true) . getmypid() . bin2hex(random_bytes(4)) . '@localhost.test';
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertNotEquals($data['id'], $response['body']['$id']);
+        $this->assertEquals($email, $response['body']['email']);
+        $this->assertEmpty($response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $response['body']['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['labels']);
+        $this->assertEmpty($response['body']['phone']);
+        $this->assertFalse($response['body']['mfa']);
+        $this->assertEmpty($response['body']['prefs']);
+        $this->assertCount(1, $response['body']['targets']);
+        $this->assertEquals($email, $response['body']['targets'][0]['identifier']);
+
+        // The caller stays signed in as themselves
+        $response = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($data['id'], $response['body']['$id']);
     }
 
     public function testGetAccount(): void
@@ -2663,6 +2753,30 @@ final class AccountCustomClientTest extends Scope
             $tokens['expire']
         );
 
+        // Hash-routed apps read the params from the fragment
+        $response = $this->client->call(Client::METHOD_POST, '/account/recovery', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ]), [
+            'email' => $email,
+            'url' => 'http://localhost/#/recovery',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $lastEmail = $this->getLastEmailByAddress($email, function ($email) {
+            $this->assertStringContainsString('#/recovery?', (string) $email['html']);
+        });
+
+        $html = (string) $lastEmail['html'];
+        $fragmentStart = strpos($html, '#/recovery?') + strlen('#/recovery?');
+        $fragment = substr($html, $fragmentStart, strpos($html, '"', $fragmentStart) - $fragmentStart);
+        parse_str(html_entity_decode($fragment), $fragmentParams);
+
+        $this->assertSame($tokens['userId'], $fragmentParams['userId'] ?? null);
+        $this->assertNotEmpty($fragmentParams['secret'] ?? null);
+
         /**
          * Test for FAILURE
          */
@@ -3627,6 +3741,60 @@ final class AccountCustomClientTest extends Scope
                 $this->assertEquals($account, $response['body']['providerUid']);
                 $this->assertEquals('canonical-' . $account, $response['body']['providerAccessToken']);
             }
+        } finally {
+            $this->updateMockProvider(true);
+        }
+    }
+
+    public function testCreateOAuth2SessionWithLegacySecret(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+
+        // Before 1.9 each provider secret was stored encrypted on its own, which the API can no longer write
+        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+        $tag = null;
+        $secret = [
+            'data' => OpenSSL::encrypt('123456', OpenSSL::CIPHER_AES_128_GCM, System::getEnv('_APP_OPENSSL_KEY_V1'), 0, $iv, $tag),
+            'method' => OpenSSL::CIPHER_AES_128_GCM,
+            'iv' => \bin2hex($iv),
+            'tag' => \bin2hex($tag),
+            'version' => '1',
+        ];
+
+        $this->updateMockProvider(true);
+
+        try {
+            $store = function () use ($projectId, $secret): void {
+                global $register;
+                $authorization = new Authorization();
+                $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+                $authorization->skip(function () use ($dbForPlatform, $projectId, $secret): void {
+                    $providers = $dbForPlatform->getDocument('projects', $projectId)->getAttribute('oAuthProviders', []);
+                    $providers['mockSecret'] = $secret;
+                    $dbForPlatform->updateDocument('projects', $projectId, new Document(['oAuthProviders' => $providers]));
+                });
+            };
+
+            if (Coroutine::getCid() >= 0) {
+                $store();
+            } else {
+                run($store);
+            }
+
+            // The mock provider only issues tokens for the decrypted secret
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertStringStartsWith('http://localhost/v1/mock/tests/general/oauth2/success', $response['headers']['location']);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals('mock', $response['body']['provider']);
         } finally {
             $this->updateMockProvider(true);
         }
@@ -11825,6 +11993,37 @@ final class AccountCustomClientTest extends Scope
             'password' => 'newer-password-otp',
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testCreateTokenSessionWithUserIdAndNoResponseFormat(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
+            'userId' => Id::unique(),
+            'email' => uniqid('', true) . bin2hex(random_bytes(4)) . '@localhost.test',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $token = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/tokens', $serverHeaders);
+        $this->assertEquals(201, $token['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $userId,
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $this->assertEquals($userId, $session['body']['userId']);
     }
 
     public function testCreateIdTokenSessionGoogleShapedClaims(): void

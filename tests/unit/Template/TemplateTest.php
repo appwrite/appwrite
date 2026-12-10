@@ -75,6 +75,18 @@ final class TemplateTest extends TestCase
         $this->assertEquals('key1=value3&key2=value2&key4=value4', $this->object->mergeQuery('key1=value1&key2=value2', ['key1' => 'value3', 'key4' => 'value4']));
     }
 
+    public function testMergeURL(): void
+    {
+        $this->assertSame('https://appwrite.io/demo?key1=value1&key2=value2', Template::mergeURL('https://appwrite.io/demo?key1=value1', ['key2' => 'value2']));
+        $this->assertSame('https://appwrite.io/?key2=value2#section', Template::mergeURL('https://appwrite.io/#section', ['key2' => 'value2']));
+    }
+
+    public function testMergeURLHashRoute(): void
+    {
+        $this->assertSame('https://appwrite.io/?key2=value2#/recovery?key2=value2', Template::mergeURL('https://appwrite.io/#/recovery', ['key2' => 'value2']));
+        $this->assertSame('https://appwrite.io/?key1=value1&key2=value2#/recovery?key3=value3&key2=value2', Template::mergeURL('https://appwrite.io/?key1=value1#/recovery?key3=value3', ['key2' => 'value2']));
+    }
+
     public function testFromCamelCaseToSnake(): void
     {
         $this->assertSame('app_write', Template::fromCamelCaseToSnake('appWrite'));

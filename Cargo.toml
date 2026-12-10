@@ -45,6 +45,7 @@ utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.
 utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
 utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
+utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
@@ -62,6 +63,7 @@ utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-storage = { path = "crates/utopia/storage", version = "0.1.0", default-features = false }
 utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
@@ -137,7 +139,7 @@ kamadak-exif = "0.6"
 libz-sys = { version = "1", default-features = false, features = ["libc"] }
 # libheif (a system library): AVIF and HEIC decoding, HEIC encoding. utopia-image's `libheif` feature.
 libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
-# Bounded LRU cache (utopia-geo: in-process IP record cache).
+# Bounded LRU cache (utopia-geo's `client`: in-process IP record cache).
 lru = { version = "0.19", default-features = false }
 # LZ4 1.10.0, built from source and linked statically, as PHP's ext-lz4 links it.
 lz4-sys = "1.11.1"

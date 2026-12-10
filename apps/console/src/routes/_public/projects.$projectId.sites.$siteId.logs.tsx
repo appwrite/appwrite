@@ -5,7 +5,7 @@ import {
   siteQueryOptions,
   projectQueryOptions,
 } from '@/lib/react-query/hooks'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 
 const searchSchema = listSearchSchema.extend({
   executionId: z.string().optional().catch(undefined),

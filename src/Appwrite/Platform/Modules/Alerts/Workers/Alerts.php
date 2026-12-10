@@ -137,9 +137,9 @@ class Alerts extends Action
         $now = new \DateTimeImmutable();
         $value = $this->measure($monitor, $project, $dbForProject, $usageConnection, $now);
         if ($value === null) {
-            // Nothing recorded to compare: an idle project or a stalled usage pipeline is
-            // neither a breach nor a recovery, so the monitor keeps its status and alert,
-            // and shows it was checked without a reading.
+            // Nothing recorded to compare: a metric the project never produced, or a stale
+            // gauge, is neither a breach nor a recovery, so the monitor keeps its status and
+            // alert, and shows it was checked without a reading.
             Span::add('monitor.noData', true);
             $dbForPlatform->updateDocument('monitors', $monitor->getId(), new Document([
                 'value' => null,
@@ -484,7 +484,7 @@ class Alerts extends Action
 
         // The project's organization, not the one stored on the monitor: a transferred
         // project's alerts go to the members of the organization it moved to.
-        $members = $this->members($dbForPlatform, (string) $project->getAttribute('teamInternalId', ''), $audience->roles, $audience->userIds);
+        $members = $this->members($dbForPlatform, (string) $project->getAttribute('teamInternalId', ''), $audience->roles, $audience->userIds, $project->getId());
         if ($members === []) {
             return [];
         }
@@ -751,13 +751,17 @@ class Alerts extends Action
 
     /**
      * The organization's confirmed members holding any of `$roles` or named in
-     * `$userIds`, each with the first of those roles they hold, or none.
+     * `$userIds`, each with the first of those roles they hold, or none. Only
+     * members whose roles reach `$projectId` are included: a member an admin
+     * limited to other projects is not told about this one, even when a step
+     * names them. Without a project, the alert is about the whole organization
+     * and only members with an organization-wide role are included.
      *
      * @param array<string> $roles
      * @param array<string> $userIds
      * @return list<array{0: Document, 1: string}>
      */
-    protected function members(Database $dbForPlatform, string $teamInternalId, array $roles, array $userIds = []): array
+    protected function members(Database $dbForPlatform, string $teamInternalId, array $roles, array $userIds = [], string $projectId = ''): array
     {
         if ($roles === [] && $userIds === []) {
             return [];
@@ -778,8 +782,13 @@ class Alerts extends Action
 
             $memberships = $dbForPlatform->find('memberships', $queries);
             foreach ($memberships as $membership) {
+                $membershipRoles = $membership->getAttribute('roles', []);
+                if (!self::reaches($membershipRoles, $projectId)) {
+                    continue;
+                }
+
                 $userId = (string) $membership->getAttribute('userId');
-                $held = \array_values(\array_intersect($roles, $membership->getAttribute('roles', [])));
+                $held = \array_values(\array_intersect($roles, $membershipRoles));
                 if ($held !== []) {
                     $memberRoles[$userId] ??= $held[0];
                 } elseif (\in_array($userId, $userIds, true)) {
@@ -800,6 +809,31 @@ class Alerts extends Action
         ]);
 
         return \array_map(fn (Document $user) => [$user, $memberRoles[$user->getId()]], $users);
+    }
+
+    /**
+     * Whether a membership's roles give access to `$projectId`, read as the
+     * API reads them: an organization-wide role reaches every project, and a
+     * `project-{projectId}-{role}` role reaches that project alone. Role names
+     * carry no '-', so everything before the last '-' must be exactly
+     * `project-{projectId}`. An empty `$projectId` asks for the organization
+     * itself, which only an organization-wide role reaches.
+     *
+     * @param array<mixed> $roles
+     */
+    protected static function reaches(array $roles, string $projectId): bool
+    {
+        foreach ($roles as $role) {
+            $role = (string) $role;
+            if (!\str_starts_with($role, 'project-')) {
+                return true;
+            }
+            if ($projectId !== '' && \substr($role, 0, (int) \strrpos($role, '-')) === 'project-' . $projectId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

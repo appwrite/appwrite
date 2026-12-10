@@ -76,6 +76,7 @@ utopia.libraries = "validators,dsn,domains"
 | `database-validators` | `Utopia\Database\Validator\Key`, `Label`, `UID`, and `validators` with them |
 | `detector`    | `Utopia\Detector\*`                                                              |
 | `domains`     | `Utopia\Domains\Domain`                                                          |
+| `geo`         | `Utopia\Geo\Database`                                                           |
 | `http-router` | `Utopia\Http\Router`                                                             |
 | `dsn`         | `Utopia\DSN\DSN`                                                                 |
 | `emails`      | `Utopia\Emails\Email`, and `domains` with it                                     |
@@ -110,7 +111,7 @@ utopia.libraries = "validators,dsn,domains"
 
 ## Switching a class on
 
-`Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
+`Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Geo\Database`, `Utopia\Locale\Locale`,
 `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email` and its validators
 (`Utopia\Emails\Validator\*`), the validators of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/detector`, `packages/compression` and `packages/balancer`, `Utopia\System\System` and the 104 classes of
@@ -621,6 +622,24 @@ Known differences from the PHP class it replaced:
 
 Its protected properties are getter-backed: they are computed from the parsed DSN only when PHP
 reads them, so construction stores each component once, in `utopia-dsn`'s single buffer.
+
+## Utopia\Geo\Database
+
+Over `crates/utopia/geo`, always registered. It has no package and never had a PHP class: it
+replaces the `appwrite-geo` service, which answered the same two fields over HTTP. Its signatures
+are in `stubs/Geo.php`.
+
+```php
+Utopia\Geo\Database::lookup('8.8.8.8');   // ['countryCode' => 'US', 'continentCode' => 'NA']
+Utopia\Geo\Database::lookup('10.0.0.1');  // null: no country is known for the address
+Utopia\Geo\Database::edition();           // '2026-12'
+```
+
+The database is DB-IP's IP to Country Lite (CC BY 4.0, `Database::attribution()`), embedded in
+the crate and so in `utopia.so`, which it makes about 5 MB larger. It sits in the library's
+read-only pages: every PHP process that loads the extension shares one copy, a lookup is a binary
+search with no I/O, and nothing is cached. A string that is not an IP address is `null`, whatever
+its bytes. `crates/utopia/geo/README.md` says how to update the data.
 
 ## Utopia\Locale\Locale
 

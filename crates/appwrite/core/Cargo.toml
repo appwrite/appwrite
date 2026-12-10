@@ -26,6 +26,7 @@ hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 hyper-rustls.workspace = true
 lru.workspace = true
 md-5.workspace = true
+mimalloc.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -33,17 +34,19 @@ sha1.workspace = true
 sha2.workspace = true
 utopia-async = { workspace = true, features = ["hyper"] }
 tracing.workspace = true
+tracing-subscriber.workspace = true
 tower.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["pcre"] }
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
 utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
-utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mysql", "overlay", "pool", "postgres"] }
+utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mysql", "overlay", "pool", "postgres", "postgres-tls"] }
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
-utopia-geo.workspace = true
+# `client`: the geo service is asked over HTTP.
+utopia-geo = { workspace = true, features = ["client"] }
 utopia-http.workspace = true
 utopia-locale.workspace = true
 utopia-pools.workspace = true
@@ -65,5 +68,4 @@ backtrace = { workspace = true }
 [dev-dependencies]
 flate2.workspace = true
 libc.workspace = true
-tracing-subscriber.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }

@@ -178,6 +178,7 @@ dependencies = [
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
+ "mimalloc",
  "pprof",
  "rustls",
  "serde",
@@ -218,6 +219,7 @@ dependencies = [
  "appwrite-core",
  "async-trait",
  "bytes",
+ "futures-util",
  "http",
  "http-body-util",
  "indexmap",
@@ -309,9 +311,6 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "tracing",
- "tracing-subscriber",
- "utopia-async",
- "utopia-http",
 ]
 
 [[package]]
@@ -340,17 +339,28 @@ name = "appwrite-storage"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "async-trait",
+ "base64 0.22.1",
  "bytes",
+ "futures-util",
+ "hex",
  "http",
  "http-body-util",
+ "libc",
  "serde_json",
+ "sha2 0.10.9",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-cache",
+ "utopia-compression",
  "utopia-database",
+ "utopia-dsn",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-storage",
+ "utopia-system",
  "utopia-validators",
 ]
 
@@ -400,6 +410,19 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
 ]
 
 [[package]]
@@ -5356,9 +5379,12 @@ dependencies = [
  "mysql_async",
  "redis",
  "rusqlite",
+ "rustls",
  "serde_json",
  "time",
+ "tokio",
  "tokio-postgres",
+ "tokio-rustls",
  "tracing",
  "utopia-async",
  "utopia-cache",
@@ -5367,6 +5393,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-validators",
+ "webpki-roots",
  "xxhash-rust",
 ]
 
@@ -5453,6 +5480,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-geo",
  "utopia-http",
  "utopia-image",
  "utopia-locale",
@@ -5515,7 +5543,9 @@ dependencies = [
 name = "utopia-image"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "fast_image_resize",
+ "flate2",
  "gif",
  "image",
  "image-webp",
@@ -5523,6 +5553,7 @@ dependencies = [
  "kamadak-exif",
  "libheif-rs",
  "png",
+ "serde_json",
  "skrifa",
  "thiserror 2.0.21",
  "utopia-php-std",
@@ -5637,6 +5668,18 @@ dependencies = [
  "tokio",
  "utopia-dsn",
  "xxhash-rust",
+]
+
+[[package]]
+name = "utopia-schedule"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-telemetry",
 ]
 
 [[package]]

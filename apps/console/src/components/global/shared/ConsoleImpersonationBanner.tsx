@@ -16,7 +16,6 @@ import {
   isConsoleImpersonationActive,
   readConsoleImpersonationOperatorSnapshot,
 } from '@/lib/console-impersonation'
-import { performExitConsoleImpersonation } from '@/lib/console-impersonation-exit'
 import { useT } from '@/lib/i18n/translate'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 
@@ -55,9 +54,12 @@ function ConsoleImpersonationBannerSession({ className }: { className?: string }
           className={headerAlertOutlineButtonClass('warning')}
           aria-label={t('Exit impersonation')}
           onClick={() =>
-            void performExitConsoleImpersonation({
-              skipRecentImpersonationFlush: true,
-            })
+            void import('@/lib/console-impersonation-exit').then(
+              ({ performExitConsoleImpersonation }) =>
+                performExitConsoleImpersonation({
+                  skipRecentImpersonationFlush: true,
+                }),
+            )
           }
         >
           {t('Exit')}
@@ -135,7 +137,12 @@ function ConsoleImpersonationBannerFull({ className }: { className?: string }) {
             type="button"
             className={headerAlertOutlineButtonClass('warning')}
             aria-label={t('Exit impersonation')}
-            onClick={() => void performExitConsoleImpersonation()}
+            onClick={() =>
+              void import('@/lib/console-impersonation-exit').then(
+                ({ performExitConsoleImpersonation }) =>
+                  performExitConsoleImpersonation(),
+              )
+            }
           >
             {t('Exit')}
           </button>

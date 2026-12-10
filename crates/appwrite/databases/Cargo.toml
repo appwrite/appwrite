@@ -12,10 +12,12 @@ publish = false
 appwrite-core.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+futures-util.workspace = true
 http.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+utopia-async.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
@@ -27,6 +29,5 @@ utopia-auth = { workspace = true, features = ["service"] }
 http-body-util.workspace = true
 indexmap.workspace = true
 tower.workspace = true
-utopia-async.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true

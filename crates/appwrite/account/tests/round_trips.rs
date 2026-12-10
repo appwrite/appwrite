@@ -93,7 +93,7 @@ impl Adapter for Trips {
 }
 
 #[utopia_async::test]
-async fn a_session_read_waits_on_two_cache_round_trips() {
+async fn a_session_read_waits_on_one_cache_round_trip() {
     let pools = pools("round_trips").await;
     seed(&pools, "{}").await;
     let cache = Arc::new(Trips::default());
@@ -109,9 +109,10 @@ async fn a_session_read_waits_on_two_cache_round_trips() {
     for line in &trips {
         println!("TRIP {line}");
     }
-    // The project's generation, then the users definition and Ada's document together.
+    // The project's generation, the users definition and Ada's document together: the user's
+    // are read ahead from the project kept in process while its generation is checked.
     assert_eq!(trips.len(), 3);
-    assert_eq!(cache.rounds.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(cache.rounds.load(std::sync::atomic::Ordering::SeqCst), 1);
     let mut times = Vec::new();
     for _ in 0..200 {
         let start = Instant::now();

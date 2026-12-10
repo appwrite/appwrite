@@ -15,13 +15,11 @@ import {
   secondarySidebarNavLinkClassName,
 } from '@/lib/layout/secondary-sidebar-nav'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import {
-  useSidebarCollapsed,
-  useProject,
-  useOrganizationScopes,
-  useAccountConsents,
-  useConsoleVariables,
-} from '@/lib/react-query/hooks'
+import { useAccountConsents } from '@/lib/react-query/hooks/account-applications'
+import { useSidebarCollapsed } from '@/lib/react-query/hooks/auth'
+import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
+import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import {
   canSeeProjectNavItem,
   canSeeUsageNav,
@@ -40,6 +38,7 @@ import {
 } from '@/lib/analytics-actions'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import {
   LayoutDashboard,
   Database,
@@ -78,8 +77,14 @@ import { useTheme } from 'next-themes'
 import { getConsoleHeaderLogoClass } from '@/lib/html-theme'
 import { ConsoleHeaderLogo } from '@/components/global/shared/ConsoleHeaderLogo'
 import { HalloweenScene } from '@/components/global/shared/HalloweenScene'
+import { ChristmasScene } from '@/components/global/shared/ChristmasScene'
+import { HanukkahScene } from '@/components/global/shared/HanukkahScene'
+import { FourthOfJulyScene } from '@/components/global/shared/FourthOfJulyScene'
 import { Cobweb } from '@/components/global/shared/HalloweenCobwebs'
 import { useHalloween } from '@/hooks/use-halloween'
+import { useChristmas } from '@/hooks/use-christmas'
+import { useHanukkahNight } from '@/hooks/use-hanukkah'
+import { useFourthOfJuly } from '@/hooks/use-fourth-of-july'
 import { McpNavIconWithStatus } from '@/components/global/shared/McpNavIconWithStatus'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
@@ -138,6 +143,7 @@ interface SidebarCopy {
     functions: string
     messaging: string
     videos: string
+    sandboxes: string
     reviews: string
     sites: string
     distribution: string
@@ -229,6 +235,12 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
           label: sidebarCopy.items.functions,
           icon: Zap,
           path: `/projects/${projectId}/functions`,
+        },
+        {
+          id: 'sandboxes',
+          label: sidebarCopy.items.sandboxes,
+          icon: SANDBOXES_PRODUCT_ICON,
+          path: `/projects/${projectId}/sandboxes`,
         },
         {
           id: 'messaging',
@@ -421,6 +433,11 @@ export function ConsoleSidebar({
             return (
               features.videos && canSeeProjectNavItem(access, features, item.id)
             )
+          if (item.id === 'sandboxes')
+            return (
+              features.sandboxes &&
+              canSeeProjectNavItem(access, features, item.id)
+            )
           if (item.id === 'reviews')
             return (
               reviewsEnabled &&
@@ -454,6 +471,15 @@ export function ConsoleSidebar({
   const showGetStarted =
     canShowGetStartedSection(access, features) && !projectData?.parentId
   const showHalloweenScene = useHalloween()
+  const showChristmasScene = useChristmas()
+  const hanukkahNight = useHanukkahNight()
+  const showHanukkahScene = hanukkahNight !== null
+  const showFourthOfJulyScene = useFourthOfJuly()
+  const showHolidayScene =
+    showHalloweenScene ||
+    showChristmasScene ||
+    showHanukkahScene ||
+    showFourthOfJulyScene
   const showAgentNav = canShowAgentMcpConnectCta(access, features)
   const { data: consents } = useAccountConsents({
     enabled: showAgentNav && !!account,
@@ -621,7 +647,7 @@ export function ConsoleSidebar({
           </span>
         )}
         {showLabel && isNew && (
-          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+          <span className="shrink-0 rounded bg-[var(--brand-cta)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-cta)]">
             {sidebarCopy.badges.new}
           </span>
         )}
@@ -714,7 +740,7 @@ export function ConsoleSidebar({
             ref={navRef}
             className={cn(
               'overlay-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-3 py-4',
-              showHalloweenScene &&
+              showHolidayScene &&
                 'relative z-10 flex flex-col [&>*]:shrink-0',
             )}
             onKeyDown={handleKeyDown}
@@ -741,6 +767,11 @@ export function ConsoleSidebar({
             {visibleCategories.map((category) => renderCategory(category))}
 
             {showHalloweenScene && <HalloweenScene compact={collapsed} />}
+            {showChristmasScene && <ChristmasScene compact={collapsed} />}
+            {hanukkahNight !== null && (
+              <HanukkahScene compact={collapsed} night={hanukkahNight} />
+            )}
+            {showFourthOfJulyScene && <FourthOfJulyScene compact={collapsed} />}
           </nav>
 
           {/* Settings */}

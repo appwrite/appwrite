@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "16d5c5981b487cc0f4169e108882c2c1",
+    "content-hash": "b38963caa7ce66d810defd3eb34d1d72",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -69,16 +69,16 @@
         },
         {
             "name": "appwrite/appwrite",
-            "version": "32.3.0",
+            "version": "34.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-for-php.git",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c"
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
+                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/79c01aa36a6ba5aeba3d3648945550021b17a5d9",
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9",
                 "shasum": ""
             },
             "require": {
@@ -111,10 +111,11 @@
             "support": {
                 "email": "team@appwrite.io",
                 "issues": "https://github.com/appwrite/sdk-for-php/issues",
-                "source": "https://github.com/appwrite/sdk-for-php/tree/32.3.0",
+                "source": "https://github.com/appwrite/sdk-for-php/tree/34.0.0",
                 "url": "https://appwrite.io/support"
             },
-            "time": "2026-11-11T13:02:34+00:00"
+            "time": "2026-12-08T16:33:29+00:00",
+            "published-time": "2026-12-08T16:33:52+00:00"
         },
         {
             "name": "appwrite/php-clamav",
@@ -4542,6 +4543,48 @@
             },
             "time": "2026-12-10T07:09:22+00:00",
             "published-time": "2026-12-10T08:35:53+00:00"
+        },
+        {
+            "name": "utopia-php/fetch",
+            "version": "1.1.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/utopia-php/fetch.git",
+                "reference": "64f2b3a789480f1deb102ce684dac4217d8e98d5"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/utopia-php/fetch/zipball/64f2b3a789480f1deb102ce684dac4217d8e98d5",
+                "reference": "64f2b3a789480f1deb102ce684dac4217d8e98d5",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.1"
+            },
+            "require-dev": {
+                "laravel/pint": "^1.5.0",
+                "phpstan/phpstan": "^1.10",
+                "phpunit/phpunit": "^9.5",
+                "swoole/ide-helper": "^6.0"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Utopia\\Fetch\\": "src/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "A simple library that provides an interface for making HTTP Requests.",
+            "support": {
+                "issues": "https://github.com/utopia-php/fetch/issues",
+                "source": "https://github.com/utopia-php/fetch/tree/1.1.2"
+            },
+            "abandoned": true,
+            "time": "2026-04-29T11:19:19+00:00",
+            "published-time": "2026-04-29T11:20:30+00:00"
         },
         {
             "name": "utopia-php/mongo",

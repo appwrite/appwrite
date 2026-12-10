@@ -71,7 +71,7 @@ class XList extends Action
         } catch (QueryException $e) {
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
-        if (!empty($search)) {
+        if ($search !== '') {
             $queries[] = Query::search('search', $search);
         }
 

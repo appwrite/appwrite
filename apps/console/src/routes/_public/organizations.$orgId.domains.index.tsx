@@ -9,7 +9,8 @@ import {
   DOMAINS_DEFAULT_SORT_ORDER,
 } from '@/lib/react-query/hooks'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { listSearchSchema, parseListSearch } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
 
 const DEFAULT_PAGE = 1
 

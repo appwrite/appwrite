@@ -34,8 +34,6 @@ import {
   deriveAccessFromRolesScopes,
   type ConsoleAccess,
 } from '@/lib/console-roles'
-import { projectQueryOptions } from '@/lib/react-query/hooks/projects'
-import { organizationScopesQueryOptions } from '@/lib/react-query/hooks/organizations'
 
 type ProjectData = { teamId?: string }
 
@@ -45,6 +43,12 @@ async function getProjectAccess(
 ): Promise<ConsoleAccess | null> {
   const features = getActiveProfileFeatures()
   if (!features.orgRoles) return null
+
+  const [{ projectQueryOptions }, { organizationScopesQueryOptions }] =
+    await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/organizations'),
+    ])
 
   const project = await queryClient.ensureQueryData(
     projectQueryOptions(projectId),
@@ -73,6 +77,9 @@ async function getOrganizationAccess(
   if (!features.orgRoles) return null
 
   try {
+    const { organizationScopesQueryOptions } = await import(
+      '@/lib/react-query/hooks/organizations'
+    )
     const scopes = await queryClient.ensureQueryData(
       organizationScopesQueryOptions(organizationId),
     )
@@ -273,9 +280,10 @@ export async function canAccessProjectAgentConnect(
   queryClient: QueryClient,
   projectId: string,
 ): Promise<boolean> {
+  const features = getActiveProfileFeatures()
+  if (!features.agents) return false
   const access = await getProjectAccess(queryClient, projectId)
   if (!access) return true
-  const features = getActiveProfileFeatures()
   return canShowAgentMcpConnectCta(access, features)
 }
 

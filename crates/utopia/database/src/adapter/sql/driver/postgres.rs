@@ -20,9 +20,10 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 
 use futures_util::TryStreamExt;
+use tokio_postgres::config::SslMode;
 use tokio_postgres::error::ErrorPosition;
 use tokio_postgres::types::{FromSql, Kind, Type};
-use tokio_postgres::{Client, NoTls};
+use tokio_postgres::{Client, Connection, NoTls, Socket};
 
 use super::placeholders::several_statements;
 use super::{Config, Dialect, Rows, connect_error, error, keywords};
@@ -55,8 +56,9 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    /// Connects (without TLS) to the configured database, as the configured
-    /// user (`postgres` by default).
+    /// Connects to the configured database, as the configured user (`postgres`
+    /// by default), over TLS when `config.tls` is set (requires the
+    /// `postgres-tls` feature).
     pub(crate) async fn connect(config: &Config) -> Result<Conn> {
         let user = config.user.clone().unwrap_or_else(|| "postgres".to_owned());
         let mut pg = tokio_postgres::Config::new();
@@ -68,26 +70,15 @@ impl Conn {
         if let Some(password) = &config.password {
             pg.password(password);
         }
-        let connected = utopia_async::timeout(config.timeout, pg.connect(NoTls)).await;
-        let (client, connection) = match connected {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(e)) => return Err(connect_error("08006", 7, &connection_message(&e))),
-            Err(_) => return Err(connect_error("08006", 7, "timeout expired")),
+        // Box the connect future so tokio-postgres + rustls handshake state lives on the heap
+        // rather than inflating every caller's async state machine in debug builds.
+        let (client, standard) = if config.tls {
+            pg.ssl_mode(SslMode::Require);
+            Box::pin(connect_tls(&pg, config.timeout)).await?
+        } else {
+            pg.ssl_mode(SslMode::Disable);
+            Box::pin(connect_with(&pg, NoTls, config.timeout)).await?
         };
-        let mut connection = connection;
-        let standard = Arc::new(Mutex::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
-        let watched = Arc::clone(&standard);
-        utopia_async::spawn(async move {
-            let ended = std::future::poll_fn(|cx| {
-                let mut standard = watched.lock().unwrap_or_else(PoisonError::into_inner);
-                let polled = Pin::new(&mut connection).poll(cx);
-                *standard = connection.parameter(STANDARD_STRINGS) != Some("off");
-                polled
-            });
-            if let Err(e) = ended.await {
-                tracing::debug!("[Database] PostgreSQL connection ended: {e}");
-            }
-        });
         let conn = Conn { client, standard, transaction: false };
         conn.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
         Ok(conn)
@@ -543,11 +534,185 @@ fn uuid(b: &[u8]) -> String {
     out
 }
 
+/// Connects with `tls` and spawns the connection's background driver task,
+/// tracking [`STANDARD_STRINGS`] as the server updates it.
+async fn connect_with<T>(
+    pg: &tokio_postgres::Config,
+    tls: T,
+    timeout: std::time::Duration,
+) -> Result<(Client, Arc<Mutex<bool>>)>
+where
+    T: tokio_postgres::tls::MakeTlsConnect<Socket> + 'static,
+    T::Stream: Send,
+    Connection<Socket, T::Stream>: std::future::Future<Output = std::result::Result<(), tokio_postgres::Error>> + Send,
+{
+    let connected = utopia_async::timeout(timeout, pg.connect(tls)).await;
+    let (client, mut connection) = match connected {
+        Ok(Ok(pair)) => pair,
+        Ok(Err(e)) => {
+            let state = e.as_db_error().map_or("08006", |db| db.code().code());
+            return Err(connect_error(state, FATAL_ERROR, &connection_message(&e)));
+        }
+        Err(_) => return Err(connect_error("08006", FATAL_ERROR, "timeout expired")),
+    };
+    let standard = Arc::new(Mutex::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
+    let watched = Arc::clone(&standard);
+    utopia_async::spawn(async move {
+        let ended = std::future::poll_fn(|cx| {
+            let mut standard = watched.lock().unwrap_or_else(PoisonError::into_inner);
+            let polled = Pin::new(&mut connection).poll(cx);
+            *standard = connection.parameter(STANDARD_STRINGS) != Some("off");
+            polled
+        });
+        if let Err(e) = ended.await {
+            tracing::debug!("[Database] PostgreSQL connection ended: {e}");
+        }
+    });
+    Ok((client, standard))
+}
+
+/// Connects over TLS, verifying the server against the WebPKI roots for its host name.
+#[cfg(feature = "postgres-tls")]
+async fn connect_tls(pg: &tokio_postgres::Config, timeout: std::time::Duration) -> Result<(Client, Arc<Mutex<bool>>)> {
+    connect_with(pg, tls::MakeRustlsConnect::new(), timeout).await
+}
+
+/// Without `postgres-tls`, a connection that asks for TLS is refused rather than sent in the clear.
+#[cfg(not(feature = "postgres-tls"))]
+async fn connect_tls(
+    _pg: &tokio_postgres::Config,
+    _timeout: std::time::Duration,
+) -> Result<(Client, Arc<Mutex<bool>>)> {
+    Err(connect_error("08006", FATAL_ERROR, "TLS is not built in (utopia-database's postgres-tls feature)"))
+}
+
+#[cfg(feature = "postgres-tls")]
+mod tls {
+    use std::future::Future;
+    use std::io::{self, IoSlice};
+    use std::pin::Pin;
+    use std::sync::{Arc, OnceLock};
+    use std::task::{Context, Poll};
+
+    use rustls::pki_types::ServerName;
+    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+    use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream};
+
+    /// Shared `rustls::ClientConfig` built with an explicit `ring` provider and WebPKI roots,
+    /// so connections never depend on a process-wide default provider or re-parse the root store.
+    fn client_config() -> Arc<rustls::ClientConfig> {
+        static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+        Arc::clone(CONFIG.get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("ring supports TLS 1.2 and 1.3")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Arc::new(config)
+        }))
+    }
+
+    pub(super) struct MakeRustlsConnect {
+        config: Arc<rustls::ClientConfig>,
+    }
+
+    impl MakeRustlsConnect {
+        pub(super) fn new() -> Self {
+            Self { config: client_config() }
+        }
+    }
+
+    impl<S> MakeTlsConnect<S> for MakeRustlsConnect
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        type Stream = RustlsStream<S>;
+        type TlsConnect = RustlsConnect;
+        type Error = rustls::pki_types::InvalidDnsNameError;
+
+        fn make_tls_connect(&mut self, domain: &str) -> std::result::Result<Self::TlsConnect, Self::Error> {
+            let server_name = ServerName::try_from(domain.to_owned())?;
+            Ok(RustlsConnect { connector: tokio_rustls::TlsConnector::from(Arc::clone(&self.config)), server_name })
+        }
+    }
+
+    pub(super) struct RustlsConnect {
+        connector: tokio_rustls::TlsConnector,
+        server_name: ServerName<'static>,
+    }
+
+    impl<S> TlsConnect<S> for RustlsConnect
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        type Stream = RustlsStream<S>;
+        type Error = io::Error;
+        type Future = Pin<Box<dyn Future<Output = io::Result<RustlsStream<S>>> + Send>>;
+
+        fn connect(self, stream: S) -> Self::Future {
+            Box::pin(async move {
+                let stream = self.connector.connect(self.server_name, stream).await?;
+                Ok(RustlsStream(stream))
+            })
+        }
+    }
+
+    pub(super) struct RustlsStream<S>(tokio_rustls::client::TlsStream<S>);
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for RustlsStream<S> {
+        fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for RustlsStream<S> {
+        fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_shutdown(cx)
+        }
+
+        fn is_write_vectored(&self) -> bool {
+            self.0.is_write_vectored()
+        }
+
+        fn poll_write_vectored(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            bufs: &[IoSlice<'_>],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write_vectored(cx, bufs)
+        }
+    }
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> TlsStream for RustlsStream<S> {
+        fn channel_binding(&self) -> ChannelBinding {
+            // Advertise standard SCRAM-SHA-256 without channel binding (matching PHP's pdo_pgsql):
+            // RFC 5929 tls-server-end-point requires hashing with the leaf cert's signature digest
+            // (e.g. SHA-384 for ECDSA-P384 certs), which an X.509-parser-free implementation would
+            // mis-hash and break auth on Let's Encrypt ECDSA certificates.
+            ChannelBinding::none()
+        }
+    }
+}
+
 /// The message of a failed connection.
 fn connection_message(e: &tokio_postgres::Error) -> String {
     match e.as_db_error() {
         Some(db) => format!("{}:  {}", db.severity(), db.message()),
-        None => e.to_string(),
+        None => match std::error::Error::source(e) {
+            Some(source) => format!("{e}: {source}"),
+            None => e.to_string(),
+        },
     }
 }
 
@@ -695,5 +860,94 @@ mod tests {
         assert_eq!(quote_element("a"), "a");
         assert_eq!(quote_element("a b"), "\"a b\"");
         assert_eq!(quote_element(""), "\"\"");
+    }
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        utopia_async::Runtime::new().expect("runtime").block_on(future)
+    }
+
+    #[cfg(not(feature = "postgres-tls"))]
+    #[test]
+    fn tls_is_refused_without_postgres_tls_feature() {
+        let err = match block_on(Conn::connect(&Config::postgres("127.0.0.1", 1).tls(true))) {
+            Ok(_) => panic!("expected TLS refusal"),
+            Err(err) => err,
+        };
+        assert_eq!(err.state(), Some("08006"));
+        assert!(err.message().contains("postgres-tls"), "unexpected error: {}", err.message());
+    }
+
+    #[test]
+    fn plain_connection_sends_startup_without_ssl_request() {
+        use std::io::Read as _;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let peer = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut header = [0u8; 8];
+            sock.read_exact(&mut header).expect("read startup header");
+            header
+        });
+
+        let config = Config::postgres("127.0.0.1", port).timeout(std::time::Duration::from_secs(2));
+        assert!(block_on(Conn::connect(&config)).is_err());
+
+        let header = peer.join().expect("peer");
+        // Protocol 3.0 (0x00030000), not SSLRequest (0x04d2162f).
+        assert_eq!(&header[4..8], &[0x00, 0x03, 0x00, 0x00]);
+    }
+
+    #[cfg(feature = "postgres-tls")]
+    #[test]
+    fn tls_sends_ssl_request_and_refuses_cleartext_downgrade() {
+        use std::io::{Read as _, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let peer = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut req = [0u8; 8];
+            sock.read_exact(&mut req).expect("read SSLRequest");
+            sock.write_all(b"N").expect("refuse SSL");
+            req
+        });
+
+        let config = Config::postgres("127.0.0.1", port).tls(true).timeout(std::time::Duration::from_secs(2));
+        let err = match block_on(Conn::connect(&config)) {
+            Ok(_) => panic!("expected refusal when server rejects TLS"),
+            Err(err) => err,
+        };
+        assert_eq!(err.state(), Some("08006"));
+        // PostgreSQL SSLRequest: length 8 + code 80877103 (0x04d2162f).
+        assert_eq!(peer.join().expect("peer"), [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]);
+    }
+
+    #[cfg(feature = "postgres-tls")]
+    #[test]
+    fn tls_starts_rustls_client_hello_after_ssl_accept() {
+        use std::io::{Read as _, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let peer = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("accept");
+            let mut req = [0u8; 8];
+            sock.read_exact(&mut req).expect("read SSLRequest");
+            sock.write_all(b"S").expect("accept SSL");
+            let mut hello = [0u8; 256];
+            let n = sock.read(&mut hello).expect("read ClientHello");
+            (req, hello[..n].to_vec())
+        });
+
+        let config = Config::postgres("127.0.0.1", port).tls(true).timeout(std::time::Duration::from_secs(2));
+        assert!(block_on(Conn::connect(&config)).is_err());
+
+        let (req, hello) = peer.join().expect("peer");
+        assert_eq!(req, [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]);
+        // TLS Handshake record (0x16) with legacy TLS 1.0/1.2 record version (0x03 0x01..=0x03).
+        assert!(hello.len() > 5, "expected TLS ClientHello bytes, got {}", hello.len());
+        assert_eq!(hello[0], 0x16);
+        assert_eq!(hello[1], 0x03);
     }
 }

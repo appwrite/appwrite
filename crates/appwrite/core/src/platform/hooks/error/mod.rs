@@ -5,6 +5,8 @@
 
 mod page;
 
+pub(in crate::platform) use page::Cta;
+
 use http::StatusCode;
 use php_std::json::Flags;
 use serde_json::Value;
@@ -20,8 +22,10 @@ use crate::response::ErrorModel;
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
     // Routes labelled `error` show browsers the error page; SDKs send
-    // `accept: text/html` too, so only requests without `x-sdk-name`.
-    if context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty() {
+    // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
+    // own view (the router's refusals) shows the page to every client.
+    let view = context.error_view.as_deref();
+    if view.is_some() || (context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty()) {
         failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)
@@ -36,6 +40,7 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
             error.status(),
             state.config.development,
             &url,
+            view.unwrap_or_default(),
         );
         Response::with_body(
             StatusCode::from_u16(error.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -56,7 +61,9 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
 
 /// Logs and reports a server error ([`crate::span`]); a client error is neither.
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
-    if error.status() >= 500 {
+    // A shadow request whose long read was shed is answered as shed, and the read was counted
+    // and logged ([`crate::shadow::Shadow::shed`]): the failure it led to is not reported.
+    if error.status() >= 500 && !crate::shadow::was_shed() {
         if crate::span::carries_stored_rows(context) {
             tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
         } else {

@@ -32,9 +32,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use probe::Probe;
-use utopia_database::adapter::pool::{Pool, Pooled, ReadWritePool};
+use utopia_database::adapter::pool::{Lane, Pool, Pooled, ReadWritePool};
 use utopia_database::adapter::{
-    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spatial, Timeouts, with_transaction,
+    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spare, Spatial, Timeouts, with_transaction,
 };
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
@@ -1084,6 +1084,33 @@ async fn test_tasks_on_the_pinned_connection_keep_their_own_tenant() {
     assert_eq!(pings, [(Value::Int(1), Value::Int(1)), (Value::Int(2), Value::Int(2))]);
 }
 
+/// A pool with replicas takes its extra connection on both sides, each bounded by its own size:
+/// a write that makes the reads sticky while a list runs sends them to a side whose leave is
+/// already taken.
+#[utopia_async::test]
+async fn test_an_extra_connection_of_a_replicated_pool_is_taken_on_both_sides() {
+    let (write, read) = (Arc::new(Probe::new("write")), Arc::new(Probe::new("read")));
+    let made = write.clone();
+    let write_side = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>).0;
+    let made = read.clone();
+    let read_side = connections_of("memory", 24, move || made.clone() as Arc<dyn Adapter>).0;
+    let pool = Pool::read_write(write_side.clone(), read_side.clone());
+    pool.set_sticky(true).set_sticky_duration(5000);
+    let quarter = |size: usize| size / 4;
+    let lease = pool.extra_connection(quarter).unwrap();
+    pool.create_collection("posts", &[], &[]).await.unwrap();
+    assert!(write_side.extra(1).is_none(), "the write side of 4 lends one");
+    assert!(pool.extra_connection(quarter).is_none());
+    let held: Vec<_> = (0..5).map(|_| read_side.extra(6).unwrap()).collect();
+    assert!(read_side.extra(6).is_none(), "the read side of 24 lends six");
+    drop(lease);
+    let sixth = read_side.extra(6).unwrap();
+    assert!(pool.extra_connection(quarter).is_none());
+    assert!(write_side.extra(1).is_some(), "a refused lease keeps nothing of the write side");
+    drop((held, sixth));
+    assert!(pool.extra_connection(quarter).is_some());
+}
+
 // ReadWritePoolTest (routing)
 
 fn read_write() -> (ReadWritePool<Backing>, Arc<Probe>, Arc<Probe>) {
@@ -1386,4 +1413,255 @@ fn test_synchronous_calls_waiting_for_a_connection_leave_the_runtime_running() {
         }
         assert_eq!(connections.count(), 1, "a connection was not handed back");
     });
+}
+
+// Lanes (not in PHP)
+
+/// A pool of `size` `probe` connections whose checkouts wait up to 10 s for a free one, as the
+/// API's database pools do.
+fn lane_pool(probe: &Arc<Probe>, size: usize) -> Channel {
+    let probe = probe.clone();
+    utopia_pools::Pool::new(
+        utopia_pools::Channel::new(),
+        "lane",
+        size,
+        move || {
+            let probe = probe.clone();
+            async move { Ok::<_, utopia_database::Error>(Pooled(probe as Arc<dyn Adapter>)) }
+        },
+        10.0,
+    )
+    .unwrap()
+}
+
+/// Starts `lists` finds and counts on handles over `connections` (with `lane`, when given), each
+/// answering with whether it was shed and how long it took.
+fn slow_lists(
+    connections: &Channel,
+    lane: Option<&Lane>,
+    lists: usize,
+) -> Vec<utopia_async::JoinHandle<(bool, Duration)>> {
+    (0..lists)
+        .map(|i| {
+            let handle = Pool::new(connections.clone());
+            let handle = match lane {
+                Some(lane) => handle.with_lane(lane.clone()),
+                None => handle,
+            };
+            utopia_async::spawn(async move {
+                let started = std::time::Instant::now();
+                let result = if i % 2 == 0 {
+                    handle.find(&collection("rows"), vec![], Find::default()).await.map(|_| ())
+                } else {
+                    handle.count(&collection("rows"), vec![], None).await.map(|_| ())
+                };
+                (result.is_err_and(|e| Lane::is_shed(&e)), started.elapsed())
+            })
+        })
+        .collect()
+}
+
+/// How long `reads` documents read by id one after the other take on handles over `connections`.
+async fn point_reads(connections: &Channel, lane: Option<&Lane>, reads: usize) -> Duration {
+    let started = std::time::Instant::now();
+    for _ in 0..reads {
+        let handle = Pool::new(connections.clone());
+        let handle = match lane {
+            Some(lane) => handle.with_lane(lane.clone()),
+            None => handle,
+        };
+        let _ = handle.get_document(&collection("users"), "u1", vec![], false).await;
+    }
+    started.elapsed()
+}
+
+/// The nyc3 shadow of 2026-12-08: slow lists took every connection of a pool, and reads of a
+/// document by id waited seconds for one. Without a lane, a read by id behind four 1 s lists
+/// on a pool of four waits for the first of them to end.
+#[utopia_async::test]
+async fn test_without_a_lane_slow_lists_starve_point_reads() {
+    let probe = Arc::new(Probe::new("memory"));
+    probe.slow_reads(Duration::from_millis(1000));
+    let connections = lane_pool(&probe, 4);
+    let lists = slow_lists(&connections, None, 4);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+
+    let waited = point_reads(&connections, None, 1).await;
+    assert!(waited >= Duration::from_millis(800), "the read by id got a connection in {waited:?}");
+    for list in lists {
+        assert!(!list.await.unwrap().0);
+    }
+}
+
+/// With a lane of half the pool, the lists hold two connections: the four past them are shed
+/// after the lane's wait, reported to `on_shed`, and every read by id gets one of the other
+/// connections at once. The slots come back with the lists.
+#[utopia_async::test]
+async fn test_slow_lists_hold_only_their_lanes_slots_and_point_reads_keep_the_rest() {
+    let probe = Arc::new(Probe::new("memory"));
+    probe.slow_reads(Duration::from_millis(1000));
+    let connections = lane_pool(&probe, 4);
+    let shed = Arc::new(Mutex::new(Vec::new()));
+    let lane = Lane::new(2, Duration::from_millis(100)).on_shed({
+        let shed = shed.clone();
+        move |method| shed.lock().unwrap().push(method)
+    });
+    let lists = slow_lists(&connections, Some(&lane), 6);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    assert_eq!(lane.free(), 0);
+
+    let waited = point_reads(&connections, Some(&lane), 8).await;
+    assert!(waited < Duration::from_millis(300), "8 reads by id took {waited:?}");
+
+    let mut outcomes = Vec::new();
+    for list in lists {
+        outcomes.push(list.await.unwrap());
+    }
+    let (shed_lists, ran): (Vec<_>, Vec<_>) = outcomes.into_iter().partition(|(shed, _)| *shed);
+    assert_eq!(ran.len(), 2);
+    assert_eq!(shed_lists.len(), 4);
+    for (_, took) in &shed_lists {
+        assert!(*took >= Duration::from_millis(100) && *took < Duration::from_millis(500), "shed after {took:?}");
+    }
+    let mut methods = shed.lock().unwrap().clone();
+    methods.sort();
+    assert_eq!(methods, ["count", "count", "find", "find"]);
+    assert_eq!(lane.free(), 2);
+}
+
+/// A list dropped while it runs (the shadow request it served was cancelled) gives its slot back.
+#[utopia_async::test]
+async fn test_a_dropped_list_gives_its_lane_slot_back() {
+    let probe = Arc::new(Probe::new("memory"));
+    probe.slow_reads(Duration::from_secs(10));
+    let connections = lane_pool(&probe, 2);
+    let lane = Lane::new(1, Duration::from_millis(50));
+    let list = slow_lists(&connections, Some(&lane), 1).remove(0);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    assert_eq!(lane.free(), 0);
+
+    list.abort();
+    let _ = list.await;
+    assert_eq!(lane.free(), 1);
+}
+
+/// A list inside a transaction runs on the pinned connection and takes no slot: it is not shed
+/// while the lane is full.
+#[utopia_async::test]
+async fn test_a_list_inside_a_transaction_takes_no_lane_slot() {
+    let probe = Arc::new(Probe::new("memory"));
+    let connections = lane_pool(&probe, 2);
+    let lane = Lane::new(1, Duration::from_millis(10));
+    // Fill the lane with a list that does not end during the test.
+    probe.slow_reads(Duration::from_secs(10));
+    let list = slow_lists(&connections, Some(&lane), 1).remove(0);
+    utopia_async::sleep(Duration::from_millis(50)).await;
+    assert_eq!(lane.free(), 0);
+    probe.slow_reads(Duration::ZERO);
+
+    let pool = Pool::new(connections.clone()).with_lane(lane.clone());
+    let pinned = with_transaction(&pool, || async {
+        pool.find(&collection("rows"), vec![], Find::default())
+            .await
+            .map(|_| ())
+            .or_else(|e| if Lane::is_shed(&e) { Err(e) } else { Ok(()) })
+    })
+    .await;
+    assert!(pinned.is_ok(), "{pinned:?}");
+    let outside = pool.find(&collection("rows"), vec![], Find::default()).await;
+    assert!(outside.is_err_and(|e| Lane::is_shed(&e)));
+    list.abort();
+}
+
+/// A pool lends what it has idle or has yet to open, none inside a transaction (whose calls
+/// share the pinned connection), and a single adapter answers that it is no pool.
+#[utopia_async::test]
+async fn test_spare_connections_are_those_a_read_could_have_at_once() {
+    let probe = Arc::new(Probe::new("memory"));
+    let made = probe.clone();
+    let (connections, _) = connections_of("memory", 2, move || made.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections.clone());
+    let spare =
+        |free| Some(Spare { free, size: 2, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() });
+    assert_eq!(pool.spare_connections(), spare(2));
+    let lent = connections.pop().await.unwrap();
+    assert_eq!(pool.spare_connections(), spare(1));
+    connections.reclaim(&lent);
+    assert_eq!(pool.spare_connections(), spare(2));
+    let inside = with_transaction(&pool, || async { Ok(pool.spare_connections()) }).await.unwrap();
+    assert_eq!(inside, spare(0));
+    assert_eq!(probe.spare_connections(), None);
+}
+
+/// A pool counts the callers waiting for a connection to be handed back, and how long the
+/// longest of them has waited; another pool's waiters are not its own.
+#[utopia_async::test]
+async fn test_spare_connections_count_the_callers_waiting() {
+    let probe = Arc::new(Probe::new("memory"));
+    let of = |name: &str| {
+        let made = probe.clone();
+        let connections = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            move || {
+                let adapter = made.clone() as Arc<dyn Adapter>;
+                async move { Ok::<_, utopia_database::Error>(Pooled(adapter)) }
+            },
+            5.0,
+        )
+        .unwrap();
+        (Pool::new(connections.clone()), connections)
+    };
+    let (pool, connections) = of("memory");
+    let (other, _) = of("other");
+    let lent = connections.pop().await.unwrap();
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 0, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
+    let waiter = utopia_async::spawn({
+        let connections = connections.clone();
+        async move { connections.pop().await.map(|connection| connections.reclaim(&connection).count()) }
+    });
+    while pool.spare_connections().is_some_and(|spare| spare.waiting == 0) {
+        utopia_async::yield_now().await;
+    }
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    let spare = pool.spare_connections().unwrap();
+    assert_eq!((spare.free, spare.waiting), (0, 1));
+    assert!(spare.longest_wait >= Duration::from_millis(20), "{spare:?}");
+    let idle = other.spare_connections().unwrap();
+    assert_eq!((idle.free, idle.waiting, idle.longest_wait), (1, 0, Duration::ZERO));
+    assert_ne!(idle.pool, spare.pool);
+    assert_eq!(Pool::new(connections.clone()).spare_connections().map(|again| again.pool), Some(spare.pool));
+    connections.reclaim(&lent);
+    assert_eq!(waiter.await.unwrap().unwrap(), 1);
+    assert_eq!(
+        pool.spare_connections(),
+        Some(Spare { free: 1, size: 1, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
+}
+
+/// Handles over one pool share its extra connections: at most `most` at once, each given back
+/// when dropped. None inside a transaction, nor from an adapter that is no pool.
+#[utopia_async::test]
+async fn test_extra_connections_are_bounded_per_pool() {
+    let probe = Arc::new(Probe::new("memory"));
+    let made = probe.clone();
+    let (connections, _) = connections_of("memory", 4, move || made.clone() as Arc<dyn Adapter>);
+    let (one, other) = (handle(connections.clone()), handle(connections.clone()));
+    let first = one.extra_connection(|_| 2).unwrap();
+    let second = other.extra_connection(|_| 2).unwrap();
+    assert!(one.extra_connection(|_| 2).is_none());
+    drop(first);
+    assert!(other.extra_connection(|_| 2).is_some());
+    drop(second);
+    let inside = with_transaction(&one, || async { Ok(one.extra_connection(|_| 2).is_none()) }).await.unwrap();
+    assert!(inside);
+    assert!(probe.extra_connection(|_| 2).is_none());
+    assert_eq!(
+        one.spare_connections(),
+        Some(Spare { free: 4, size: 4, waiting: 0, longest_wait: Duration::ZERO, pool: connections.identity() })
+    );
 }

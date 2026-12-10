@@ -83,11 +83,14 @@ mod multiplexing;
 mod native;
 mod none;
 mod pool;
+mod read_ahead;
 #[cfg(feature = "redis")]
 mod redis_adapter;
 #[cfg(feature = "redis-cluster")]
 mod redis_cluster;
 pub mod resp;
+#[cfg(feature = "redis")]
+mod round_robin;
 mod sharding;
 pub mod versioned;
 /// The telemetry library the cache records its metrics with.
@@ -109,10 +112,13 @@ pub use multiplexing::{Multiplexing, MultiplexingOptions};
 pub use native::Native;
 pub use none::None;
 pub use pool::Pool;
+pub use read_ahead::ReadAhead;
 #[cfg(feature = "redis")]
 pub use redis_adapter::Redis;
 #[cfg(feature = "redis-cluster")]
 pub use redis_cluster::RedisCluster;
+#[cfg(feature = "redis")]
+pub use round_robin::RoundRobin;
 pub use sharding::Sharding;
 
 /// The redis-rs crate the Redis adapters are built on.

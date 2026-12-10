@@ -27,7 +27,7 @@ interface ValidateCreditModalProps {
   elevatedForWizard?: boolean
 }
 
-function getCouponErrorMessage(error: unknown): string {
+export function getCouponErrorMessage(error: unknown): string {
   const message =
     error instanceof AppwriteException
       ? error.message
