@@ -11,6 +11,8 @@ mod indexes;
 mod memory;
 mod permissions;
 mod relationships;
+#[cfg(feature = "sqlite")]
+mod sqlite;
 mod types;
 
 use std::sync::{Arc, Mutex};
@@ -152,4 +154,98 @@ pub(super) fn index_keys(indexes: &[Index]) -> Vec<String> {
 /// The error's kind and message.
 pub(super) fn describe(error: &Error) -> (crate::Kind, String) {
     (error.kind(), error.message().to_owned())
+}
+
+/// The collection `Indexes\ShrinkTest` shrinks the indexes of.
+pub(super) const PEOPLE: &str = "people";
+
+/// `ShrinkTest::database()`: `people` on `database` with `attributes` and
+/// `indexes`, open to anyone, under the relationships hook.
+pub(super) async fn people(database: &Database, attributes: Vec<Attribute>, indexes: Vec<Index>) {
+    database
+        .add_hook(super::Hook::Relationships(Arc::new(crate::hook::relationships::Relationships::default())))
+        .unwrap();
+    database.create_collection(people_definition(attributes, indexes)).await.unwrap();
+}
+
+/// The definition of `people`, open to anyone.
+pub(super) fn people_definition(attributes: Vec<Attribute>, indexes: Vec<Index>) -> Collection {
+    let any = Role::any();
+    let permissions =
+        vec![Permission::create(&any), Permission::read(&any), Permission::update(&any), Permission::delete(&any)];
+    Collection::create(PEOPLE, "", attributes, indexes, Some(permissions), false, Array::new()).unwrap()
+}
+
+/// String attributes of size 64.
+pub(super) fn strings(keys: &[&str]) -> Vec<Attribute> {
+    keys.iter().map(|key| Attribute::string(*key, 64)).collect()
+}
+
+/// The keys of `people`'s user indexes (not starting with `_`), with
+/// their attributes (`ShrinkTest::indexes()`).
+pub(super) async fn shrunk(database: &Database) -> Vec<(String, Vec<String>)> {
+    let definition = database.get_collection(PEOPLE).await.unwrap();
+    definition
+        .indexes()
+        .unwrap()
+        .iter()
+        .filter(|index| !index.key.starts_with('_'))
+        .map(|index| (index.key.clone(), index.attributes.clone()))
+        .collect()
+}
+
+/// `ShrinkTest::testAShrinkDispatchesNoIndexEvent()`'s collections:
+/// `people` with a title, a name and a year, and `authors` with a name.
+pub(super) async fn heard_people(database: &Database) {
+    people(
+        database,
+        vec![Attribute::string("title", 64), Attribute::string("name", 64), Attribute::integer("year")],
+        Vec::new(),
+    )
+    .await;
+    let authors =
+        Collection::create("authors", "", vec![Attribute::string("name", 64)], Vec::new(), None, true, Array::new())
+            .unwrap();
+    database.create_collection(authors).await.unwrap();
+}
+
+/// Indexes a shrink of `removed` shrinks (`shrunk`) and drops (`dropped`),
+/// then a recorder of every event from here on.
+pub(super) async fn listen_past_the_indexes(
+    database: &Database,
+    removed: &str,
+) -> Arc<super::testing_memory::Recorder> {
+    database
+        .create_index(PEOPLE, Index::key("shrunk", ["title", removed], vec![Some(32), None], Vec::new()).unwrap())
+        .await
+        .unwrap();
+    database
+        .create_index(PEOPLE, Index::unique("dropped", [removed, "name"], vec![None, Some(32)], Vec::new()).unwrap())
+        .await
+        .unwrap();
+    let recorder = super::testing_memory::Recorder::new();
+    database.add_hook(super::Hook::lifecycle(recorder.clone())).unwrap();
+    recorder
+}
+
+/// The operation shrank `shrunk`, dropped `dropped`, and was heard as
+/// `heard` with no index event.
+pub(super) async fn assert_no_index_event(
+    database: &Database,
+    recorder: &super::testing_memory::Recorder,
+    heard: crate::event::Event,
+) {
+    use crate::event::Event;
+    let indexes = shrunk(database).await;
+    assert!(indexes.contains(&("shrunk".to_owned(), vec!["title".to_owned()])), "{indexes:?}");
+    assert!(indexes.iter().all(|(key, _)| key != "dropped"), "{indexes:?}");
+    assert!(!recorder.received(heard).is_empty(), "the listener hears the operation itself");
+    let index_events: Vec<Event> = recorder
+        .kinds()
+        .into_iter()
+        .filter(|kind| {
+            matches!(kind, Event::IndexCreate | Event::IndexesCreate | Event::IndexRename | Event::IndexDelete)
+        })
+        .collect();
+    assert!(index_events.is_empty(), "{index_events:?}");
 }

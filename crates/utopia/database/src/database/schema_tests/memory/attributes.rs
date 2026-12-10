@@ -595,6 +595,56 @@ async fn relaxable() -> (Arc<Intercepted>, Database) {
 }
 
 #[test]
+fn an_attribute_under_twin_indexes_a_shrink_left_is_updated() {
+    block_on(async {
+        let (_, db) = updatable().await;
+        db.create_attribute("items", Attribute::string("extra", 64)).await.unwrap();
+        db.create_indexes(
+            "items",
+            vec![
+                Index::key("pair", ["name", "extra"], Vec::new(), Vec::new()).unwrap(),
+                Index::unique("single", ["name"], Vec::new(), Vec::new()).unwrap(),
+                Index::key("triple", ["name", "code", "extra"], Vec::new(), Vec::new()).unwrap(),
+                Index::key("reversed", ["code", "name"], Vec::new(), Vec::new()).unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+        db.delete_attribute("items", "extra").await.unwrap();
+
+        let indexes: Vec<(String, Vec<String>)> = db
+            .get_collection("items")
+            .await
+            .unwrap()
+            .indexes()
+            .unwrap()
+            .iter()
+            .map(|index| (index.key.clone(), index.attributes.clone()))
+            .collect();
+        let expected: Vec<(String, Vec<String>)> = [
+            ("pair", vec!["name"]),
+            ("single", vec!["name"]),
+            ("triple", vec!["name", "code"]),
+            ("reversed", vec!["code", "name"]),
+        ]
+        .into_iter()
+        .map(|(key, attributes)| (key.to_owned(), attributes.into_iter().map(str::to_owned).collect()))
+        .collect();
+        assert_eq!(
+            indexes, expected,
+            "the shrink must leave a key and unique twin on [name] and a reordered twin on [name, code]"
+        );
+
+        let name = db.update_attribute("items", "name", Update { size: Some(128), ..Update::default() }).await;
+        assert_eq!(name.unwrap().size, Some(128));
+        let code = db.update_attribute("items", "code", Update { size: Some(32), ..Update::default() }).await;
+        assert_eq!(code.unwrap().size, Some(32));
+        assert_eq!(stored(&db, "items", "name").await.size, Some(128));
+        assert_eq!(stored(&db, "items", "code").await.size, Some(32));
+    });
+}
+
+#[test]
 fn a_failed_or_refused_relax_leaves_the_attribute_required() {
     block_on(async {
         let (adapter, db) = relaxable().await;
@@ -732,6 +782,70 @@ fn an_engine_error_while_dropping_a_column_escapes_the_rollback_unchanged() {
         let error = db.create_attributes("profiles", strings(&["nick", "title"])).await.unwrap_err();
         assert_eq!(error.kind(), Kind::TypeError);
         assert_eq!(error.message(), "deleteAttribute(): Argument #2 ($id) must be of type string");
+    });
+}
+
+/// Whether a metadata write lists the attribute `key`.
+fn lists(document: &Document, key: &str) -> bool {
+    Collection::from_document(document)
+        .ok()
+        .and_then(|definition| definition.attributes().ok().map(|attributes| attributes.iter().any(|a| a.key == key)))
+        .unwrap_or(false)
+}
+
+#[test]
+fn a_column_the_delete_rollback_cannot_recreate_is_reported_and_its_indexes_are_still_restored() {
+    block_on(async {
+        let (adapter, db) = memory().await;
+        db.create_collection(collection("profiles", Vec::new(), Vec::new())).await.unwrap();
+        db.create_attributes("profiles", strings(&["title", "nick"])).await.unwrap();
+        db.create_index("profiles", Index::key("pair", ["title", "nick"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        adapter.clear_calls();
+        adapter.on(|call| match call {
+            Call::UpdateDocument { collection, document, .. }
+                if collection.id() == crate::database::METADATA && !lists(document, "nick") =>
+            {
+                Some(Reply::Error(Error::new(Kind::Runtime, "metadata store is read-only")))
+            }
+            Call::CreateAttribute { .. } => {
+                Some(Reply::Error(Error::new(Kind::Runtime, "Column 'nick' cannot be recreated")))
+            }
+            _ => None,
+        });
+
+        let error = db.delete_attribute("profiles", "nick").await.unwrap_err();
+
+        assert_eq!(
+            error.message(),
+            "Failed to persist metadata after retries for attribute deletion 'nick': metadata store is read-only | Cleanup error: Column 'nick' cannot be recreated"
+        );
+        assert_eq!(error.previous().map(Error::message), Some("metadata store is read-only"));
+        adapter.off();
+        assert_eq!(attribute_keys(&db, "profiles").await, ["title", "nick"]);
+        let definition = db.get_collection("profiles").await.unwrap();
+        assert_eq!(
+            definition.indexes().unwrap()[0].attributes,
+            ["title", "nick"],
+            "the index is restored though the column is not"
+        );
+        let created: Vec<(String, Vec<String>)> = adapter
+            .calls_of("createIndex")
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::CreateIndex { index, .. } => Some((index.key, index.attributes)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            created,
+            [
+                ("pair".to_owned(), vec!["title".to_owned()]),
+                ("pair".to_owned(), vec!["title".to_owned(), "nick".to_owned()])
+            ],
+            "the delete shrinks the engine index and the rollback rebuilds it on both columns"
+        );
     });
 }
 

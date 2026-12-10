@@ -440,6 +440,11 @@ impl Adapter for Memory {
         self.store().rename_index(&ctx, collection, old, new)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let ctx = self.ctx();
+        Ok(self.store().shared_indexes(&ctx, collection, owner))
+    }
+
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {
         let ctx = self.ctx();
         self.store().create_document(&ctx, collection, document)

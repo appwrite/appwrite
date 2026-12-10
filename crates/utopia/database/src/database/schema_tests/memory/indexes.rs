@@ -1,20 +1,28 @@
 //! PHP: `Indexes\CreateIndexesTest`, `Indexes\CreateReturnsStoredTest`,
-//! the Memory case of `Indexes\UniqueIndexOverDuplicatesTest`, and the
-//! Memory cases of `Indexes\IndexSchemaReconciliationTest`.
+//! the Memory case of `Indexes\UniqueIndexOverDuplicatesTest`, the Memory
+//! cases of `Indexes\IndexSchemaReconciliationTest`, the Memory cases of
+//! `Indexes\ShrinkTest` that watch or fail the engine, and Memory's
+//! `getSharedIndexes()`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use utopia_query::OrderDirection;
 
-use super::{index_keys, memory};
+use super::super::{
+    PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, people, people_definition, shrunk, strings,
+};
+use super::{attribute_keys, index_keys, memory};
 use crate::adapter::Adapter;
+use crate::adapter::memory::Memory;
 use crate::attribute::Attribute;
 use crate::collection::Collection;
-use crate::database::Database;
 use crate::database::testing::{Call, Reply, block_on};
 use crate::database::testing_intercepted::Intercepted;
+use crate::database::{Database, METADATA};
 use crate::document::{self, Document};
 use crate::error::{Error, Kind};
+use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
 use crate::role::Role;
@@ -31,8 +39,6 @@ fn unique(name: &str, attributes: &[&str]) -> Index {
 fn s(v: &str) -> Value {
     Value::Str(Str::from(v))
 }
-
-// ---- CreateIndexesTest --------------------------------------------------
 
 async fn users() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -144,8 +150,6 @@ fn an_engine_failure_part_way_drops_the_indexes_already_created() {
     });
 }
 
-// ---- CreateReturnsStoredTest -------------------------------------------
-
 async fn books() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
     let books = Collection::create(
@@ -207,8 +211,6 @@ fn rename_and_delete_index_update_the_metadata() {
     });
 }
 
-// ---- UniqueIndexOverDuplicatesTest (Memory) ----------------------------
-
 #[test]
 fn a_unique_index_over_duplicate_values_is_refused_without_metadata() {
     block_on(async {
@@ -247,8 +249,6 @@ fn a_unique_index_over_duplicate_values_is_refused_without_metadata() {
         assert_eq!(db.count("pets", Vec::new(), None).await.unwrap(), 3);
     });
 }
-
-// ---- IndexSchemaReconciliationTest (Memory) ----------------------------
 
 async fn catalog() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -335,5 +335,244 @@ fn deleting_an_index_the_schema_no_longer_has_succeeds() {
         });
         db.delete_index("catalog", "existing").await.unwrap();
         assert!(index_keys(&db, "catalog").await.is_empty());
+    });
+}
+
+const ASC: Option<OrderDirection> = Some(OrderDirection::Asc);
+const DESC: Option<OrderDirection> = Some(OrderDirection::Desc);
+
+fn ordered(name: &str, attributes: &[&str], lengths: Vec<Option<i64>>, orders: Vec<Option<OrderDirection>>) -> Index {
+    Index::key(name, attributes.iter().copied(), lengths, orders).unwrap()
+}
+
+/// `people` with string attributes under `keys` and `indexes`, on an
+/// intercepted Memory.
+async fn shrinking(keys: &[&str], indexes: Vec<Index>) -> (Arc<Intercepted>, Database) {
+    let (adapter, db) = memory().await;
+    people(&db, strings(keys), indexes).await;
+    adapter.clear_calls();
+    (adapter, db)
+}
+
+/// Whether a metadata write lists the attribute `key`.
+fn lists(document: &Document, key: &str) -> bool {
+    Collection::from_document(document)
+        .ok()
+        .and_then(|definition| definition.attributes().ok().map(|attributes| attributes.iter().any(|a| a.key == key)))
+        .unwrap_or(false)
+}
+
+/// Fails the first call `matches` matches with `failure` (`throwOnce()`).
+fn once(
+    failure: Error,
+    matches: impl Fn(&Call) -> bool + Send + Sync + 'static,
+) -> impl Fn(&Call) -> Option<Reply> + Send + Sync + 'static {
+    let armed = AtomicBool::new(true);
+    move |call| (matches(call) && armed.swap(false, Ordering::SeqCst)).then(|| Reply::Error(failure.clone()))
+}
+
+fn runtime(message: &str) -> Error {
+    Error::new(Kind::Runtime, message)
+}
+
+#[test]
+fn a_shrink_dispatches_no_index_event_on_an_attribute_delete() {
+    block_on(async {
+        let (_, db) = memory().await;
+        heard_people(&db).await;
+        let recorder = listen_past_the_indexes(&db, "year").await;
+
+        db.delete_attribute(PEOPLE, "year").await.unwrap();
+
+        assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
+    });
+}
+
+#[test]
+fn a_shrink_writes_the_definition_only_with_the_attribute_delete() {
+    block_on(async {
+        let (adapter, db) = memory().await;
+        heard_people(&db).await;
+        listen_past_the_indexes(&db, "year").await;
+        adapter.clear_calls();
+
+        db.delete_attribute(PEOPLE, "year").await.unwrap();
+
+        assert!(shrunk(&db).await.contains(&("shrunk".to_owned(), vec!["title".to_owned()])));
+        let writes = adapter
+            .calls_of("updateDocument")
+            .into_iter()
+            .filter(|call| matches!(call, Call::UpdateDocument { collection, .. } if collection.id() == METADATA))
+            .count();
+        assert_eq!(writes, 1, "the shrunk index list goes into the definition the delete writes");
+    });
+}
+
+/// `testAFailedDeleteRestoresEveryIndexInOrderAndKeepsTheAttribute()`:
+/// `failing` fails while `a` is deleted, and the value `a` keeps.
+async fn a_failed_delete_restores_every_index_in_order(failing: &'static str, value: Option<&str>) {
+    let failure = runtime(&format!("{failing} failed"));
+    let (adapter, db) = shrinking(
+        &["a", "b", "c"],
+        vec![
+            key("first", &["c"]),
+            Index::unique("pair", ["a", "b"], vec![Some(16), Some(32)], vec![DESC, ASC]).unwrap(),
+            ordered("solo", &["a"], Vec::new(), vec![DESC]),
+            key("refused", &["a", "b"]),
+            ordered("last", &["b"], Vec::new(), vec![DESC]),
+        ],
+    )
+    .await;
+    let mut ada = Document::empty();
+    ada.set(document::ID, s("ada")).unwrap();
+    for (attribute, text) in [("a", "one"), ("b", "same"), ("c", "kept")] {
+        ada.set(attribute, s(text)).unwrap();
+    }
+    db.create_document(PEOPLE, ada).await.unwrap();
+    let definitions = db.get_collection(PEOPLE).await.unwrap().indexes().unwrap().to_vec();
+    let thrown = failure.clone();
+    match failing {
+        "updateDocument" => {
+            adapter.on(move |call| match call {
+                Call::UpdateDocument { collection, document, .. }
+                    if collection.id() == METADATA && !lists(document, "a") =>
+                {
+                    Some(Reply::Error(thrown.clone()))
+                }
+                _ => None,
+            });
+        }
+        method => {
+            adapter.on(once(thrown, move |call| call.method() == method));
+        }
+    }
+
+    let error = db.delete_attribute(PEOPLE, "a").await.unwrap_err();
+
+    let reached = if error.kind() == Kind::Database { error.previous().cloned() } else { Some(error.clone()) };
+    assert_eq!(
+        reached.map(|e| (e.kind(), e.message().to_owned())),
+        Some((failure.kind(), failure.message().to_owned())),
+        "the failure reaches the caller: {}",
+        error.message()
+    );
+    adapter.off();
+    assert_eq!(attribute_keys(&db, PEOPLE).await, ["a", "b", "c"]);
+    assert_eq!(
+        db.get_collection(PEOPLE).await.unwrap().indexes().unwrap(),
+        definitions.as_slice(),
+        "every index is restored in its place"
+    );
+    let stored = db.get_document(PEOPLE, "ada", Vec::new(), false).await.unwrap();
+    assert_eq!(
+        stored.get("a").filter(|a| !matches!(a, Value::Null)),
+        value.map(s).as_ref(),
+        "a column dropped before the failure is recreated empty"
+    );
+}
+
+#[test]
+fn a_failed_rebuild_restores_every_index_in_order_and_keeps_the_attribute() {
+    block_on(a_failed_delete_restores_every_index_in_order("createIndex", Some("one")));
+}
+
+#[test]
+fn a_failed_column_drop_restores_every_index_in_order_and_keeps_the_attribute() {
+    block_on(a_failed_delete_restores_every_index_in_order("deleteAttribute", Some("one")));
+}
+
+#[test]
+fn a_failed_metadata_write_restores_every_index_in_order_and_keeps_the_attribute() {
+    block_on(a_failed_delete_restores_every_index_in_order("updateDocument", None));
+}
+
+#[test]
+fn a_failed_restore_is_reported_as_an_incomplete_rollback() {
+    block_on(async {
+        let (adapter, db) = shrinking(&["a", "x"], vec![key("pair", &["a", "x"])]).await;
+        adapter.on(|call| {
+            matches!(call, Call::CreateIndex { .. }).then(|| Reply::Error(runtime("the engine refused the index")))
+        });
+
+        let error = db.delete_attribute(PEOPLE, "x").await.unwrap_err();
+
+        assert_eq!(error.kind(), Kind::Database);
+        assert_eq!(
+            error.message(),
+            "Failed to restore the indexes of 'people' (rollback incomplete): the engine refused the index | Cause: the engine refused the index"
+        );
+        assert_eq!(error.previous().map(Error::message), Some("the engine refused the index"));
+    });
+}
+
+#[test]
+fn a_failed_restore_after_a_failed_column_recreate_reports_both() {
+    block_on(async {
+        let (adapter, db) = shrinking(&["a", "x"], vec![key("pair", &["a", "x"])]).await;
+        let created = AtomicUsize::new(0);
+        adapter.on(move |call| match call {
+            Call::UpdateDocument { collection, document, .. }
+                if collection.id() == METADATA && !lists(document, "x") =>
+            {
+                Some(Reply::Error(runtime("the definition could not be written")))
+            }
+            Call::CreateIndex { .. } if created.fetch_add(1, Ordering::SeqCst) > 0 => {
+                Some(Reply::Error(runtime("the index could not be restored")))
+            }
+            Call::CreateAttribute { .. } => Some(Reply::Error(runtime("the column could not be recreated"))),
+            _ => None,
+        });
+
+        let error = db.delete_attribute(PEOPLE, "x").await.unwrap_err();
+
+        assert_eq!(error.kind(), Kind::Database);
+        assert!(error.message().contains("the index could not be restored"), "{}", error.message());
+        assert!(error.message().contains("the column could not be recreated"), "{}", error.message());
+    });
+}
+
+#[test]
+fn an_index_the_engine_no_longer_holds_is_shrunk() {
+    block_on(async {
+        let (adapter, db) = shrinking(&["a", "b"], vec![key("gone", &["a", "b"])]).await;
+        adapter.on(once(Error::not_found("Index not found"), |call| matches!(call, Call::DeleteIndex { .. })));
+
+        db.delete_attribute(PEOPLE, "b").await.unwrap();
+
+        assert_eq!(shrunk(&db).await, [("gone".to_owned(), vec!["a".to_owned()])]);
+    });
+}
+
+#[test]
+fn memory_lists_the_indexes_other_tenants_define_in_a_shared_table() {
+    block_on(async {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+        let db = Database::new(Arc::new(Memory::new()), cache);
+        db.authorization().add_role("any");
+        db.set_database("shared").set_namespace(&format!("shared_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
+        db.set_shared_tables(true).set_tenant(Value::Int(1));
+        db.create(None).await.unwrap();
+        people(&db, strings(&["title", "name"]), vec![key("own", &["title"])]).await;
+        db.set_tenant(Value::Int(2));
+        let listed =
+            people_definition(strings(&["title", "name"]), vec![key("Listed", &["name"]), key("titled", &["title"])]);
+        db.create_collection(listed).await.unwrap();
+        let adapter = db.adapter();
+
+        assert_eq!(adapter.shared_indexes(PEOPLE, &Value::Int(1)).await.unwrap(), ["listed", "titled"]);
+        assert_eq!(adapter.shared_indexes("PEOPLE", &Value::Int(2)).await.unwrap(), ["own"]);
+        assert!(adapter.shared_indexes("authors", &Value::Int(1)).await.unwrap().is_empty());
+    });
+}
+
+#[test]
+fn memory_lists_no_shared_index_without_shared_tables() {
+    block_on(async {
+        let (adapter, db) = memory().await;
+        people(&db, strings(&["title"]), vec![key("own", &["title"])]).await;
+
+        assert!(adapter.memory().shared_indexes(PEOPLE, &Value::Int(1)).await.unwrap().is_empty());
+        assert!(adapter.memory().shared_indexes(PEOPLE, &Value::Null).await.unwrap().is_empty());
     });
 }

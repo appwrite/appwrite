@@ -29,12 +29,6 @@ use crate::value::{Array, Value};
 /// The `attributes` field of a stored index (`INDEX_ATTRIBUTES`).
 const INDEX_ATTRIBUTES: &str = "attributes";
 
-/// The `lengths` field of a stored index.
-const INDEX_LENGTHS: &str = "lengths";
-
-/// The `orders` field of a stored index.
-const INDEX_ORDERS: &str = "orders";
-
 /// `number_format($n)`.
 fn number_format(n: Number) -> String {
     String::from_utf8_lossy(&php_std::format::number_format(n, 0, b".", b",")).into_owned()
@@ -366,9 +360,10 @@ impl Database {
         Ok(true)
     }
 
-    /// Removes an attribute (`deleteAttribute()`): the attribute dropped
-    /// from every index on it (and every index left on none), then its
-    /// column, then its definition.
+    /// Removes an attribute (`deleteAttribute()`): the indexes over it
+    /// shrunk, or dropped when unique, left on no attribute or identical to
+    /// another, then its column, then its definition; a failure puts the
+    /// indexes and the column back.
     ///
     /// Fails ([`crate::Kind::NotFound`]) for a missing attribute,
     /// ([`crate::Kind::Database`]) for a relationship,
@@ -391,37 +386,39 @@ impl Database {
             return Err(Error::database("Cannot delete relationship as an attribute"));
         }
 
-        let indexes = definition.indexes()?.to_vec();
         let adapter = &self.inner.adapter;
 
         if self.is_validating() {
-            let validator = IndexDependency::new(indexes.clone(), adapter.supports(Capability::IndexArrayCast));
+            let validator =
+                IndexDependency::new(definition.indexes()?.to_vec(), adapter.supports(Capability::IndexArrayCast));
             if !validator.check(&attribute) {
                 return Err(Error::dependency(validator.description()));
             }
         }
 
+        let shrink = self.shrink_indexes(&[(id.clone(), vec![key.to_owned()])], None, &[], false, false).await?;
+
         attributes.remove(position);
         write_attributes(&mut definition, &attributes)?;
-        write_indexes(&mut definition, &without_indexed_attribute(&indexes, key)?)?;
+        write_indexes(&mut definition, shrink.of(&id))?;
 
-        let deleted_in_schema = self.delete_attribute_from_schema(&id, key).await?;
-
-        // An engine drops an index with its column only when no other column is left in it, and under
-        // shared tables every index also holds the tenant column. An index whose last attribute this was
-        // would survive on the tenant column alone and refuse the next index created under its name.
-        if adapter.shared_tables() {
-            for index in &indexes {
-                if index.attributes.len() == 1 && index.attributes[0] == key {
-                    self.delete_index_from_schema(&id, &index.key).await?;
-                }
+        let deleted_in_schema = match self.delete_attribute_from_schema(&id, key).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                self.restore_indexes(shrink, Some(&error)).await?;
+                return Err(error);
             }
-        }
+        };
 
         self.update_metadata(
             &definition,
-            Rollback::Silent(Box::pin(async { adapter.create_attribute(&id, &attribute).await.map(|_| ()) })),
-            deleted_in_schema,
+            Rollback::Silent(Box::pin(async {
+                let failure =
+                    if deleted_in_schema { adapter.create_attribute(&id, &attribute).await.err() } else { None };
+                self.restore_indexes(shrink, failure.as_ref()).await?;
+                failure.map_or(Ok(()), Err)
+            })),
+            true,
             &format!("attribute deletion '{key}'"),
         )
         .await?;
@@ -989,52 +986,6 @@ fn indexes_attribute(index: &Index, key: &str) -> bool {
         let indexed = indexed.to_ascii_lowercase();
         indexed == key || indexed.strip_prefix(key.as_str()).is_some_and(|rest| rest.starts_with('.'))
     })
-}
-
-/// Drops the attribute from every index on it, and every index left on no
-/// attribute (`withoutIndexedAttribute()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-fn without_indexed_attribute(indexes: &[Index], key: &str) -> Result<Vec<Index>> {
-    let mut remaining = Vec::with_capacity(indexes.len());
-    for index in indexes {
-        if !index.attributes.iter().any(|a| a == key) {
-            remaining.push(index.clone());
-            continue;
-        }
-        // Lengths and orders are positional, so drop the entry at each removed attribute's position too.
-        let mut document = index.to_document();
-        let mut attributes = index.attributes.clone();
-        let mut lengths = positional(document.get(INDEX_LENGTHS));
-        let mut orders = positional(document.get(INDEX_ORDERS));
-        let positions: Vec<usize> = attributes.iter().enumerate().filter(|(_, a)| *a == key).map(|(i, _)| i).collect();
-        for &position in positions.iter().rev() {
-            attributes.remove(position);
-            if position < lengths.len() {
-                lengths.remove(position);
-            }
-            if position < orders.len() {
-                orders.remove(position);
-            }
-        }
-        if !attributes.is_empty() {
-            document.set(INDEX_ATTRIBUTES, super::collections::string_list(&attributes))?;
-            document.set(INDEX_LENGTHS, Value::Array(Array::from_list(lengths)))?;
-            document.set(INDEX_ORDERS, Value::Array(Array::from_list(orders)))?;
-            remaining.push(Index::from_document(&document)?);
-        }
-    }
-    Ok(remaining)
-}
-
-/// A stored positional index field as a list (`(array)`): empty when
-/// missing or null, the scalar alone otherwise.
-fn positional(value: Option<&Value>) -> Vec<Value> {
-    match value {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(values)) => values.values().cloned().collect(),
-        Some(other) => vec![other.clone()],
-    }
 }
 
 /// Stores `attributes` as the definition's attributes (`writeAttributes()`).
