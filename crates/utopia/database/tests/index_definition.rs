@@ -10,6 +10,8 @@ mod common;
 use common::{P, assert_error, doc, dv};
 use utopia_database::adapter::Profile;
 use utopia_database::capability::Capability;
+use utopia_database::database::LENGTH_KEY;
+use utopia_database::relationship::{Relationship, RelationshipSide, RelationshipType};
 use utopia_database::validator::index_definition::IndexDefinition;
 use utopia_database::{Attribute, Index, Kind};
 use utopia_query::OrderDirection;
@@ -24,6 +26,14 @@ const CAPABILITIES: [Capability; 6] = [
     Capability::IndexUnique,
     Capability::IndexFulltext,
 ];
+
+const SCHEMALESS: [Capability; 3] = [Capability::IndexIdentical, Capability::IndexKey, Capability::IndexUnique];
+
+const JUNCTION: &str = "its value is stored in a junction collection.";
+
+const RELATED: &str = "its value is stored on the related collection.";
+
+const MISSING: &str = "its relationship definition is missing.";
 
 fn profile(capabilities: &[Capability]) -> Profile {
     P { capabilities: capabilities.to_vec(), index_length: 768, ..P::default() }.build()
@@ -424,4 +434,163 @@ fn order_on_an_array_attribute_is_rejected() {
         "{}",
         validator.description()
     );
+}
+
+fn relationship_validator(relationship: Attribute, capabilities: &[Capability]) -> IndexDefinition {
+    IndexDefinition::new(vec![Attribute::string("title", 64), relationship], vec![], profile(capabilities))
+}
+
+fn defined(capabilities: &[Capability]) -> Vec<Capability> {
+    let mut all = vec![Capability::DefinedAttributes];
+    all.extend_from_slice(capabilities);
+    all
+}
+
+fn relationship_attribute(kind: RelationshipType, side: RelationshipSide, two_way: bool) -> Attribute {
+    let definition = Relationship::new("authors", kind).two_way(two_way).two_way_key("books");
+    let parent = Attribute::relationship("writer", definition, RelationshipSide::Parent).unwrap();
+    match (side, &parent.relationship) {
+        (RelationshipSide::Child, Some(relationship)) => {
+            Attribute::relationship("books", relationship.inverse("books"), RelationshipSide::Child).unwrap()
+        }
+        _ => parent,
+    }
+}
+
+#[test]
+fn an_index_on_a_relationship_is_accepted_only_where_its_value_is_stored() {
+    use RelationshipSide::{Child, Parent};
+    use RelationshipType::{ManyToMany, ManyToOne, OneToMany, OneToOne};
+    let sides = [
+        (OneToOne, Parent, true, None),
+        (OneToOne, Parent, false, None),
+        (OneToOne, Child, true, None),
+        (OneToOne, Child, false, Some(RELATED)),
+        (OneToMany, Parent, true, Some(RELATED)),
+        (OneToMany, Parent, false, Some(RELATED)),
+        (OneToMany, Child, true, None),
+        (OneToMany, Child, false, None),
+        (ManyToOne, Parent, true, None),
+        (ManyToOne, Parent, false, None),
+        (ManyToOne, Child, true, Some(RELATED)),
+        (ManyToOne, Child, false, Some(RELATED)),
+        (ManyToMany, Parent, true, Some(JUNCTION)),
+        (ManyToMany, Parent, false, Some(JUNCTION)),
+        (ManyToMany, Child, true, Some(JUNCTION)),
+        (ManyToMany, Child, false, Some(JUNCTION)),
+    ];
+    for (kind, side, two_way, reason) in sides {
+        let case = format!("{kind:?} {side:?} two way {two_way}");
+        let relationship = relationship_attribute(kind, side, two_way);
+        let indexes = [
+            key("by_relationship", &[&relationship.key]),
+            Index::unique(
+                "by_title_and_relationship",
+                ["title".to_owned(), relationship.key.to_ascii_uppercase()],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+        ];
+        for index in &indexes {
+            let validator = relationship_validator(relationship.clone(), &SCHEMALESS);
+            assert!(
+                valid(&validator, index),
+                "{case}: without defined attributes every relationship index must be accepted: {}",
+                validator.description()
+            );
+
+            let validator = relationship_validator(relationship.clone(), &defined(&SCHEMALESS));
+            let Some(reason) = reason else {
+                assert!(
+                    valid(&validator, index),
+                    "{case}: an index on a side that stores its value must be accepted: {}",
+                    validator.description()
+                );
+                continue;
+            };
+            assert!(!valid(&validator, index), "{case}: an index on a side that stores no value must be refused");
+            assert_eq!(
+                validator.description(),
+                format!("Cannot index relationship \"{}\": {reason}", relationship.key)
+            );
+        }
+    }
+}
+
+#[test]
+fn an_index_on_a_relationship_without_a_definition_is_refused() {
+    let source =
+        Attribute::relationship("writer", Relationship::many_to_one("authors"), RelationshipSide::Parent).unwrap();
+    let undefined = [
+        ("no relationship", Attribute { relationship: None, side: Some(RelationshipSide::Parent), ..source.clone() }),
+        (
+            "no side",
+            Attribute {
+                relationship: Some(
+                    Relationship::one_to_many("authors").key("writer").two_way(true).two_way_key("books"),
+                ),
+                side: None,
+                ..source.clone()
+            },
+        ),
+    ];
+    let index = key("by_relationship", &["writer"]);
+    for (case, relationship) in undefined {
+        let validator = relationship_validator(relationship.clone(), &SCHEMALESS);
+        assert!(
+            valid(&validator, &index),
+            "{case}: without defined attributes an undefined relationship index must be accepted: {}",
+            validator.description()
+        );
+
+        let validator = relationship_validator(relationship, &defined(&SCHEMALESS));
+        assert!(!valid(&validator, &index), "{case}");
+        assert_eq!(validator.description(), format!("Cannot index relationship \"writer\": {MISSING}"), "{case}");
+    }
+}
+
+#[test]
+fn a_relationship_counts_at_its_column_width_towards_the_index_length() {
+    let relationship = Attribute::relationship(
+        "writer",
+        Relationship::many_to_one("authors").two_way_key("books"),
+        RelationshipSide::Parent,
+    )
+    .unwrap();
+    for attributes in [["writer", "title"], ["title", "writer"]] {
+        let index = Index::unique("by_writer_and_title", attributes, vec![], vec![]).unwrap();
+
+        let validator = IndexDefinition::new(
+            vec![Attribute::string("title", 768 - LENGTH_KEY), relationship.clone()],
+            vec![],
+            standard(),
+        );
+        assert!(valid(&validator, &index), "{attributes:?}: {}", validator.description());
+
+        let validator = IndexDefinition::new(
+            vec![Attribute::string("title", 768 - LENGTH_KEY + 1), relationship.clone()],
+            vec![],
+            standard(),
+        );
+        assert!(!valid(&validator, &index), "{attributes:?}: a relationship must count at its column width");
+        assert_eq!(validator.description(), "Index length is longer than the maximum: 768");
+    }
+}
+
+#[test]
+fn a_stored_index_skips_the_identical_check_but_not_the_length_check() {
+    let twin = key("twin", &["title"]);
+    let validator = IndexDefinition::new(
+        vec![Attribute::string("title", 64), Attribute::string("body", 1000)],
+        vec![twin.clone(), Index::unique("single", ["title"], vec![], vec![]).unwrap()],
+        profile(&[Capability::DefinedAttributes, Capability::IndexKey, Capability::IndexUnique]),
+    );
+
+    assert!(!valid(&validator, &twin));
+    assert_eq!(validator.description(), "There is already an index with the same attributes and orders");
+    assert!(validator.check_stored(&twin).unwrap(), "{}", validator.description());
+
+    assert!(!validator.check_stored(&key("by_body", &["body"])).unwrap());
+    assert_eq!(validator.description(), "Index length is longer than the maximum: 768");
 }

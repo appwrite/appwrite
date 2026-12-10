@@ -276,7 +276,9 @@ impl Database {
             if self.is_validating() {
                 let validator = self.index_validator(attributes.clone(), original_indexes.clone());
                 for index in &indexes {
-                    if !validator.check(index)? {
+                    if (indexes_attribute(index, &new_key) || indexes_attribute(index, key))
+                        && !validator.check_stored(index)?
+                    {
                         return Err(Error::index(validator.description()));
                     }
                 }
@@ -977,6 +979,16 @@ pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) 
             }
         })
         .collect()
+}
+
+/// Whether the index names the attribute or a path into it, in any case
+/// (`indexesAttribute()`).
+fn indexes_attribute(index: &Index, key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    index.attributes.iter().any(|indexed| {
+        let indexed = indexed.to_ascii_lowercase();
+        indexed == key || indexed.strip_prefix(key.as_str()).is_some_and(|rest| rest.starts_with('.'))
+    })
 }
 
 /// Drops the attribute from every index on it, and every index left on no

@@ -15,6 +15,7 @@ use crate::document::{self, Document};
 use crate::error::{Error, Kind};
 use crate::index::Index;
 use crate::permission::Permission;
+use crate::relationship::Relationship;
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value};
 
@@ -350,6 +351,73 @@ fn format_and_filters_are_replaced_and_an_unknown_format_is_refused() {
             ..Update::default()
         };
         assert!(db.update_attribute("items", "name", update).await.unwrap_err().is_a(Kind::Database));
+    });
+}
+
+#[test]
+fn updating_an_attribute_revalidates_only_the_indexes_that_name_it() {
+    block_on(async {
+        let (_, db) = updatable().await;
+        db.create_collection(collection("books", vec![Attribute::string("title", 64)], Vec::new())).await.unwrap();
+        db.create_relationship(
+            "items",
+            Relationship::one_to_many("books").key("books").two_way(true).two_way_key("item"),
+        )
+        .await
+        .unwrap();
+        let legacy = Index::key("legacy", ["books", "name"], Vec::new(), Vec::new()).unwrap();
+        db.skip_validation(db.create_index("items", legacy)).await.unwrap();
+
+        let updated = db.update_attribute("items", "code", Update { size: Some(32), ..Update::default() }).await;
+        assert_eq!(
+            updated.unwrap().size,
+            Some(32),
+            "an index that does not name the attribute must not block its update"
+        );
+
+        let error =
+            db.update_attribute("items", "name", Update { size: Some(128), ..Update::default() }).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Index, "Cannot index relationship \"books\": its value is stored on the related collection."),
+            "an index naming a relationship without a column must refuse an update to its other attributes"
+        );
+        assert_eq!(
+            stored(&db, "items", "name").await.size,
+            Some(64),
+            "the refused update must leave the attribute as it was"
+        );
+    });
+}
+
+#[test]
+fn renaming_an_object_attribute_under_an_indexed_path_is_refused() {
+    block_on(async {
+        let (_, db) = updatable().await;
+        db.create_attribute("items", Attribute::object("meta")).await.unwrap();
+        db.create_index("items", Index::key("by_city", ["meta.city"], Vec::new(), Vec::new()).unwrap()).await.unwrap();
+
+        let update = Update { key: Some("details".to_owned()), ..Update::default() };
+        let error = db.update_attribute("items", "meta", update).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Index, "Invalid index attribute \"meta.city\" not found"),
+            "renaming an object attribute must be refused while an index still names a path under it"
+        );
+
+        assert_eq!(
+            stored(&db, "items", "meta").await.key,
+            "meta",
+            "the refused rename must leave the attribute as it was"
+        );
+        let collection = db.get_collection("items").await.unwrap();
+        let indexes: Vec<(&str, &[String])> =
+            collection.indexes().unwrap().iter().map(|i| (i.key.as_str(), i.attributes.as_slice())).collect();
+        assert_eq!(
+            indexes,
+            [("by_city", ["meta.city".to_owned()].as_slice())],
+            "the refused rename must leave the index path as it was"
+        );
     });
 }
 
