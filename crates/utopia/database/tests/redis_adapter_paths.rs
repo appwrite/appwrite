@@ -32,7 +32,7 @@ use utopia_database::adapter::{Find, with_transaction};
 use utopia_database::attribute::Attribute;
 use utopia_database::relationship::{self, Relationship, RelationshipSide};
 use utopia_database::value::{Array, ArrayKey, Value};
-use utopia_database::{Adapter, Authorization, Document, Error, Index, Kind, Query};
+use utopia_database::{Adapter, Authorization, Collection, Database, Document, Error, Index, Kind, Query};
 use utopia_query::CursorDirection;
 
 const DATABASE: &str = "redis_paths";
@@ -585,4 +585,61 @@ async fn test_a_renamed_relationship_key_keeps_its_composite_unique_index() {
     assert!(e.is_a(Kind::Duplicate));
     let rex = adapter.get_document(&collection("pets"), "rex", vec![], false).await.unwrap();
     assert_eq!(rex.get("keeper"), Some(&s("alice")));
+}
+
+async fn shared_database(probe: &redis_probe::Probe, name: &str, shared: bool) -> Database {
+    let authorization = Authorization::new(true);
+    authorization.disable();
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
+    let database = Database::new(Arc::new(Redis::new(probe.clone())), cache);
+    database.set_authorization(Arc::new(authorization));
+    database.set_database(DATABASE).set_namespace(&namespace(name));
+    database.set_shared_tables(shared);
+    database.create(None).await.unwrap();
+    database
+}
+
+async fn create_notes_for(database: &Database, key: &str, tenant: Value) {
+    database.set_tenant(tenant);
+    let notes = Collection::create(
+        NOTES,
+        "",
+        vec![Attribute::string("title", 64)],
+        vec![key_index(key, &["title"])],
+        None,
+        false,
+        Array::new(),
+    )
+    .unwrap();
+    database.create_collection(notes).await.unwrap();
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_the_keys_listed_by_definitions_the_owner_does_not_own() {
+    let probe = probe_or_skip!();
+    let database = shared_database(&probe, "paths_shared_indexes", true).await;
+    for (key, tenant) in [("Other", Value::Int(2)), ("Own", Value::Int(1)), ("Listed", Value::Null)] {
+        create_notes_for(&database, key, tenant).await;
+    }
+
+    for (case, owner, expected) in [
+        ("tenant 1", Value::Int(1), ["listed", "other"]),
+        ("tenant 2", Value::Int(2), ["listed", "own"]),
+        ("no tenant", Value::Null, ["other", "own"]),
+    ] {
+        let mut shared = database.adapter().shared_indexes(NOTES, &owner).await.unwrap();
+        shared.sort();
+        assert_eq!(shared, expected, "{case}: the definition the owner holds is left out, whichever tenant is current");
+    }
+    assert!(database.adapter().shared_indexes("missing", &Value::Int(1)).await.unwrap().is_empty());
+}
+
+#[utopia_async::test]
+async fn test_shared_indexes_are_none_without_shared_tables() {
+    let probe = probe_or_skip!();
+    let database = shared_database(&probe, "paths_unshared_indexes", false).await;
+    create_notes_for(&database, "own", Value::Null).await;
+
+    assert!(database.adapter().shared_indexes(NOTES, &Value::Int(1)).await.unwrap().is_empty());
+    assert!(database.adapter().shared_indexes(NOTES, &Value::Null).await.unwrap().is_empty());
 }
