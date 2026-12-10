@@ -3,7 +3,7 @@
 //! PHP: `Mongo::update`, `getCollectionNames`, `getDatabaseNames`,
 //! `collectionExists`, `list`, `createCollection`, `adoptCollection`,
 //! `createCollectionIndexes`, `indexCreationError`, `dropCreatedCollection`,
-//! `getSizeOfCollection`, `createIndex`, `renameIndex`,
+//! `getSizeOfCollection`, `createIndex`, `getSharedIndexes`, `renameIndex`,
 //! `getPartialFilterExpression`, `getMongoTypeCode`, `indexedColumnType`,
 //! `updateRelationship`, `renameFields`, `rebuildIndexes`,
 //! `deleteRelationship`, `getJunctionName`.
@@ -16,8 +16,8 @@ use utopia_query::OrderDirection;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::filters::{assoc, map};
-use super::{Mongo, bson, from_client, is_mongo, key, process_exception, text};
-use crate::adapter::{Adapter, filter};
+use super::{BATCH_SIZE, Mongo, batch, bson, from_client, is_mongo, key, process_exception, text};
+use crate::adapter::{Adapter, filter, index_keys};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::database;
@@ -566,6 +566,43 @@ impl Mongo {
         let metadata =
             Collection::from_document(&Document::from_pairs([(crate::document::ID, text(database::METADATA))])?)?;
         self.get_document_impl(&metadata, collection, &[]).await
+    }
+
+    /// `getSharedIndexes($collection, $owner)`: the keys the definitions of
+    /// `collection` held by a tenant other than `owner` list, read from the
+    /// metadata collection a batch at a time; none without shared tables.
+    pub(crate) async fn shared_indexes_impl(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        if !self.shared_tables() {
+            return Ok(Vec::new());
+        }
+        let name = self.name(database::METADATA);
+        let filters = map([(storage::UID, text(collection)), (storage::TENANT, assoc([("$ne", owner.clone())]))]);
+        let fields = doc! {
+            "projection": { crate::collection::INDEXES: 1 },
+            "batchSize": utopia_mongo::client::int(BATCH_SIZE),
+        };
+        let reply = self
+            .driver
+            .find(&name, bson::document(&filters)?, self.options(fields))
+            .await
+            .map_err(|e| self.mongo(e))?;
+        let (mut rows, mut cursor) = batch(&reply, "firstBatch");
+        let mut keys = Vec::new();
+        loop {
+            for row in &rows {
+                let indexes = match row {
+                    Value::Object(fields) | Value::Array(fields) => fields.get_str(crate::collection::INDEXES),
+                    _ => None,
+                };
+                keys.extend(index_keys(indexes.unwrap_or(&Value::Null)));
+            }
+            let Some(id) = cursor.filter(|_| !rows.is_empty()) else {
+                break;
+            };
+            let more = self.driver.get_more(id, &name, BATCH_SIZE).await.map_err(|e| self.mongo(e))?;
+            (rows, cursor) = batch(&more, "nextBatch");
+        }
+        Ok(keys)
     }
 
     /// `renameIndex($collection, $old, $new)`: the index dropped and created

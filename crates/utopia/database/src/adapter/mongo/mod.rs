@@ -882,6 +882,10 @@ impl Adapter for Mongo {
         Ok(true)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.shared_indexes_impl(collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.rename_index_impl(collection, old, new).await
     }
