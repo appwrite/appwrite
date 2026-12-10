@@ -191,7 +191,9 @@ async fn related_updates(
         let text = php_std::json::to_string(&trimmed, php_std::json::Flags::UNESCAPED_UNICODE)
             .unwrap_or_else(|_| "[]".to_owned());
         let Ok(raw) = RawValue::from_string(text) else { continue };
-        let message = event::realtime_message(&context.project.id, &target, None, &events, &raw);
+        let Some(message) = event::realtime_message(&context.project.id, &target, None, &events, &raw) else {
+            continue;
+        };
         if let Err(error) = context.state.publish("realtime", &message).await {
             tracing::warn!(%error, "realtime publish failed");
         }
