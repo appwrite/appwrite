@@ -3241,6 +3241,83 @@ mod sqlite_schema_indexes_test {
             );
         }
     }
+
+    /// The DDL statements `e` recorded since the last call.
+    fn ddl(e: &Env) -> Vec<String> {
+        e.take()
+            .into_iter()
+            .map(|statement| statement.trim().to_owned())
+            .filter(|statement| statement.starts_with("DROP") || statement.starts_with("CREATE"))
+            .collect()
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_attribute_leaves_the_indexes_the_engine_no_longer_holds_on_it() {
+        for shared in [false, true] {
+            let e = database(shared).await;
+            let dropped = Index::key("by_both", ["title", "body"], vec![], vec![]).unwrap();
+            let rebuilt = Index::fulltext("search", ["title", "body"]);
+            let held = Index::key("by_body_title", ["body", "title"], vec![], vec![]).unwrap();
+            let definition = [dropped.clone(), rebuilt.clone(), held.clone()];
+            create(&e, Index::fulltext("search", ["title"]), &definition).await;
+            create(&e, held.clone(), &definition).await;
+            e.take();
+            assert!(e.adapter.delete_attribute("notes", "body").await.unwrap());
+            let statements = ddl(&e);
+            assert!(
+                statements.iter().all(|statement| statement.contains("by_body_title")),
+                "only the index the engine still holds on the column is rebuilt, got {statements:?}"
+            );
+            let indexes = indexes(&e).await;
+            assert!(!indexes.contains_key("by_both"), "an index the engine already dropped is not recreated");
+            let mut columns: Vec<String> = if shared { vec!["_tenant".into()] } else { vec![] };
+            columns.push("title".into());
+            assert_eq!(indexes.get("by_body_title"), Some(&(IndexType::Key, columns)));
+            let fulltext: Vec<Vec<String>> = fulltext(&e).await.into_iter().map(|(_, _, columns)| columns).collect();
+            assert_eq!(fulltext, [vec!["title".to_owned()]], "the rebuilt fulltext table is kept as it is");
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_unmapped_fulltext_index_keeps_the_table_another_index_is_mapped_to() {
+        for shared in [false, true] {
+            let e = database(shared).await;
+            let title = Index::fulltext("title_search", ["title"]);
+            let body = Index::fulltext("body_search", ["body"]);
+            create(&e, title.clone(), &[]).await;
+            create(&e, body.clone(), std::slice::from_ref(&body)).await;
+            assert!(e.adapter.delete_index("notes", "title_search").await.unwrap());
+            assert_eq!(fulltext(&e).await, [ft("body_search", "body")]);
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_unmapped_fulltext_index_leaves_the_only_table_when_another_index_is_mapped_to_it() {
+        for shared in [false, true] {
+            let e = database(shared).await;
+            let body = Index::fulltext("body_search", ["body"]);
+            create(&e, body.clone(), std::slice::from_ref(&body)).await;
+            assert!(e.adapter.delete_index("notes", "title_search").await.unwrap());
+            assert_eq!(fulltext(&e).await, [ft("body_search", "body")]);
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_a_fulltext_index_among_several_unmapped_tables_is_refused() {
+        for shared in [false, true] {
+            let e = database(shared).await;
+            let both = Index::fulltext("both_search", ["title", "body"]);
+            create(&e, Index::fulltext("title_search", ["title"]), &[]).await;
+            create(&e, Index::fulltext("body_search", ["body"]), &[]).await;
+            create(&e, both.clone(), std::slice::from_ref(&both)).await;
+            let error = e.adapter.delete_index("notes", "title_search").await.unwrap_err();
+            assert_eq!(
+                error.message(),
+                "Cannot resolve fulltext index 'title_search' on 'notes': 2 FTS5 tables exist and metadata does not match any of them."
+            );
+            assert_eq!(fulltext(&e).await.len(), 3, "no FTS5 table is dropped");
+        }
+    }
 }
 
 /// PHP: `tests/unit/SQLiteDigitLeadingNamespaceTest.php`, against the

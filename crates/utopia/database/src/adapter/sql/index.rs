@@ -620,7 +620,8 @@ impl Sql {
     }
 
     /// SQLite `dropFulltextIndexById()`: drops the FTS5 table backing index
-    /// `id` and its triggers; `false` when the collection has none.
+    /// `id` and its triggers; `false` when the collection has none, or every
+    /// one serves another index of the stored definition.
     pub(crate) async fn drop_fulltext_index_by_id(&self, collection: &str, id: &str, event: Event) -> Result<bool> {
         let tables = self.find_fulltext_tables(collection).await?;
         if tables.is_empty() {
@@ -628,12 +629,19 @@ impl Sql {
         }
         let fts = match self.resolve_fulltext_table_by_id(collection, id, &tables).await? {
             Some(table) => table,
-            None if tables.len() == 1 => tables[0].clone(),
             None => {
-                return Err(Error::database(format!(
-                    "Cannot resolve fulltext index '{id}' on '{collection}': {} FTS5 tables exist and metadata does not match any of them.",
-                    tables.len()
-                )));
+                let mapped = self.fulltext_tables_by_index_id(collection).await?;
+                let mut unmapped: Vec<String> =
+                    tables.into_iter().filter(|table| !mapped.iter().any(|(_, served)| served == table)).collect();
+                match unmapped.len() {
+                    0 => return Ok(false),
+                    1 => unmapped.remove(0),
+                    count => {
+                        return Err(Error::database(format!(
+                            "Cannot resolve fulltext index '{id}' on '{collection}': {count} FTS5 tables exist and metadata does not match any of them."
+                        )));
+                    }
+                }
             }
         };
         self.start_transaction().await?;

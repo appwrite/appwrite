@@ -12,16 +12,18 @@
 
 use php_std::pcre;
 use utopia_query::builder::Statement;
-use utopia_query::schema::{self as qs, ColumnType, Schema as _, Table};
+use utopia_query::schema::{self as qs, ColumnType, IndexType, Schema as _, Table};
 
 use super::exec::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, SqlSchema};
 use crate::attribute::Attribute;
 use crate::capability::Capability;
+use crate::collection::Collection;
 use crate::database;
 use crate::error::{Error, Kind, Result};
 use crate::event::Event;
+use crate::index::Index;
 use crate::query::query_error;
 use crate::relationship::{RelationshipSide, RelationshipType};
 use crate::storage;
@@ -486,14 +488,17 @@ impl Sql {
         if stored.is_empty() {
             return Err(Error::not_found("Collection not found"));
         }
-        let definition = crate::collection::Collection::from_document(&stored)?;
+        let definition = Collection::from_document(&stored)?;
         for index in definition.indexes()? {
+            if !self.holds_index_on(&name, index, &id).await? {
+                continue;
+            }
             if index.attributes == [id.clone()] {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
-            } else if index.attributes.contains(&id) {
+            } else {
                 self.delete_index_with_event(&name, &index.key, Event::AttributeDelete).await?;
-                let remaining = crate::index::Index {
-                    attributes: index.attributes.iter().filter(|a| **a != id).cloned().collect(),
+                let remaining = Index {
+                    attributes: index.attributes.iter().filter(|attribute| **attribute != id).cloned().collect(),
                     ..index.clone()
                 };
                 self.create_index_with_event(&name, &remaining, &[], &[], Event::AttributeDelete).await?;
@@ -505,6 +510,23 @@ impl Sql {
             Err(e) if e.message().contains("no such column") => Ok(true),
             Err(e) => Err(e),
         }
+    }
+
+    /// SQLite `holdsIndexOn()`: whether the engine still indexes `column`
+    /// under `index`, which the stored definition may list after the caller
+    /// already rebuilt it without the column.
+    async fn holds_index_on(&self, collection: &str, index: &Index, column: &str) -> Result<bool> {
+        if !index.attributes.iter().any(|attribute| attribute == column) {
+            return Ok(false);
+        }
+        if index.kind == IndexType::Fulltext {
+            let internal: Vec<String> =
+                index.attributes.iter().map(|attribute| storage::column(attribute).to_owned()).collect();
+            let table = self.fulltext_table_name(collection, &internal);
+            return Ok(self.find_fulltext_tables(collection).await?.contains(&table));
+        }
+        let name = format!("{}_{}_{collection}_{}", self.namespace(), self.tenant_segment(), self.filter(&index.key));
+        Ok(self.sqlite_index_columns(&name).await?.iter().any(|indexed| indexed == column))
     }
 
     /// `renameAttribute()`
