@@ -244,7 +244,7 @@ impl Database {
         let original_indexes = definition.indexes()?.to_vec();
         let attributes = replacing(&attributes, key, &updated);
         let indexes = if renaming {
-            rename_indexed_attribute(&original_indexes, key, &new_key)?
+            rename_indexed_attribute(&original_indexes, key, &new_key)
         } else {
             original_indexes.clone()
         };
@@ -491,7 +491,7 @@ impl Database {
         }
 
         write_attributes(&mut definition, &attributes)?;
-        write_indexes(&mut definition, &rename_indexed_attribute(&indexes, old, new)?)?;
+        write_indexes(&mut definition, &rename_indexed_attribute(&indexes, old, new))?;
 
         self.update_metadata(
             &definition,
@@ -958,19 +958,22 @@ fn replacing(attributes: &[Attribute], key: &str, replacement: &Attribute) -> Ve
     attributes.iter().map(|a| if a.key == key { replacement.clone() } else { a.clone() }).collect()
 }
 
-/// Every index on `old` pointed at `new` (`renameIndexedAttribute()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Result<Vec<Index>> {
+/// Every index on `old`, in any case, pointed at `new`
+/// (`renameIndexedAttribute()`).
+pub(super) fn rename_indexed_attribute(indexes: &[Index], old: &str, new: &str) -> Vec<Index> {
     indexes
         .iter()
         .map(|index| {
-            if index.attributes.iter().any(|a| a == old) {
-                let attributes: Vec<String> =
-                    index.attributes.iter().map(|a| if a == old { new.to_owned() } else { a.clone() }).collect();
-                with_indexed_attributes(index, &attributes)
+            if index.attributes.iter().any(|a| a.eq_ignore_ascii_case(old)) {
+                index.with_attributes(
+                    index
+                        .attributes
+                        .iter()
+                        .map(|a| if a.eq_ignore_ascii_case(old) { new.to_owned() } else { a.clone() })
+                        .collect(),
+                )
             } else {
-                Ok(index.clone())
+                index.clone()
             }
         })
         .collect()
@@ -1020,16 +1023,6 @@ fn positional(value: Option<&Value>) -> Vec<Value> {
         Some(Value::Array(values)) => values.values().cloned().collect(),
         Some(other) => vec![other.clone()],
     }
-}
-
-/// The index over `attributes`, read back from its stored form
-/// (`withIndexedAttributes()`).
-///
-/// Fails ([`crate::Kind::Index`]) as [`Index::from_document`] does.
-pub(crate) fn with_indexed_attributes(index: &Index, attributes: &[String]) -> Result<Index> {
-    let mut document = index.to_document();
-    document.set(INDEX_ATTRIBUTES, super::collections::string_list(attributes))?;
-    Index::from_document(&document)
 }
 
 /// Stores `attributes` as the definition's attributes (`writeAttributes()`).

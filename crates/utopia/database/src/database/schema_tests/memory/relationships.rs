@@ -387,3 +387,81 @@ fn deleting_a_relationship_drops_its_index_storage_and_both_definitions() {
         assert_eq!(adapter.count("deleteRelationship"), 1);
     });
 }
+
+async fn assert_a_rename_follows_into_the_user_index(
+    owner: &str,
+    relationship: Relationship,
+    collection: &str,
+    key: &str,
+    update: Update,
+) {
+    let (_, db) = library().await;
+    db.create_relationship(owner, relationship).await.unwrap();
+    db.create_index("books", Index::unique("author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap())
+        .await
+        .unwrap();
+    db.update_relationship(collection, key, update).await.unwrap();
+    assert_eq!(index(&db, "books", "author_title").await.unwrap().attributes, ["writer", "title"]);
+}
+
+fn one_to_many() -> Relationship {
+    Relationship::one_to_many("books").two_way(true).key("books").two_way_key("author")
+}
+
+fn rename_two_way(two_way_key: &str) -> Update {
+    Update { two_way_key: Some(two_way_key.to_owned()), ..Update::default() }
+}
+
+#[test]
+fn renaming_the_key_from_the_parent_renames_it_in_the_user_indexes() {
+    block_on(assert_a_rename_follows_into_the_user_index("books", many_to_one(), "books", "author", rename("writer")));
+}
+
+#[test]
+fn renaming_the_two_way_key_from_the_child_renames_it_in_the_user_indexes() {
+    block_on(assert_a_rename_follows_into_the_user_index(
+        "books",
+        many_to_one(),
+        "authors",
+        "books",
+        rename_two_way("writer"),
+    ));
+}
+
+#[test]
+fn renaming_the_two_way_key_from_the_parent_renames_it_in_the_user_indexes() {
+    block_on(assert_a_rename_follows_into_the_user_index(
+        "authors",
+        one_to_many(),
+        "authors",
+        "books",
+        rename_two_way("writer"),
+    ));
+}
+
+#[test]
+fn renaming_the_key_from_the_child_renames_it_in_the_user_indexes() {
+    block_on(assert_a_rename_follows_into_the_user_index(
+        "authors",
+        one_to_many(),
+        "books",
+        "author",
+        rename("writer"),
+    ));
+}
+
+#[test]
+fn a_user_index_with_the_relationship_prefix_follows_a_rename() {
+    block_on(async {
+        let (_, db) = library().await;
+        db.create_relationship("books", many_to_one()).await.unwrap();
+        db.create_index("books", Index::key("_index_custom", ["author", "title"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        db.update_relationship("books", "author", rename("writer")).await.unwrap();
+        assert_eq!(index(&db, "books", "_index_custom").await.unwrap().attributes, ["writer", "title"]);
+        assert_eq!(index(&db, "books", "_index_writer").await.unwrap().attributes, ["writer"]);
+        db.delete_relationship("books", "writer").await.unwrap();
+        assert!(!attribute_keys(&db, "books").await.contains(&"writer".to_owned()));
+    });
+}

@@ -4,7 +4,7 @@
 //! PHP: `Trait\Relationships` (`skipRelationships()` and
 //! `skipRelationshipsExistCheck()` are in `scopes.rs`).
 
-use super::attributes::{write_attributes, write_indexes};
+use super::attributes::{rename_indexed_attribute, write_attributes, write_indexes};
 use super::retry::Rollback;
 use super::{Database, METADATA};
 use crate::adapter::{self, Feature, Relationships as RelationshipStorage};
@@ -130,8 +130,13 @@ impl Database {
                 Attribute::string(two_way_key.clone(), super::LENGTH_KEY).required(true),
             ];
             let junction_indexes = vec![
-                Index::key(format!("_index_{key}"), [key.clone()], Vec::new(), Vec::new())?,
-                Index::key(format!("_index_{two_way_key}"), [two_way_key.clone()], Vec::new(), Vec::new())?,
+                Index::key(format!("{}{key}", Index::RELATIONSHIP_PREFIX), [key.clone()], Vec::new(), Vec::new())?,
+                Index::key(
+                    format!("{}{two_way_key}", Index::RELATIONSHIP_PREFIX),
+                    [two_way_key.clone()],
+                    Vec::new(),
+                    Vec::new(),
+                )?,
             ];
             let definition = Collection::create(
                 name.clone(),
@@ -194,8 +199,8 @@ impl Database {
                 committed_failure = Some(error);
             }
 
-            let index_key = format!("_index_{key}");
-            let two_way_index_key = format!("_index_{two_way_key}");
+            let index_key = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
+            let two_way_index_key = format!("{}{two_way_key}", Index::RELATIONSHIP_PREFIX);
             let unique = |k: &str, a: &str| Index::unique(k, [a], Vec::new(), Vec::new());
             let keyed = |k: &str, a: &str| Index::key(k, [a], Vec::new(), Vec::new());
             let indexes: Vec<(String, Index)> = match relationship.kind {
@@ -812,20 +817,25 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for a missing index.
     async fn rename_relationship_index(&self, collection: &str, key: &str, new_key: &str) -> Result<()> {
         let mut definition = self.silent(self.get_collection(collection)).await?;
-        let index_key = format!("_index_{key}");
+        let index_key = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
 
         let mut indexes = definition.indexes()?.to_vec();
         let Some(position) = indexes.iter().position(|i| i.key == index_key) else {
             return Err(Error::not_found("Index not found"));
         };
-        indexes[position] = super::attributes::with_indexed_attributes(&indexes[position], &[new_key.to_owned()])?;
+        indexes[position] = indexes[position].with_attributes(vec![new_key.to_owned()]);
 
         write_indexes(&mut definition, &indexes)?;
         self.update_metadata(&definition, Rollback::None, false, &format!("index metadata update '{index_key}'"))
             .await?;
         self.with_retries(|| self.purge_cached_collection(collection), 3, 100).await?;
 
-        Box::pin(self.silent(self.rename_index(collection, &index_key, &format!("_index_{new_key}")))).await
+        Box::pin(self.silent(self.rename_index(
+            collection,
+            &index_key,
+            &format!("{}{new_key}", Index::RELATIONSHIP_PREFIX),
+        )))
+        .await
     }
 
     /// Stores `attribute` in place of the attribute stored under `key` on
@@ -842,6 +852,16 @@ impl Database {
         attributes[position] = attribute.clone();
 
         write_attributes(&mut definition, &attributes)?;
+        if attribute.key != key {
+            let relationship_index = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
+            let stored = definition.indexes()?.to_vec();
+            let indexes: Vec<Index> = rename_indexed_attribute(&stored, key, &attribute.key)
+                .into_iter()
+                .zip(&stored)
+                .map(|(renamed, index)| if index.key == relationship_index { index.clone() } else { renamed })
+                .collect();
+            write_indexes(&mut definition, &indexes)?;
+        }
         self.update_metadata(&definition, Rollback::None, false, &format!("attribute metadata update '{key}'")).await?;
         self.with_retries(|| self.purge_cached_collection(collection), 3, 100).await?;
 
@@ -943,8 +963,8 @@ fn relationship_indexes(
     two_way_key: &str,
 ) -> Result<Vec<(String, Index)>> {
     let parent = side == RelationshipSide::Parent;
-    let own = (collection, format!("_index_{key}"), key);
-    let other = (related_collection, format!("_index_{two_way_key}"), two_way_key);
+    let own = (collection, format!("{}{key}", Index::RELATIONSHIP_PREFIX), key);
+    let other = (related_collection, format!("{}{two_way_key}", Index::RELATIONSHIP_PREFIX), two_way_key);
 
     let (unique, keyed) = match kind {
         RelationshipType::OneToOne => (

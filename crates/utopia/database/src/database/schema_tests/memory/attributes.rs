@@ -45,8 +45,6 @@ async fn items() -> (Arc<Intercepted>, Database) {
     (adapter, db)
 }
 
-// ---- CreateReturnsStoredTest ------------------------------------------
-
 #[test]
 fn create_attribute_returns_the_stored_model() {
     block_on(async {
@@ -111,8 +109,6 @@ fn create_collection_stores_the_type_filters() {
     });
 }
 
-// ---- RenamePathsTest --------------------------------------------------
-
 async fn renamable() -> Database {
     let (_, db) = memory().await;
     let any = Role::any();
@@ -165,6 +161,35 @@ fn update_attribute_with_a_key_renames() {
     });
 }
 
+async fn assert_an_index_in_another_case_follows(rename: impl AsyncFnOnce(&Database)) {
+    let db = renamable().await;
+    db.create_index("items", Index::key("code_name", ["code", "Name"], Vec::new(), Vec::new()).unwrap()).await.unwrap();
+    rename(&db).await;
+    let indexes = db.get_collection("items").await.unwrap().indexes().unwrap().to_vec();
+    assert_eq!(indexes[0].attributes, ["title", "code"]);
+    assert_eq!(
+        indexes[1].attributes,
+        ["code", "title"],
+        "the index follows the rename whatever the case it names the attribute in"
+    );
+}
+
+#[test]
+fn rename_attribute_follows_an_index_naming_the_attribute_in_another_case() {
+    block_on(assert_an_index_in_another_case_follows(async |db: &Database| {
+        db.rename_attribute("items", "name", "title").await.unwrap();
+    }));
+}
+
+#[test]
+fn update_attribute_follows_an_index_naming_the_attribute_in_another_case() {
+    block_on(assert_an_index_in_another_case_follows(async |db: &Database| {
+        db.update_attribute("items", "name", Update { key: Some("title".to_owned()), ..Update::default() })
+            .await
+            .unwrap();
+    }));
+}
+
 #[test]
 fn renaming_onto_a_key_in_use_is_a_duplicate() {
     block_on(async {
@@ -174,8 +199,6 @@ fn renaming_onto_a_key_in_use_is_a_duplicate() {
         assert!(db.update_attribute("items", "name", update).await.unwrap_err().is_a(Kind::Duplicate));
     });
 }
-
-// ---- UpdateAttributeTest ----------------------------------------------
 
 async fn updatable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -345,8 +368,6 @@ fn missing_attributes_and_collections_are_not_found_and_an_empty_update_changes_
     });
 }
 
-// ---- RelaxRequiredTest --------------------------------------------------
-
 async fn relaxable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
     db.create_collection(collection("items", vec![Attribute::string("name", 64).required(true)], Vec::new()))
@@ -392,8 +413,6 @@ fn a_relaxed_attribute_accepts_a_null() {
         assert_eq!(db.get_document("items", "nameless", Vec::new(), false).await.unwrap().get("name"), None);
     });
 }
-
-// ---- CreateAttributesRollbackTest -------------------------------------
 
 const PREFIX: &str =
     "Failed to persist metadata after retries and cleanup encountered errors for attributes creation: ";
@@ -498,8 +517,6 @@ fn an_engine_error_while_dropping_a_column_escapes_the_rollback_unchanged() {
     });
 }
 
-// ---- CheckAttributeTest (Memory limits) --------------------------------
-
 #[test]
 fn the_check_counts_the_collections_attributes_against_the_limit() {
     block_on(async {
@@ -543,8 +560,6 @@ fn pending_attributes_count_towards_the_limit() {
         assert_eq!(attribute_keys(&db, "items").await, ["first", "second", "third"]);
     });
 }
-
-// ---- AdapterRefusalTest ------------------------------------------------
 
 #[test]
 fn attributes_the_adapter_did_not_create_stay_out_of_the_metadata() {
