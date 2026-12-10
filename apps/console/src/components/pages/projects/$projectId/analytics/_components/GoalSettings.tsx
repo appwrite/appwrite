@@ -3,10 +3,10 @@ import { Pencil, Plus, Target, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
+import { AnalyticsGoalType, type Models } from '@appwrite.io/console'
 import {
   useAnalyticsGoals,
   useDeleteAnalyticsGoal,
-  type AnalyticsGoal,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
@@ -25,9 +25,9 @@ export function GoalSettings({
   const t = useT()
   const { goals, isLoading, error } = useAnalyticsGoals(projectId, propertyId)
   const deleteMutation = useDeleteAnalyticsGoal(projectId, propertyId)
-  const [editing, setEditing] = useState<AnalyticsGoal | null>(null)
+  const [editing, setEditing] = useState<Models.AnalyticsGoal | null>(null)
   const [adding, setAdding] = useState(false)
-  const [deleting, setDeleting] = useState<AnalyticsGoal | null>(null)
+  const [deleting, setDeleting] = useState<Models.AnalyticsGoal | null>(null)
 
   return (
     <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
@@ -76,7 +76,9 @@ export function GoalSettings({
                     {goal.name}
                   </p>
                   <p className="truncate font-mono text-[12px] text-muted-foreground">
-                    {goal.type === 'event' ? goal.eventName : goal.pagePath}
+                    {goal.type === AnalyticsGoalType.Event
+                      ? goal.eventName
+                      : goal.pagePath}
                     {goal.queries.length > 0
                       ? ` · ${(goal.queries.length === 1 ? t('{count} property filter') : t('{count} property filters')).replace('{count}', String(goal.queries.length))}`
                       : ''}

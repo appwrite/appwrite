@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Target } from 'lucide-react'
+import { AnalyticsDimension } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/translate'
 import { ANALYTICS_FILTER_UNSUPPORTED_MESSAGE } from '@/lib/analytics/analytics-filters'
@@ -54,7 +55,7 @@ export function GoalsPanel({
     projectId,
     propertyId,
     range,
-    { dimension: 'goal', limit: ANALYTICS_BREAKDOWN_LIMIT },
+    { dimension: AnalyticsDimension.Goal, limit: ANALYTICS_BREAKDOWN_LIMIT },
     filters,
     goals.length > 0,
   )

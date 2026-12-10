@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Query } from '@appwrite.io/console'
+import { AnalyticsGoalType, Query, type Models } from '@appwrite.io/console'
 import { Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -13,11 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import {
-  useSaveAnalyticsGoal,
-  type AnalyticsGoal,
-  type AnalyticsGoalType,
-} from '@/lib/react-query/hooks'
+import { useSaveAnalyticsGoal } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 
@@ -71,13 +67,13 @@ export function SaveGoal({
   onOpenChange: (open: boolean) => void
   projectId: string
   propertyId: string
-  goal?: AnalyticsGoal
+  goal?: Models.AnalyticsGoal
   eventName?: string
 }) {
   const t = useT()
   const mutation = useSaveAnalyticsGoal(projectId, propertyId)
   const [name, setName] = useState('')
-  const [type, setType] = useState<AnalyticsGoalType>('event')
+  const [type, setType] = useState<AnalyticsGoalType>(AnalyticsGoalType.Event)
   const [event, setEvent] = useState('')
   const [path, setPath] = useState('')
   const [props, setProps] = useState<PropMatch[]>([])
@@ -87,14 +83,14 @@ export function SaveGoal({
     if (!open) return
     const split = splitQueries(goal?.queries ?? [])
     setName(goal?.name ?? eventName ?? '')
-    setType(goal?.type ?? 'event')
+    setType(goal?.type ?? AnalyticsGoalType.Event)
     setEvent(goal?.eventName ?? eventName ?? '')
     setPath(goal?.pagePath ?? '')
     setProps(split.props)
     setKept(split.kept)
   }, [open, goal, eventName])
 
-  const target = type === 'event' ? event.trim() : path.trim()
+  const target = type === AnalyticsGoalType.Event ? event.trim() : path.trim()
   const filledProps = props.filter((prop) => prop.key.trim() !== '')
   const canSave = name.trim() !== '' && target !== '' && !mutation.isPending
 
@@ -170,15 +166,21 @@ export function SaveGoal({
                 }
                 className="justify-start"
               >
-                <ToggleGroupItem value="event" className="text-[13px]">
+                <ToggleGroupItem
+                  value={AnalyticsGoalType.Event}
+                  className="text-[13px]"
+                >
                   {t('Custom event')}
                 </ToggleGroupItem>
-                <ToggleGroupItem value="page" className="text-[13px]">
+                <ToggleGroupItem
+                  value={AnalyticsGoalType.Page}
+                  className="text-[13px]"
+                >
                   {t('Page view')}
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
-            {type === 'event' ? (
+            {type === AnalyticsGoalType.Event ? (
               <div className="space-y-2">
                 <Label htmlFor="goal-event">{t('Event name')}</Label>
                 <Input

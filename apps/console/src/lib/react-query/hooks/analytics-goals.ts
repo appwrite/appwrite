@@ -1,11 +1,4 @@
-/**
- * Analytics goals and conversions.
- *
- * TODO(goals): the Console SDK does not carry the goal methods, models or the
- * `goalId`/`goal` metrics params until a preview built from Cloud main does.
- * Until then every call goes through `client.call`; swap them for
- * `sdk.forProject(projectId).analytics.*Goal(s)` once that pin lands.
- */
+/** Analytics goals and conversions. */
 
 import {
   queryOptions,
@@ -14,6 +7,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import {
+  AnalyticsGoalType,
   ID,
   Query,
   type AnalyticsDimension,
@@ -29,65 +23,19 @@ import {
 import { analyticsRangeKey, type AnalyticsRange } from './analytics'
 import { DEFAULT_STALE_TIME, isClientQueryEnabled } from './constants'
 
-export type AnalyticsGoalType = 'event' | 'page'
-
-export type AnalyticsGoal = {
-  $id: string
-  $createdAt: string
-  $updatedAt: string
-  propertyId: string
-  name: string
-  type: AnalyticsGoalType
-  eventName: string
-  pagePath: string
-  queries: string[]
-}
-
-/** A metrics row read with a goal: conversion columns, plus `goalId` on `goal` rows. */
-export type AnalyticsConversionMetric = Models.AnalyticsMetric & {
-  goalId?: string | null
-  conversions?: number | null
-  conversionEvents?: number | null
-  conversionRate?: number | null
-}
-
 /** The API's per-request page cap; a property holds at most 1,000 goals. */
 const GOALS_PAGE_SIZE = 100
 
 const NO_FILTERS: readonly AnalyticsFilter[] = []
 
-function callAnalytics<T>(
-  projectId: string,
-  method: 'get' | 'post' | 'patch' | 'delete',
-  path: string,
-  params: Record<string, unknown> = {},
-): Promise<T> {
-  const { client } = sdk.forProject(projectId)
-  return client.call(
-    method,
-    new URL(client.config.endpoint + path),
-    {
-      'X-Appwrite-Project': client.config.project,
-      'content-type': 'application/json',
-      accept: 'application/json',
-    },
-    params,
-  ) as Promise<T>
-}
-
-const goalsPath = (propertyId: string) =>
-  `/analytics/properties/${propertyId}/goals`
-
 export async function fetchAnalyticsGoals(
   projectId: string,
   propertyId: string,
 ) {
-  const goals: AnalyticsGoal[] = []
+  const goals: Models.AnalyticsGoal[] = []
   for (;;) {
-    const response = await callAnalytics<{
-      total: number
-      goals: AnalyticsGoal[]
-    }>(projectId, 'get', goalsPath(propertyId), {
+    const response = await sdk.forProject(projectId).analytics.listGoals({
+      propertyId,
       queries: [
         Query.orderAsc('name'),
         Query.limit(GOALS_PAGE_SIZE),
@@ -138,24 +86,21 @@ export async function fetchAnalyticsConversions(
   range: AnalyticsRange,
   params: {
     goalId?: string
-    dimension?: string
+    dimension?: AnalyticsDimension
     limit?: number
     propKey?: string
   },
   filters: readonly AnalyticsFilter[] = NO_FILTERS,
 ) {
-  // client.call sends an undefined param as the literal "undefined", so omit it.
-  const queries = analyticsFilterQueries(filters)
-  const response = await callAnalytics<{
-    metrics: AnalyticsConversionMetric[]
-  }>(projectId, 'get', `/analytics/properties/${propertyId}/metrics`, {
+  const response = await sdk.forProject(projectId).analytics.listMetrics({
+    propertyId,
+    queries: analyticsFilterQueries(filters),
     startAt: range.startAt,
     endAt: range.endAt,
-    ...(queries ? { queries } : {}),
-    ...(params.goalId ? { goalId: params.goalId } : {}),
-    ...(params.dimension ? { dimensions: [params.dimension] } : {}),
-    ...(params.propKey ? { propKey: params.propKey } : {}),
-    ...(params.limit ? { limit: params.limit } : {}),
+    goalId: params.goalId,
+    dimensions: params.dimension ? [params.dimension] : undefined,
+    limit: params.limit,
+    propKey: params.propKey,
   })
   return response.metrics ?? []
 }
@@ -166,7 +111,7 @@ export function useAnalyticsConversions(
   range: AnalyticsRange,
   params: {
     goalId?: string
-    dimension?: string
+    dimension?: AnalyticsDimension
     limit?: number
     propKey?: string
   },
@@ -178,7 +123,7 @@ export function useAnalyticsConversions(
     params.dimension
       ? {
           kind: 'breakdown',
-          dimension: params.dimension as AnalyticsDimension,
+          dimension: params.dimension,
         }
       : { kind: 'flat' },
   )
@@ -235,29 +180,19 @@ export function useSaveAnalyticsGoal(
   return useMutation({
     mutationFn: async (input: SaveAnalyticsGoalInput) => {
       if (!projectId || !propertyId) throw new Error('Property is required')
+      const isEvent = input.type === AnalyticsGoalType.Event
       const body = {
+        propertyId,
         name: input.name.trim(),
         type: input.type,
-        eventName: input.type === 'event' ? input.eventName.trim() : '',
-        pagePath: input.type === 'page' ? input.pagePath.trim() : '',
+        eventName: isEvent ? input.eventName.trim() : '',
+        pagePath: isEvent ? '' : input.pagePath.trim(),
         queries: input.queries,
       }
+      const { analytics } = sdk.forProject(projectId)
       return input.goalId
-        ? await callAnalytics<AnalyticsGoal>(
-            projectId,
-            'patch',
-            `${goalsPath(propertyId)}/${input.goalId}`,
-            body,
-          )
-        : await callAnalytics<AnalyticsGoal>(
-            projectId,
-            'post',
-            goalsPath(propertyId),
-            {
-              ...body,
-              goalId: ID.unique(),
-            },
-          )
+        ? await analytics.updateGoal({ ...body, goalId: input.goalId })
+        : await analytics.createGoal({ ...body, goalId: ID.unique() })
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
@@ -279,11 +214,10 @@ export function useDeleteAnalyticsGoal(
   return useMutation({
     mutationFn: async (goalId: string) => {
       if (!projectId || !propertyId) throw new Error('Property is required')
-      await callAnalytics(
-        projectId,
-        'delete',
-        `${goalsPath(propertyId)}/${goalId}`,
-      )
+      await sdk.forProject(projectId).analytics.deleteGoal({
+        propertyId,
+        goalId,
+      })
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
