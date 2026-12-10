@@ -427,18 +427,6 @@ fn collect(event: &Value, region: Option<&str>) -> Result<Vec<Metric>, &'static 
         let mut kind = Some(field("resourceType")).filter(|kind| !kind.is_empty());
         let mut id = field("resourceId");
         let mut internal = field("resourceInternalId");
-        let path = field("resourcePath");
-        if !path.is_empty() && (kind.as_deref().unwrap_or("").is_empty() || id.is_empty()) {
-            // `Reference\Parser::forUsage()`: the path's first resource.
-            let mut parts = path.trim_matches('/').split('/');
-            if let (Some(head), Some(head_id)) = (parts.next(), parts.next())
-                && !head.is_empty()
-                && !head_id.is_empty()
-            {
-                kind = Some(head.to_string());
-                id = head_id.to_string();
-            }
-        }
         // A site's network is written as the project's, under the site.
         let mirror = match key {
             "sites.inbound" => Some("network.inbound"),
@@ -978,16 +966,15 @@ mod tests {
     }
 
     #[test]
-    fn a_resource_path_names_the_first_resource() {
+    fn a_resource_path_does_not_name_the_resource() {
         let event = json!({
             "project": project(),
-            "metrics": [{"key": "databases.reads", "value": 1, "resourcePath": "/databases/db1/collections/c1"}],
+            "metrics": [{"key": "files.downloads", "value": 1, "resourceType": "", "resourcePath": "bucket/b1/file/f1"}],
         });
         let rows = rows(json!([event]), &HashMap::new());
 
-        assert_eq!(column(&rows[0], "resourceType"), "databases");
-        assert_eq!(column(&rows[0], "resourceId"), "db1");
-        assert!(!rows[0].contains_key("resourceInternalId"), "not the project's");
+        assert_eq!(column(&rows[0], "resourceType"), "project");
+        assert_eq!(column(&rows[0], "resourceId"), "p1");
     }
 
     #[test]

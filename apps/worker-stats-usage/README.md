@@ -2,11 +2,10 @@
 
 The `v1-stats-usage` queue's worker in Rust: folds queued usage events into rows of `projects_usage_events` and writes each batch to ClickHouse in one insert. A batch's messages are acknowledged only once ClickHouse has stored it.
 
-It writes the rows `Appwrite\Platform\Workers\StatsUsage` writes, with three differences:
+It writes the rows `Appwrite\Platform\Workers\StatsUsage` writes, with two differences:
 
 - Messages are acknowledged after the insert, not when they are taken, so a stopped or killed worker loses nothing.
-- An event with no `timestamp` is written at the time its message was published.
-- A message may hold a list of events under `events`, and a metric may name its resource with `resourcePath`.
+- A message may hold a list of events under `events`.
 
 ## Build and test
 
