@@ -127,6 +127,8 @@ class Response extends SwooleResponse
     public const MODEL_IDENTITY_LIST = 'identityList';
     public const MODEL_TOKEN = 'token';
     public const MODEL_TOKEN_SECRET = 'tokenSecret';
+    public const MODEL_QR_TOKEN = 'qrToken';
+    public const MODEL_QR_TOKEN_APPROVAL = 'qrTokenApproval';
     public const MODEL_JWT = 'jwt';
     public const MODEL_PREFERENCES = 'preferences';
 

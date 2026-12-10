@@ -166,7 +166,7 @@ function PlanColumn({
           variant={
             plan.action === 'upgrade' ||
             (plan.action === 'create' && plan.price > 0)
-              ? 'default'
+              ? 'brandCta'
               : 'outline'
           }
           disabled={isCurrent || !!plan.disabledReason}
