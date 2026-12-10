@@ -774,7 +774,9 @@ impl Adapter for Overlay {
         let selections = selections(&queries);
         let queries: Vec<Query> = queries.into_iter().filter(|q| q.method() != Method::Select).collect();
         // Every row the page could hold once the buffer's are taken out of it.
-        let page = options.limit.map(|limit| limit + options.offset.unwrap_or(0) + held.len() as i64);
+        let page = options.limit.map(|limit| {
+            limit.saturating_add(options.offset.unwrap_or(0)).saturating_add(held.len() as i64)
+        });
         let under = Find { limit: page, offset: None, ..options.clone() };
         let mut documents: Vec<Document> = self
             .inner
@@ -961,6 +963,17 @@ mod tests {
             [(Op::Update, "ada".to_owned()), (Op::Create, "dan".to_owned()), (Op::Delete, "bob".to_owned())]
         );
         assert_eq!(names(&live, vec![]).await, before, "the dry run wrote to the adapter under it");
+    }
+
+    /// An unbounded read (`Query::limit(i64::MAX)`, as the relationships hook reads a junction
+    /// or the children a delete acts on) of a collection the buffer holds documents of.
+    #[utopia_async::test]
+    async fn an_unbounded_read_of_a_buffered_collection_is_served() {
+        let (_, dry, _) = databases().await;
+        let skip = dry.authorization();
+        assert!(skip.skip(dry.delete_document("people", "bob")).await.unwrap());
+        assert_eq!(names(&dry, vec![Query::limit(i64::MAX)]).await, ["Ada", "Cy"]);
+        assert_eq!(names(&dry, vec![Query::limit(i64::MAX), Query::offset(1)]).await, ["Cy"]);
     }
 
     #[utopia_async::test]
