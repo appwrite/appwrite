@@ -15,6 +15,7 @@ use crate::document::{self, Document};
 use crate::error::{Error, Kind};
 use crate::index::Index;
 use crate::permission::Permission;
+use crate::relationship::Relationship;
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value};
 
@@ -44,8 +45,6 @@ async fn items() -> (Arc<Intercepted>, Database) {
     db.create_collection(collection("items", Vec::new(), Vec::new())).await.unwrap();
     (adapter, db)
 }
-
-// ---- CreateReturnsStoredTest ------------------------------------------
 
 #[test]
 fn create_attribute_returns_the_stored_model() {
@@ -111,8 +110,6 @@ fn create_collection_stores_the_type_filters() {
     });
 }
 
-// ---- RenamePathsTest --------------------------------------------------
-
 async fn renamable() -> Database {
     let (_, db) = memory().await;
     let any = Role::any();
@@ -174,8 +171,6 @@ fn renaming_onto_a_key_in_use_is_a_duplicate() {
         assert!(db.update_attribute("items", "name", update).await.unwrap_err().is_a(Kind::Duplicate));
     });
 }
-
-// ---- UpdateAttributeTest ----------------------------------------------
 
 async fn updatable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -331,6 +326,73 @@ fn format_and_filters_are_replaced_and_an_unknown_format_is_refused() {
 }
 
 #[test]
+fn updating_an_attribute_revalidates_only_the_indexes_that_name_it() {
+    block_on(async {
+        let (_, db) = updatable().await;
+        db.create_collection(collection("books", vec![Attribute::string("title", 64)], Vec::new())).await.unwrap();
+        db.create_relationship(
+            "items",
+            Relationship::one_to_many("books").key("books").two_way(true).two_way_key("item"),
+        )
+        .await
+        .unwrap();
+        let legacy = Index::key("legacy", ["books", "name"], Vec::new(), Vec::new()).unwrap();
+        db.skip_validation(db.create_index("items", legacy)).await.unwrap();
+
+        let updated = db.update_attribute("items", "code", Update { size: Some(32), ..Update::default() }).await;
+        assert_eq!(
+            updated.unwrap().size,
+            Some(32),
+            "an index that does not name the attribute must not block its update"
+        );
+
+        let error =
+            db.update_attribute("items", "name", Update { size: Some(128), ..Update::default() }).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Index, "Cannot index relationship \"books\": its value is stored on the related collection."),
+            "an index naming a relationship without a column must refuse an update to its other attributes"
+        );
+        assert_eq!(
+            stored(&db, "items", "name").await.size,
+            Some(64),
+            "the refused update must leave the attribute as it was"
+        );
+    });
+}
+
+#[test]
+fn renaming_an_object_attribute_under_an_indexed_path_is_refused() {
+    block_on(async {
+        let (_, db) = updatable().await;
+        db.create_attribute("items", Attribute::object("meta")).await.unwrap();
+        db.create_index("items", Index::key("by_city", ["meta.city"], Vec::new(), Vec::new()).unwrap()).await.unwrap();
+
+        let update = Update { key: Some("details".to_owned()), ..Update::default() };
+        let error = db.update_attribute("items", "meta", update).await.unwrap_err();
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Index, "Invalid index attribute \"meta.city\" not found"),
+            "renaming an object attribute must be refused while an index still names a path under it"
+        );
+
+        assert_eq!(
+            stored(&db, "items", "meta").await.key,
+            "meta",
+            "the refused rename must leave the attribute as it was"
+        );
+        let collection = db.get_collection("items").await.unwrap();
+        let indexes: Vec<(&str, &[String])> =
+            collection.indexes().unwrap().iter().map(|i| (i.key.as_str(), i.attributes.as_slice())).collect();
+        assert_eq!(
+            indexes,
+            [("by_city", ["meta.city".to_owned()].as_slice())],
+            "the refused rename must leave the index path as it was"
+        );
+    });
+}
+
+#[test]
 fn missing_attributes_and_collections_are_not_found_and_an_empty_update_changes_nothing() {
     block_on(async {
         let (adapter, db) = updatable().await;
@@ -344,8 +406,6 @@ fn missing_attributes_and_collections_are_not_found_and_an_empty_update_changes_
         assert_eq!(adapter.count("updateDocument"), 0);
     });
 }
-
-// ---- RelaxRequiredTest --------------------------------------------------
 
 async fn relaxable() -> (Arc<Intercepted>, Database) {
     let (adapter, db) = memory().await;
@@ -392,8 +452,6 @@ fn a_relaxed_attribute_accepts_a_null() {
         assert_eq!(db.get_document("items", "nameless", Vec::new(), false).await.unwrap().get("name"), None);
     });
 }
-
-// ---- CreateAttributesRollbackTest -------------------------------------
 
 const PREFIX: &str =
     "Failed to persist metadata after retries and cleanup encountered errors for attributes creation: ";
@@ -498,8 +556,6 @@ fn an_engine_error_while_dropping_a_column_escapes_the_rollback_unchanged() {
     });
 }
 
-// ---- CheckAttributeTest (Memory limits) --------------------------------
-
 #[test]
 fn the_check_counts_the_collections_attributes_against_the_limit() {
     block_on(async {
@@ -543,8 +599,6 @@ fn pending_attributes_count_towards_the_limit() {
         assert_eq!(attribute_keys(&db, "items").await, ["first", "second", "third"]);
     });
 }
-
-// ---- AdapterRefusalTest ------------------------------------------------
 
 #[test]
 fn attributes_the_adapter_did_not_create_stay_out_of_the_metadata() {
