@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { useTheme } from 'next-themes'
 import { Link } from '@tanstack/react-router'
 import {
   ChartNoAxesColumn,
@@ -12,10 +14,15 @@ import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
-/** Bump with the hero screenshots so caches refetch. */
-const CONSOLE_IMAGE_CACHE_BUST = '20260729'
-const CONSOLE_LIGHT_SRC = `/images/heroes/console-app-light.avif?v=${CONSOLE_IMAGE_CACHE_BUST}`
-const CONSOLE_DARK_SRC = `/images/heroes/console-app-dark.avif?v=${CONSOLE_IMAGE_CACHE_BUST}`
+import {
+  HOME_HERO_DARK_SRC,
+  HOME_HERO_DARK_SRCSET,
+  HOME_HERO_LIGHT_SRC,
+  HOME_HERO_LIGHT_SRCSET,
+  HOME_HERO_SIZES,
+} from './head'
+
+const LIGHT_CONSOLE_THEMES = new Set(['light', 'barbie', 'nineties', 'legacy'])
 
 const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
   {
@@ -45,6 +52,13 @@ const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
 export function ConsoleSection() {
   const t = useT()
   const { catalog } = useI18n()
+  const { resolvedTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  const useLightHero =
+    mounted && Boolean(resolvedTheme && LIGHT_CONSOLE_THEMES.has(resolvedTheme))
   const homeCopy = catalog.website.home
 
   return (
@@ -142,22 +156,15 @@ export function ConsoleSection() {
             </div>
             <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
               <img
-                src={CONSOLE_LIGHT_SRC}
+                src={useLightHero ? HOME_HERO_LIGHT_SRC : HOME_HERO_DARK_SRC}
+                srcSet={useLightHero ? HOME_HERO_LIGHT_SRCSET : HOME_HERO_DARK_SRCSET}
+                sizes={HOME_HERO_SIZES}
                 alt={homeCopy.heroImageAlt}
                 width={1920}
                 height={1234}
                 loading="lazy"
                 decoding="async"
-                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 dark:hidden sm:rounded-t-lg"
-              />
-              <img
-                src={CONSOLE_DARK_SRC}
-                alt={homeCopy.heroImageAlt}
-                width={1920}
-                height={1234}
-                loading="lazy"
-                decoding="async"
-                className="hidden h-full w-full rounded-t-md object-cover object-top opacity-90 dark:block sm:rounded-t-lg"
+                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg"
               />
             </div>
           </div>

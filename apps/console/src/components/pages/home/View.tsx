@@ -12,7 +12,8 @@ import {
   Scale,
   ShieldCheck,
 } from 'lucide-react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useTheme } from 'next-themes'
 import { AiSection } from '@/components/pages/home/AiSection'
 import { InitSection } from '@/components/pages/home/InitSection'
 import { NetworkSection } from '@/components/pages/home/NetworkSection'
@@ -30,7 +31,15 @@ import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
-import { HOME_HERO_DARK_SRC, HOME_HERO_LIGHT_SRC } from './head'
+import {
+  HOME_HERO_DARK_SRC,
+  HOME_HERO_DARK_SRCSET,
+  HOME_HERO_LIGHT_SRC,
+  HOME_HERO_LIGHT_SRCSET,
+  HOME_HERO_SIZES,
+} from './head'
+
+const LIGHT_HERO_THEMES = new Set(['light', 'barbie', 'nineties', 'legacy'])
 
 const HOME_COPY = getEnglishCatalog().website.home
 
@@ -113,6 +122,12 @@ export type HomeVariant = 'default' | 'factory'
 
 export function View({ variant = 'default' }: { variant?: HomeVariant }) {
   const { catalog } = useI18n()
+  const { resolvedTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+  const useLightHero = mounted && Boolean(resolvedTheme && LIGHT_HERO_THEMES.has(resolvedTheme))
   const homeCopy = catalog.website.home
   const factory = variant === 'factory'
   const securityItems = useMemo(
@@ -207,22 +222,15 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
                   </div>
                   <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
                     <img
-                      src={HOME_HERO_LIGHT_SRC}
+                      src={useLightHero ? HOME_HERO_LIGHT_SRC : HOME_HERO_DARK_SRC}
+                      srcSet={useLightHero ? HOME_HERO_LIGHT_SRCSET : HOME_HERO_DARK_SRCSET}
+                      sizes={HOME_HERO_SIZES}
                       alt={homeCopy.heroImageAlt}
                       width={1920}
                       height={1234}
                       fetchPriority="high"
                       decoding="async"
-                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 dark:hidden sm:rounded-t-lg"
-                    />
-                    <img
-                      src={HOME_HERO_DARK_SRC}
-                      alt={homeCopy.heroImageAlt}
-                      width={1920}
-                      height={1234}
-                      fetchPriority="high"
-                      decoding="async"
-                      className="hidden h-full w-full rounded-t-md object-cover object-top opacity-95 dark:block sm:rounded-t-lg"
+                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 sm:rounded-t-lg"
                     />
                   </div>
                 </div>
