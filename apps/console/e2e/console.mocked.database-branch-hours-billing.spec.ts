@@ -27,7 +27,7 @@ const PERIOD = {
 const invoice = {
   $id: invoiceId,
   $updatedAt: '2026-11-20T00:00:00.000+00:00',
-  grossAmount: 4,
+  grossAmount: 8,
   creditsUsed: 0,
   currency: 'USD',
   status: 'pending',
@@ -36,7 +36,7 @@ const invoice = {
     {
       type: 'usage',
       description: 'Database branch hours',
-      amount: 4,
+      amount: 8,
       resourceId: 'databaseBranchHours',
       quantity: 900 * SECONDS_PER_HOUR,
       ...PERIOD,
@@ -47,12 +47,12 @@ const invoice = {
 const aggregation = {
   $id: aggregationId,
   $updatedAt: invoice.$updatedAt,
-  amount: 4,
+  amount: 8,
   resources: [
     {
       resourceId: 'databaseBranchHours',
       value: 900 * SECONDS_PER_HOUR,
-      amount: 4,
+      amount: 8,
     },
   ],
   breakdown: [
@@ -96,7 +96,7 @@ function plan(usagePerProject: boolean) {
         name: 'Database branch hours',
         unit: 'hour',
         currency: 'USD',
-        price: 0.01,
+        price: 0.02,
         value: 1,
         invoiceDesc:
           'Hours database branches ran, beyond the hours your plan includes.',
@@ -207,7 +207,7 @@ test('compares only the organization total with an allowance shared across the o
   await expect(organizationRow).toContainText('900 / 500')
   await organizationRow.getByText('900 / 500').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 500 hours across the organization, then $0.01 per hour. 400 hours beyond the allowance, estimated at $4.00.',
+    'Your plan includes 500 hours across the organization, then $0.02 per hour. 400 hours beyond the allowance, estimated at $8.00.',
   )
 
   const checkout = await openProject(summary, 'Checkout')
@@ -234,7 +234,7 @@ test('compares each project with a per-project allowance', async ({ page }) => {
   await expect(checkoutRow).toContainText('400 / 500')
   await checkoutRow.getByText('400 / 500').hover()
   await expect(page.getByRole('tooltip')).toContainText(
-    'Your plan includes 500 hours per project, then $0.01 per hour.',
+    'Your plan includes 500 hours per project, then $0.02 per hour.',
   )
   await expect(page.getByRole('tooltip')).not.toContainText(
     'across the organization',

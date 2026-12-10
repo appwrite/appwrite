@@ -64,7 +64,7 @@ const PLAN = {
       name: 'Database branch hours',
       unit: 'hour',
       currency: 'USD',
-      price: 0.01,
+      price: 0.02,
       value: 1,
       invoiceDesc:
         'Hours database branches ran, beyond the hours your plan includes.',
@@ -417,7 +417,7 @@ test.describe('dedicated database branches (mocked API)', () => {
     await expect(running).toBeVisible({ timeout: 30_000 })
     await expect(running).toContainText('Running')
     await expect(running).toContainText('Storage $5.00/mo')
-    await expect(running).toContainText('Compute $0.01/hour')
+    await expect(running).toContainText('Compute $0.02/hour')
     await expect(running).not.toContainText('Never')
 
     const sleeping = page.getByRole('row').filter({ hasText: 'staging' })
@@ -427,7 +427,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Branch compute is $0.01 per hour, with 500 hours included per project each month.',
+        'Branch compute is $0.02 per hour, with 500 hours included per project each month.',
       ),
     ).toBeVisible()
     await expect(
@@ -450,7 +450,7 @@ test.describe('dedicated database branches (mocked API)', () => {
 
     await expect(
       page.getByText(
-        'Branch compute is $0.01 per hour, with 500 hours included across the organization each month.',
+        'Branch compute is $0.02 per hour, with 500 hours included across the organization each month.',
       ),
     ).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('included per project')).toHaveCount(0)
@@ -477,7 +477,7 @@ test.describe('dedicated database branches (mocked API)', () => {
     await expect(row).toContainText('Creating', { timeout: 30_000 })
     await expect(row).toContainText('Not connectable yet')
     await expect(row).toContainText('Running', { timeout: 30_000 })
-    await expect(row).toContainText('Compute $0.01/hour')
+    await expect(row).toContainText('Compute $0.02/hour')
   })
 
   test('creates a branch that never expires and waits for it to be listed', async ({
