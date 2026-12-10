@@ -406,7 +406,7 @@ final class EnvironmentTest extends TestCase
     {
         $database = $this->createStub(Database::class);
         $database->method('updateDocument')->willReturnCallback(function (string $collection, string $id, Document $update) use ($deployment, $restorable, $releasable): Document {
-            $changes = $update->getArrayCopy();
+            $changes = \iterator_to_array($update);
             $this->assertSame(['deployments', 'deployment1'], [$collection, $id]);
             $this->assertSame([], \array_diff(\array_keys($changes), ['environment', 'runtimeDropPending']), 'Only the environment and its mark may be written');
             $this->calls[] = $changes;
@@ -419,7 +419,7 @@ final class EnvironmentTest extends TestCase
                 throw new DatabaseException(self::RESTORE_FAILURE);
             }
 
-            return new Document([...$deployment->getArrayCopy(), ...$update->getArrayCopy()]);
+            return new Document([...$deployment->getArrayCopy(), ...$changes]);
         });
 
         return $database;
