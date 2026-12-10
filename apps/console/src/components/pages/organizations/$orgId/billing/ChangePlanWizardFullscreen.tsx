@@ -1281,7 +1281,8 @@ export function ChangePlanWizardFullscreen() {
         couponId: selectedCoupon?.code ?? selectedCoupon?.$id,
         invites: [],
         budget: billingBudget,
-        taxId: taxId || null,
+        // The API keeps the saved tax ID on null and clears it on ''.
+        taxId: taxId || (organization?.billingTaxId ? '' : null),
       })
 
       // 3DS / authentication required: backend signals it by including a
