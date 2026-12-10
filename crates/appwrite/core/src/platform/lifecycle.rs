@@ -20,10 +20,10 @@ use utopia_telemetry::Value;
 use super::context::Context;
 use super::hooks::init::{
     abuse, admin_console, auth, auth_methods, certificates, console_forbidden, context, mfa_fresh, recent_session,
-    request, security, session_active,
+    request, router, security, session_active,
 };
 use super::hooks::resources::{self, hostnames};
-use super::hooks::{error, shutdown};
+use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
 use crate::shadow::{DryRun, Outcome};
 use crate::telemetry::{Matched, UserSize};
@@ -34,6 +34,9 @@ use crate::{Result, network};
 /// answers those).
 pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
+    if request.method() == Method::OPTIONS {
+        return options(platform, request).await;
+    }
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
     let (route, params) = match platform.routes.router.find(method, &request.route_path()) {
@@ -77,6 +80,33 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
     serve(platform, request, route, params).await
+}
+
+/// A preflight on another host than the platform's (PHP: `Http::options()`, which runs `router()`
+/// first): the router's refusal or PHP's answer when it declines, else the preflight.
+async fn options(platform: &Platform, request: Request) -> Response {
+    let state = platform.state.clone();
+    let mut context = Context::new(state.clone(), request, platform.routes.wildcard.clone(), Vec::new());
+    match routed_preflight(&mut context).await {
+        Ok(()) => preflight::preflight(&state, &context.request),
+        Err(error) => {
+            let mut response = finalize(context, Err(error));
+            response.extensions_mut().insert(Matched::default());
+            response
+        }
+    }
+}
+
+/// The router's steps for a preflight: PHP's `Http::options()` resolves the project (the error
+/// page's title) as it injects it, then runs `router()`.
+async fn routed_preflight(context: &mut Context) -> Result<()> {
+    let platform_db = context.platform_db()?;
+    let host = router::lookup(&context.state, &platform_db, context.hostname.clone()).await?;
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
+        return Err(unported::refuse(context, reason));
+    }
+    resources::project::resolve_alone(context).await;
+    router::route(context, &platform_db, &host).await
 }
 
 /// The refusal of a route `_APP_RUST_ROUTES_DISABLED` switches off, before anything of it runs.
@@ -241,12 +271,21 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // -- rule (the custom domain the request comes from) -------------------
     // Its lookup needs no project, so it runs while the project is resolved: one round trip to
     // the platform database instead of two. The project's failure still comes first.
+    // -- router (the custom domain the request is sent to) --------------------
+    // Its rule is read alongside: a rule PHP serves (a function or site domain, a redirect) is
+    // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
-    let (supplied_project, rule) = futures_util::future::join(
-        resources::project::resolve(context, &platform_db, &header_project),
+    let hostname = context.hostname.clone();
+    let (supplied_project, rule, host) = futures_util::future::join3(
+        resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+        router::lookup(&state, &platform_db, hostname),
     )
     .await;
+    let host = host?;
+    if let Some(reason) = router::declined(&context.request, &host, context.state.config.development) {
+        return Err(unported::refuse(context, reason));
+    }
     let supplied_project = supplied_project?;
     let rule = rule?;
     context.rule = hostnames::rule_for(&state, &context.project, &rule);
@@ -278,7 +317,6 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     resources::mode::resolve(context, &supplied_project, &named);
     state.hooks.credentials(context, Credential::Mode).await?;
     admin_console::admin_console(context)?;
-    request::formats(context);
     resources::user::resolve(context).await?;
     let key_header = context.request.header_or_empty("x-appwrite-key").to_owned();
     state.hooks.credentials(context, Credential::Key).await?;
@@ -288,6 +326,10 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
         resources::key::resolve(context, &platform_db, &header_project, &named, &key_header).await?
     };
     state.hooks.credentials(context, Credential::KeyResolved).await?;
+    // `general.php`'s router hook: `router()` once its injections (the user, the key) are
+    // resolved, then the response format, whose warning a refusal is sent without.
+    router::route(context, &platform_db, &host).await?;
+    request::formats(context);
     request::filters(context).await?;
     request::force_https(context)?;
     security::security(context)?;
@@ -297,7 +339,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // The hooks routes opt into, in PHP's order.
     abuse::abuse(context).await?;
     context::context(context).await?;
-    session_active::session_active(context)?;
+    session_active::session_active(context).await?;
     mfa_fresh::mfa_fresh(context)?;
     recent_session::recent_session(context)?;
     auth_methods::auth_methods(context).await?;

@@ -21,6 +21,7 @@ pub(in crate::platform) mod database_timeout;
 pub(in crate::platform) mod mfa_fresh;
 pub(in crate::platform) mod recent_session;
 pub(in crate::platform) mod request;
+pub(in crate::platform) mod router;
 pub(in crate::platform) mod security;
 pub(in crate::platform) mod session_active;
 pub(in crate::platform) mod usage_context;

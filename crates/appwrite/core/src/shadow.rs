@@ -993,6 +993,10 @@ impl ReadOnlyCache {
     }
 }
 
+fn no_swap() -> utopia_cache::Error {
+    utopia_cache::Error::Unavailable { message: "Shadow mode swaps no cache versions".to_owned(), previous: None }
+}
+
 impl utopia_cache::Adapter for ReadOnlyCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
         match dry_run() {
@@ -1106,6 +1110,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         })
     }
 
+    /// Outside a dry run a swap fails as unavailable.
     async fn compare_and_swap(
         &self,
         key: &str,
@@ -1113,7 +1118,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         hash: &str,
         version: &str,
     ) -> utopia_cache::Result<Option<String>> {
-        let Some(run) = dry_run() else { return Ok(None) };
+        let Some(run) = dry_run() else { return Err(no_swap()) };
         let swapped = run.cache.compare_and_swap(key, data, hash, version).await?;
         if swapped.is_some() {
             run.saved(key, hash);
@@ -1144,7 +1149,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         hash: &str,
         version: &str,
     ) -> utopia_cache::Result<Option<String>> {
-        let Some(run) = dry_run() else { return Ok(None) };
+        let Some(run) = dry_run() else { return Err(no_swap()) };
         let swapped = run.cache.compare_and_swap_bytes(key, bytes, hash, version).await?;
         if swapped.is_some() {
             run.saved(key, hash);
@@ -1255,7 +1260,12 @@ mod tests {
         assert!(!cache.save("other", &CacheValue::from("w"), "", 0).await.unwrap());
         assert_eq!(cache.supports_versioning(), Cache::from_dyn(backing.clone()).supports_versioning());
         assert_eq!(cache.lease("k").await.unwrap(), "");
-        assert!(!cache.save_with_lease("k", &CacheValue::from("w"), "", "v1").await.unwrap());
+        assert!(!cache.save_with_lease("k", &CacheValue::from("w"), "", "").await.unwrap());
+        let version = Cache::from_dyn(backing.clone()).lease("k").await.unwrap();
+        assert!(matches!(
+            cache.compare_and_swap("k", &CacheValue::from("w"), &version).await,
+            Err(utopia_cache::Error::Unavailable { .. })
+        ));
         // Fills are skipped quietly; an invalidation is a refusal.
         assert_eq!(shadow.blocked(Blocked::Cache), 0);
         cache.purge("k", "").await.unwrap();
@@ -1268,6 +1278,67 @@ mod tests {
         assert_eq!(exported.len(), 1);
         assert_eq!(exported[0].value, 1.into());
         assert_eq!(exported[0].attributes, [("kind".to_owned(), Value::from("cache"))]);
+    }
+
+    /// Counts the versioned reads it serves.
+    struct Peeks {
+        inner: Memory,
+        peeks: AtomicU64,
+    }
+
+    impl utopia_cache::Adapter for Peeks {
+        async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
+            utopia_cache::Adapter::load(&self.inner, key, ttl, hash).await
+        }
+        async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
+            utopia_cache::Adapter::save(&self.inner, key, data, hash, ttl).await
+        }
+        async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+            utopia_cache::Adapter::touch(&self.inner, key, hash).await
+        }
+        async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
+            utopia_cache::Adapter::list(&self.inner, key).await
+        }
+        async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+            utopia_cache::Adapter::purge(&self.inner, key, hash).await
+        }
+        async fn flush(&self) -> utopia_cache::Result<bool> {
+            utopia_cache::Adapter::flush(&self.inner).await
+        }
+        async fn ping(&self) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+        async fn size(&self) -> utopia_cache::Result<i64> {
+            utopia_cache::Adapter::size(&self.inner).await
+        }
+        fn name(&self, _: Option<&str>) -> &str {
+            "peeks"
+        }
+        fn supports_versioning(&self) -> bool {
+            true
+        }
+        async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+            utopia_cache::Adapter::version(&self.inner, key).await
+        }
+        async fn peek_versioned(&self, key: &str) -> utopia_cache::Result<Option<Snapshot>> {
+            self.peeks.fetch_add(1, Ordering::Relaxed);
+            utopia_cache::Adapter::peek_versioned(&self.inner, key).await
+        }
+    }
+
+    /// A mutation record with a version and no value cannot be filled by a shadow: reading its
+    /// epoch fails after one read of the record, not after every attempt.
+    #[utopia_async::test]
+    async fn an_epoch_the_shadow_cannot_fill_fails_after_one_read() {
+        let peeks = Arc::new(Peeks { inner: Memory::new(), peeks: AtomicU64::new(0) });
+        let backing = Cache::from_dyn(peeks.clone());
+        backing.lease("collection#state").await.unwrap();
+        let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(peeks.clone(), Arc::new(Shadow::default())))));
+
+        let read = utopia_database::cache::Mutation::new(cache).read("collection", 3600).await;
+        assert_eq!(read.unwrap_err().kind(), Kind::CacheUnavailable);
+        assert_eq!(peeks.peeks.load(Ordering::Relaxed), 1);
+        assert_eq!(backing.load("collection#state", 60, "").await.unwrap(), None);
     }
 
     #[test]

@@ -115,6 +115,8 @@ jobs:
                   # Other public configuration comes from the Helm chart at runtime.
                   build-args: |
                       "CDN_ORIGIN=https://cdn.appwrite.io"
+                      "SITES_PRERENDER_SCOPE=full"
+                      "SITES_PRERENDER_CONCURRENCY=4"
                       "VITE_APPWRITE_PROJECT_ID=${{ vars.VITE_APPWRITE_PROJECT_ID }}"
                       "VITE_COMPANY_NAME=${{ vars.VITE_COMPANY_NAME }}"
                       "VITE_CONTACT_SALES_URL=${{ vars.VITE_CONTACT_SALES_URL }}"
