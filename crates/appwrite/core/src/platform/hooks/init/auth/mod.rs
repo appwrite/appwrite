@@ -4,7 +4,7 @@
 //! impersonation, products and service toggles, the scope check, blocked
 //! users and MFA.
 
-mod access;
+pub(in crate::platform) mod access;
 mod admin;
 mod keys;
 

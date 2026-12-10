@@ -439,7 +439,9 @@ pub fn from_plain(value: php_std::Value) -> Value {
 }
 
 /// [`from_plain`] of a borrowed value: arrays are rebuilt from their
-/// entries, which stay where they are.
+/// entries, which stay where they are. It walks every copy a shared array
+/// stands for: a cache entry's value is bounded for it when it is read
+/// (`php_std::igbinary::expansion_budget` and `MAX_DEPTH`).
 pub fn from_plain_ref(value: &php_std::Value) -> Value {
     match value {
         php_std::Value::Null => Value::Null,

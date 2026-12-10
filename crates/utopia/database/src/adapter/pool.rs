@@ -1065,7 +1065,13 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     fn spare_connections(&self) -> Option<Spare> {
         let pool = self.read_pool();
         let free = if self.pin().is_some() { 0 } else { pool.count() };
-        Some(Spare { free, size: pool.size() })
+        Some(Spare {
+            free,
+            size: pool.size(),
+            waiting: pool.waiting(),
+            longest_wait: pool.longest_wait(),
+            pool: pool.identity(),
+        })
     }
 
     fn extra_connection(&self, most: fn(usize) -> usize) -> Option<ExtraConnection> {

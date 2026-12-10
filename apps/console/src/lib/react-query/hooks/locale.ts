@@ -7,7 +7,7 @@
 import { useMemo } from 'react'
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { sdk } from '@/lib/appwrite/sdk'
+import { getApiEndpoint } from '@/lib/appwrite/endpoint'
 import { buildCountryLookups } from '@/lib/locale/country-lookups'
 import {
   persistVisitorCountryCode,
@@ -30,6 +30,7 @@ export const VISITOR_COUNTRY_QUERY_KEY = ['visitor-country'] as const
  * @returns Locale codes from the API
  */
 export async function fetchLocaleCodes() {
+  const { sdk } = await import('@/lib/appwrite/sdk')
   const response = await sdk.forConsole.locale.listCodes()
   return response
 }
@@ -41,6 +42,7 @@ export async function fetchLocaleCodes() {
  * @returns Countries list from the API
  */
 export async function fetchCountries() {
+  const { sdk } = await import('@/lib/appwrite/sdk')
   const response = await sdk.forConsole.locale.listCountries()
   return response
 }
@@ -52,19 +54,34 @@ export async function fetchCountries() {
  * @returns Continents list from the API
  */
 export async function fetchContinents() {
+  const { sdk } = await import('@/lib/appwrite/sdk')
   const response = await sdk.forConsole.locale.listContinents()
   return response
+}
+
+async function fetchLocaleDirect(): Promise<Models.Locale> {
+  const endpoint = getApiEndpoint().replace(/\/$/, '')
+  const res = await fetch(`${endpoint}/locale`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: { 'X-Appwrite-Project': 'console' },
+  })
+  if (!res.ok) {
+    throw new Error(`Failed to fetch locale (${res.status})`)
+  }
+  return (await res.json()) as Models.Locale
 }
 
 /**
  * Query function to fetch user locale information
  *
- * Uses the console SDK locale service to get user's locale information.
+ * Uses the prefetched locale from HTML boot script or direct `/v1/locale` fetch
+ * so marketing/guest pages do not load the full Console SDK.
  * @returns Locale information from the API
  */
 export async function fetchLocale(): Promise<Models.Locale> {
   const prefetched = await readPrefetchedLocale()
-  const response = prefetched ?? (await sdk.forConsole.locale.get())
+  const response = prefetched ?? (await fetchLocaleDirect())
   const mockCountry = readMockLocaleCountryCookie()
   if (mockCountry) {
     // The mocked country must not leak into the persisted real visitor country.

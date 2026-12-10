@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import '@xterm/xterm/css/xterm.css'
 import type { Terminal as XTerm } from '@xterm/xterm'
 import { useTheme } from 'next-themes'
 import { RotateCcw } from 'lucide-react'

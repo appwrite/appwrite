@@ -4,9 +4,9 @@ import {
   getRelatedThreads,
   getThread,
   getThreadMessages,
-  getThreadPublicId,
   resolveThreadMentionLookup,
 } from '@/lib/threads/content'
+import { getThreadPublicId } from '@/lib/threads/format'
 import { getThreadsThreadRouteHead } from '@/lib/threads/route-meta'
 import {
   getDiscussionForumPageSchema,

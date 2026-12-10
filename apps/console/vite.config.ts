@@ -231,14 +231,13 @@ function getTanstackStartSitesOptions() {
 }
 
 /**
- * Marketing and docs loaders read content (blog, changelog, integrations,
- * docs manifests). Left in the route file, that content loads with the route
- * tree on every page, console pages included, so it ships in the chunk with
- * the route's component. Console loaders stay in the route tree, where they
- * start fetching the moment a link is clicked. `/` stays too: its loader sends
- * signed-in users to the console and must not wait on the homepage chunk.
+ * Ship every route's loader with its component chunk instead of keeping 400+
+ * route loaders inside `routeTree.gen`. Otherwise every marketing, blog, and
+ * docs page downloads hundreds of Console route-loader chunks at boot.
+ * `/` stays in the route tree so signed-in users redirect to the console
+ * without waiting on the homepage chunk.
  */
-function splitContentRouteLoaders({
+function splitRouteLoaders({
   routeId,
 }: {
   routeId: string
@@ -247,11 +246,7 @@ function splitContentRouteLoaders({
       Array<'loader' | 'component' | 'errorComponent' | 'notFoundComponent'>
     >
   | undefined {
-  const isContentRoute =
-    (routeId.startsWith('/_marketing/') && routeId !== '/_marketing/') ||
-    routeId === '/docs' ||
-    routeId.startsWith('/docs/')
-  if (!isContentRoute) return undefined
+  if (routeId === '__root__' || routeId === '/_marketing/') return undefined
   return [['loader', 'component'], ['errorComponent'], ['notFoundComponent']]
 }
 
@@ -293,7 +288,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       tanstackStart({
         router: {
           basepath: '/',
-          codeSplittingOptions: { splitBehavior: splitContentRouteLoaders },
+          codeSplittingOptions: { splitBehavior: splitRouteLoaders },
         },
         ...(isSitesBuild
           ? getTanstackStartSitesOptions()

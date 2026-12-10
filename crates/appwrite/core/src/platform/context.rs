@@ -68,7 +68,9 @@ pub struct EventState {
     /// Extra delete messages to publish.
     pub deletes: Vec<Value>,
     /// Payload keys realtime leaves out (`setPayload($payload, sensitive: [...])`).
-    pub sensitive: Vec<&'static str>,
+    pub sensitive: Vec<String>,
+    /// The `database` and `collection` contexts of an event about a database's documents.
+    pub database: Option<Box<crate::event::DatabaseContext>>,
     /// The event's user, when the action sets one (`$queueForEvents->setUser()`,
     /// or `$user->setAttributes($profile)`): its message payload. `None` keeps
     /// the request's.
@@ -127,6 +129,9 @@ pub struct Context {
     /// The domain of the custom domain rule the request comes from, when it
     /// serves the project (the `rule` resource).
     pub rule: Option<hostnames::Rule>,
+    /// The error page the error thrown renders whatever the route and client (`view:` of
+    /// `general.php`'s router refusals), with its calls to action.
+    pub(in crate::platform) error_view: Option<Vec<super::hooks::error::Cta>>,
     /// What the abuse limits are kept per (`Limit::values()`), for the
     /// release of the failure limits after the action.
     pub abuse_params: Vec<(String, String)>,
@@ -200,6 +205,7 @@ impl Context {
             project_found: true,
             secured: false,
             rule: None,
+            error_view: None,
             abuse_params: Vec::new(),
             account_keys: Vec::new(),
             failed: false,
@@ -517,7 +523,7 @@ impl Context {
     /// with the keys realtime leaves out.
     pub fn event_payload_sensitive<T: Serialize>(&mut self, payload: &T, sensitive: &[&'static str]) {
         self.event_payload(payload);
-        self.events.sensitive = sensitive.to_vec();
+        self.events.sensitive = sensitive.iter().map(|key| (*key).to_owned()).collect();
     }
 
     /// `$queueForEvents->setPayload(...)`.
@@ -681,6 +687,16 @@ fn trusting(request: Request, trusted_proxies: &[String]) -> Request {
         request.with_trusted(PROXIED.clone())
     } else {
         request
+    }
+}
+
+/// The request's hostname as [`Context::new`] reads it: `X-Forwarded-Host` believed from a
+/// trusted proxy.
+pub(in crate::platform) fn trusted_hostname(request: &Request, trusted_proxies: &[String]) -> String {
+    if crate::network::from_proxy(request.remote_addr(), trusted_proxies) {
+        trusting(request.clone(), trusted_proxies).hostname()
+    } else {
+        request.hostname()
     }
 }
 

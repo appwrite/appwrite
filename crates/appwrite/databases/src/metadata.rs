@@ -8,9 +8,11 @@
 //! `relatedCollection`, over the database's collections ([`Graph::load`]). The decorator then
 //! reads no database while the read holds its connection.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 use async_trait::async_trait;
+use futures_util::StreamExt;
+use futures_util::future::BoxFuture;
 use utopia_database::database::RELATION_MAX_DEPTH;
 use utopia_database::event::Event;
 use utopia_database::hook::Decorator;
@@ -59,30 +61,50 @@ impl Graph {
         // collection is read.
         let mut named: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let mut seen = vec![parents.collection.id().to_owned()];
-        let mut pending = VecDeque::from([(parents.collection.clone(), 0)]);
-        while let Some((collection, depth)) = pending.pop_front() {
-            let internal = table(&collection);
-            graph.public_ids.insert(internal.clone(), collection.id().to_owned());
-            let mut relationships = Vec::new();
-            for attribute in collection.documents("attributes").unwrap_or_default() {
-                if !matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship") {
-                    continue;
-                }
-                let related = option(&attribute, "relatedCollection");
-                if related.is_empty() {
-                    continue;
-                }
-                if depth + 1 < RELATION_MAX_DEPTH && !seen.contains(&related) {
-                    seen.push(related.clone());
-                    let read = db.get_document(&catalog, &related, Vec::new(), false);
-                    let document = db.authorization().skip(db.silent(read)).await?;
-                    if !document.is_empty() {
-                        pending.push_back((document, depth + 1));
+        // One depth at a time: the collections a depth relates to are read at the same time, as
+        // many as the database's fan-out allows (each holds at most one connection, on a miss).
+        let mut level = vec![parents.collection.clone()];
+        let mut depth = 0;
+        while !level.is_empty() {
+            let mut reads = Vec::new();
+            for collection in &level {
+                let internal = table(collection);
+                graph.public_ids.insert(internal.clone(), collection.id().to_owned());
+                let mut relationships = Vec::new();
+                for attribute in collection.documents("attributes").unwrap_or_default() {
+                    if !matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship") {
+                        continue;
                     }
+                    let related = option(&attribute, "relatedCollection");
+                    if related.is_empty() {
+                        continue;
+                    }
+                    if depth + 1 < RELATION_MAX_DEPTH && !seen.contains(&related) {
+                        seen.push(related.clone());
+                        reads.push(related.clone());
+                    }
+                    relationships.push((attribute.get("key").map(to_text).unwrap_or_default(), related));
                 }
-                relationships.push((attribute.get("key").map(to_text).unwrap_or_default(), related));
+                named.insert(internal, relationships);
             }
-            named.insert(internal, relationships);
+            let branches = db.fan_out(reads.len().saturating_sub(1));
+            let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
+            let mut pending: Vec<BoxFuture<'_, Result<Document>>> = Vec::with_capacity(reads.len());
+            for related in &reads {
+                let read = db.get_document(&catalog, related, Vec::new(), false);
+                let authorization = db.authorization();
+                pending.push(Box::pin(async move { authorization.skip(db.silent(read)).await }));
+            }
+            let read: Vec<Result<Document>> = futures_util::stream::iter(pending).buffered(width).collect().await;
+            drop(branches);
+            level = Vec::with_capacity(read.len());
+            for document in read {
+                let document = document?;
+                if !document.is_empty() {
+                    level.push(document);
+                }
+            }
+            depth += 1;
         }
         let tables: HashMap<&str, &str> =
             graph.public_ids.iter().map(|(internal, public)| (public.as_str(), internal.as_str())).collect();
