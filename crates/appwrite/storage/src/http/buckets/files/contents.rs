@@ -137,6 +137,7 @@ async fn file(context: &Context, db: &Database, bucket_id: &str, file_id: &str) 
     if bucket.is_empty() || (!enabled && !context.is_key() && !context.is_privileged()) {
         return Err(Error::new(ErrorType::StorageBucketNotFound));
     }
+    appwrite_core::platform::remember(&context.project.id, "buckets", &bucket);
     let sequence = sequence_text(&bucket);
     let token = context.resource_token.as_ref();
     let is_token = token.is_some_and(|token| token.bucket_internal_id == sequence);

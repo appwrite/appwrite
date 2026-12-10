@@ -21,8 +21,10 @@ const ROWS_READ: &[&str] = &["rows.read", "documents.read"];
 const DOCUMENTS_WRITE: &[&str] = &["documents.write"];
 const ROWS_WRITE: &[&str] = &["rows.write", "documents.write"];
 
-/// `resourceType` = `RESOURCE_TYPE_DATABASES`.
-const LABELS: Labels = Labels { resource_type: Some("databases"), ..Labels::NONE };
+/// `resourceType` = `RESOURCE_TYPE_DATABASES`; the reads every route makes start while the
+/// request is authenticated ([`read_ahead`]).
+const LABELS: Labels =
+    Labels { resource_type: Some("databases"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
 /// A Databases route: `METHOD "path"`, its SDK namespace, then its labels by name (`usage`:
 /// `usage.resource`).
@@ -87,6 +89,7 @@ mod http;
 pub mod list_cache;
 mod metadata;
 mod model;
+mod read_ahead;
 pub mod unported;
 mod write;
 
