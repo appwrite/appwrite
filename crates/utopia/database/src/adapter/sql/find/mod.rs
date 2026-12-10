@@ -561,11 +561,7 @@ impl Sql {
             return results.into_iter().map(|row| Document::from_row(self.bitwise_results(row, &inputs))).collect();
         }
 
-        let mut documents = Vec::with_capacity(results.len());
-        for mut row in results {
-            self.remap_row(&mut row);
-            documents.push(Document::from_row(row)?);
-        }
+        let mut documents = self.documents_of(results).await?;
         if cursor_direction == CursorDirection::Before {
             documents.reverse();
         }
@@ -600,16 +596,23 @@ impl Sql {
             let mut prepared = self.prepare_statement(&sql, Some(Event::DocumentFind)).await?;
             self.describe_statement(&mut prepared, Array::new(), name);
             self.execute(&mut prepared).await?;
-            let rows = prepared.all();
-            Ok::<_, Error>(rows)
+            Ok::<_, Error>(prepared.all_paced().await)
         };
         let rows = run.await.map_err(|e| self.process_exception(e))?;
+        self.documents_of(rows).await
+    }
 
+    /// The documents of a read's rows ([`Sql::remap_row`]).
+    async fn documents_of(&self, rows: Vec<Array>) -> Result<Vec<Document>> {
+        let started = std::time::Instant::now();
+        let mut pace = crate::cooperative::Pace::new();
         let mut documents = Vec::with_capacity(rows.len());
         for mut row in rows {
             self.remap_row(&mut row);
             documents.push(Document::from_row(row)?);
+            pace.step().await;
         }
+        crate::phase::record(crate::phase::SQL_DECODE, started.elapsed());
         Ok(documents)
     }
 
