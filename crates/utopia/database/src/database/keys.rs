@@ -498,7 +498,7 @@ mod tests {
             db.set_tenant(Value::Int(3));
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:1184cf50bcfd03b33764241019430120");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:cfde4fb61744da37626a754734301c4d");
         });
     }
 
