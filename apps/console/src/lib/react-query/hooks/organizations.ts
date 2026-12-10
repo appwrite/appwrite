@@ -1280,8 +1280,7 @@ export async function updateOrganizationPlan(params: {
       couponId: params.couponId,
       invites: params.invites,
       budget: params.budget,
-      // '' clears the saved tax ID, so only null is dropped.
-      taxId: params.taxId ?? undefined,
+      taxId: params.taxId || undefined,
     })
   } catch (error) {
     throw error

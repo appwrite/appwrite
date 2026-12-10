@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Page, Request, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { RUNTIME_CONFIG_WINDOW_KEY } from '../src/lib/runtime-config-shared'
 import {
@@ -162,8 +162,9 @@ function corsHeaders(route: Route): Record<string, string> {
  * A Free org with a saved card and address; the price estimate fails, the
  * upgrade works.
  */
-async function mockAppwriteApi(page: Page) {
+async function mockAppwriteApi(page: Page, billingTaxId?: string) {
   let plan = ORGANIZATION.billingPlan
+  let taxId = billingTaxId
   await page.route(`${env.VITE_APPWRITE_ENDPOINT}/**`, async (route) => {
     const request = route.request()
     const method = request.method()
@@ -177,7 +178,11 @@ async function mockAppwriteApi(page: Page) {
         body: JSON.stringify(body),
       })
     const path = appwriteApiPath(request.url())
-    const organization = () => ({ ...ORGANIZATION, billingPlan: plan })
+    const organization = () => ({
+      ...ORGANIZATION,
+      billingPlan: plan,
+      billingTaxId: taxId,
+    })
 
     if (path === `/organizations/${ORG_ID}/plan/estimations`) {
       return json(500, {
@@ -191,6 +196,10 @@ async function mockAppwriteApi(page: Page) {
       return json(200, organization())
     }
     if (path === `/organizations/${ORG_ID}/validate`) {
+      return json(200, organization())
+    }
+    if (method === 'PATCH' && path === `/organizations/${ORG_ID}/taxId`) {
+      taxId = (request.postDataJSON() as { taxId: string }).taxId
       return json(200, organization())
     }
     if (method !== 'GET') return json(404, { code: 404, message: 'Not found' })
@@ -416,5 +425,37 @@ test.describe('upgrade page close', () => {
     await expect(pro).toBeVisible()
     await close.click()
     await page.waitForURL(leftUpgrade)
+  })
+})
+
+test.describe('upgrade tax ID', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockAppwriteApi(page, 'DE123456789')
+  })
+
+  // The plan update keeps a saved tax ID, so turning the business switch off
+  // clears it through the tax ID endpoint once the plan is live.
+  test('turning off the business switch clears the saved tax ID', async ({
+    page,
+  }) => {
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await page.locator('[data-analytics="upgrade-select-pro"]').click()
+    const business = page.getByRole('switch', {
+      name: 'Buying for a business',
+    })
+    await expect(business).toBeChecked()
+    await business.click()
+
+    const isPatch = (path: string) => (request: Request) =>
+      request.method() === 'PATCH' &&
+      appwriteApiPath(request.url()) === `/organizations/${ORG_ID}${path}`
+    const planRequest = page.waitForRequest(isPatch('/plan'))
+    const taxIdRequest = page.waitForRequest(isPatch('/taxId'))
+    await page.locator('[data-analytics="upgrade-submit"]').click()
+    expect((await planRequest).postDataJSON()).not.toHaveProperty('taxId')
+    expect((await taxIdRequest).postDataJSON()).toEqual({ taxId: '' })
+    await expect(
+      page.getByRole('heading', { name: `${ORGANIZATION.name} is on Pro` }),
+    ).toBeVisible()
   })
 })

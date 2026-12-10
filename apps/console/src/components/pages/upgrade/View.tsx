@@ -31,6 +31,7 @@ import {
   usePaymentMethods,
   usePlanEstimation,
   useUpdateOrganizationPlan,
+  useUpdateOrganizationTaxId,
   useValidateOrganization,
 } from '@/lib/react-query/hooks'
 import {
@@ -214,6 +215,7 @@ function Checkout({
   const updatePlan = useUpdateOrganizationPlan()
   const createOrganization = useCreateOrganization()
   const validateOrganization = useValidateOrganization()
+  const updateTaxId = useUpdateOrganizationTaxId()
 
   const [phase, setPhase] = useState<Phase | null>(null)
   const submitting = phase !== null
@@ -538,8 +540,7 @@ function Checkout({
           couponId,
           invites: [],
           budget,
-          // The API keeps the saved tax ID on null and clears it on ''.
-          taxId: businessTaxId || (organization?.billingTaxId ? '' : null),
+          taxId: businessTaxId || null,
         })
       }
 
@@ -580,6 +581,14 @@ function Checkout({
       step = 'refreshing'
       setPhase(step)
       upgradeAnalytics.completed(attempt, { authenticated })
+      if (!isCreateMode && organization?.billingTaxId && !businessTaxId) {
+        // The plan update keeps a saved tax ID on null. The plan is paid for,
+        // so a failed clear is left to the billing settings, not surfaced.
+        const cleared = await updateTaxId
+          .mutateAsync({ organizationId: targetOrgId, billingTaxId: '' })
+          .catch(() => undefined)
+        if (isOrganizationWriteResult(cleared)) seed = cleared
+      }
       await refreshOrganizationBilling(
         queryClient,
         targetOrgId,
