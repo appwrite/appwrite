@@ -207,7 +207,20 @@ impl BrowserClient for HttpBrowserClient {
         let (status, content_type, bytes) = self.post_screenshot(&payload).await?;
 
         if status >= 400 {
-            return Err(BrowserError::new(parse_error_message(status, &bytes), status));
+            let err = BrowserError::new(parse_error_message(status, &bytes), status);
+            // Fall back to two separate requests if a strict older server rejects `themes`,
+            // while propagating unroutable-host errors (even if the hostname contains "themes").
+            if status == 400 && !err.is_unroutable() && err.message.contains("themes") {
+                let (light_res, dark_res) = tokio::join!(
+                    self.capture(url, "light", headers, sleep_ms),
+                    self.capture(url, "dark", headers, sleep_ms),
+                );
+                return match (light_res, dark_res) {
+                    (Ok(light), Ok(dark)) => Ok((light, dark)),
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                };
+            }
+            return Err(err);
         }
 
         let ct = content_type.to_ascii_lowercase();
@@ -440,17 +453,41 @@ mod tests {
                     .unwrap();
             }
 
-            // 3. Unroutable 400 propagates directly without fallback
+            // 3. Unroutable 400 propagates directly without fallback (even if hostname contains "themes")
             {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut buf = vec![0u8; 4096];
                 let _ = stream.read(&mut buf).await.unwrap();
-                let body = r#"{"error":"Host '10.0.0.1' is not publicly routable."}"#;
+                let body = r#"{"error":"Host 'themes.internal' is not publicly routable."}"#;
                 let resp = format!(
                     "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
                     body.len()
                 );
                 stream.write_all(resp.as_bytes()).await.unwrap();
+            }
+
+            // 4. Strict 400 rejecting unknown `themes` falls back to two single-theme requests
+            {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = vec![0u8; 4096];
+                let _ = stream.read(&mut buf).await.unwrap();
+                let body = r#"{"error":"Unknown field: themes"}"#;
+                let resp = format!(
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.unwrap();
+
+                for _ in 0..2 {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut buf = vec![0u8; 4096];
+                    let n = stream.read(&mut buf).await.unwrap();
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let payload = if req.contains(r#""theme":"dark""#) { b"strict-drk" } else { b"strict-lgt" };
+                    let mut resp = b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\nContent-Length: 10\r\n\r\n".to_vec();
+                    resp.extend_from_slice(payload);
+                    stream.write_all(&resp).await.unwrap();
+                }
             }
         });
 
@@ -465,9 +502,13 @@ mod tests {
         assert_eq!(legacy_light, b"legacy-lgt");
         assert_eq!(legacy_dark, b"legacy-drk");
 
-        let err = client.capture_pair("http://10.0.0.1/", &headers, 3000).await.unwrap_err();
+        let err = client.capture_pair("http://themes.internal/", &headers, 3000).await.unwrap_err();
         assert_eq!(err.code, 400);
         assert!(err.is_unroutable());
+
+        let (strict_light, strict_dark) = client.capture_pair("https://example.com/", &headers, 3000).await.unwrap();
+        assert_eq!(strict_light, b"strict-lgt");
+        assert_eq!(strict_dark, b"strict-drk");
 
         server.await.unwrap();
     }
