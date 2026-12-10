@@ -17,6 +17,9 @@ pub struct Teams;
 const GROUPS: &[Group] = &[Group::Api, Group::Teams];
 const READ: &[&str] = &["teams.read"];
 
+/// The team and membership reads start while the request is authenticated ([`read_ahead`]).
+const LABELS: Labels = Labels { read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
+
 /// A Teams route: `METHOD "path"`, then its labels by name. No Teams read
 /// has an alias, an event, an audit or a label.
 macro_rules! route {
@@ -38,13 +41,14 @@ macro_rules! route {
             event: None,
             audit: None,
             groups: $crate::GROUPS,
-            labels: $crate::Labels::NONE,
+            labels: $crate::LABELS,
             action: appwrite_core::action!($action),
         }
     };
 }
 
 mod http;
+mod read_ahead;
 
 impl Module for Teams {
     fn name(&self) -> &'static str {

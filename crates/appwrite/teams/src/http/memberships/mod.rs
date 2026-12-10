@@ -148,6 +148,10 @@ const READ_AT_ONCE: usize = 4;
 pub(crate) async fn members(db: &Database, ids: &[&str]) -> Result<HashMap<String, User>> {
     let mut seen = HashSet::new();
     let distinct: Vec<&str> = ids.iter().copied().filter(|id| !id.is_empty() && seen.insert(*id)).collect();
+    // Their cache slots load together, however few of the reads run at once.
+    for id in &distinct {
+        db.read_ahead_document("users", id).await;
+    }
     let branches = db.fan_out(distinct.len().min(READ_AT_ONCE).saturating_sub(1));
     let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
     let reads = distinct.into_iter().map(str::to_owned).map(|id| async move { documents::load_user(db, &id).await });
