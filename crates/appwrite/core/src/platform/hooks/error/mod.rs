@@ -21,7 +21,8 @@ use crate::response::ErrorModel;
 /// The response of an error the request failed with.
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
-    let error = edition(&*state.hooks, error);
+    let read = context.request.method() == http::Method::GET || context.request.method() == http::Method::HEAD;
+    let error = edition(&*state.hooks, error, !read);
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
     // own view (the router's refusals) shows the page to every client.
@@ -55,12 +56,13 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
 }
 
 /// `error` as the edition answers it: a pool exhaustion with [`crate::platform::Hooks::pool_exhausted`]'s
-/// type and its description, where the edition has one.
-fn edition(hooks: &dyn Hooks, error: Error) -> Error {
+/// type and its description, where the edition has one, told whether the request
+/// `may_have_applied` a write before.
+fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
     if !error.is_pool_exhausted() {
         return error;
     }
-    match hooks.pool_exhausted() {
+    match hooks.pool_exhausted(may_have_applied) {
         Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
         None => error,
     }
@@ -108,27 +110,31 @@ mod tests {
     use crate::platform::DefaultHooks;
 
     static UNAVAILABLE: CustomType = CustomType { name: "database_unavailable", code: 503, description: "Retry." };
+    static UNKNOWN: CustomType = CustomType { name: "database_outcome_unknown", code: 503, description: "Read back." };
 
     struct Refusing;
     impl Hooks for Refusing {
-        fn pool_exhausted(&self) -> Option<ErrorType> {
-            Some(ErrorType::Custom(&UNAVAILABLE))
+        fn pool_exhausted(&self, may_have_applied: bool) -> Option<ErrorType> {
+            Some(ErrorType::Custom(if may_have_applied { &UNKNOWN } else { &UNAVAILABLE }))
         }
     }
 
-    /// CE answers a pool exhaustion as `general_unknown`; an edition with its own type answers
-    /// it with that type's code and description, and leaves every other error as it is.
+    /// CE answers a pool exhaustion as `general_unknown`; an edition with its own types answers
+    /// it with the one for whether the request may have applied a write, with that type's code
+    /// and description, and leaves every other error as it is.
     #[test]
     fn an_edition_answers_a_pool_exhaustion_with_its_own_type() {
         let exhausted = || Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), "Pool 'p' could not provide", 500);
-        let ce = edition(&DefaultHooks, exhausted());
+        let ce = edition(&DefaultHooks, exhausted(), true);
         assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
-        let cloud = edition(&Refusing, exhausted());
+        let read = edition(&Refusing, exhausted(), false);
+        assert_eq!((read.kind.name(), read.status(), read.public_message()), ("database_unavailable", 503, "Retry."));
+        let write = edition(&Refusing, exhausted(), true);
         assert_eq!(
-            (cloud.kind.name(), cloud.status(), cloud.public_message()),
-            ("database_unavailable", 503, "Retry.")
+            (write.kind.name(), write.status(), write.public_message()),
+            ("database_outcome_unknown", 503, "Read back.")
         );
-        let other = edition(&Refusing, Error::internal("Pool 'p' could not provide"));
+        let other = edition(&Refusing, Error::internal("Pool 'p' could not provide"), false);
         assert_eq!((other.kind, other.status()), (ErrorType::GeneralUnknown, 500));
     }
 }

@@ -643,9 +643,11 @@ pub trait Hooks: Send + Sync + 'static {
     /// The type a request is answered with when a database pool lent it no connection in time
     /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
     /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
-    /// `Failure::isPoolExhaustion()`). `None` is CE's: `general_unknown`, 500, as
-    /// `Http::error()` wraps the pool's `\Exception`.
-    fn pool_exhausted(&self) -> Option<crate::ErrorType> {
+    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
+    /// write). `may_have_applied` is whether the request may have applied one before: any
+    /// request but a `GET` or `HEAD`, as the API does not track the writes a request applied.
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
+    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
         None
     }
 
