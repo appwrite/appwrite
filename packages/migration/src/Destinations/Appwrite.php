@@ -38,6 +38,7 @@ use Utopia\Database\Exception\Authorization as AuthorizationException;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Exception\Limit as LimitException;
 use Utopia\Database\Exception\Structure as StructureException;
+use Utopia\Database\Exception\Unique as UniqueException;
 use Utopia\Database\Format;
 use Utopia\Database\Id;
 use Utopia\Database\Index as UtopiaIndex;
@@ -95,6 +96,7 @@ use Utopia\Migration\Resources\Templates\EmailTemplate;
 use Utopia\Migration\Transfer;
 use Utopia\Migration\Warning;
 use Utopia\Query\Schema\ColumnType;
+use Utopia\Query\Schema\IndexType;
 
 /**
  * @phpstan-type CollectionStructure array{
@@ -201,6 +203,11 @@ class Appwrite extends Destination
      * @var array<UtopiaDocument>
      */
     private array $rowBuffer = [];
+
+    /**
+     * @var array<Row>
+     */
+    private array $bufferedRows = [];
 
     /**
      * Overwrite-mode orphan tracking, keyed by (database, table). Orphans are
@@ -343,6 +350,7 @@ class Appwrite extends Destination
     private function resetRunState(): void
     {
         $this->rowBuffer = [];
+        $this->bufferedRows = [];
         $this->orphansByTable = [];
         $this->processedTwoWayPairs = [];
         $this->provisioningDatabases = [];
@@ -584,6 +592,7 @@ class Appwrite extends Destination
         }
 
         $total = \count($resources);
+        $records = [];
 
         foreach ($resources as $index => $resource) {
             $resource->setStatus(Resource::STATUS_PROCESSING);
@@ -625,8 +634,15 @@ class Appwrite extends Destination
                 $this->dbForPlatform->setPreserveDates(false);
             }
 
+            if (\in_array($responseResource->getName(), [Resource::TYPE_ROW, Resource::TYPE_DOCUMENT], true)) {
+                $records[] = $responseResource;
+                continue;
+            }
+
             $this->cache->update($responseResource);
         }
+
+        $this->cache->updateAll($records);
 
         $callback($resources);
     }
@@ -1604,6 +1620,26 @@ class Appwrite extends Destination
                     'orders' => $resource->getOrders(),
                 ]),
             );
+        } catch (UniqueException) {
+            // The source listed this index without enforcing it, or its rows could not be here.
+            // The rows are what was asked for, so they stay and the index is kept as failed.
+            $message = "Unique index '{$resource->getKey()}' was not created: rows already in the table violate it";
+
+            $this->dbForProject->updateDocument(self::META_INDEXES, $index->getId(), new UtopiaDocument([
+                'status' => 'failed',
+                'error' => $message,
+            ]));
+            $this->dbForProject->purgeCachedDocument($this->databaseCollectionId($database), $table->getId());
+
+            $resource->setStatus(Resource::STATUS_WARNING, $message);
+            $this->addWarning(new Warning(
+                $resource->getName(),
+                $resource->getGroup(),
+                $message,
+                $resource->getId(),
+            ));
+
+            return false;
         } catch (\Throwable $th) {
             $this->dbForProject->deleteDocument(self::META_INDEXES, $index->getId());
 
@@ -1684,6 +1720,7 @@ class Appwrite extends Destination
             '$id' => $resource->getId(),
             '$permissions' => $resource->getPermissions(),
         ], $data));
+        $this->bufferedRows[] = $resource;
 
         if ($isLast) {
             try {
@@ -1742,34 +1779,77 @@ class Appwrite extends Destination
                             fn () => $dbForDatabases->createDocuments($collectionId, $this->rowBuffer)
                         ),
                     };
-                } catch (DuplicateException $e) {
-                    $resource->setStatus(Resource::STATUS_ERROR, 'Document already exists');
-                    $this->addError(new Exception(
-                        resourceName: $resource->getName(),
-                        resourceGroup: $resource->getGroup(),
-                        resourceId: $resource->getId(),
-                        message: 'Document already exists',
-                        previous: $e,
-                    ));
+                } catch (UniqueException $e) {
+                    $this->failBufferedRows($resource, $this->uniqueViolationMessage($dbForDatabases, $collectionId, $e), $e);
+
                     return false;
-                } catch (StructureException $e) {
-                    $resource->setStatus(Resource::STATUS_ERROR, $e->getMessage());
-                    $this->addError(new Exception(
-                        resourceName: $resource->getName(),
-                        resourceGroup: $resource->getGroup(),
-                        resourceId: $resource->getId(),
-                        message: $e->getMessage(),
-                        previous: $e,
-                    ));
+                } catch (DuplicateException $e) {
+                    $this->failBufferedRows($resource, 'Document already exists', $e);
+
                     return false;
                 }
+            } catch (\Throwable $e) {
+                $this->failBufferedRows($resource, $e->getMessage(), $e);
+
+                return false;
             } finally {
                 $this->rowBuffer = [];
+                $this->bufferedRows = [];
             }
         }
 
-
         return true;
+    }
+
+    /**
+     * One bulk write carries the whole buffer, so a write that fails stores none of its rows:
+     * every one of them is an error, not only the row that happened to close the batch.
+     */
+    private function failBufferedRows(Row $last, string $reason, \Throwable $cause): void
+    {
+        $count = \count($this->bufferedRows);
+        $message = $count > 1
+            ? "{$reason}: none of the {$count} rows in this batch were imported"
+            : $reason;
+
+        foreach ($this->bufferedRows as $row) {
+            $row->setStatus(Resource::STATUS_ERROR, $message);
+        }
+
+        $this->addError(new Exception(
+            resourceName: $last->getName(),
+            resourceGroup: $last->getGroup(),
+            resourceId: $last->getId(),
+            message: $message,
+            code: $cause->getCode(),
+            previous: $cause,
+        ));
+    }
+
+    /**
+     * Names the unique indexes the rows may have violated: the ones the adapter's error mentions,
+     * or every unique index of the table when the adapter does not say which.
+     */
+    private function uniqueViolationMessage(UtopiaDatabase $dbForDatabases, string $collectionId, UniqueException $error): string
+    {
+        $unique = [];
+        foreach ($dbForDatabases->findCollection($collectionId)?->indexes() ?? [] as $index) {
+            if ($index->type === IndexType::Unique) {
+                $unique[] = $index->key;
+            }
+        }
+
+        $detail = '';
+        for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+            $detail .= $cause->getMessage();
+        }
+
+        $named = \array_values(\array_filter($unique, static fn (string $key): bool => \str_contains($detail, $key)));
+        $keys = $named === [] ? $unique : $named;
+
+        return $keys === []
+            ? 'Unique index violation'
+            : "Unique index violation on '" . \implode("', '", $keys) . "'";
     }
 
     /** Relationships route through deleteRelationship since deleteAttribute throws for relationship columns. */
