@@ -513,6 +513,16 @@ impl ProjectStore {
         Ok(Some(project))
     }
 
+    /// The copy of project `id` kept in process, whatever its generation and age: a guess at
+    /// the project, for reads started before [`ProjectStore::get`] confirms it.
+    pub fn peek(&self, id: &str) -> Option<Arc<Project>> {
+        if id.is_empty() || id == Project::CONSOLE {
+            return Some(self.console.clone());
+        }
+        let l1 = self.l1.lock().ok()?;
+        l1.peek(id).map(|(_, _, project)| project.clone())
+    }
+
     fn l1_get(&self, id: &str, generation: &str) -> Option<Arc<Project>> {
         let mut l1 = self.l1.lock().ok()?;
         expire(&mut l1, Instant::now());

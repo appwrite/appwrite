@@ -82,3 +82,70 @@ async fn shadow_database_reads_write_nothing() {
     assert!(effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "the live reads queued no usage");
     remove_databases("shadow");
 }
+
+/// The writes a shadow process may run as dry runs (`Labels::dry_run`): from the current state,
+/// each answers as the live write then does and reports the document it would write, and
+/// nothing is written.
+#[utopia_async::test]
+async fn shadow_database_writes_run_dry() {
+    let pools = pools("shadow-writes").await;
+    let seeded = seed(&pools).await;
+    let before = rows(&seeded).await;
+    let key = key(&["documents.read", "documents.write", "rows.write"]);
+    let writes: [(&str, &str, serde_json::Value, u16, &str); 4] = [
+        (
+            "POST",
+            "/v1/databases/legacy/collections/books/documents",
+            serde_json::json!({"documentId": "b7", "data": {"title": "Ulysses"}}),
+            201,
+            "create",
+        ),
+        (
+            "PATCH",
+            "/v1/databases/legacy/collections/books/documents/b1",
+            serde_json::json!({"data": {"title": "Dune Messiah"}}),
+            200,
+            "update",
+        ),
+        ("DELETE", "/v1/databases/legacy/collections/books/documents/b2", serde_json::json!({}), 204, "delete"),
+        (
+            "PATCH",
+            "/v1/tablesdb/tables/tables/people/rows/r1",
+            serde_json::json!({"data": {"name": "Ada Lovelace"}}),
+            200,
+            "update",
+        ),
+    ];
+
+    let commands = Commands::default();
+    let cache = Arc::new(CountingCache::default());
+    let shadow = Arc::new(Shadow::new("shadow-key"));
+    let shadowed = platform(&pools, cache.clone(), fake_redis(commands.clone()), Some(shadow.clone())).await;
+    for (method, target, body, status, op) in &writes {
+        let headers = [
+            ("x-appwrite-key", key.as_str()),
+            ("x-appwrite-shadow", "1"),
+            ("x-appwrite-shadow-key", "shadow-key"),
+            ("x-appwrite-shadow-effects", "1"),
+        ];
+        let answer = support::send_json(&shadowed, method, target, &headers, Some(body)).await;
+        assert_eq!(answer.status, 200, "{method} {target}: {}", answer.raw);
+        assert_eq!(answer.body["mode"], "current", "{}", answer.raw);
+        assert_eq!(answer.body["status"], *status, "{method} {target}: {}", answer.raw);
+        let database = answer.body["effects"]["database"].as_array().cloned().unwrap_or_default();
+        assert!(database.iter().any(|write| write["op"] == *op), "{method} {target}: {}", answer.raw);
+    }
+    settle().await;
+    assert_eq!(rows(&seeded).await, before, "a dry run changed the databases");
+    assert_eq!(cache.writes(), 0, "a dry run wrote to the cache");
+    assert_eq!(shadow.blocked_total(), 0, "a dry run attempted a write the guards had to refuse");
+
+    // Live: the writes are made.
+    let live = platform(&pools, Arc::new(CountingCache::default()), fake_redis(Commands::default()), None).await;
+    for (method, target, body, status, _) in &writes {
+        let answer = support::send_json(&live, method, target, &[("x-appwrite-key", &key)], Some(body)).await;
+        assert_eq!(answer.status, *status, "{method} {target}: {}", answer.raw);
+    }
+    assert_ne!(rows(&seeded).await, before, "the live writes changed nothing");
+    remove_databases("shadow-writes");
+}

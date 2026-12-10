@@ -194,6 +194,23 @@ async function mockAppwriteApi(
         return json(200, { total: 1, teams: [team] })
       }
       if (path === `/admin/organizations/${ORG}`) return json(200, team)
+      if (path === `/admin/organizations/${ORG}/memberships` && method === 'POST') {
+        return json(201, {
+          ...owner,
+          $id: 'membership3',
+          userId: STAFF,
+          userName: 'Dana Okafor',
+          userEmail: 'dana@example.com',
+          roles: JSON.parse(request.postData() || '{}').roles,
+        })
+      }
+      if (path === `/admin/organizations/${ORG}/memberships/membership2` && method === 'PATCH') {
+        return json(200, { ...accomplice, roles: JSON.parse(request.postData() || '{}').roles })
+      }
+      if (path === '/admin/notifications' && method === 'POST') {
+        await route.fulfill({ status: 204, headers })
+        return
+      }
       if (path === `/admin/organizations/${ORG}/memberships`) {
         return json(200, { total: 2, memberships: [owner, accomplice] })
       }
@@ -293,6 +310,110 @@ test.describe('admin explorer (mocked API)', () => {
       (c) => c.method === 'PATCH' && c.path === `/admin/users/${STAFF}/impersonator`,
     )
     expect(grant?.body).toMatchObject({ impersonator: true })
+  })
+
+  test('a link opens Add member prefilled and adds the user without an invitation', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(
+      `/admin/organizations/${ORG}?section=members&action=member&userId=${STAFF}&value=owner&reason=${encodeURIComponent('Ticket 4821')}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Add member' })
+    await expect(dialog.getByText('Dana Okafor')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: /^Owner/ })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: /^Developer/ })).not.toBeChecked()
+    await expect(dialog.getByLabel('Reason')).toHaveValue('Ticket 4821')
+    await dialog.getByRole('button', { name: 'Add member' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Dana Okafor added to Personal projects')).toBeVisible()
+    const add = calls.find(
+      (c) => c.method === 'POST' && c.path === `/admin/organizations/${ORG}/memberships`,
+    )
+    expect(add?.body).toEqual({ userId: STAFF, roles: ['owner'], reason: 'Ticket 4821' })
+    expect(add?.impersonate).toBe('')
+  })
+
+  test("updates a member's roles from the members list", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/organizations/${ORG}?section=members`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await page
+      .getByRole('row', { name: /Eve Accomplice/ })
+      .getByRole('button', { name: 'user actions' })
+      .click()
+    await page.getByRole('menuitem', { name: 'Update roles' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Update roles' })
+    await expect(dialog.getByRole('checkbox', { name: /^Developer/ })).toBeChecked()
+    // The reason is required: Cloud refuses a change without one.
+    await expect(dialog.getByRole('button', { name: 'Update' })).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: /^Billing/ }).click()
+    await dialog.getByLabel('Reason').fill('Ticket 4822')
+    await dialog.getByRole('button', { name: 'Update' }).click()
+
+    await expect(dialog).toBeHidden()
+    const update = calls.find(
+      (c) => c.method === 'PATCH' && c.path === `/admin/organizations/${ORG}/memberships/membership2`,
+    )
+    expect(update?.body).toEqual({ roles: ['developer', 'billing'], reason: 'Ticket 4822' })
+  })
+
+  test('adds a user to an organization from their page', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${STAFF}?action=member`, { waitUntil: 'domcontentloaded' })
+
+    const dialog = page.getByRole('dialog', { name: 'Add to organization' })
+    await expect(dialog.getByText('Dana Okafor')).toBeVisible()
+    await dialog.getByLabel('Organization ID').fill(ORG)
+    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    await dialog.getByLabel('Reason').fill('Ticket 4823')
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    const add = calls.find(
+      (c) => c.method === 'POST' && c.path === `/admin/organizations/${ORG}/memberships`,
+    )
+    expect(add?.body).toEqual({ userId: STAFF, roles: ['developer'], reason: 'Ticket 4823' })
+  })
+
+  test('sends a notification to a console user', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${STAFF}`, { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: 'Send notification' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Send notification' })
+    await expect(dialog.getByText('Dana Okafor')).toBeVisible()
+    await dialog.getByLabel('Type').click()
+    await page.getByRole('option', { name: 'Warning' }).click()
+    await dialog.getByLabel('Title').fill('Your site is back online')
+    await dialog.getByLabel('Message').fill('We lifted the block on bank-login after your review.')
+    await dialog.getByLabel('Reason').fill('Ticket 4824')
+    await dialog.getByRole('button', { name: 'Send', exact: true }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Notification sent')).toBeVisible()
+    const send = calls.find((c) => c.method === 'POST' && c.path === '/admin/notifications')
+    expect(send?.body).toEqual({
+      userId: STAFF,
+      title: 'Your site is back online',
+      body: 'We lifted the block on bank-login after your review.',
+      type: 'warning',
+      reason: 'Ticket 4824',
+    })
+    expect(send?.impersonate).toBe('')
   })
 
   test('resolves the picked threats in one go', async ({ page }) => {

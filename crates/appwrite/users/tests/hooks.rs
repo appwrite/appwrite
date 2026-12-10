@@ -523,9 +523,18 @@ impl Hooks for Credentials {
 /// `GET /v1/users` in project `active` with `headers`: the status, the error's type and message,
 /// and the response's headers.
 async fn call(platform: &Platform, headers: &[(&str, &str)]) -> (u16, String, String, HashMap<String, String>) {
+    call_in(platform, "active", headers).await
+}
+
+/// `GET /v1/users` in `project` with `headers`, as [`call`].
+async fn call_in(
+    platform: &Platform,
+    project: &str,
+    headers: &[(&str, &str)],
+) -> (u16, String, String, HashMap<String, String>) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
-    let mut all = vec![("host", "localhost"), ("x-appwrite-project", "active")];
+    let mut all = vec![("host", "localhost"), ("x-appwrite-project", project)];
     all.extend_from_slice(headers);
     let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
@@ -962,4 +971,55 @@ async fn forced_https_refuses_a_plain_http_origin() {
     }
 
     remove_files("insecure");
+}
+
+/// Platform hostnames shared with local development: a public host and loopback ones.
+struct LoopbackHostnames;
+
+impl Hooks for LoopbackHostnames {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Roles.role_scopes(role)
+    }
+
+    fn platform_hostnames(&self) -> Option<Vec<String>> {
+        Some(["app.example", "localhost", "127.0.0.1"].map(str::to_owned).to_vec())
+    }
+}
+
+/// The console project and admin mode carry the console session, so a console on a public
+/// domain refuses loopback origins its platform hostnames list (`Platform::getConsoleHostnames`);
+/// projects keep them, and so does a console served from loopback.
+#[utopia_async::test]
+async fn a_public_console_refuses_loopback_origins() {
+    let pools = pools("loopback").await;
+    let public = platform_with(&pools, Arc::new(LoopbackHostnames), |config| {
+        config.console_domain = "console.example".to_owned();
+        config.console_url = "https://console.example".to_owned();
+    })
+    .await;
+    let local = platform_with(&pools, Arc::new(LoopbackHostnames), |config| {
+        config.console_domain = "localhost".to_owned();
+        config.console_url = "http://localhost".to_owned();
+    })
+    .await;
+    let loopback = ["http://localhost", "http://localhost:3000", "http://127.0.0.1:8080"];
+    let unknown = |status: u16, kind: &str| (status, kind) == (403, "general_unknown_origin");
+
+    for origin in loopback {
+        let (status, kind, _, _) = call_in(&public, "console", &[("origin", origin)]).await;
+        assert!(unknown(status, &kind), "console, {origin}: {status} {kind}");
+        let (status, kind, _, _) = call(&public, &[("origin", origin), ("x-appwrite-mode", "admin")]).await;
+        assert!(unknown(status, &kind), "admin, {origin}: {status} {kind}");
+
+        let (status, kind, _, _) = call(&public, &[("origin", origin)]).await;
+        assert!(!unknown(status, &kind), "project, {origin}: {status} {kind}");
+        let (status, kind, _, _) = call_in(&local, "console", &[("origin", origin)]).await;
+        assert!(!unknown(status, &kind), "local console, {origin}: {status} {kind}");
+    }
+    for origin in ["https://app.example", "https://console.example"] {
+        let (status, kind, _, _) = call_in(&public, "console", &[("origin", origin)]).await;
+        assert!(!unknown(status, &kind), "console, {origin}: {status} {kind}");
+    }
+
+    remove_files("loopback");
 }
