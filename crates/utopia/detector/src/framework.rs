@@ -461,6 +461,47 @@ framework!(
     config: [], adapter: |_| None, parents: 3
 );
 
+framework!(
+    /// Express, a Node.js server.
+    ///
+    /// PHP: `Utopia\Detector\Detection\Framework\Express`.
+    Express, "express",
+    files: [], packages: ["express"],
+    install: js_install, build: |_| "", output: "",
+    config: [], adapter: |_| None, parents: 3
+);
+
+framework!(
+    /// NestJS, a Node.js server. Its apps often list `express` too, so that
+    /// package counts for it as well and NestJS wins over Express.
+    ///
+    /// PHP: `Utopia\Detector\Detection\Framework\NestJS`.
+    NestJs, "nestjs",
+    files: ["nest-cli.json"], packages: ["@nestjs/core", "express"],
+    install: js_install, build: js_build, output: "./dist",
+    config: [], adapter: |_| None, parents: 3
+);
+
+framework!(
+    /// Flask, a Python server.
+    ///
+    /// PHP: `Utopia\Detector\Detection\Framework\Flask`.
+    Flask, "flask",
+    files: [], packages: ["flask"],
+    install: |_| "pip install -r requirements.txt", build: |_| "", output: "",
+    config: [], adapter: |_| None, parents: 2
+);
+
+framework!(
+    /// Django, a Python server.
+    ///
+    /// PHP: `Utopia\Detector\Detection\Framework\Django`.
+    Django, "django",
+    files: ["manage.py"], packages: ["django"],
+    install: |_| "pip install -r requirements.txt", build: |_| "", output: "",
+    config: [], adapter: |_| None, parents: 2
+);
+
 /// What a framework detector input is.
 ///
 /// PHP: the `$type` of `Framework::addInput()`.
@@ -502,8 +543,8 @@ const DEPENDENCY_SECTIONS: &[&[u8]] = &[
 ];
 
 /// The dependency names declared in a `package.json` (JSON) or
-/// `pubspec.yaml` (YAML), section by section; none when it parses as
-/// neither.
+/// `pubspec.yaml` (YAML), section by section, or else in a
+/// `requirements.txt`.
 ///
 /// PHP: `Framework::dependencies()`.
 pub fn dependencies(manifest: &[u8]) -> Vec<Vec<u8>> {
@@ -511,7 +552,7 @@ pub fn dependencies(manifest: &[u8]) -> Vec<Vec<u8>> {
         Ok(Value::Array(a)) => a,
         _ => match yaml::parse(manifest) {
             Some(Value::Array(a)) => a,
-            _ => return Vec::new(),
+            _ => return requirements(manifest),
         },
     };
     let mut names = Vec::new();
@@ -524,6 +565,25 @@ pub fn dependencies(manifest: &[u8]) -> Vec<Vec<u8>> {
         }
     }
     names
+}
+
+/// The package names a `requirements.txt` lists, lowercased: each line's
+/// name before any version, extra or marker (`Flask[async]>=3` is `flask`).
+/// Comments, blank lines and pip options (`-r`, `-e`, `--index-url`) are
+/// skipped.
+fn requirements(manifest: &[u8]) -> Vec<Vec<u8>> {
+    manifest
+        .split(|&b| b == b'\n')
+        .filter_map(|line| {
+            let start = skip_spaces(line, 0);
+            let name: Vec<u8> = line[start..]
+                .iter()
+                .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+                .map(u8::to_ascii_lowercase)
+                .collect();
+            (!name.is_empty() && !name.starts_with(b"-")).then_some(name)
+        })
+        .collect()
 }
 
 /// One option as a framework detector scores it.
@@ -819,5 +879,39 @@ mod equivalence {
                 String::from_utf8_lossy(&s)
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod functions {
+    use super::{Django, Express, Flask, FrameworkDetector, NestJs, dependencies};
+
+    fn detect(manifest: &str, files: &[&str]) -> Option<String> {
+        let mut detector = FrameworkDetector::new("npm");
+        detector.add_option(Express).add_option(NestJs).add_option(Flask).add_option(Django);
+        detector.add_manifest(manifest);
+        for file in files {
+            detector.add_file(*file);
+        }
+        detector.detect().map(|framework| framework.name().to_string())
+    }
+
+    #[test]
+    fn requirements_names() {
+        let names = dependencies(b"# web\nFlask[async]>=3.0\n  gunicorn==23.0.0 ; python_version >= '3.10'\n-r base.txt\n--index-url https://pypi.org/simple\n\nDjango\n");
+        assert_eq!(names, [b"flask".to_vec(), b"gunicorn".to_vec(), b"django".to_vec()]);
+    }
+
+    #[test]
+    fn frameworks() {
+        assert_eq!(detect(r#"{"dependencies": {"express": "^5.0.0"}}"#, &["package.json"]).as_deref(), Some("express"));
+        assert_eq!(
+            detect(r#"{"dependencies": {"@nestjs/core": "^11.0.0", "express": "^5.0.0"}}"#, &["package.json"])
+                .as_deref(),
+            Some("nestjs")
+        );
+        assert_eq!(detect("Flask==3.1.0\n", &["requirements.txt"]).as_deref(), Some("flask"));
+        assert_eq!(detect("", &["manage.py"]).as_deref(), Some("django"));
+        assert_eq!(detect(r#"{"dependencies": {"lodash": "^4.0.0"}}"#, &["package.json"]), None);
     }
 }

@@ -7,9 +7,13 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Detector\Detection\Framework\Analog;
 use Utopia\Detector\Detection\Framework\Angular;
 use Utopia\Detector\Detection\Framework\Astro;
+use Utopia\Detector\Detection\Framework\Django;
+use Utopia\Detector\Detection\Framework\Express;
+use Utopia\Detector\Detection\Framework\Flask;
 use Utopia\Detector\Detection\Framework\Flutter;
 use Utopia\Detector\Detection\Framework\Jaspr;
 use Utopia\Detector\Detection\Framework\Lynx;
+use Utopia\Detector\Detection\Framework\NestJS;
 use Utopia\Detector\Detection\Framework\NextJs;
 use Utopia\Detector\Detection\Framework\Nuxt;
 use Utopia\Detector\Detection\Framework\React;
@@ -1151,5 +1155,44 @@ class DetectorTest extends TestCase
     public function testJasprConfigFiles(): void
     {
         $this->assertContains('pubspec.yaml', new Jaspr()->getConfigFiles());
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: array<string>, 2: ?string}>
+     */
+    public static function functionFrameworkProvider(): array
+    {
+        return [
+            'express' => ['{"dependencies": {"express": "^5.0.0"}}', ['package.json', 'server.js'], 'express'],
+            'nestjs' => ['{"dependencies": {"@nestjs/core": "^11.0.0", "@nestjs/platform-express": "^11.0.0"}}', ['package.json', 'src'], 'nestjs'],
+            'nestjs listing express' => ['{"dependencies": {"@nestjs/core": "^11.0.0", "express": "^5.0.0"}}', ['package.json'], 'nestjs'],
+            'nestjs cli file' => ['', ['nest-cli.json', 'package.json'], 'nestjs'],
+            'flask' => ["Flask[async]>=3.0\ngunicorn==23.0.0\n", ['requirements.txt', 'app.py'], 'flask'],
+            'django from requirements' => ["# web\nDjango>=5.1 ; python_version >= '3.10'\n", ['requirements.txt'], 'django'],
+            'django manage.py' => ['', ['manage.py', 'mysite'], 'django'],
+            'pip options skipped' => ["-r base.txt\n--index-url https://pypi.org/simple\n-e .\n", ['requirements.txt'], null],
+            'plain node' => ['{"dependencies": {"lodash": "^4.0.0"}}', ['package.json', 'index.js'], null],
+        ];
+    }
+
+    /**
+     * @param array<string> $files
+     */
+    #[DataProvider('functionFrameworkProvider')]
+    public function testFunctionFrameworkDetection(string $manifest, array $files, ?string $framework): void
+    {
+        $detector = new Framework('npm');
+        $detector
+            ->addOption(new Express())
+            ->addOption(new NestJS())
+            ->addOption(new Flask())
+            ->addOption(new Django());
+
+        $detector->addInput($manifest, Framework::INPUT_PACKAGES);
+        foreach ($files as $file) {
+            $detector->addInput($file, Framework::INPUT_FILE);
+        }
+
+        $this->assertSame($framework, $detector->detect()?->getName());
     }
 }

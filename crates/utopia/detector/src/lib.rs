@@ -63,7 +63,7 @@
 //! | `Framework::INPUT_FILE`, `INPUT_PACKAGES` | [`Input`] |
 //! | `Framework::dependencies()` | [`dependencies`] |
 //! | `Detection\Framework\JS` (abstract) | the JavaScript frameworks' shared install and build commands |
-//! | `Detection\Framework\Analog`, `Angular`, `Astro`, `Flutter`, `Jaspr`, `Lynx`, `NextJs`, `Nuxt`, `React`, `ReactNative`, `Remix`, `Svelte`, `SvelteKit`, `TanStackStart`, `Vue` | [`Analog`], [`Angular`], [`Astro`], [`Flutter`], [`Jaspr`], [`Lynx`], [`NextJs`], [`Nuxt`], [`React`], [`ReactNative`], [`Remix`], [`Svelte`], [`SvelteKit`], [`TanStackStart`], [`Vue`] |
+//! | `Detection\Framework\Analog`, `Angular`, `Astro`, `Django`, `Express`, `Flask`, `Flutter`, `Jaspr`, `Lynx`, `NestJS`, `NextJs`, `Nuxt`, `React`, `ReactNative`, `Remix`, `Svelte`, `SvelteKit`, `TanStackStart`, `Vue` | [`Analog`], [`Angular`], [`Astro`], [`Django`], [`Express`], [`Flask`], [`Flutter`], [`Jaspr`], [`Lynx`], [`NestJs`], [`NextJs`], [`Nuxt`], [`React`], [`ReactNative`], [`Remix`], [`Svelte`], [`SvelteKit`], [`TanStackStart`], [`Vue`] |
 //! | `getAdapter()` (`'ssr'`, `'static'`, `''`) | [`Framework::adapter`] ([`Adapter`], `None`) |
 //! | `setPackager()` on a runtime or framework | the `packager` argument of [`Runtime::commands`], [`Framework::install_command`], [`Framework::build_command`]; [`Detected`] passes the detector's |
 //! | `Detector\Rendering`, `Detection\Rendering` | [`RenderingDetector`], [`Rendering`] ([`Rendered`] from `detect`) |
@@ -83,8 +83,9 @@ mod runtime;
 
 pub use error::Error;
 pub use framework::{
-    Adapter, Analog, Angular, Astro, Flutter, Framework, FrameworkDetector, Input, Jaspr, Lynx, NextJs, Nuxt, React,
-    ReactNative, Remix, Score, Svelte, SvelteKit, TanStackStart, Vue, best, dependencies, matches,
+    Adapter, Analog, Angular, Astro, Django, Express, Flask, Flutter, Framework, FrameworkDetector, Input, Jaspr, Lynx,
+    NestJs, NextJs, Nuxt, React, ReactNative, Remix, Score, Svelte, SvelteKit, TanStackStart, Vue, best, dependencies,
+    matches,
 };
 pub use packager::{Npm, Packager, PackagerDetector, Pnpm, Yarn};
 pub use rendering::{Rendered, Rendering, RenderingDetector, Ssr, Static, html_fallback};
