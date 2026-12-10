@@ -16,7 +16,7 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-database = { git = "https://github.com/utopia-rs/database" }
 ```
 
-A document database over SQL: collections with typed attributes and indexes, documents carrying their own permissions, queries that filter, order and page them, relationships between collections, tenancy and caching. It is the Rust port of `utopia-php/database` 10.2.5 and reads and writes the same schemas, rows and metadata, so a PHP service and a Rust service can work on one dataset. This guide covers the common tasks, then how the crate is built.
+A document database over SQL: collections with typed attributes and indexes, documents carrying their own permissions, queries that filter, order and page them, relationships between collections, tenancy and caching. It is the Rust port of `utopia-php/database` 10.2.5, with the relationship indexes of 10.5.0 and 10.5.1, and reads and writes the same schemas, rows and metadata, so a PHP service and a Rust service can work on one dataset. This guide covers the common tasks, then how the crate is built.
 
 ## Parse the queries of a list request
 
@@ -114,7 +114,7 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Status
 
-Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror, MongoDB (feature `mongo`) and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters. The PostgreSQL, MariaDB, MySQL and MongoDB adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@postgres`, `database@mariadb`, `database@mysql` and `database@mongo`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
+Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror, MongoDB (feature `mongo`) and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters. Of 10.5.0 and 10.5.1, only the relationship-index behaviour is ported: a relationship attribute with a column can be indexed, unique indexes included; indexes follow a renamed column, and are shrunk or dropped when a column leaves a collection (deleting an attribute, a relationship or a collection, or flipping a one-to-one relationship to one-way); and adapters report the indexes they share across tenants (`getSharedIndexes()`). The compat cases do not cover it yet. The PostgreSQL, MariaDB, MySQL and MongoDB adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@postgres`, `database@mariadb`, `database@mysql` and `database@mongo`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
 
 ## Contributing
 

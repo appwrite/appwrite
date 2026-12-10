@@ -636,8 +636,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// adapter they built instead).
     fn as_any(&self) -> &dyn Any;
 
-    // ---- What the adapter offers -------------------------------------
-
     /// The capabilities the adapter supports (`capabilities()`): by default
     /// key, array and unique indexes.
     fn capabilities(&self) -> Capabilities {
@@ -723,8 +721,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn upserts(&self) -> Option<&dyn Upserts> {
         None
     }
-
-    // ---- Settings ------------------------------------------------------
 
     /// `setAuthorization()`.
     fn set_authorization(&self, authorization: Arc<Authorization>) {
@@ -908,8 +904,6 @@ pub trait Adapter: Send + Sync + 'static {
         hooks.iter().fold(row, |row, hook| hook.decorate_row(row, &metadata))
     }
 
-    // ---- Transactions --------------------------------------------------
-
     /// Starts a transaction, or a savepoint inside one.
     async fn start_transaction(&self) -> Result<bool>;
 
@@ -980,8 +974,6 @@ pub trait Adapter: Send + Sync + 'static {
         crate::connection::is_lost(error)
     }
 
-    // ---- Databases -----------------------------------------------------
-
     /// Creates a database (`create()`).
     async fn create(&self, name: &str) -> Result<bool>;
 
@@ -999,8 +991,6 @@ pub trait Adapter: Send + Sync + 'static {
 
     /// Deletes a database (`delete()`).
     async fn delete(&self, name: &str) -> Result<bool>;
-
-    // ---- Collections ---------------------------------------------------
 
     /// Creates a collection's storage (`createCollection()`).
     async fn create_collection(&self, collection: &str, attributes: &[Attribute], indexes: &[Index]) -> Result<bool>;
@@ -1036,8 +1026,6 @@ pub trait Adapter: Send + Sync + 'static {
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
         Ok(collection.indexes()?.len() as i64 + self.limits().default_indexes)
     }
-
-    // ---- Attributes ----------------------------------------------------
 
     /// Adds an attribute's column (`createAttribute()`).
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool>;
@@ -1078,8 +1066,6 @@ pub trait Adapter: Send + Sync + 'static {
     /// (`getColumnType()`).
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>>;
 
-    // ---- Indexes -------------------------------------------------------
-
     /// Creates an index (`createIndex()`): `attribute_types` maps each
     /// attribute to its type, `collation` each to its collation.
     async fn create_index(
@@ -1093,10 +1079,17 @@ pub trait Adapter: Send + Sync + 'static {
     /// Drops an index (`deleteIndex()`).
     async fn delete_index(&self, collection: &str, key: &str) -> Result<bool>;
 
+    /// The lowercased keys of the indexes listed by the definitions of the
+    /// collection a tenant other than `owner` holds, under shared tables on
+    /// an adapter that names an index by its key alone, so the one physical
+    /// index of each key serves those tenants too (`getSharedIndexes()`).
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        let _ = (collection, owner);
+        Ok(Vec::new())
+    }
+
     /// Renames an index (`renameIndex()`).
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool>;
-
-    // ---- Documents -----------------------------------------------------
 
     /// Stores a new document (`createDocument()`).
     async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document>;
@@ -1669,6 +1662,39 @@ pub(crate) fn regex_matched(
         Ok(r) => Ok(matches!(r.value, php_std::pcre::Value::Int(1))),
         Err(_) => Ok(false),
     }
+}
+
+/// The lowercased `$id` of each index a stored index list holds, given as
+/// its JSON text or as an array (`indexKeys()`).
+#[cfg(any(feature = "memory", feature = "mariadb", feature = "mongo", feature = "redis"))]
+pub(crate) fn index_keys(indexes: &Value) -> Vec<String> {
+    let decoded;
+    let indexes = match indexes {
+        Value::Str(text) => {
+            decoded = php_std::json::decode_ext::<crate::value::Ext>(
+                text.as_bytes(),
+                Some(true),
+                php_std::json::DEFAULT_DEPTH,
+                php_std::json::Flags::NONE,
+            )
+            .unwrap_or(Value::Null);
+            &decoded
+        }
+        other => other,
+    };
+    let Value::Array(indexes) = indexes else {
+        return Vec::new();
+    };
+    indexes
+        .values()
+        .filter_map(|index| match index {
+            Value::Array(index) => match index.get_str(crate::document::ID) {
+                Some(Value::Str(key)) => Some(String::from_utf8_lossy(key.as_bytes()).to_ascii_lowercase()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// The sum of the numeric values of a Memory or Redis read (`sum()`): the

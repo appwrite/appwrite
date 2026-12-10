@@ -351,6 +351,10 @@ impl Adapter for Spy {
         self.inner.delete_index(collection, key).await
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        self.inner.shared_indexes(collection, owner).await
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         self.inner.rename_index(collection, old, new).await
     }

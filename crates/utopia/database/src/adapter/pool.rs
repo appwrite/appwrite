@@ -1205,6 +1205,10 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         delegate!(self, "deleteIndex", |a| a.delete_index(collection, key).await)
     }
 
+    async fn shared_indexes(&self, collection: &str, owner: &Value) -> Result<Vec<String>> {
+        delegate!(self, "getSharedIndexes", |a| a.shared_indexes(collection, owner).await)
+    }
+
     async fn rename_index(&self, collection: &str, old: &str, new: &str) -> Result<bool> {
         delegate!(self, "renameIndex", |a| a.rename_index(collection, old, new).await)
     }

@@ -617,8 +617,20 @@ mod env {
 
         /// Stores the definition of `collection` in the metadata collection
         /// (created when missing), as `Database::createCollection()` stores
-        /// it: its attributes and indexes as JSON.
+        /// it: its attributes and indexes as JSON. A definition stored before
+        /// is replaced.
         pub async fn define(&self, collection: utopia_database::Collection) {
+            self.write_definition(collection, true).await;
+        }
+
+        /// Stores the definition of `collection` as [`Env::define`] does,
+        /// beside the definitions stored before (another tenant's, under
+        /// shared tables).
+        pub async fn store(&self, collection: utopia_database::Collection) {
+            self.write_definition(collection, false).await;
+        }
+
+        async fn write_definition(&self, collection: utopia_database::Collection, replacing: bool) {
             use utopia_database::value::{Value, list, string};
             let metadata = utopia_database::database::collection_definition();
             let _ = self
@@ -634,9 +646,10 @@ mod env {
             }
             document.set("$permissions", list([])).unwrap();
             let recording = std::mem::replace(&mut *self.recorder.recording.lock().unwrap(), false);
-            // A definition stored before is replaced.
-            let uid = if self.adapter.engine() == Engine::Postgres { "\"_uid\"" } else { "`_uid`" };
-            self.raw(&format!("DELETE FROM {} WHERE {uid} = '{}'", self.table("_metadata"), collection.id())).await;
+            if replacing {
+                let uid = if self.adapter.engine() == Engine::Postgres { "\"_uid\"" } else { "`_uid`" };
+                self.raw(&format!("DELETE FROM {} WHERE {uid} = '{}'", self.table("_metadata"), collection.id())).await;
+            }
             self.adapter.create_document(&metadata, document).await.unwrap();
             *self.recorder.recording.lock().unwrap() = recording;
         }
@@ -1690,6 +1703,68 @@ mod maria_db_delete_collection_test {
             assert_eq!(e.take(), [main, format!("DROP TABLE IF EXISTS {}", e.table("places_perms"))]);
             assert!(!e.adapter.collection_exists(&e.db, "places_perms").await.unwrap());
             e.drop().await;
+        }
+    }
+}
+
+/// MariaDB and MySQL `getSharedIndexes()`: the keys every other tenant's
+/// stored definition lists, under shared tables.
+mod maria_db_shared_indexes_test {
+    use super::documents::collection;
+    use super::env::{Env, env};
+    use super::*;
+    use utopia_database::value::Value;
+
+    const ENGINES: [(Engine, &str); 2] = [(Engine::MariaDb, "l3c_mshared_m"), (Engine::MySql, "l3c_mshared_y")];
+
+    fn books(keys: &[&str]) -> utopia_database::Collection {
+        let indexes = keys.iter().map(|key| Index::key(*key, ["title"], vec![], vec![]).unwrap()).collect();
+        collection("books", vec![Attribute::string("title", 64)], indexes, false)
+    }
+
+    /// The shared indexes of `collection` for `owner`, sorted: the rows of
+    /// the metadata table come back in no set order.
+    async fn shared(environment: &Env, collection: &str, owner: Value) -> Vec<String> {
+        let mut keys = environment.adapter.shared_indexes(collection, &owner).await.unwrap();
+        keys.sort();
+        keys
+    }
+
+    #[utopia_async::test]
+    async fn test_the_shared_indexes_are_the_lowercased_keys_other_tenants_list() {
+        for (engine, db) in ENGINES {
+            let Some(environment) = env(engine, db, true, Value::Int(1)).await else { continue };
+            environment.store(books(&["own"])).await;
+            environment.adapter.set_tenant(Value::Int(2));
+            environment.store(books(&["Listed", "titled"])).await;
+            environment.adapter.set_tenant(Value::Null);
+            environment.store(books(&["global"])).await;
+            environment.take();
+
+            assert_eq!(shared(&environment, "books", Value::Int(1)).await, ["global", "listed", "titled"]);
+            assert_eq!(shared(&environment, "books", Value::Int(2)).await, ["global", "own"]);
+            assert_eq!(shared(&environment, "books", Value::Null).await, ["listed", "own", "titled"]);
+            assert!(environment.adapter.shared_indexes("authors", &Value::Int(1)).await.unwrap().is_empty());
+            let select = format!(
+                "SELECT `indexes` FROM {} WHERE `_uid` = ? AND NOT (`_tenant` <=> ?)",
+                environment.table("_metadata")
+            );
+            assert_eq!(environment.take(), vec![select; 4]);
+            environment.drop().await;
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_no_index_is_shared_without_shared_tables() {
+        for (engine, db) in ENGINES {
+            let Some(environment) = env(engine, db, false, Default::default()).await else { continue };
+            environment.define(books(&["own"])).await;
+            environment.take();
+
+            assert!(environment.adapter.shared_indexes("books", &Value::Int(1)).await.unwrap().is_empty());
+            assert!(environment.adapter.shared_indexes("books", &Value::Null).await.unwrap().is_empty());
+            assert!(environment.take().is_empty(), "nothing is read without shared tables");
+            environment.drop().await;
         }
     }
 }
@@ -3078,29 +3153,30 @@ mod sqlite_schema_indexes_test {
 
     async fn database(shared: bool) -> Env {
         let tenant = if shared { 1.into() } else { Default::default() };
-        let e = env(Engine::Sqlite, "main", shared, tenant).await.unwrap();
-        e.adapter.create_collection("notes", notes(vec![]).attributes().unwrap(), &[]).await.unwrap();
-        e.define(notes(vec![])).await;
-        authorize(&e, &["any"]);
-        e.adapter
+        let environment = env(Engine::Sqlite, "main", shared, tenant).await.unwrap();
+        environment.adapter.create_collection("notes", notes(vec![]).attributes().unwrap(), &[]).await.unwrap();
+        environment.define(notes(vec![])).await;
+        authorize(&environment, &["any"]);
+        environment
+            .adapter
             .create_document(
                 &notes(vec![]),
                 document("fox", &[], vec![("title", string("quick brown fox")), ("body", string("lazy dog"))]),
             )
             .await
             .unwrap();
-        e
+        environment
     }
 
     /// Creates `index` and stores the definition holding `indexes`.
-    async fn create(e: &Env, index: Index, indexes: &[Index]) {
-        e.adapter.create_index("notes", &index, &[], &[]).await.unwrap();
-        e.define(notes(indexes.to_vec())).await;
+    async fn create(environment: &Env, index: Index, indexes: &[Index]) {
+        environment.adapter.create_index("notes", &index, &[], &[]).await.unwrap();
+        environment.define(notes(indexes.to_vec())).await;
     }
 
-    async fn indexes(e: &Env) -> std::collections::BTreeMap<String, (IndexType, Vec<String>)> {
+    async fn indexes(environment: &Env) -> std::collections::BTreeMap<String, (IndexType, Vec<String>)> {
         let mut indexes = std::collections::BTreeMap::new();
-        for index in e.adapter.schema_indexes("notes").await.unwrap() {
+        for index in environment.adapter.schema_indexes("notes").await.unwrap() {
             assert!(
                 indexes.insert(index.name.clone(), (index.kind, index.columns)).is_none(),
                 "Each index is listed once"
@@ -3109,8 +3185,8 @@ mod sqlite_schema_indexes_test {
         indexes
     }
 
-    async fn fulltext(e: &Env) -> Vec<(String, IndexType, Vec<String>)> {
-        indexes(e)
+    async fn fulltext(environment: &Env) -> Vec<(String, IndexType, Vec<String>)> {
+        indexes(environment)
             .await
             .into_iter()
             .filter(|(_, (k, _))| *k == IndexType::Fulltext)
@@ -3125,51 +3201,51 @@ mod sqlite_schema_indexes_test {
     #[utopia_async::test]
     async fn test_fulltext_indexes_are_listed_under_their_ids() {
         for shared in [false, true] {
-            let e = database(shared).await;
+            let environment = database(shared).await;
             let title = Index::fulltext("title_search", ["title"]);
             let body = Index::fulltext("body_search", ["body"]);
-            create(&e, title.clone(), std::slice::from_ref(&title)).await;
-            create(&e, body.clone(), &[title.clone(), body.clone()]).await;
-            assert_eq!(fulltext(&e).await, [ft("body_search", "body"), ft("title_search", "title")]);
-            assert!(e.adapter.rename_index("notes", "title_search", "title_lookup").await.unwrap());
-            e.define(notes(vec![title.with_key("title_lookup"), body.clone()])).await;
-            assert_eq!(fulltext(&e).await, [ft("body_search", "body"), ft("title_lookup", "title")]);
+            create(&environment, title.clone(), std::slice::from_ref(&title)).await;
+            create(&environment, body.clone(), &[title.clone(), body.clone()]).await;
+            assert_eq!(fulltext(&environment).await, [ft("body_search", "body"), ft("title_search", "title")]);
+            assert!(environment.adapter.rename_index("notes", "title_search", "title_lookup").await.unwrap());
+            environment.define(notes(vec![title.with_key("title_lookup"), body.clone()])).await;
+            assert_eq!(fulltext(&environment).await, [ft("body_search", "body"), ft("title_lookup", "title")]);
         }
     }
 
     #[utopia_async::test]
     async fn test_deleting_one_of_two_fulltext_indexes_keeps_the_other() {
         for shared in [false, true] {
-            let e = database(shared).await;
+            let environment = database(shared).await;
             let title = Index::fulltext("title_search", ["title"]);
             let body = Index::fulltext("body_search", ["body"]);
-            create(&e, title.clone(), std::slice::from_ref(&title)).await;
-            create(&e, body.clone(), &[title.clone(), body.clone()]).await;
-            assert!(e.adapter.delete_index("notes", "title_search").await.unwrap());
-            e.define(notes(vec![body.clone()])).await;
-            assert_eq!(fulltext(&e).await, [ft("body_search", "body")]);
+            create(&environment, title.clone(), std::slice::from_ref(&title)).await;
+            create(&environment, body.clone(), &[title.clone(), body.clone()]).await;
+            assert!(environment.adapter.delete_index("notes", "title_search").await.unwrap());
+            environment.define(notes(vec![body.clone()])).await;
+            assert_eq!(fulltext(&environment).await, [ft("body_search", "body")]);
             let definition = notes(vec![body.clone()]);
-            assert_eq!(ids(&e, &definition, vec![Query::search("body", "lazy")]).await.unwrap(), ["fox"]);
+            assert_eq!(ids(&environment, &definition, vec![Query::search("body", "lazy")]).await.unwrap(), ["fox"]);
             // Refusing a search without a fulltext index is `Database`'s
             // validation (`Validator\Queries\Indexed`); the adapter falls back
             // to `LIKE`, as PHP's does.
-            create(&e, title.clone(), &[body.clone(), title.clone()]).await;
+            create(&environment, title.clone(), &[body.clone(), title.clone()]).await;
             let definition = notes(vec![body.clone(), title.clone()]);
-            assert_eq!(ids(&e, &definition, vec![Query::search("title", "quick")]).await.unwrap(), ["fox"]);
+            assert_eq!(ids(&environment, &definition, vec![Query::search("title", "quick")]).await.unwrap(), ["fox"]);
         }
     }
 
     #[utopia_async::test]
     async fn test_indexes_are_listed_under_their_ids() {
         for shared in [false, true] {
-            let e = database(shared).await;
+            let environment = database(shared).await;
             let by_title = Index::key("by_title", ["title"], vec![], vec![]).unwrap();
             let by_body = Index::unique("by_body", ["body"], vec![], vec![]).unwrap();
-            create(&e, by_title.clone(), std::slice::from_ref(&by_title)).await;
-            create(&e, by_body.clone(), &[by_title.clone(), by_body.clone()]).await;
+            create(&environment, by_title.clone(), std::slice::from_ref(&by_title)).await;
+            create(&environment, by_body.clone(), &[by_title.clone(), by_body.clone()]).await;
             let tenant: Vec<String> = if shared { vec!["_tenant".into()] } else { vec![] };
             let with = |column: &str| [tenant.clone(), vec![column.to_owned()]].concat();
-            let indexes = indexes(&e).await;
+            let indexes = indexes(&environment).await;
             assert_eq!(indexes.get("by_title"), Some(&(IndexType::Key, with("title"))));
             assert_eq!(indexes.get("by_body"), Some(&(IndexType::Unique, with("body"))));
             assert!(indexes.contains_key("_index1"));
@@ -3179,21 +3255,23 @@ mod sqlite_schema_indexes_test {
 
     #[utopia_async::test]
     async fn test_shared_tables_list_every_tenants_index_once_and_prefer_their_own() {
-        let e = database(true).await;
+        let environment = database(true).await;
         let by_title = Index::key("by_title", ["title"], vec![], vec![]).unwrap();
-        create(&e, by_title.clone(), std::slice::from_ref(&by_title)).await;
-        e.adapter
+        create(&environment, by_title.clone(), std::slice::from_ref(&by_title)).await;
+        environment
+            .adapter
             .create_index("notes", &Index::key("lookup", ["title"], vec![], vec![]).unwrap(), &[], &[])
             .await
             .unwrap();
-        e.adapter.set_tenant(2.into());
-        e.adapter
+        environment.adapter.set_tenant(2.into());
+        environment
+            .adapter
             .create_index("notes", &Index::unique("lookup", ["body"], vec![], vec![]).unwrap(), &[], &[])
             .await
             .unwrap();
-        let second = indexes(&e).await;
-        e.adapter.set_tenant(1.into());
-        let first = indexes(&e).await;
+        let second = indexes(&environment).await;
+        environment.adapter.set_tenant(1.into());
+        let first = indexes(&environment).await;
         assert_eq!(first.keys().collect::<Vec<_>>(), second.keys().collect::<Vec<_>>());
         let tenant_and = |c: &str| vec!["_tenant".to_owned(), c.to_owned()];
         assert_eq!(first.get("by_title"), Some(&(IndexType::Key, tenant_and("title"))));
@@ -3204,33 +3282,35 @@ mod sqlite_schema_indexes_test {
 
     #[utopia_async::test]
     async fn test_an_orphan_index_is_listed_for_reconciliation() {
-        let e = database(false).await;
-        e.adapter
+        let environment = database(false).await;
+        environment
+            .adapter
             .create_index("notes", &Index::key("lookup", ["title"], vec![], vec![]).unwrap(), &[], &[])
             .await
             .unwrap();
-        assert_eq!(indexes(&e).await.get("lookup"), Some(&(IndexType::Key, vec!["title".to_owned()])));
-        assert!(e.adapter.delete_index("notes", "lookup").await.unwrap());
-        assert!(!indexes(&e).await.contains_key("lookup"));
+        assert_eq!(indexes(&environment).await.get("lookup"), Some(&(IndexType::Key, vec!["title".to_owned()])));
+        assert!(environment.adapter.delete_index("notes", "lookup").await.unwrap());
+        assert!(!indexes(&environment).await.contains_key("lookup"));
         assert!(
-            e.adapter
+            environment
+                .adapter
                 .create_index("notes", &Index::unique("lookup", ["body"], vec![], vec![]).unwrap(), &[], &[])
                 .await
                 .unwrap()
         );
-        assert_eq!(indexes(&e).await.get("lookup"), Some(&(IndexType::Unique, vec!["body".to_owned()])));
+        assert_eq!(indexes(&environment).await.get("lookup"), Some(&(IndexType::Unique, vec!["body".to_owned()])));
     }
 
     #[utopia_async::test]
     async fn test_renaming_an_index_the_schema_no_longer_has_rebuilds_it_under_the_new_name() {
         for shared in [false, true] {
-            let e = database(shared).await;
+            let environment = database(shared).await;
             let by_title = Index::key("by_title", ["title"], vec![], vec![]).unwrap();
-            create(&e, by_title.clone(), std::slice::from_ref(&by_title)).await;
-            assert!(e.adapter.delete_index("notes", "by_title").await.unwrap());
-            assert!(!indexes(&e).await.contains_key("by_title"));
-            assert!(e.adapter.rename_index("notes", "by_title", "by_heading").await.unwrap());
-            let indexes = indexes(&e).await;
+            create(&environment, by_title.clone(), std::slice::from_ref(&by_title)).await;
+            assert!(environment.adapter.delete_index("notes", "by_title").await.unwrap());
+            assert!(!indexes(&environment).await.contains_key("by_title"));
+            assert!(environment.adapter.rename_index("notes", "by_title", "by_heading").await.unwrap());
+            let indexes = indexes(&environment).await;
             assert!(!indexes.contains_key("by_title"));
             let mut columns: Vec<String> = if shared { vec!["_tenant".into()] } else { vec![] };
             columns.push("title".into());
@@ -3239,6 +3319,86 @@ mod sqlite_schema_indexes_test {
                 Some(&(IndexType::Key, columns)),
                 "the metadata names an index the schema has"
             );
+        }
+    }
+
+    /// The DDL statements `environment` recorded since the last call.
+    fn ddl(environment: &Env) -> Vec<String> {
+        environment
+            .take()
+            .into_iter()
+            .map(|statement| statement.trim().to_owned())
+            .filter(|statement| statement.starts_with("DROP") || statement.starts_with("CREATE"))
+            .collect()
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_attribute_leaves_the_indexes_the_engine_no_longer_holds_on_it() {
+        for shared in [false, true] {
+            let environment = database(shared).await;
+            let dropped = Index::key("by_both", ["title", "body"], vec![], vec![]).unwrap();
+            let rebuilt = Index::fulltext("search", ["title", "body"]);
+            let held = Index::key("by_body_title", ["body", "title"], vec![], vec![]).unwrap();
+            let definition = [dropped.clone(), rebuilt.clone(), held.clone()];
+            create(&environment, Index::fulltext("search", ["title"]), &definition).await;
+            create(&environment, held.clone(), &definition).await;
+            environment.take();
+            assert!(environment.adapter.delete_attribute("notes", "body").await.unwrap());
+            let statements = ddl(&environment);
+            assert!(!statements.is_empty(), "the index the engine still holds on the column is rebuilt");
+            assert!(
+                statements.iter().all(|statement| statement.contains("by_body_title")),
+                "only the index the engine still holds on the column is rebuilt, got {statements:?}"
+            );
+            let indexes = indexes(&environment).await;
+            assert!(!indexes.contains_key("by_both"), "an index the engine already dropped is not recreated");
+            let mut columns: Vec<String> = if shared { vec!["_tenant".into()] } else { vec![] };
+            columns.push("title".into());
+            assert_eq!(indexes.get("by_body_title"), Some(&(IndexType::Key, columns)));
+            let fulltext: Vec<Vec<String>> =
+                fulltext(&environment).await.into_iter().map(|(_, _, columns)| columns).collect();
+            assert_eq!(fulltext, [vec!["title".to_owned()]], "the rebuilt fulltext table is kept as it is");
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_unmapped_fulltext_index_keeps_the_table_another_index_is_mapped_to() {
+        for shared in [false, true] {
+            let environment = database(shared).await;
+            let title = Index::fulltext("title_search", ["title"]);
+            let body = Index::fulltext("body_search", ["body"]);
+            create(&environment, title.clone(), &[]).await;
+            create(&environment, body.clone(), std::slice::from_ref(&body)).await;
+            assert!(environment.adapter.delete_index("notes", "title_search").await.unwrap());
+            assert_eq!(fulltext(&environment).await, [ft("body_search", "body")]);
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_an_unmapped_fulltext_index_leaves_the_only_table_when_another_index_is_mapped_to_it() {
+        for shared in [false, true] {
+            let environment = database(shared).await;
+            let body = Index::fulltext("body_search", ["body"]);
+            create(&environment, body.clone(), std::slice::from_ref(&body)).await;
+            assert!(environment.adapter.delete_index("notes", "title_search").await.unwrap());
+            assert_eq!(fulltext(&environment).await, [ft("body_search", "body")]);
+        }
+    }
+
+    #[utopia_async::test]
+    async fn test_deleting_a_fulltext_index_among_several_unmapped_tables_is_refused() {
+        for shared in [false, true] {
+            let environment = database(shared).await;
+            let both = Index::fulltext("both_search", ["title", "body"]);
+            create(&environment, Index::fulltext("title_search", ["title"]), &[]).await;
+            create(&environment, Index::fulltext("body_search", ["body"]), &[]).await;
+            create(&environment, both.clone(), std::slice::from_ref(&both)).await;
+            let error = environment.adapter.delete_index("notes", "title_search").await.unwrap_err();
+            assert_eq!(
+                error.message(),
+                "Cannot resolve fulltext index 'title_search' on 'notes': 2 FTS5 tables exist and metadata does not match any of them."
+            );
+            assert_eq!(fulltext(&environment).await.len(), 3, "no FTS5 table is dropped");
         }
     }
 }
