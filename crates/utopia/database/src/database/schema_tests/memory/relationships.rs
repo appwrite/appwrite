@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use utopia_query::OrderDirection;
 
 use super::attributes::indexed_attributes;
-use super::{attribute_keys, collection, index_keys, memory};
+use super::{attribute_keys, collection, index_keys, memory, runtime};
 use crate::adapter::memory::Memory;
 use crate::adapter::memory::store::key_text;
 use crate::adapter::{Adapter as _, Relationships as _};
@@ -60,13 +60,13 @@ async fn relationship(db: &Database, collection: &str, key: &str) -> Relationshi
         .attributes()
         .unwrap()
         .iter()
-        .find(|a| a.key == key)
-        .and_then(|a| a.relationship.clone())
+        .find(|attribute| attribute.key == key)
+        .and_then(|attribute| attribute.relationship.clone())
         .unwrap_or_else(|| panic!("{collection} has no relationship {key}"))
 }
 
 async fn index(db: &Database, collection: &str, key: &str) -> Option<Index> {
-    db.get_collection(collection).await.unwrap().indexes().unwrap().iter().find(|i| i.key == key).cloned()
+    db.get_collection(collection).await.unwrap().indexes().unwrap().iter().find(|index| index.key == key).cloned()
 }
 
 fn rename(key: &str) -> Update {
@@ -74,11 +74,11 @@ fn rename(key: &str) -> Update {
 }
 
 fn doc(pairs: &[(&str, &str)]) -> Document {
-    let mut d = Document::empty();
-    for (k, v) in pairs {
-        d.set(*k, Value::Str(Str::from(*v))).unwrap();
+    let mut document = Document::empty();
+    for (key, value) in pairs {
+        document.set(*key, Value::Str(Str::from(*value))).unwrap();
     }
-    d
+    document
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn renaming_a_relationship_whose_index_is_gone_keeps_the_old_key() {
         db.delete_index("books", "_index_author").await.unwrap();
         let error = db.update_relationship("books", "author", rename("writer")).await.unwrap_err();
         assert_eq!(error.message(), "Failed to update relationship indexes for 'author': Index not found");
-        assert!(error.previous().is_some_and(|p| p.is_a(Kind::NotFound)));
+        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
         let keys = attribute_keys(&db, "books").await;
         assert!(keys.contains(&"author".to_owned()) && !keys.contains(&"writer".to_owned()));
         assert_eq!(relationship(&db, "authors", "books").await.two_way_key.as_deref(), Some("author"));
@@ -237,7 +237,7 @@ fn renaming_from_the_child_side_of_a_one_to_many_renames_its_index() {
             .find("books", vec![crate::query::Query::equal("writer", ["ada"])], crate::permission::PermissionType::Read)
             .await
             .unwrap();
-        assert_eq!(found.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>(), ["notes"]);
+        assert_eq!(found.iter().map(|document| document.id().to_owned()).collect::<Vec<_>>(), ["notes"]);
     });
 }
 
@@ -335,7 +335,7 @@ fn a_drop_the_adapter_does_not_make_keeps_the_relationship_its_indexes_and_its_j
                 .sequence()
                 .map(crate::value::to_text)
                 .zip(db.get_collection("authors").await.unwrap().sequence().map(crate::value::to_text))
-                .map(|(b, a)| format!("_{b}_{a}"))
+                .map(|(books, authors)| format!("_{books}_{authors}"))
                 .unwrap();
             let mut junction_keys = attribute_keys(&db, &junction).await;
             junction_keys.sort();
@@ -352,15 +352,16 @@ fn drops_from(call: &Call, id: &str, key: &str) -> bool {
         {
             !Collection::from_document(document)
                 .ok()
-                .and_then(|c| c.attributes().ok().map(|a| a.iter().any(|a| a.key == key)))
+                .and_then(|definition| {
+                    definition
+                        .attributes()
+                        .ok()
+                        .map(|attributes| attributes.iter().any(|attribute| attribute.key == key))
+                })
                 .unwrap_or(true)
         }
         _ => false,
     }
-}
-
-fn runtime(message: &str) -> Error {
-    Error::new(Kind::Runtime, message)
 }
 
 #[test]
@@ -907,6 +908,34 @@ fn renaming_a_relationship_key_in_memory_keeps_its_composite_unique_index_enforc
         memory.create_document(&books, book("sketches", "Sketches")).await.unwrap();
         let error = memory.create_document(&books, book("copy", "Notes")).await.unwrap_err();
         assert!(error.is_a(Kind::Duplicate), "the renamed key still holds the unique pair: {error:?}");
+    });
+}
+
+#[test]
+fn a_rolled_back_relationship_rename_restores_the_indexed_field_as_declared() {
+    block_on(async {
+        let (adapter, _) = memory().await;
+        let memory = adapter.memory();
+        for (id, attribute) in [("books", "title"), ("authors", "name")] {
+            memory.create_collection(id, &[Attribute::string(attribute, 64)], &[]).await.unwrap();
+        }
+        memory.create_relationship("books", &many_to_one()).await.unwrap();
+        let unique = Index::unique("unique_author_title", ["author", "title"], Vec::new(), Vec::new()).unwrap();
+        memory.create_index("books", &unique, &[], &[]).await.unwrap();
+        memory.start_transaction().await.unwrap();
+
+        memory.update_relationship("books", &many_to_one(), RelationshipSide::Parent, &rename("writer")).await.unwrap();
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["writer".to_owned(), "title".to_owned()])
+        );
+        memory.rollback_transaction().await.unwrap();
+
+        assert_eq!(
+            indexed_attributes(memory, "books", "unique_author_title"),
+            Some(vec!["author".to_owned(), "title".to_owned()]),
+            "the rollback restores the relationship key as the index declared it"
+        );
     });
 }
 
