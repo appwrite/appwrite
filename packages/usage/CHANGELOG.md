@@ -15,9 +15,32 @@
   leave it unset.
 - The Database adapter's collection appends the gauge-only column and index
   after `type`, so a collection created by an earlier release keeps its order.
+- `ClickHouse::switchInsertedAtDefault(string $type)` changes `insertedAt`'s
+  default from `time` to `now64(3)`, so rows record when they reached the
+  table. It is a metadata change and rewrites no part. It refuses while any
+  part does not store the column, on the replica that answers or on any other
+  replica of the cluster, because such a part would take the switch time for
+  every row at its next merge. It returns `false` when the default is already
+  `now64(3)`, and `migrate()` never moves it back.
+- `ClickHouse::getInsertedAtBacklogAllReplicas(string $type)` lists the parts
+  without the column on every replica of the cluster the server's `{cluster}`
+  macro names, by replica and partition, through `clusterAllReplicas`. It
+  returns `null` when the server has no such macro and the table is not
+  replicated, and throws for a replicated table without one rather than
+  checking a single replica.
 
 ### Fixed
 
+- The ClickHouse adapter sends a read (`SELECT`, `WITH`, `SHOW`, `DESCRIBE`,
+  `EXISTS`, `EXPLAIN`) once more, on a new request, when its connection was
+  dropped (reset, refused, closed, broken pipe, empty reply). A read that
+  timed out is not sent again, so a heavy query does not double the load on a
+  server that is already slow.
+  A pooled keep-alive connection that the server closed while idle fails its
+  next request with "Connection reset by peer"; a caller that polls (such as
+  cloud's `task-usage-inserted-at`, every 30 s) met it on the first read after
+  each pause. Writes are still sent once, because a failed `INSERT` or `ALTER`
+  may have run.
 - `migrate()` no longer rebuilds a skip index over the whole table when it
   drops another index that duplicates it. An extra index with the same column
   and type as a defined one (such as an old `index-resource` beside

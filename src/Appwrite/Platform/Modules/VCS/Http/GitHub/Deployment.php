@@ -214,6 +214,41 @@ trait Deployment
                     }
                 }
 
+                // A pull-request delivery from such a provider is held to the same rule: it
+                // comments on the pull request it names and, for an external one, reports a check
+                // on the commit it names, both with this installation's credential. They are only
+                // trusted once the provider reports that pull request in this repository with that
+                // commit at the head of that branch, so a forged delivery can neither pick another
+                // pull request nor mark an arbitrary commit as waiting for authorization.
+                // Compared with '' rather than empty(): '0' names a pull request too, one no provider has.
+                if ($providerPullRequestId !== '' && !$deliveredCommit->isInstallationScoped()) {
+                    try {
+                        $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
+                    } catch (\Throwable $e) {
+                        // An unreachable or failing provider is retried: the error reaches the
+                        // webhook response so the provider redelivers. Only a pull request it
+                        // reports missing or unreadable refuses the delivery.
+                        if (DeliveredCommit::isTransient($e)) {
+                            throw $e;
+                        }
+                        Console::warning("Failed to read pull request '{$providerPullRequestId}' of '{$owner}/{$repositoryName}': " . $e->getMessage());
+                        $trusted = false;
+                    }
+
+                    if (!$trusted) {
+                        Span::add("{$logBase}.build.skipped.reason", 'commit is not the pull request head');
+                        Span::add("{$logBase}.build.skipped", 'true');
+                        Console::warning("Skipping repository '{$repositoryId}': commit '{$providerCommitHash}' on branch '{$providerBranch}' is not the head of pull request '{$providerPullRequestId}'");
+                        continue;
+                    }
+
+                    // Whether the pull request comes from a fork is the provider's word too: a
+                    // forged delivery could otherwise hold a same-repository pull request for
+                    // authorization and block its merge, or pass a fork off as internal. When the
+                    // provider does not say (a deleted head repository), it is treated as a fork.
+                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? true;
+                }
+
                 $isAuthorized = !$external;
 
                 if (!$isAuthorized && !empty($providerPullRequestId)) {
@@ -787,6 +822,10 @@ trait Deployment
             return;
         }
 
+        // Set while the provider is asked about the commit: a transient failure there fails the
+        // delivery so it is redelivered, as on the deploy path, rather than losing the check.
+        $lookingUp = false;
+
         try {
             $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
                 Query::equal('resourceInternalId', [$resource->getSequence()]),
@@ -801,6 +840,7 @@ trait Deployment
             $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
             $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
 
+            $lookingUp = true;
             if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
                 return;
             }
@@ -818,6 +858,7 @@ trait Deployment
                     return;
                 }
             }
+            $lookingUp = false;
 
             $vcs->updateCheck(
                 $owner,
@@ -832,6 +873,9 @@ trait Deployment
                 suiteKey: $project->getId(),
             );
         } catch (\Throwable $e) {
+            if ($lookingUp && DeliveredCommit::isTransient($e)) {
+                throw $e;
+            }
             Console::warning("Failed to report skipped deployment for '{$resource->getId()}': " . $e->getMessage());
         }
     }

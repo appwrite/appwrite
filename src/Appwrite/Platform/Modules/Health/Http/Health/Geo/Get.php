@@ -4,14 +4,10 @@ namespace Appwrite\Platform\Modules\Health\Http\Health\Geo;
 
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
-use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
-use Utopia\Client\Client;
 use Utopia\Database\Document;
+use Utopia\Geo\Database;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\Psr7\Method;
-use Utopia\Psr7\Request\Factory as RequestFactory;
-use Utopia\System\System;
 
 class Get extends Action
 {
@@ -36,27 +32,12 @@ class Get extends Action
 
     public function action(Response $response): void
     {
-        $geoEndpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-
-        if (empty($geoEndpoint)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Geo service is not configured');
-        }
-
         $checkStart = \microtime(true);
 
-        try {
-            $result = (new Client(new CurlAdapter()))
-                ->withTimeout(3)
-                ->withFollowRedirects(maxHops: 5)
-                ->sendRequest((new RequestFactory())->createRequest(Method::GET, \rtrim($geoEndpoint, '/') . '/health'));
-
-            if ($result->getStatusCode() !== 200) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Geo service returned status ' . $result->getStatusCode());
-            }
-        } catch (Exception $e) {
-            throw $e;
-        } catch (\Throwable $th) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Geo service is unreachable: ' . $th->getMessage());
+        // The database is embedded in the utopia extension: there is no service to reach, so
+        // the check is that it answers an address every edition holds.
+        if (Database::lookup('8.8.8.8') === null) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Geo database has no answer');
         }
 
         $response->dynamic(new Document([

@@ -685,6 +685,8 @@ readonly class Deployments
                 'deploymentId' => $deploymentId,
                 'resourceId' => $resource->getId(),
                 'resourceType' => $resource->getCollection(),
+                // Lets the log worker notice a secret that changed before it read them
+                'secrets' => Redaction::fingerprint($resource),
             ],
             // The orchestrator expects environment as a string->string map.
             'environment' => \array_map('strval', $env),
