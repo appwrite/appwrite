@@ -543,6 +543,7 @@ async fn call_method(adapter: &Arc<dyn Adapter>, method: &str, a: &Args, calls: 
             ok(adapter.create_index(&s("collection")?, &a.req::<Index>("index")?, &types, &collation).await)?
         }
         "deleteIndex" => ok(adapter.delete_index(&s("collection")?, &s("key")?).await)?,
+        "getSharedIndexes" => ok(adapter.shared_indexes(&s("collection")?, &a.value("owner")?).await)?,
         "renameIndex" => ok(adapter.rename_index(&s("collection")?, &s("old")?, &s("new")?).await)?,
         // ----- Documents -----
         // The adapter writes the document object it is given and returns it
