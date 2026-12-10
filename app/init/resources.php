@@ -25,7 +25,6 @@ use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Publisher\Video as VideoPublisher;
 use Appwrite\Execution\Store as ExecutionStore;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Locking\Locks;
 use Appwrite\Logs\Adapter\ClickHouse as LogsClickHouse;
 use Appwrite\Logs\Logs;
@@ -561,13 +560,6 @@ $container->set('cacheClient', fn () => new HttpClientPool(new Connections(
     ),
     timeout: 1.0,
 )), []);
-
-$container->set('geoClient', function () {
-    $endpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-    $secret = System::getEnv('_APP_GEO_SECRET', '');
-
-    return empty($endpoint) || empty($secret) ? null : GeoClient::pooled($endpoint, $secret);
-}, []);
 
 $container->set('passwordsDictionary', fn ($register) => $register->get('passwordsDictionary'), ['register']);
 
