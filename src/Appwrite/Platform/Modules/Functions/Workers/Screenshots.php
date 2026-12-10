@@ -232,10 +232,21 @@ class Screenshots extends Action
                 ->setPayload($deployment->getArrayCopy())
                 ->trigger();
 
-            $site = $dbForProject->updateDocument('sites', $site->getId(), new Document([
-                'deploymentScreenshotDark' => $deployment->getAttribute('screenshotDark', ''),
-                'deploymentScreenshotLight' => $deployment->getAttribute('screenshotLight', ''),
-            ]));
+            // The site shows its active deployment's screenshots. A build that is
+            // not active, a branch preview or an older build that finished after
+            // a newer one went live, keeps them on the deployment only. Locked, so
+            // an activation in between cannot leave the site the wrong preview.
+            $site = $dbForProject->withTransaction(function () use ($dbForProject, $site, $deployment): Document {
+                $site = $dbForProject->getDocument('sites', $site->getId(), forUpdate: true);
+                if ($site->isEmpty() || $site->getAttribute('deploymentId') !== $deployment->getId()) {
+                    return $site;
+                }
+
+                return $dbForProject->updateDocument('sites', $site->getId(), new Document([
+                    'deploymentScreenshotDark' => $deployment->getAttribute('screenshotDark', ''),
+                    'deploymentScreenshotLight' => $deployment->getAttribute('screenshotLight', ''),
+                ]));
+            });
 
             // Unless the site is gone: its Deletes worker may have read this deployment before the update above.
             if ($site->isEmpty()) {
