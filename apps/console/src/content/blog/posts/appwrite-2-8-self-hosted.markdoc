@@ -27,13 +27,20 @@ Appwrite Init 5 wrapped up last week. From November 30 to December 5 we launched
 
 Appwrite 2.8 is available for self-hosting today, and it brings three of those launches to your own server: **Monitors**, **Reviews** and **Videos**. It is also the first self-hosted release that runs part of [Appwrite's move from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust), which we announced last month.
 
-2.8 also changes more defaults than any release since 2.0. Existing projects keep working, but passwordless sign-in, origin checks and MFA all get stricter. Read the breaking changes section below before you upgrade.
+2.8 also changes more defaults than any release since 2.0. Existing projects keep working, but passwordless sign-in, origin checks and MFA all get stricter. Check the [2.8.0 release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0) for breaking changes before you upgrade.
 
 # Init 5 on self-hosted Appwrite
 
 Monitors, Reviews and Videos run on your instance with the same Console screens you use on Appwrite Cloud. [Joins and aggregations in TablesDB](/blog/post/announcing-tablesdb-joins-and-aggregations), the last Init 5 announcement, have been in self-hosted Appwrite since 2.6.0. Appwrite Analytics, Appwrite Zero and the Appwrite Beep app are available on Appwrite Cloud.
 
 ## Monitors
+
+{% only_dark %}
+![Monitors tab listing three usage monitors, an HTTP check, and an SMTP check, each with its severity and latest result, and the executions monitor firing](/images/docs/monitors/dark/monitors.avif)
+{% /only_dark %}
+{% only_light %}
+![Monitors tab listing three usage monitors, an HTTP check, and an SMTP check, each with its severity and latest result, and the executions monitor firing](/images/docs/monitors/monitors.avif)
+{% /only_light %}
 
 [Appwrite Monitors](/blog/post/introducing-appwrite-monitors) watches your project and opens an alert when something needs attention. On a self-hosted instance you get usage monitors. Each one watches a project or resource metric, such as outbound bandwidth, database reads or storage used, and fires when its condition is met.
 
@@ -42,6 +49,13 @@ Every monitor has a severity, from **Info** to **Critical**. The people you pick
 Appwrite checks each usage monitor every 60 seconds. [`_APP_ALERTS_INTERVAL`](/docs/advanced/self-hosting/configuration/environment-variables#monitors) changes that interval, and usage monitors read the stats that `_APP_USAGE_STATS` turns on by default. HTTP, DNS, TCP and SMTP endpoint checks stay on paid Appwrite Cloud plans.
 
 ## Reviews
+
+{% only_dark %}
+![Appwrite Reviews in the Console, listing reviews of pull requests with their status, verdict, findings, and merge confidence grade](/images/docs/reviews/dark/cover.avif)
+{% /only_dark %}
+{% only_light %}
+![Appwrite Reviews in the Console, listing reviews of pull requests with their status, verdict, findings, and merge confidence grade](/images/docs/reviews/cover.avif)
+{% /only_light %}
 
 [Appwrite Reviews](/blog/post/introducing-appwrite-reviews) reviews every pull request on the repositories you connect from GitHub, GitLab, Gitea or Bitbucket. Each review posts a summary, inline findings and a verdict on the pull request. The **Reviews** screen in the Console shows finding counts and a performance tab with analytics per author.
 
@@ -59,6 +73,13 @@ Generate the secret with `openssl rand -hex 32`, then run the upgrade command, w
 
 ## Videos
 
+{% only_dark %}
+![Appwrite Videos in the Console, showing the adaptive player with captions, renditions, and playback controls](/images/docs/videos/dark/cover.avif)
+{% /only_dark %}
+{% only_light %}
+![Appwrite Videos in the Console, showing the adaptive player with captions, renditions, and playback controls](/images/docs/videos/cover.avif)
+{% /only_light %}
+
 [Appwrite Videos](/blog/post/introducing-appwrite-videos) turns an uploaded video into adaptive HLS, DASH and CMAF streams, with encoding profiles, captions, timelines and thumbnails. On a self-hosted instance, ffmpeg runs on your own workers, and the embeddable player is served from your own Console domain at `/player/<VIDEO_ID>`.
 
 In the combined topology, encoding runs on the videos queue inside `appwrite-worker`. In the separate topology it gets its own `appwrite-worker-videos` container. Encoding is CPU-heavy, so if your users upload a lot of video, the separate topology lets you give that one container its own CPU and memory limits.
@@ -71,9 +92,12 @@ Three [environment variables](/docs/advanced/self-hosting/configuration/environm
 
 # Appwrite is moving to Rust
 
-Last month we announced that [Appwrite is moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust). Coding agents made a rewrite of this size practical, and Rust makes Appwrite faster and cheaper to run. In our benchmarks, the Rust Users API serves 2.6 times the requests of the PHP one, with 5.7 times less CPU per request and 33 times less memory. Self-hosters see the savings first, on their own hardware.
+Last month we announced that [Appwrite is moving from PHP to Rust](/blog/post/appwrite-is-moving-from-php-to-rust). Coding agents made a rewrite of this size practical, and Rust makes Appwrite faster and cheaper to run, with self-hosters seeing the savings first on their own hardware.
 
-We move one verified piece at a time, behind the same API, the same SDKs and the same data. Rust libraries load into the PHP server as extensions and replace the PHP code they mirror. Separately, whole services move to a Rust server one at a time, sharing the same databases, Redis and queues.
+We are moving one verified piece at a time behind the same API, the same SDKs and the same data:
+
+- **Rust extensions inside the PHP server** replace the PHP libraries they mirror in place.
+- **Standalone Rust workers and services** roll out one at a time, sharing the same databases, Redis and queues.
 
 ## What runs on Rust in 2.8
 
@@ -82,25 +106,36 @@ Two background workers are now Rust programs:
 - `appwrite-worker-mails` renders and sends Appwrite's own emails, such as verification links, password recovery and team invitations.
 - `appwrite-worker-executions` writes function execution logs to ClickHouse in batches.
 
-Each one idles at a few MiB of memory. The PHP worker it replaces used around 100 MiB. Both read the same Redis and SMTP settings as the rest of your install, including external and password-protected Redis, and run as their own containers in both [worker topologies](/docs/advanced/self-hosting/configuration/topologies). The upgrade command adds them for you.
+Each one idles at **a few MiB of memory**, down from **around 100 MiB** for the PHP worker it replaces. Both read the same Redis and SMTP settings as the rest of your install, including external and password-protected Redis, and run as their own containers in both [worker topologies](/docs/advanced/self-hosting/configuration/topologies). The upgrade command adds them for you.
 
 Inside the PHP server, a native Rust extension now handles:
 
-- image previews and transformations, replacing ImageMagick
-- password hashing
-- query parsing
-- routing
-- validation
+- **Image previews and transformations**, replacing ImageMagick
+- **Password hashing**
+- **Query parsing**
+- **Routing**
+- **Validation**
 
-In our benchmarks, its calls match or beat the PHP code they replace. Previews also gain [`output=auto`](/docs/products/storage/images#automatic-output-format), which returns AVIF or WebP when the browser's `Accept` header lists them and the original format otherwise.
+Previews also gain [`output=auto`](/docs/products/storage/images#automatic-output-format), which returns AVIF or WebP when the browser's `Accept` header lists them and the original format otherwise.
 
 The API and every other worker still run on PHP in 2.8, including function executions. Whole services moving to the Rust server aren't part of this release.
 
+## Benchmarks
+
+Before shipping 2.8, we ran the Rust image extension across all six Appwrite Cloud regions and compared three days on ImageMagick against three days on Rust in Frankfurt:
+
+![Image processing on Rust benchmarks in Frankfurt: initials avatars 4x faster at p95 (230 ms to 58 ms), uncached previews 2.1x faster at p95 (931 ms to 449 ms), and preview 5xx errors reduced from 46 to 57 per day to 0](/images/blog/appwrite-2-8-self-hosted/rust-benchmarks.avif)
+
+- **4x faster initials avatars at p95** (230 ms down to 58 ms; median dropped from 92 ms to 32 ms).
+- **2.1x faster uncached previews at p95** on a like-for-like thumbnail workload (931 ms down to 449 ms).
+- **Zero preview 5xx errors** over three consecutive days, down from 46 to 57 per day while preview traffic grew from 1.3M to 2.9M requests per day.
+- **8 MB smaller base image** (136 MB down to 128 MB) with ImageMagick removed.
+- **A few MiB idle memory per Rust worker**, down from ~100 MiB for the PHP workers they replace.
+
 # Safer defaults for new installs and projects
 
-Fresh installs used to start with the same default database and ClickHouse passwords unless you changed them. From 2.8, the installer generates random `_APP_DB_PASS`, `_APP_DB_ROOT_PASS` and `_APP_USAGE_PASS` values for every install. The web installer shows them on the [**Secure your app**](/docs/advanced/self-hosting/installation#wizard-secure) step, where you can keep them, regenerate them or type your own, and your password manager can save them. Upgrades keep the passwords you already have.
-
-New projects also stop allowing every origin. The Console used to create each project with a `*` web platform, so any website could make credentialed requests to it. New projects now start with `localhost` only. Projects created before 2.8 keep their `*` platform, so replace it with your real hostnames under the project's platforms.
+- **Random passwords per install.** Fresh installs generate random `_APP_DB_PASS`, `_APP_DB_ROOT_PASS` and `_APP_USAGE_PASS` values instead of shared defaults. On the [**Secure your app**](/docs/advanced/self-hosting/installation#wizard-secure) step, the web installer shows the database (`_APP_DB_PASS`) and ClickHouse (`_APP_USAGE_PASS`) passwords so you can keep, regenerate, replace or save them in a password manager; `_APP_DB_ROOT_PASS` is generated automatically in the background. Upgrades keep your existing passwords.
+- **`localhost` only for new Console projects.** Projects created in the Console no longer start with a `*` web app that allows credentialed requests from any origin. New projects start with a `localhost` web app only. Projects created before 2.8 keep their `*` entry, so replace it with your real hostnames on the project's **Apps** page.
 
 # Also in this release
 
@@ -112,21 +147,6 @@ New projects also stop allowing every origin. The Console used to create each pr
 - **Clearer domain verification.** DNS verification checks each record separately and tells you what to change. You get an email when a domain goes live, and the Console shows when each certificate expires. Behind a reverse proxy that already handles TLS, set `_APP_CERTIFICATES_PROVIDER=external`.
 - **Deployment controls.** Commits with `[skip appwrite]` in the message don't trigger a deployment, and silent mode has separate settings for comments and checks.
 - **Smaller additions.** Teams can have a photo, APNs push notifications support images and `mutableContent`, Bird joins the SMS and email providers, and `_APP_RESEND_API_KEY` sends Appwrite's own emails through Resend.
-
-# Breaking changes to check before you upgrade
-
-Read these before you run the upgrade. The [release notes](https://github.com/appwrite/appwrite/releases/tag/2.8.0) link the pull request behind each one, and the [upgrade notes](/docs/advanced/self-hosting/production/updates#upgrading-to-latest) list every change to `docker-compose.yml`.
-
-- **Two new containers.** `appwrite-worker-mails` and `appwrite-worker-executions` replace the PHP mails and executions workers. The upgrade command adds them. If you maintain your own Compose file, Helm values, or a Coolify or Dokploy template, add both.
-- **`_APP_JOBS_SECRET` is required** by the orchestrator. The upgrade command generates it.
-- **MongoDB moves to 8.3 and Traefik to 3.8**, since MongoDB 8.2 and Traefik 3.6 are past end of life. After the upgrade, MongoDB raises its feature compatibility version to 8.3, so rolling back to 2.7.x needs your pre-upgrade backup.
-- **Passwordless sign-in no longer reveals whether an account exists.** Email OTP, magic URL and phone token responses return the token ID in `userId`, and `createSession` and `updateRecovery` take `tokenId`. Unknown users get `401 user_invalid_token` instead of `404`. Update to the new major SDK versions, which also put `secret` first.
-- **The project ID comes only from the `X-Appwrite-Project` header or the query string**, never from the request body.
-- **`_APP_OPTIONS_FORCE_HTTPS=enabled` refuses plain `http://` origins and redirects**, except loopback. Native app IDs are no longer trusted as web origins. Realtime follows the same rules.
-- **MFA is stricter.** The last verified factor can't be removed while MFA is on, recovery codes need a recent challenge, and only a verified authenticator can answer a challenge.
-- **New functions start with logging off.** Turn it on per function.
-- **Oversized images** return `storage_image_resolution_exceeded`.
-- **From 1.9.6**, executions recorded before 2.2.0 are no longer shown, because executions now live only in ClickHouse.
 
 # Install Appwrite 2.8
 
