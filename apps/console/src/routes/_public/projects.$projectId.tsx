@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CloudStatusBanner } from '@/components/global/layout/CloudStatusBanner'
 import { BlockedProjectCurtain } from '@/components/global/layout/BlockedProjectCurtain'
 import { EducationPlanCurtain } from '@/components/global/layout/EducationPlanCurtain'
+import { IndiaBillingCurtain } from '@/components/global/layout/IndiaBillingCurtain'
 import { BudgetLimitProjectCurtain } from '@/components/global/layout/BudgetLimitProjectCurtain'
 import { PlanUsageLimitProjectCurtain } from '@/components/global/layout/PlanUsageLimitProjectCurtain'
 import { PausedProjectCurtain } from '@/components/global/layout/PausedProjectCurtain'
@@ -900,6 +901,8 @@ function ProjectLayout() {
         billingOrganization?.plan === 'education' &&
         teamIdForBilling ? (
         <EducationPlanCurtain orgId={teamIdForBilling} />
+      ) : !isPaused && teamIdForBilling ? (
+        <IndiaBillingCurtain orgId={teamIdForBilling} />
       ) : null}
       {isPaused && projectForPaused && isZero ? (
         <ZeroExpiredCurtain />

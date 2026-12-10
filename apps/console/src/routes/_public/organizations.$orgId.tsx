@@ -1,5 +1,6 @@
 import { OrgOverview } from '@/components/pages/organizations/$orgId/overview/View'
 import { EducationPlanCurtain } from '@/components/global/layout/EducationPlanCurtain'
+import { IndiaBillingCurtain } from '@/components/global/layout/IndiaBillingCurtain'
 import { createFileRoute, Outlet, useMatches } from '@tanstack/react-router'
 import { RequireAuth } from '@/components/global/auth/RequireAuth'
 import { prefetchOrganizationShellData } from '@/lib/organization-overview-prefetch'
@@ -92,9 +93,15 @@ function OrganizationLayout() {
     isOrgDomainsWizardRoute ||
     isAgentRoute
 
+  // Billing settings is where the curtain's details can also be fixed.
+  const isBillingRoute = matches.some((match) =>
+    match.routeId.includes('/settings/billing'),
+  )
+
   return (
     <RequireAuth>
       <EducationPlanCurtain orgId={orgId} />
+      {isBillingRoute ? null : <IndiaBillingCurtain orgId={orgId} />}
       {renderOutletOnly ? (
         // Domain detail, apps, marketplace detail, support, domain wizards,
         // and agent: outlet only (own ConsoleLayout / fullscreen chrome)

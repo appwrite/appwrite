@@ -279,6 +279,7 @@ export const ANALYTICS_ACTIONS = {
   'upgrade-apply-coupon': 'Upgrade Apply Coupon Clicked',
   'upgrade-apply-coupon-confirm': 'Upgrade Apply Coupon Confirm Clicked',
   'upgrade-free-conflict-choice': 'Upgrade Free Conflict Choice Selected',
+  'india-billing-save': 'India Billing Details Saved',
 
   // Upgrade page lifecycle: sent from code, not clicks
   // (src/hooks/use-upgrade-page-analytics.ts). Every `upgrade-*` id is an
