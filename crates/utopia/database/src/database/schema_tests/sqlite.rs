@@ -1,12 +1,11 @@
-//! PHP: the SQLite cases of `Indexes\ShrinkTest` that watch the engine, and
-//! `SQLiteSchemaIndexesTest::testAShrinkKeepsTheFulltextTableOfEveryIndexLeft()`
+//! PHP: `SQLiteSchemaIndexesTest::testAShrinkKeepsTheFulltextTableOfEveryIndexLeft()`
 //! and `testAFailedShrinkPutsEveryFulltextTableAndIndexBack()`, on SQLite
 //! through [`Spy`], plain and under shared tables.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::{PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, relate_people};
+use super::text;
 use crate::adapter::sql::driver::Config;
 use crate::adapter::sql::{Engine, Sql};
 use crate::attribute::Attribute;
@@ -16,18 +15,16 @@ use crate::database::spy::{Spy, Stage};
 use crate::database::testing::block_on;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind};
-use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
-use crate::relationship::{self, Relationship};
 use crate::role::Role;
-use crate::value::{Array, Str, Value};
+use crate::value::{Array, Value};
 
 const ARTICLES: &str = "articles";
 
 /// A database on SQLite in memory through a spy, under tenant 1 when
 /// `shared`.
-async fn sqlite(shared: bool) -> (Arc<Sql>, Arc<Spy>, Database) {
+pub(super) async fn sqlite(shared: bool) -> (Arc<Sql>, Arc<Spy>, Database) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let sql = Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.expect("SQLite"));
     let spy = Spy::new(sql.clone());
@@ -40,10 +37,6 @@ async fn sqlite(shared: bool) -> (Arc<Sql>, Arc<Spy>, Database) {
     }
     database.create(None).await.expect("the database is created");
     (sql, spy, database)
-}
-
-fn s(text: &str) -> Value {
-    Value::Str(Str::from(text))
 }
 
 /// `SQLiteSchemaIndexesTest::database()`: `articles` with a title and a
@@ -62,9 +55,9 @@ async fn articles(database: &Database) {
     .unwrap();
     database.create_collection(articles).await.unwrap();
     let mut fox = Document::empty();
-    fox.set(document::ID, s("fox")).unwrap();
-    fox.set("title", s("quick brown fox")).unwrap();
-    fox.set("body", s("lazy dog")).unwrap();
+    fox.set(document::ID, text("fox")).unwrap();
+    fox.set("title", text("quick brown fox")).unwrap();
+    fox.set("body", text("lazy dog")).unwrap();
     database.create_document(ARTICLES, fox).await.unwrap();
 }
 
@@ -97,72 +90,10 @@ fn pairs(indexes: &[Index]) -> Vec<(String, Vec<String>)> {
 }
 
 fn named(pairs: &[(&str, &[&str])]) -> Vec<(String, Vec<String>)> {
-    pairs.iter().map(|(key, columns)| ((*key).to_owned(), columns.iter().map(|c| (*c).to_owned()).collect())).collect()
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_an_attribute_delete() {
-    block_on(async {
-        for shared in [false, true] {
-            let (_, _, db) = sqlite(shared).await;
-            heard_people(&db).await;
-            let recorder = listen_past_the_indexes(&db, "year").await;
-
-            db.delete_attribute(PEOPLE, "year").await.unwrap();
-
-            assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
-        }
-    });
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_relationship_delete() {
-    block_on(async {
-        for shared in [false, true] {
-            let (_, _, db) = sqlite(shared).await;
-            heard_people(&db).await;
-            relate_people(&db).await;
-            let recorder = listen_past_the_indexes(&db, "author").await;
-
-            db.delete_relationship(PEOPLE, "author").await.unwrap();
-
-            assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
-        }
-    });
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_collection_delete() {
-    block_on(async {
-        for shared in [false, true] {
-            let (_, _, db) = sqlite(shared).await;
-            heard_people(&db).await;
-            relate_people(&db).await;
-            let recorder = listen_past_the_indexes(&db, "author").await;
-
-            db.delete_collection("authors").await.unwrap();
-
-            assert_no_index_event(&db, &recorder, Event::CollectionDelete).await;
-        }
-    });
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_one_way_flip() {
-    block_on(async {
-        for shared in [false, true] {
-            let (_, _, db) = sqlite(shared).await;
-            heard_people(&db).await;
-            let person = Relationship::one_to_one(PEOPLE).two_way(true).key("person").two_way_key("author");
-            db.create_relationship("authors", person).await.unwrap();
-            let recorder = listen_past_the_indexes(&db, "author").await;
-
-            let flip = relationship::Update { two_way: Some(false), ..relationship::Update::default() };
-            db.update_relationship("authors", "person", flip).await.unwrap();
-
-            assert_no_index_event(&db, &recorder, Event::AttributeUpdate).await;
-        }
-    });
+    pairs
+        .iter()
+        .map(|(key, columns)| ((*key).to_owned(), columns.iter().map(|column| (*column).to_owned()).collect()))
+        .collect()
 }
 
 #[test]

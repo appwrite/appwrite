@@ -1,9 +1,9 @@
 //! PHP: `Indexes\CreateIndexesTest`, `Indexes\CreateReturnsStoredTest`,
 //! the Memory case of `Indexes\UniqueIndexOverDuplicatesTest`, the Memory
 //! cases of `Indexes\IndexSchemaReconciliationTest`, the Memory cases of
-//! `Indexes\ShrinkTest` that watch or fail the engine (the shared-table
-//! ones on Memory itself, reading what it holds), and Memory's
-//! `getSharedIndexes()`.
+//! `Indexes\ShrinkTest` that count the definition writes or fail the engine
+//! (the shared-table ones on Memory itself, reading what it holds), and
+//! Memory's `getSharedIndexes()`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,11 +11,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use utopia_query::OrderDirection;
 
 use super::super::{
-    PEOPLE, assert_no_index_event, heard_people, listen_past_the_indexes, people, people_definition, relate_people,
-    shrunk, strings,
+    Operation, PEOPLE, authors, heard_people, listen_past_the_indexes, people, people_definition, shrunk, strings, text,
 };
 use super::relationships::engine_indexes;
-use super::{attribute_keys, index_keys, memory};
+use super::{attribute_keys, index_keys, lists, memory, runtime, unique};
 use crate::adapter::Adapter;
 use crate::adapter::memory::Memory;
 use crate::attribute::Attribute;
@@ -25,23 +24,13 @@ use crate::database::testing_intercepted::Intercepted;
 use crate::database::{Database, METADATA};
 use crate::document::{self, Document};
 use crate::error::{Error, Kind};
-use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
-use crate::relationship::{self, Relationship};
 use crate::role::Role;
-use crate::value::{Array, Str, Value};
+use crate::value::{Array, Value};
 
 fn key(name: &str, attributes: &[&str]) -> Index {
     Index::key(name, attributes.iter().copied(), Vec::new(), Vec::new()).unwrap()
-}
-
-fn unique(name: &str, attributes: &[&str]) -> Index {
-    Index::unique(name, attributes.iter().copied(), Vec::new(), Vec::new()).unwrap()
-}
-
-fn s(v: &str) -> Value {
-    Value::Str(Str::from(v))
 }
 
 async fn users() -> (Arc<Intercepted>, Database) {
@@ -63,9 +52,9 @@ async fn users() -> (Arc<Intercepted>, Database) {
 
 async fn create_user(db: &Database, id: &str, email: &str) -> crate::error::Result<Document> {
     let mut user = Document::empty();
-    user.set(document::ID, s(id)).unwrap();
-    user.set("email", s(email)).unwrap();
-    user.set("name", s(id)).unwrap();
+    user.set(document::ID, text(id)).unwrap();
+    user.set("email", text(email)).unwrap();
+    user.set("name", text(id)).unwrap();
     db.create_document("users", user).await
 }
 
@@ -90,7 +79,7 @@ fn creates_every_index_and_returns_them_as_stored() {
             )
             .await
             .unwrap();
-        assert_eq!(created.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["by_email", "by_name"]);
+        assert_eq!(created.iter().map(|index| index.key.as_str()).collect::<Vec<_>>(), ["by_email", "by_name"]);
         assert_eq!(created[1].lengths, vec![None]);
         assert_eq!(db.get_collection("users").await.unwrap().indexes().unwrap(), created.as_slice());
         create_user(&db, "one", "same@example.com").await.unwrap();
@@ -133,7 +122,7 @@ fn keys_repeated_in_the_batch_create_none() {
 fn a_batch_over_the_index_limit_creates_none() {
     block_on(async {
         let (_, db) = users().await;
-        let indexes = (0..65).map(|p| key(&format!("by_name_{p}"), &["name"])).collect();
+        let indexes = (0..65).map(|position| key(&format!("by_name_{position}"), &["name"])).collect();
         assert!(db.create_indexes("users", indexes).await.unwrap_err().is_a(Kind::Limit));
         assert_no_indexes(&db).await;
     });
@@ -232,13 +221,13 @@ fn a_unique_index_over_duplicate_values_is_refused_without_metadata() {
         .unwrap();
         db.create_collection(pets).await.unwrap();
         let pet = |id: Option<&str>| {
-            let mut d = Document::empty();
+            let mut pet = Document::empty();
             if let Some(id) = id {
-                d.set(document::ID, s(id)).unwrap();
+                pet.set(document::ID, text(id)).unwrap();
             }
-            d.set("name", s("chester")).unwrap();
-            d.set("age", Value::Int(7)).unwrap();
-            d
+            pet.set("name", text("chester")).unwrap();
+            pet.set("age", Value::Int(7)).unwrap();
+            pet
         };
         for id in ["first", "second"] {
             db.create_document("pets", pet(Some(id))).await.unwrap();
@@ -310,16 +299,16 @@ fn renaming_an_index_the_schema_already_renamed_completes() {
 fn a_rename_the_schema_already_applied_is_completed() {
     block_on(async {
         let (adapter, db) = catalog().await;
-        let first = std::sync::atomic::AtomicBool::new(true);
+        let first = AtomicBool::new(true);
         adapter.on(move |call| {
-            (matches!(call, Call::RenameIndex { .. }) && first.swap(false, std::sync::atomic::Ordering::SeqCst))
+            (matches!(call, Call::RenameIndex { .. }) && first.swap(false, Ordering::SeqCst))
                 .then(|| Reply::Error(Error::not_found("Index not found in the schema")))
         });
         db.rename_index("catalog", "existing", "renamed").await.unwrap();
         let renames: Vec<String> = adapter
             .calls_of("renameIndex")
             .into_iter()
-            .map(|c| match c {
+            .map(|call| match call {
                 Call::RenameIndex { old, new, .. } => format!("{old}->{new}"),
                 _ => unreachable!(),
             })
@@ -358,14 +347,6 @@ async fn shrinking(keys: &[&str], indexes: Vec<Index>) -> (Arc<Intercepted>, Dat
     (adapter, db)
 }
 
-/// Whether a metadata write lists the attribute `key`.
-fn lists(document: &Document, key: &str) -> bool {
-    Collection::from_document(document)
-        .ok()
-        .and_then(|definition| definition.attributes().ok().map(|attributes| attributes.iter().any(|a| a.key == key)))
-        .unwrap_or(false)
-}
-
 /// Fails the first call `matches` matches with `failure` (`throwOnce()`).
 fn once(
     failure: Error,
@@ -375,177 +356,32 @@ fn once(
     move |call| (matches(call) && armed.swap(false, Ordering::SeqCst)).then(|| Reply::Error(failure.clone()))
 }
 
-fn runtime(message: &str) -> Error {
-    Error::new(Kind::Runtime, message)
-}
-
 #[test]
-fn a_shrink_dispatches_no_index_event_on_an_attribute_delete() {
+fn a_shrink_writes_each_definition_only_with_the_operation() {
     block_on(async {
-        let (_, db) = memory().await;
-        heard_people(&db).await;
-        let recorder = listen_past_the_indexes(&db, "year").await;
+        let operations =
+            [(Operation::AttributeDelete, 1), (Operation::RelationshipDelete, 2), (Operation::CollectionDelete, 2)];
+        for (operation, expected) in operations {
+            let (adapter, db) = memory().await;
+            heard_people(&db).await;
+            operation.setup(&db).await;
+            listen_past_the_indexes(&db, operation.removed()).await;
+            adapter.clear_calls();
 
-        db.delete_attribute(PEOPLE, "year").await.unwrap();
+            operation.run(&db).await;
 
-        assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
-    });
-}
-
-#[test]
-fn a_shrink_writes_the_definition_only_with_the_attribute_delete() {
-    block_on(async {
-        let (adapter, db) = memory().await;
-        heard_people(&db).await;
-        listen_past_the_indexes(&db, "year").await;
-        adapter.clear_calls();
-
-        db.delete_attribute(PEOPLE, "year").await.unwrap();
-
-        assert!(shrunk(&db).await.contains(&("shrunk".to_owned(), vec!["title".to_owned()])));
-        let writes = adapter
-            .calls_of("updateDocument")
-            .into_iter()
-            .filter(|call| matches!(call, Call::UpdateDocument { collection, .. } if collection.id() == METADATA))
-            .count();
-        assert_eq!(writes, 1, "the shrunk index list goes into the definition the delete writes");
-    });
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_relationship_delete() {
-    block_on(async {
-        let (_, db) = memory().await;
-        heard_people(&db).await;
-        relate_people(&db).await;
-        let recorder = listen_past_the_indexes(&db, "author").await;
-
-        db.delete_relationship(PEOPLE, "author").await.unwrap();
-
-        assert_no_index_event(&db, &recorder, Event::AttributeDelete).await;
-    });
-}
-
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_collection_delete() {
-    block_on(async {
-        let (_, db) = memory().await;
-        heard_people(&db).await;
-        relate_people(&db).await;
-        let recorder = listen_past_the_indexes(&db, "author").await;
-
-        db.delete_collection("authors").await.unwrap();
-
-        assert_no_index_event(&db, &recorder, Event::CollectionDelete).await;
-    });
-}
-
-/// `testAShrinkWritesEachDefinitionOnlyWithTheOperation()` of a delete of
-/// `author` through `operation`, which writes `expected` definitions.
-async fn a_shrink_writes_each_definition_only_with_the(
-    operation: impl AsyncFnOnce(&Database) -> crate::error::Result<()>,
-    expected: usize,
-) {
-    let (adapter, db) = memory().await;
-    heard_people(&db).await;
-    relate_people(&db).await;
-    listen_past_the_indexes(&db, "author").await;
-    adapter.clear_calls();
-
-    operation(&db).await.unwrap();
-
-    assert!(shrunk(&db).await.contains(&("shrunk".to_owned(), vec!["title".to_owned()])));
-    let writes = adapter
-        .calls_of("updateDocument")
-        .into_iter()
-        .filter(|call| matches!(call, Call::UpdateDocument { collection, .. } if collection.id() == METADATA))
-        .count();
-    assert_eq!(writes, expected, "the shrunk index lists go into the definitions the operation writes");
-}
-
-#[test]
-fn a_shrink_writes_each_definition_only_with_the_relationship_delete() {
-    block_on(a_shrink_writes_each_definition_only_with_the(
-        async |db: &Database| db.delete_relationship(PEOPLE, "author").await,
-        2,
-    ));
-}
-
-#[test]
-fn a_shrink_writes_each_definition_only_with_the_collection_delete() {
-    block_on(a_shrink_writes_each_definition_only_with_the(
-        async |db: &Database| db.delete_collection("authors").await,
-        2,
-    ));
-}
-
-/// `testOnlyAOneWayFlipLeavesTheIndexAnotherTenantListsInTheSharedTable()`
-/// of a delete of `author` through `operation`: it drops the column for
-/// every tenant, so the index tenant 2 lists goes from the shared table as
-/// on `deleteIndex()`, while only tenant 1's definition shrinks.
-async fn a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(
-    operation: impl AsyncFnOnce(&Database) -> crate::error::Result<()>,
-) {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let adapter = Intercepted::new();
-    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
-    let db = Database::new(adapter.clone(), cache);
-    db.authorization().add_role("any");
-    db.set_database("shrink").set_namespace(&format!("shared_changes_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
-    db.set_shared_tables(true).set_tenant(Value::Int(1));
-    db.create(None).await.unwrap();
-    let attributes = vec![Attribute::string("title", 64), Attribute::string("name", 64), Attribute::integer("year")];
-    people(&db, attributes.clone(), Vec::new()).await;
-    for tenant in [2, 1] {
-        db.set_tenant(Value::Int(tenant));
-        if tenant == 2 {
-            db.create_collection(people_definition(attributes.clone(), Vec::new())).await.unwrap();
+            assert!(shrunk(&db).await.contains(&pair("shrunk", &["title"])), "{operation:?}");
+            let writes = adapter
+                .calls_of("updateDocument")
+                .into_iter()
+                .filter(|call| matches!(call, Call::UpdateDocument { collection, .. } if collection.id() == METADATA))
+                .count();
+            assert_eq!(
+                writes, expected,
+                "{operation:?}: the shrunk index lists go into the definitions the operation writes"
+            );
         }
-        let authors = Collection::create("authors", "", strings(&["name"]), Vec::new(), None, true, Array::new());
-        db.create_collection(authors.unwrap()).await.unwrap();
-        relate_people(&db).await;
-        let listed = Index::unique("listed", ["author", "name"], vec![None, Some(32)], Vec::new()).unwrap();
-        db.create_index(PEOPLE, listed).await.unwrap();
-        if tenant == 1 {
-            let own = Index::key("own", ["title", "author"], vec![Some(32), None], Vec::new()).unwrap();
-            db.create_index(PEOPLE, own).await.unwrap();
-        }
-    }
-    adapter.clear_calls();
-
-    operation(&db).await.unwrap();
-
-    assert_eq!(shrunk(&db).await, [("own".to_owned(), vec!["title".to_owned()])]);
-    let changes: Vec<String> = adapter
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            Call::CreateIndex { collection, index } => Some(("create", collection, index.key)),
-            Call::DeleteIndex { collection, key } => Some(("delete", collection, key)),
-            _ => None,
-        })
-        .filter(|(_, collection, key)| collection == PEOPLE && !key.starts_with('_'))
-        .map(|(change, collection, key)| format!("{change} {collection}.{key}"))
-        .collect();
-    assert_eq!(changes, ["delete people.listed", "delete people.own", "create people.own"]);
-    db.set_tenant(Value::Int(2));
-    let listed =
-        db.get_collection(PEOPLE).await.unwrap().indexes().unwrap().iter().find(|i| i.key == "listed").cloned();
-    assert_eq!(listed.map(|index| index.attributes), Some(vec!["author".to_owned(), "name".to_owned()]));
-}
-
-#[test]
-fn a_relationship_delete_removes_the_index_another_tenant_lists_in_the_shared_table() {
-    block_on(a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(async |db: &Database| {
-        db.delete_relationship(PEOPLE, "author").await
-    }));
-}
-
-#[test]
-fn a_collection_delete_removes_the_index_another_tenant_lists_in_the_shared_table() {
-    block_on(a_column_drop_removes_the_index_another_tenant_lists_in_the_shared_table(async |db: &Database| {
-        db.delete_collection("authors").await
-    }));
+    });
 }
 
 /// `testAFailedDeleteRestoresEveryIndexInOrderAndKeepsTheAttribute()`:
@@ -564,9 +400,9 @@ async fn a_failed_delete_restores_every_index_in_order(failing: &'static str, va
     )
     .await;
     let mut ada = Document::empty();
-    ada.set(document::ID, s("ada")).unwrap();
-    for (attribute, text) in [("a", "one"), ("b", "same"), ("c", "kept")] {
-        ada.set(attribute, s(text)).unwrap();
+    ada.set(document::ID, text("ada")).unwrap();
+    for (attribute, value) in [("a", "one"), ("b", "same"), ("c", "kept")] {
+        ada.set(attribute, text(value)).unwrap();
     }
     db.create_document(PEOPLE, ada).await.unwrap();
     let definitions = db.get_collection(PEOPLE).await.unwrap().indexes().unwrap().to_vec();
@@ -591,7 +427,7 @@ async fn a_failed_delete_restores_every_index_in_order(failing: &'static str, va
 
     let reached = if error.kind() == Kind::Database { error.previous().cloned() } else { Some(error.clone()) };
     assert_eq!(
-        reached.map(|e| (e.kind(), e.message().to_owned())),
+        reached.map(|reached| (reached.kind(), reached.message().to_owned())),
         Some((failure.kind(), failure.message().to_owned())),
         "the failure reaches the caller: {}",
         error.message()
@@ -605,8 +441,8 @@ async fn a_failed_delete_restores_every_index_in_order(failing: &'static str, va
     );
     let stored = db.get_document(PEOPLE, "ada", Vec::new(), false).await.unwrap();
     assert_eq!(
-        stored.get("a").filter(|a| !matches!(a, Value::Null)),
-        value.map(s).as_ref(),
+        stored.get("a").filter(|value| !matches!(value, Value::Null)),
+        value.map(text).as_ref(),
         "a column dropped before the failure is recreated empty"
     );
 }
@@ -716,13 +552,7 @@ fn an_attribute_delete_drops_the_emptied_index_and_rebuilds_the_shrunk_one_in_th
 #[test]
 fn memory_lists_the_indexes_other_tenants_define_in_a_shared_table() {
     block_on(async {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
-        let db = Database::new(Arc::new(Memory::new()), cache);
-        db.authorization().add_role("any");
-        db.set_database("shared").set_namespace(&format!("shared_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
-        db.set_shared_tables(true).set_tenant(Value::Int(1));
-        db.create(None).await.unwrap();
+        let db = shared(Arc::new(Memory::new()), Value::Int(1)).await;
         people(&db, strings(&["title", "name"]), vec![key("own", &["title"])]).await;
         db.set_tenant(Value::Int(2));
         let listed =
@@ -747,64 +577,11 @@ fn memory_lists_no_shared_index_without_shared_tables() {
     });
 }
 
-/// What takes a column out of `people` in `ShrinkTest::sharedOperations()`:
-/// the attribute it removes, its setup and the operation itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Operation {
-    AttributeDelete,
-    RelationshipDelete,
-    CollectionDelete,
-    OneWayFlip,
-}
-
-impl Operation {
-    const ALL: [Operation; 4] =
-        [Operation::AttributeDelete, Operation::RelationshipDelete, Operation::CollectionDelete, Operation::OneWayFlip];
-
-    fn removed(self) -> &'static str {
-        match self {
-            Operation::AttributeDelete => "year",
-            _ => "author",
-        }
-    }
-
-    async fn setup(self, db: &Database) {
-        let relationship = match self {
-            Operation::AttributeDelete => return,
-            Operation::RelationshipDelete | Operation::CollectionDelete => {
-                (PEOPLE, Relationship::many_to_one("authors").two_way(true).key("author").two_way_key("people"))
-            }
-            Operation::OneWayFlip => {
-                ("authors", Relationship::one_to_one(PEOPLE).two_way(true).key("person").two_way_key("author"))
-            }
-        };
-        db.create_relationship(relationship.0, relationship.1).await.unwrap();
-    }
-
-    async fn run(self, db: &Database) {
-        match self {
-            Operation::AttributeDelete => db.delete_attribute(PEOPLE, "year").await.unwrap(),
-            Operation::RelationshipDelete => db.delete_relationship(PEOPLE, "author").await.unwrap(),
-            Operation::CollectionDelete => db.delete_collection("authors").await.unwrap(),
-            Operation::OneWayFlip => {
-                let flip = relationship::Update { two_way: Some(false), ..relationship::Update::default() };
-                db.update_relationship("authors", "person", flip).await.unwrap();
-            }
-        }
-    }
-}
-
-/// `authors` with a name.
-fn authors() -> Collection {
-    Collection::create("authors", "", vec![Attribute::string("name", 64)], Vec::new(), None, true, Array::new())
-        .unwrap()
-}
-
-/// A database on `memory` under shared tables and `tenant`.
-async fn shared(memory: Arc<Memory>, tenant: Value) -> Database {
+/// A database on `adapter` under shared tables and `tenant`.
+async fn shared(adapter: Arc<dyn Adapter>, tenant: Value) -> Database {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::None)));
-    let db = Database::new(memory, cache);
+    let db = Database::new(adapter, cache);
     db.authorization().add_role("any");
     db.set_database("shrink").set_namespace(&format!("shrink_shared_{}", NEXT.fetch_add(1, Ordering::SeqCst)));
     db.set_shared_tables(true).set_tenant(tenant);
@@ -821,26 +598,17 @@ fn pair(key: &str, attributes: &[&str]) -> (String, Vec<String>) {
     (key.to_owned(), attributes.iter().map(|attribute| (*attribute).to_owned()).collect())
 }
 
-#[test]
-fn a_shrink_dispatches_no_index_event_on_a_one_way_flip() {
-    block_on(async {
-        let (_, db) = memory().await;
-        heard_people(&db).await;
-        Operation::OneWayFlip.setup(&db).await;
-        let recorder = listen_past_the_indexes(&db, Operation::OneWayFlip.removed()).await;
-
-        Operation::OneWayFlip.run(&db).await;
-
-        assert_no_index_event(&db, &recorder, Event::AttributeUpdate).await;
-    });
-}
-
+/// `testOnlyAOneWayFlipLeavesTheIndexAnotherTenantListsInTheSharedTable()`:
+/// a column drop removes the column for every tenant, so the index tenant 2
+/// lists goes from the shared table as on `deleteIndex()`, while a flip
+/// keeps the column and leaves that index in the engine; either way only
+/// tenant 1's definition shrinks.
 #[test]
 fn only_a_one_way_flip_leaves_the_index_another_tenant_lists_in_the_shared_table() {
     block_on(async {
         for operation in Operation::ALL {
-            let memory = Arc::new(Memory::new());
-            let db = shared(memory.clone(), Value::Int(1)).await;
+            let adapter = Intercepted::new();
+            let db = shared(adapter.clone(), Value::Int(1)).await;
             let attributes =
                 vec![Attribute::string("title", 64), Attribute::string("name", 64), Attribute::integer("year")];
             people(&db, attributes.clone(), Vec::new()).await;
@@ -859,6 +627,7 @@ fn only_a_one_way_flip_leaves_the_index_another_tenant_lists_in_the_shared_table
                     db.create_index(PEOPLE, own).await.unwrap();
                 }
             }
+            adapter.clear_calls();
 
             operation.run(&db).await;
 
@@ -867,21 +636,40 @@ fn only_a_one_way_flip_leaves_the_index_another_tenant_lists_in_the_shared_table
                 [pair("own", &["title"])],
                 "{operation:?}: the definition of the tenant shrinks as it does without shared tables"
             );
-            let expected = if operation == Operation::OneWayFlip {
-                vec![pair("listed", &[removed, "name"]), pair("own", &["title"])]
+            let changes: Vec<String> = adapter
+                .calls()
+                .into_iter()
+                .filter_map(|call| match call {
+                    Call::CreateIndex { collection, index } => Some(("create", collection, index.key)),
+                    Call::DeleteIndex { collection, key } => Some(("delete", collection, key)),
+                    _ => None,
+                })
+                .filter(|(_, collection, key)| collection == PEOPLE && !key.starts_with('_'))
+                .map(|(change, collection, key)| format!("{change} {collection}.{key}"))
+                .collect();
+            let (expected_changes, expected_held) = if operation == Operation::OneWayFlip {
+                (
+                    vec!["delete people.own", "create people.own"],
+                    vec![pair("listed", &[removed, "name"]), pair("own", &["title"])],
+                )
             } else {
-                vec![pair("own", &["title"])]
+                (vec!["delete people.listed", "delete people.own", "create people.own"], vec![pair("own", &["title"])])
             };
+            assert_eq!(changes, expected_changes, "{operation:?}: the engine changes only the indexes it must");
             assert_eq!(
-                held(&memory),
-                expected,
+                held(adapter.memory()),
+                expected_held,
                 "{operation:?}: a flip keeps the column, so the index tenant 2 lists stays in the engine; a column \
                  drop removes the column for every tenant, so its indexes go as on a delete"
             );
             db.set_tenant(Value::Int(2));
             let definition = db.get_collection(PEOPLE).await.unwrap();
             let listed = definition.indexes().unwrap().iter().find(|index| index.key == "listed").cloned();
-            assert_eq!(listed.map(|index| index.attributes), Some(vec![removed.to_owned(), "name".to_owned()]));
+            assert_eq!(
+                listed.map(|index| index.attributes),
+                Some(vec![removed.to_owned(), "name".to_owned()]),
+                "{operation:?}: tenant 2's definition keeps its index"
+            );
         }
     });
 }

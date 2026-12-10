@@ -1,9 +1,7 @@
 //! Tests of the schema area (collections, attributes, indexes,
-//! relationships and the permissions write hook) on [`StubAdapter`].
-//!
-//! Tests marked `#[ignore]` write metadata through `updateDocument()` /
-//! `createDocument()` / `deleteDocument()` / `find()`, which the writes and
-//! reads areas port: they run once those land.
+//! relationships and the permissions write hook): on [`StubAdapter`] here,
+//! on Memory in `memory`, on SQLite in `sqlite`, and on every engine in
+//! `shrink`.
 
 mod attributes;
 mod collections;
@@ -11,6 +9,7 @@ mod indexes;
 mod memory;
 mod permissions;
 mod relationships;
+mod shrink;
 #[cfg(feature = "sqlite")]
 mod sqlite;
 mod types;
@@ -23,8 +22,10 @@ use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::Error;
+use crate::event::Event;
 use crate::index::Index;
 use crate::permission::Permission;
+use crate::relationship::{self, Relationship};
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value};
 
@@ -141,6 +142,11 @@ pub(super) fn sequenced(id: &str, sequence: &str, attributes: Vec<Attribute>, in
     document
 }
 
+/// A string value.
+pub(super) fn text(value: &str) -> Value {
+    Value::Str(Str::from(value))
+}
+
 /// The keys of attributes.
 pub(super) fn keys(attributes: &[Attribute]) -> Vec<String> {
     attributes.iter().map(|a| a.key.clone()).collect()
@@ -194,8 +200,14 @@ pub(super) async fn shrunk(database: &Database) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// `authors` with a name.
+pub(super) fn authors() -> Collection {
+    Collection::create("authors", "", vec![Attribute::string("name", 64)], Vec::new(), None, true, Array::new())
+        .unwrap()
+}
+
 /// `ShrinkTest::testAShrinkDispatchesNoIndexEvent()`'s collections:
-/// `people` with a title, a name and a year, and `authors` with a name.
+/// `people` with a title, a name and a year, and `authors`.
 pub(super) async fn heard_people(database: &Database) {
     people(
         database,
@@ -203,18 +215,63 @@ pub(super) async fn heard_people(database: &Database) {
         Vec::new(),
     )
     .await;
-    let authors =
-        Collection::create("authors", "", vec![Attribute::string("name", 64)], Vec::new(), None, true, Array::new())
-            .unwrap();
-    database.create_collection(authors).await.unwrap();
+    database.create_collection(authors()).await.unwrap();
 }
 
-/// `ShrinkTest::operations()`'s two-way relationship: `people.author`
-/// many-to-one `authors.people`.
-pub(super) async fn relate_people(database: &Database) {
-    let relationship =
-        crate::relationship::Relationship::many_to_one("authors").two_way(true).key("author").two_way_key(PEOPLE);
-    database.create_relationship(PEOPLE, relationship).await.unwrap();
+/// What takes a column out of `people` in `ShrinkTest::operations()` and
+/// `ShrinkTest::sharedOperations()`: the attribute it removes, its setup,
+/// the operation itself and the event it is heard as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Operation {
+    AttributeDelete,
+    RelationshipDelete,
+    CollectionDelete,
+    OneWayFlip,
+}
+
+impl Operation {
+    pub(super) const ALL: [Operation; 4] =
+        [Operation::AttributeDelete, Operation::RelationshipDelete, Operation::CollectionDelete, Operation::OneWayFlip];
+
+    pub(super) fn removed(self) -> &'static str {
+        match self {
+            Operation::AttributeDelete => "year",
+            Operation::RelationshipDelete | Operation::CollectionDelete | Operation::OneWayFlip => "author",
+        }
+    }
+
+    pub(super) fn event(self) -> Event {
+        match self {
+            Operation::AttributeDelete | Operation::RelationshipDelete => Event::AttributeDelete,
+            Operation::CollectionDelete => Event::CollectionDelete,
+            Operation::OneWayFlip => Event::AttributeUpdate,
+        }
+    }
+
+    pub(super) async fn setup(self, database: &Database) {
+        let (collection, relationship) = match self {
+            Operation::AttributeDelete => return,
+            Operation::RelationshipDelete | Operation::CollectionDelete => {
+                (PEOPLE, Relationship::many_to_one("authors").two_way(true).key("author").two_way_key(PEOPLE))
+            }
+            Operation::OneWayFlip => {
+                ("authors", Relationship::one_to_one(PEOPLE).two_way(true).key("person").two_way_key("author"))
+            }
+        };
+        database.create_relationship(collection, relationship).await.unwrap();
+    }
+
+    pub(super) async fn run(self, database: &Database) {
+        match self {
+            Operation::AttributeDelete => database.delete_attribute(PEOPLE, "year").await.unwrap(),
+            Operation::RelationshipDelete => database.delete_relationship(PEOPLE, "author").await.unwrap(),
+            Operation::CollectionDelete => database.delete_collection("authors").await.unwrap(),
+            Operation::OneWayFlip => {
+                let flip = relationship::Update { two_way: Some(false), ..relationship::Update::default() };
+                database.update_relationship("authors", "person", flip).await.unwrap();
+            }
+        }
+    }
 }
 
 /// Indexes a shrink of `removed` shrinks (`shrunk`) and drops (`dropped`),
@@ -236,18 +293,18 @@ pub(super) async fn listen_past_the_indexes(
     recorder
 }
 
-/// The operation shrank `shrunk`, dropped `dropped`, and was heard as
-/// `heard` with no index event.
+/// The operation `context` names shrank `shrunk`, dropped `dropped`, and
+/// was heard as `heard` with no index event.
 pub(super) async fn assert_no_index_event(
     database: &Database,
     recorder: &super::testing_memory::Recorder,
-    heard: crate::event::Event,
+    heard: Event,
+    context: &str,
 ) {
-    use crate::event::Event;
     let indexes = shrunk(database).await;
-    assert!(indexes.contains(&("shrunk".to_owned(), vec!["title".to_owned()])), "{indexes:?}");
-    assert!(indexes.iter().all(|(key, _)| key != "dropped"), "{indexes:?}");
-    assert!(!recorder.received(heard).is_empty(), "the listener hears the operation itself");
+    assert!(indexes.contains(&("shrunk".to_owned(), vec!["title".to_owned()])), "{context}: {indexes:?}");
+    assert!(indexes.iter().all(|(key, _)| key != "dropped"), "{context}: {indexes:?}");
+    assert!(!recorder.received(heard).is_empty(), "{context}: the listener hears the operation itself");
     let index_events: Vec<Event> = recorder
         .kinds()
         .into_iter()
@@ -255,5 +312,5 @@ pub(super) async fn assert_no_index_event(
             matches!(kind, Event::IndexCreate | Event::IndexesCreate | Event::IndexRename | Event::IndexDelete)
         })
         .collect();
-    assert!(index_events.is_empty(), "{index_events:?}");
+    assert!(index_events.is_empty(), "{context}: {index_events:?}");
 }

@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use super::{attribute_keys, collection, memory};
+use super::super::text;
+use super::{attribute_keys, collection, lists, memory, unique};
 use crate::adapter::Adapter;
 use crate::adapter::memory::Memory;
 use crate::attribute::{Attribute, Format, Patch, Update};
@@ -28,18 +29,14 @@ async fn stored(db: &Database, collection: &str, key: &str) -> Attribute {
         .attributes()
         .unwrap()
         .iter()
-        .find(|a| a.key == key)
+        .find(|attribute| attribute.key == key)
         .cloned()
         .unwrap_or_else(|| panic!("attribute {key} is missing from the metadata"))
 }
 
 fn from_array(pairs: &[(&str, Value)]) -> Attribute {
-    let data: Array = pairs.iter().map(|(k, v)| (ArrayKey::Str(Str::from(*k)), v.clone())).collect();
+    let data: Array = pairs.iter().map(|(key, value)| (ArrayKey::Str(Str::from(*key)), value.clone())).collect();
     Attribute::from_array(&data).unwrap()
-}
-
-fn s(v: &str) -> Value {
-    Value::Str(Str::from(v))
 }
 
 async fn items() -> (Arc<Intercepted>, Database) {
@@ -55,7 +52,7 @@ fn create_attribute_returns_the_stored_model() {
         let created = db
             .create_attribute(
                 "items",
-                from_array(&[("key", s("at")), ("type", s("datetime")), ("signed", Value::Bool(true))]),
+                from_array(&[("key", text("at")), ("type", text("datetime")), ("signed", Value::Bool(true))]),
             )
             .await
             .unwrap();
@@ -74,13 +71,16 @@ fn create_attributes_returns_the_stored_models_in_order() {
                 "items",
                 vec![
                     Attribute::string("title", 32),
-                    from_array(&[("key", s("seen")), ("type", s("datetime"))]),
+                    from_array(&[("key", text("seen")), ("type", text("datetime"))]),
                     Attribute::integer("count"),
                 ],
             )
             .await
             .unwrap();
-        assert_eq!(created.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["title", "seen", "count"]);
+        assert_eq!(
+            created.iter().map(|attribute| attribute.key.as_str()).collect::<Vec<_>>(),
+            ["title", "seen", "count"]
+        );
         for attribute in &created {
             assert_eq!(*attribute, stored(&db, "items", &attribute.key).await);
         }
@@ -103,9 +103,9 @@ fn create_collection_stores_the_type_filters() {
     block_on(async {
         let (_, db) = memory().await;
         let key = |k: &str| ArrayKey::Str(Str::from(k));
-        let attribute: Array = [(key("key"), s("at")), (key("type"), s("datetime"))].into_iter().collect();
+        let attribute: Array = [(key("key"), text("at")), (key("type"), text("datetime"))].into_iter().collect();
         let mut data = Array::new();
-        data.set(key(document::ID), s("events"));
+        data.set(key(document::ID), text("events"));
         data.set(key(collection::ATTRIBUTES), Value::Array(Array::from_list(vec![Value::Array(attribute)])));
         db.create_collection(Collection::from_array(data).unwrap()).await.unwrap();
         assert_eq!(db.get_collection("events").await.unwrap().attributes().unwrap()[0].filters, ["datetime"]);
@@ -127,20 +127,23 @@ async fn renamable() -> Database {
     .unwrap();
     db.create_collection(items).await.unwrap();
     let mut document = Document::empty();
-    document.set(document::ID, s("first")).unwrap();
-    document.set(document::PERMISSIONS, Value::Array(Array::from_list(vec![s(&Permission::read(&any))]))).unwrap();
-    document.set("name", s("First")).unwrap();
-    document.set("code", s("f")).unwrap();
+    document.set(document::ID, text("first")).unwrap();
+    document.set(document::PERMISSIONS, Value::Array(Array::from_list(vec![text(&Permission::read(&any))]))).unwrap();
+    document.set("name", text("First")).unwrap();
+    document.set("code", text("f")).unwrap();
     db.create_document("items", document).await.unwrap();
     db
 }
 
 async fn assert_renamed(db: &Database) {
     let collection = db.get_collection("items").await.unwrap();
-    assert_eq!(collection.attributes().unwrap().iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["title", "code"]);
+    assert_eq!(
+        collection.attributes().unwrap().iter().map(|attribute| attribute.key.as_str()).collect::<Vec<_>>(),
+        ["title", "code"]
+    );
     assert_eq!(collection.indexes().unwrap()[0].attributes, ["title", "code"]);
     let document = db.get_document("items", "first", Vec::new(), false).await.unwrap();
-    assert_eq!(document.get("title"), Some(&s("First")));
+    assert_eq!(document.get("title"), Some(&text("First")));
     assert!(!document.has("name"));
 }
 
@@ -220,13 +223,9 @@ async fn create_open_collection(db: &Database, id: &str, attributes: Vec<Attribu
     db.create_collection(definition).await.unwrap();
 }
 
-fn unique(key: &str, attribute: &str) -> Index {
-    Index::unique(key, [attribute], Vec::new(), Vec::new()).unwrap()
-}
-
 fn document_of(id: &str, values: Vec<(&str, Value)>) -> Document {
     let mut document = Document::empty();
-    document.set(document::ID, s(id)).unwrap();
+    document.set(document::ID, text(id)).unwrap();
     for (key, value) in values {
         document.set(key, value).unwrap();
     }
@@ -255,8 +254,8 @@ async fn index_attributes(db: &Database, collection: &str) -> Vec<String> {
 }
 
 async fn assert_unique_title_is_enforced(db: &Database) {
-    db.create_document("dotted", document_of("first", vec![("title", s("same"))])).await.unwrap();
-    let error = db.create_document("dotted", document_of("second", vec![("title", s("same"))])).await.unwrap_err();
+    db.create_document("dotted", document_of("first", vec![("title", text("same"))])).await.unwrap();
+    let error = db.create_document("dotted", document_of("second", vec![("title", text("same"))])).await.unwrap_err();
     assert!(error.is_a(Kind::Duplicate), "the renamed unique index still refuses a duplicate: {error:?}");
 }
 
@@ -265,8 +264,13 @@ fn a_rename_keeps_the_unique_index_of_a_declared_dotted_attribute() {
     block_on(async {
         for path in RenamePath::ALL {
             let (_, db) = memory().await;
-            create_open_collection(&db, "dotted", vec![Attribute::string("a.b", 64)], vec![unique("unique_ab", "a.b")])
-                .await;
+            create_open_collection(
+                &db,
+                "dotted",
+                vec![Attribute::string("a.b", 64)],
+                vec![unique("unique_ab", &["a.b"])],
+            )
+            .await;
             path.rename(&db, "dotted", "a.b", "title").await;
             assert_eq!(index_attributes(&db, "dotted").await, ["title"]);
             assert_unique_title_is_enforced(&db).await;
@@ -284,7 +288,7 @@ fn a_rename_keeps_the_unique_index_of_a_declared_dotted_attribute_beside_its_hea
                     &db,
                     "dotted",
                     vec![head, Attribute::string("a.b", 64)],
-                    vec![unique("unique_ab", "a.b")],
+                    vec![unique("unique_ab", &["a.b"])],
                 )
                 .await;
                 path.rename(&db, "dotted", "a.b", "title").await;
@@ -299,7 +303,7 @@ fn a_rename_keeps_the_unique_index_of_a_declared_dotted_attribute_beside_its_hea
 fn a_rolled_back_rename_restores_the_indexed_attribute_as_declared() {
     block_on(async {
         let (adapter, db) = memory().await;
-        create_open_collection(&db, "dotted", vec![Attribute::string("a.b", 64)], vec![unique("unique_ab", "a.b")])
+        create_open_collection(&db, "dotted", vec![Attribute::string("a.b", 64)], vec![unique("unique_ab", &["a.b"])])
             .await;
         let memory = adapter.memory();
         memory.start_transaction().await.unwrap();
@@ -323,17 +327,17 @@ fn a_rename_leaves_an_index_on_an_object_path_that_filters_the_same() {
                 &db,
                 "notes",
                 vec![Attribute::object("meta"), Attribute::string("metacolour", 64)],
-                vec![unique("unique_colour", "meta.colour")],
+                vec![unique("unique_colour", &["meta.colour"])],
             )
             .await;
             path.rename(&db, "notes", "metacolour", "tint").await;
             assert_eq!(index_attributes(&db, "notes").await, ["meta.colour"]);
-            let meta = || Value::Array([(ArrayKey::Str(Str::from("colour")), s("red"))].into_iter().collect());
-            db.create_document("notes", document_of("first", vec![("meta", meta()), ("tint", s("blue"))]))
+            let meta = || Value::Array([(ArrayKey::Str(Str::from("colour")), text("red"))].into_iter().collect());
+            db.create_document("notes", document_of("first", vec![("meta", meta()), ("tint", text("blue"))]))
                 .await
                 .unwrap();
             let error = db
-                .create_document("notes", document_of("second", vec![("meta", meta()), ("tint", s("green"))]))
+                .create_document("notes", document_of("second", vec![("meta", meta()), ("tint", text("green"))]))
                 .await
                 .unwrap_err();
             assert!(error.is_a(Kind::Duplicate), "the object path index still refuses a duplicate: {error:?}");
@@ -357,7 +361,7 @@ async fn updatable() -> (Arc<Intercepted>, Database) {
     let items = Collection::create(
         "items",
         "",
-        vec![Attribute::string("name", 64).default(s("none")), Attribute::string("code", 16).required(true)],
+        vec![Attribute::string("name", 64).default(text("none")), Attribute::string("code", 16).required(true)],
         Vec::new(),
         Some(vec![Permission::create(&any), Permission::read(&any)]),
         true,
@@ -379,7 +383,7 @@ fn unset_fields_keep_their_values() {
         let updated =
             db.update_attribute("items", "name", Update { size: Some(128), ..Update::default() }).await.unwrap();
         assert_eq!(updated.size, Some(128));
-        assert_eq!(updated.default, s("none"));
+        assert_eq!(updated.default, text("none"));
         assert!(!updated.required);
         assert_eq!(updated, stored(&db, "items", "name").await);
     });
@@ -393,10 +397,10 @@ fn a_null_default_clears_the_default_and_a_value_sets_it() {
             db.update_attribute("items", "name", Update { default: default(Value::Null), ..Update::default() }).await;
         assert_eq!(updated.unwrap().default, Value::Null);
         assert_eq!(stored(&db, "items", "name").await.default, Value::Null);
-        db.update_attribute("items", "name", Update { default: default(s("other")), ..Update::default() })
+        db.update_attribute("items", "name", Update { default: default(text("other")), ..Update::default() })
             .await
             .unwrap();
-        assert_eq!(stored(&db, "items", "name").await.default, s("other"));
+        assert_eq!(stored(&db, "items", "name").await.default, text("other"));
     });
 }
 
@@ -405,7 +409,7 @@ fn a_default_on_a_required_attribute_is_refused() {
     block_on(async {
         let (_, db) = updatable().await;
         let error =
-            db.update_attribute("items", "code", Update { default: default(s("x")), ..Update::default() }).await;
+            db.update_attribute("items", "code", Update { default: default(text("x")), ..Update::default() }).await;
         assert_eq!(error.unwrap_err().message(), "Cannot set a default value on a required attribute");
         assert_eq!(stored(&db, "items", "code").await.default, Value::Null);
 
@@ -413,13 +417,13 @@ fn a_default_on_a_required_attribute_is_refused() {
             .update_attribute(
                 "items",
                 "name",
-                Update { required: Some(true), default: default(s("kept")), ..Update::default() },
+                Update { required: Some(true), default: default(text("kept")), ..Update::default() },
             )
             .await;
         assert_eq!(error.unwrap_err().message(), "Cannot set a default value on a required attribute");
         let name = stored(&db, "items", "name").await;
         assert!(!name.required);
-        assert_eq!(name.default, s("none"));
+        assert_eq!(name.default, text("none"));
     });
 }
 
@@ -431,12 +435,12 @@ fn a_required_attribute_takes_a_default_when_made_optional_in_the_same_update() 
             .update_attribute(
                 "items",
                 "code",
-                Update { required: Some(false), default: default(s("x")), ..Update::default() },
+                Update { required: Some(false), default: default(text("x")), ..Update::default() },
             )
             .await
             .unwrap();
         assert!(!updated.required);
-        assert_eq!(stored(&db, "items", "code").await.default, s("x"));
+        assert_eq!(stored(&db, "items", "code").await.default, text("x"));
     });
 }
 
@@ -473,7 +477,7 @@ fn making_an_attribute_optional_relaxes_its_column() {
         assert_eq!(adapter.count("updateAttribute"), 0);
         let mut document = Document::empty();
         document
-            .set(document::PERMISSIONS, Value::Array(Array::from_list(vec![s(&Permission::read(&Role::any()))])))
+            .set(document::PERMISSIONS, Value::Array(Array::from_list(vec![text(&Permission::read(&Role::any()))])))
             .unwrap();
         let created = db.create_document("items", document).await.unwrap();
         assert_eq!(created.get("code"), None);
@@ -561,8 +565,12 @@ fn renaming_an_object_attribute_under_an_indexed_path_is_refused() {
             "the refused rename must leave the attribute as it was"
         );
         let collection = db.get_collection("items").await.unwrap();
-        let indexes: Vec<(&str, &[String])> =
-            collection.indexes().unwrap().iter().map(|i| (i.key.as_str(), i.attributes.as_slice())).collect();
+        let indexes: Vec<(&str, &[String])> = collection
+            .indexes()
+            .unwrap()
+            .iter()
+            .map(|index| (index.key.as_str(), index.attributes.as_slice()))
+            .collect();
         assert_eq!(
             indexes,
             [("by_city", ["meta.city".to_owned()].as_slice())],
@@ -672,9 +680,9 @@ fn a_relaxed_attribute_accepts_a_null() {
         assert!(!updated.unwrap().required);
         assert!(!stored(&db, "items", "name").await.required);
         let mut document = Document::empty();
-        document.set(document::ID, s("nameless")).unwrap();
+        document.set(document::ID, text("nameless")).unwrap();
         document
-            .set(document::PERMISSIONS, Value::Array(Array::from_list(vec![s(&Permission::read(&Role::any()))])))
+            .set(document::PERMISSIONS, Value::Array(Array::from_list(vec![text(&Permission::read(&Role::any()))])))
             .unwrap();
         document.set("name", Value::Null).unwrap();
         assert_eq!(db.create_document("items", document).await.unwrap().id(), "nameless");
@@ -700,15 +708,16 @@ async fn rolling_back(locked: &'static [&'static str], drop: fn(&str) -> Error) 
     (adapter, db)
 }
 
-fn strings(keys: &[&str]) -> Vec<Attribute> {
-    keys.iter().map(|k| Attribute::string(*k, 32)).collect()
+/// String attributes of size 32.
+fn short_strings(keys: &[&str]) -> Vec<Attribute> {
+    keys.iter().map(|key| Attribute::string(*key, 32)).collect()
 }
 
 fn dropped(adapter: &Intercepted, locked: &[&str]) -> Vec<String> {
     adapter
         .calls_of("deleteAttribute")
         .into_iter()
-        .filter_map(|c| match c {
+        .filter_map(|call| match call {
             Call::DeleteAttribute { key, .. } if !locked.contains(&key.as_str()) => Some(key),
             _ => None,
         })
@@ -720,7 +729,7 @@ fn cleanup_errors_for_every_column_that_could_not_be_dropped_follow_the_metadata
     block_on(async {
         let locked: &'static [&'static str] = &["nick", "bio"];
         let (adapter, db) = rolling_back(locked, |key| Error::database(format!("Column '{key}' is locked"))).await;
-        let error = db.create_attributes("profiles", strings(&["title", "nick", "bio"])).await.unwrap_err();
+        let error = db.create_attributes("profiles", short_strings(&["title", "nick", "bio"])).await.unwrap_err();
         assert_eq!(
             error.message(),
             format!(
@@ -738,7 +747,7 @@ fn cleanup_errors_for_every_column_that_could_not_be_dropped_follow_the_metadata
 fn a_clean_rollback_reports_only_the_metadata_error_and_lets_the_create_be_retried() {
     block_on(async {
         let (adapter, db) = rolling_back(&[], |key| Error::database(key.to_owned())).await;
-        let error = db.create_attributes("profiles", strings(&["title", "nick"])).await.unwrap_err();
+        let error = db.create_attributes("profiles", short_strings(&["title", "nick"])).await.unwrap_err();
         assert_eq!(
             error.message(),
             "Failed to persist metadata after retries for attributes creation: metadata store is read-only"
@@ -746,8 +755,8 @@ fn a_clean_rollback_reports_only_the_metadata_error_and_lets_the_create_be_retri
         assert_eq!(dropped(&adapter, &[]), ["title", "nick"]);
         adapter.off();
         assert!(attribute_keys(&db, "profiles").await.is_empty());
-        let created = db.create_attributes("profiles", strings(&["title", "nick"])).await.unwrap();
-        assert_eq!(created.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(), ["title", "nick"]);
+        let created = db.create_attributes("profiles", short_strings(&["title", "nick"])).await.unwrap();
+        assert_eq!(created.iter().map(|attribute| attribute.key.as_str()).collect::<Vec<_>>(), ["title", "nick"]);
         assert_eq!(attribute_keys(&db, "profiles").await, ["title", "nick"]);
     });
 }
@@ -760,7 +769,7 @@ fn a_driver_error_while_dropping_a_column_is_collected_and_the_remaining_columns
             Error::new(Kind::Driver, format!("SQLSTATE[55P03]: lock not available on '{key}'"))
         })
         .await;
-        let error = db.create_attributes("profiles", strings(&["nick", "title"])).await.unwrap_err();
+        let error = db.create_attributes("profiles", short_strings(&["nick", "title"])).await.unwrap_err();
         assert_eq!(
             error.message(),
             format!(
@@ -779,18 +788,10 @@ fn an_engine_error_while_dropping_a_column_escapes_the_rollback_unchanged() {
             Error::new(Kind::TypeError, "deleteAttribute(): Argument #2 ($id) must be of type string")
         })
         .await;
-        let error = db.create_attributes("profiles", strings(&["nick", "title"])).await.unwrap_err();
+        let error = db.create_attributes("profiles", short_strings(&["nick", "title"])).await.unwrap_err();
         assert_eq!(error.kind(), Kind::TypeError);
         assert_eq!(error.message(), "deleteAttribute(): Argument #2 ($id) must be of type string");
     });
-}
-
-/// Whether a metadata write lists the attribute `key`.
-fn lists(document: &Document, key: &str) -> bool {
-    Collection::from_document(document)
-        .ok()
-        .and_then(|definition| definition.attributes().ok().map(|attributes| attributes.iter().any(|a| a.key == key)))
-        .unwrap_or(false)
 }
 
 #[test]
@@ -798,7 +799,7 @@ fn a_column_the_delete_rollback_cannot_recreate_is_reported_and_its_indexes_are_
     block_on(async {
         let (adapter, db) = memory().await;
         db.create_collection(collection("profiles", Vec::new(), Vec::new())).await.unwrap();
-        db.create_attributes("profiles", strings(&["title", "nick"])).await.unwrap();
+        db.create_attributes("profiles", short_strings(&["title", "nick"])).await.unwrap();
         db.create_index("profiles", Index::key("pair", ["title", "nick"], Vec::new(), Vec::new()).unwrap())
             .await
             .unwrap();
