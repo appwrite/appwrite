@@ -21,6 +21,7 @@ use Utopia\Migration\Resources\Database\Row;
 use Utopia\Migration\Resources\Database\Table;
 use Utopia\Migration\Tests\Adapters\MockSource;
 use Utopia\Migration\Transfer;
+use Utopia\Migration\Warning;
 use Utopia\Query\Schema\ColumnType;
 
 final class AppwriteRowImportTest extends TestCase
@@ -91,50 +92,12 @@ final class AppwriteRowImportTest extends TestCase
      */
     public function testEveryRowOfAFailedBatchIsAnError(): void
     {
-        $database = new DatabaseResource(
-            id: self::DATABASE_ID,
-            name: 'Shop',
-            type: 'tablesdb',
-            database: 'source-dsn',
-            databaseStatus: 'ready',
-        );
-        $table = new Table($database, 'Items', self::TABLE_ID);
+        $transfer = $this->importOverUniqueIndex();
 
-        $source = new class () extends MockSource {
-            #[Override]
-            public function supportsDatabaseStatus(): bool
-            {
-                return true;
-            }
-        };
-        $source->pushMockResource($database);
-        $source->pushMockResource($table);
-        $source->pushMockResource((new Text('code', $table, size: 64))->setId('code'));
-        $source->pushMockResource(new Index(
-            id: 'unique_code',
-            key: 'unique_code',
-            table: $table,
-            type: 'unique',
-            columns: ['code'],
-        ));
-        $source->pushMockResource(new Row('first', $table, ['code' => 'shared']));
-        $source->pushMockResource(new Row('second', $table, ['code' => 'shared']));
-        $source->pushMockResource(new Row('third', $table, ['code' => 'distinct']));
-
-        $transfer = new Transfer($source, $this->destination);
-        $this->database->getAuthorization()->skip(static function () use ($transfer): void {
-            $noop = static function (): void {
-            };
-            $transfer->run([Resource::TYPE_DATABASE, Resource::TYPE_TABLE, Resource::TYPE_COLUMN], $noop);
-            $transfer->run([Resource::TYPE_INDEX], $noop);
-            $transfer->run([Resource::TYPE_ROW], $noop);
-        });
-
-        $errors = $this->destination->getErrors();
-        $this->assertCount(1, $errors, 'A failed batch is reported once, not once per row');
         $this->assertSame(
-            "Unique index violation on 'unique_code': none of the 3 rows in this batch were imported",
-            $errors[0]->getMessage(),
+            ["Unique index violation on 'unique_code': none of the 3 rows in this batch were imported"],
+            $this->errorMessages(),
+            'A failed batch is reported once, not once per row',
         );
 
         $rows = $transfer->getStatusCounters()[Resource::TYPE_ROW];
@@ -142,6 +105,38 @@ final class AppwriteRowImportTest extends TestCase
         $this->assertSame(0, $rows[Resource::STATUS_SUCCESS], 'No row of the failed batch was stored');
 
         foreach (['first', 'second', 'third'] as $rowId) {
+            $this->assertTrue($this->stored($rowId)->isEmpty(), "Row '{$rowId}' must not be stored");
+        }
+    }
+
+    /**
+     * A bulk write outside a transaction keeps the rows written before the one that failed: a
+     * stored row is not an error, or a retry is told to import rows the destination already has.
+     */
+    public function testARowStoredByAFailedBatchIsNotAnError(): void
+    {
+        $this->database = $this->projectDatabase(new class () extends MemoryAdapter {
+            #[Override]
+            public function withTransaction(callable $callback): mixed
+            {
+                return $callback();
+            }
+        });
+        $this->destination = $this->destination();
+
+        $transfer = $this->importOverUniqueIndex();
+
+        $this->assertSame(
+            ["Unique index violation on 'unique_code': 2 of the 3 rows in this batch were not imported"],
+            $this->errorMessages(),
+        );
+
+        $rows = $transfer->getStatusCounters()[Resource::TYPE_ROW];
+        $this->assertSame(2, $rows[Resource::STATUS_ERROR], 'Only the rows the write left out are errors');
+        $this->assertSame(1, $rows[Resource::STATUS_SUCCESS], 'The row written before the violation is stored');
+
+        $this->assertSame(['code' => 'shared'], $this->storedFields('first'));
+        foreach (['second', 'third'] as $rowId) {
             $this->assertTrue($this->stored($rowId)->isEmpty(), "Row '{$rowId}' must not be stored");
         }
     }
@@ -196,9 +191,11 @@ final class AppwriteRowImportTest extends TestCase
 
         $warnings = $this->destination->getWarnings();
         $this->assertCount(1, $warnings);
+        $warning = $warnings[0];
+        $this->assertInstanceOf(Warning::class, $warning);
         $this->assertSame(
             "Unique index 'unique_code' was not created: rows already in the table violate it",
-            $warnings[0]->getMessage(),
+            $warning->getMessage(),
         );
 
         $indexes = $transfer->getStatusCounters()[Resource::TYPE_INDEX];
@@ -210,6 +207,67 @@ final class AppwriteRowImportTest extends TestCase
         );
         $this->assertCount(1, $stored);
         $this->assertSame('failed', $stored[0]->getAttribute('status'));
+    }
+
+    /**
+     * Three rows in one batch, two of them sharing the value of a unique index built before them.
+     */
+    private function importOverUniqueIndex(): Transfer
+    {
+        $database = new DatabaseResource(
+            id: self::DATABASE_ID,
+            name: 'Shop',
+            type: 'tablesdb',
+            database: 'source-dsn',
+            databaseStatus: 'ready',
+        );
+        $table = new Table($database, 'Items', self::TABLE_ID);
+
+        $source = new class () extends MockSource {
+            #[Override]
+            public function supportsDatabaseStatus(): bool
+            {
+                return true;
+            }
+        };
+        $source->pushMockResource($database);
+        $source->pushMockResource($table);
+        $source->pushMockResource((new Text('code', $table, size: 64))->setId('code'));
+        $source->pushMockResource(new Index(
+            id: 'unique_code',
+            key: 'unique_code',
+            table: $table,
+            type: 'unique',
+            columns: ['code'],
+        ));
+        $source->pushMockResource(new Row('first', $table, ['code' => 'shared']));
+        $source->pushMockResource(new Row('second', $table, ['code' => 'shared']));
+        $source->pushMockResource(new Row('third', $table, ['code' => 'distinct']));
+
+        $transfer = new Transfer($source, $this->destination);
+        $this->database->getAuthorization()->skip(static function () use ($transfer): void {
+            $noop = static function (): void {
+            };
+            $transfer->run([Resource::TYPE_DATABASE, Resource::TYPE_TABLE, Resource::TYPE_COLUMN], $noop);
+            $transfer->run([Resource::TYPE_INDEX], $noop);
+            $transfer->run([Resource::TYPE_ROW], $noop);
+        });
+
+        return $transfer;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function errorMessages(): array
+    {
+        $messages = [];
+        foreach ($this->destination->getErrors() as $error) {
+            $this->assertInstanceOf(\Throwable::class, $error);
+            $messages[] = $error->getMessage();
+        }
+
+        return $messages;
     }
 
     /**
@@ -343,10 +401,10 @@ final class AppwriteRowImportTest extends TestCase
         );
     }
 
-    private function projectDatabase(): UtopiaDatabase
+    private function projectDatabase(MemoryAdapter $adapter = new MemoryAdapter()): UtopiaDatabase
     {
         $database = new UtopiaDatabase(
-            new MemoryAdapter(),
+            $adapter,
             new Cache(new MemoryCache()),
         );
         $database

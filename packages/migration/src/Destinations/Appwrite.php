@@ -1779,14 +1779,16 @@ class Appwrite extends Destination
                             fn () => $dbForDatabases->createDocuments($collectionId, $this->rowBuffer)
                         ),
                     };
-                } catch (UniqueException $e) {
-                    $this->failBufferedRows($resource, $this->uniqueViolationMessage($dbForDatabases, $collectionId, $e), $e);
+                } catch (\Throwable $e) {
+                    $reason = match (true) {
+                        $e instanceof UniqueException => $this->uniqueViolationMessage($dbForDatabases, $collectionId, $e),
+                        $e instanceof DuplicateException => 'Document already exists',
+                        default => $e->getMessage(),
+                    };
+                    $stored = $this->storedRowIds($dbForDatabases, $collectionId);
+                    $this->failBufferedRows($resource, $reason, $e, $stored);
 
-                    return false;
-                } catch (DuplicateException $e) {
-                    $this->failBufferedRows($resource, 'Document already exists', $e);
-
-                    return false;
+                    return \in_array($resource->getId(), $stored, true);
                 }
             } catch (\Throwable $e) {
                 $this->failBufferedRows($resource, $e->getMessage(), $e);
@@ -1802,17 +1804,52 @@ class Appwrite extends Destination
     }
 
     /**
-     * One bulk write carries the whole buffer, so a write that fails stores none of its rows:
-     * every one of them is an error, not only the row that happened to close the batch.
+     * A bulk write is only as atomic as its adapter: where it runs without a transaction, the rows
+     * written before the one that failed stay stored. Unreadable after the failure, none count.
+     *
+     * @return array<string>
      */
-    private function failBufferedRows(Row $last, string $reason, \Throwable $cause): void
+    private function storedRowIds(UtopiaDatabase $dbForDatabases, string $collectionId): array
+    {
+        $ids = \array_map(static fn (Row $row): string => $row->getId(), $this->bufferedRows);
+        $stored = [];
+
+        try {
+            foreach (\array_chunk($ids, \max(1, $dbForDatabases->getMaxQueryValues())) as $chunk) {
+                $documents = $dbForDatabases->getAuthorization()->skip(fn (): array => $dbForDatabases->find($collectionId, [
+                    Query::equal('$id', $chunk),
+                    Query::select(['$id']),
+                    Query::limit(\count($chunk)),
+                ]));
+
+                foreach ($documents as $document) {
+                    $stored[] = $document->getId();
+                }
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        return $stored;
+    }
+
+    /**
+     * A row of a failed bulk write is an error unless it is stored, not only the row that happened
+     * to close the batch.
+     *
+     * @param array<string> $stored
+     */
+    private function failBufferedRows(Row $last, string $reason, \Throwable $cause, array $stored = []): void
     {
         $count = \count($this->bufferedRows);
-        $message = $count > 1
-            ? "{$reason}: none of the {$count} rows in this batch were imported"
-            : $reason;
+        $lost = \array_filter($this->bufferedRows, static fn (Row $row): bool => !\in_array($row->getId(), $stored, true));
+        $message = match (true) {
+            $count === 1, $lost === [] => $reason,
+            \count($lost) === $count => "{$reason}: none of the {$count} rows in this batch were imported",
+            default => "{$reason}: " . \count($lost) . " of the {$count} rows in this batch were not imported",
+        };
 
-        foreach ($this->bufferedRows as $row) {
+        foreach ($lost as $row) {
             $row->setStatus(Resource::STATUS_ERROR, $message);
         }
 
