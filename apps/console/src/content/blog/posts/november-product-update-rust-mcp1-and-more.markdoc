@@ -432,6 +432,8 @@ PostgreSQL 17 and 18 remain supported, and existing databases will retain their 
 
 # Introducing Learn Auth and Learn Postgres
 
+![Introducing Learn Auth and Learn Postgres](/images/blog/november-product-update-rust-mcp1-and-more/learn-auth-learn-postgres.avif)
+
 We launched two new YouTube channels to help developers strengthen their fundamentals and learn something new, one concept at a time.
 
 - **Learn Auth:** Explore authentication concepts such as secure sign-ins, sessions, and the fundamentals of building authentication for your applications.
