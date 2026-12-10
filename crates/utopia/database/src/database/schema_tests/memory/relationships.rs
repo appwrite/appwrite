@@ -2,7 +2,9 @@
 //! Memory versions of the stub tests that needed integer sequences.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use utopia_query::OrderDirection;
 
 use super::attributes::indexed_attributes;
 use super::{attribute_keys, collection, index_keys, memory};
@@ -14,6 +16,7 @@ use crate::database::testing_intercepted::Intercepted;
 use crate::database::{Database, Hook, METADATA};
 use crate::document::{self, Document};
 use crate::error::{Error, Kind};
+use crate::event::Event;
 use crate::hook::relationships::Relationships;
 use crate::index::Index;
 use crate::permission::Permission;
@@ -339,41 +342,237 @@ fn a_drop_the_adapter_does_not_make_keeps_the_relationship_its_indexes_and_its_j
     });
 }
 
+/// Whether a metadata write of `id` leaves out the attribute `key`.
+fn drops_from(call: &Call, id: &str, key: &str) -> bool {
+    match call {
+        Call::UpdateDocument { collection, id: written, document, .. }
+            if collection.id() == METADATA && written == id =>
+        {
+            !Collection::from_document(document)
+                .ok()
+                .and_then(|c| c.attributes().ok().map(|a| a.iter().any(|a| a.key == key)))
+                .unwrap_or(true)
+        }
+        _ => false,
+    }
+}
+
+fn runtime(message: &str) -> Error {
+    Error::new(Kind::Runtime, message)
+}
+
+#[test]
+fn restoring_the_indexes_of_a_failed_drop_fires_no_index_events() {
+    block_on(async {
+        for (refuse, expected) in [(true, Kind::Refused), (false, Kind::Runtime)] {
+            let (adapter, db) = library().await;
+            db.create_relationship("books", many_to_one()).await.unwrap();
+            let recorder = crate::database::testing_memory::Recorder::new();
+            db.add_hook(Hook::lifecycle(recorder.clone())).unwrap();
+            adapter.on(move |call| {
+                matches!(call, Call::DeleteRelationship { .. }).then(|| {
+                    if refuse { Reply::Bool(false) } else { Reply::Error(runtime("the engine failed the drop")) }
+                })
+            });
+
+            let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+            assert_eq!(error.kind(), expected);
+            assert!(
+                recorder.received(Event::IndexCreate).is_empty(),
+                "the restore fired an index_create with no matching index_delete"
+            );
+            assert!(recorder.received(Event::IndexDelete).is_empty());
+            assert_eq!(index(&db, "books", "_index_author").await.unwrap().attributes, ["author"]);
+        }
+    });
+}
+
 #[test]
 fn a_failed_definition_write_on_delete_keeps_its_error_when_the_rollback_fails() {
     block_on(async {
         let (adapter, db) = library().await;
-        db.create_relationship("books", many_to_one()).await.unwrap();
-        let armed = Arc::new(AtomicBool::new(true));
-        let flag = armed.clone();
-        adapter.on(move |call| {
-            if !flag.load(Ordering::SeqCst) {
-                return None;
+        let many = Relationship::many_to_many("authors").two_way(true).key("writers").two_way_key("works");
+        db.create_relationship("books", many).await.unwrap();
+        adapter.on(|call| match call {
+            call if drops_from(call, "books", "writers") => {
+                Some(Reply::Error(runtime("the definitions could not be written")))
             }
-            match call {
-                Call::UpdateDocument { collection, id, document, .. }
-                    if collection.id() == METADATA
-                        && id == "books"
-                        && !Collection::from_document(document)
-                            .ok()
-                            .and_then(|c| c.attributes().ok().map(|a| a.iter().any(|a| a.key == "author")))
-                            .unwrap_or(true) =>
-                {
-                    Some(Reply::Error(Error::new(Kind::Runtime, "the definitions could not be written")))
-                }
-                Call::CreateIndex { .. } => {
-                    Some(Reply::Error(Error::new(Kind::Runtime, "the index could not be restored")))
-                }
-                _ => None,
+            Call::CreateRelationship { .. } => Some(Reply::Error(runtime("the relationship could not be recreated"))),
+            Call::CreateDocument { collection, .. } if collection.id() == METADATA => {
+                Some(Reply::Error(runtime("the junction definition could not be restored")))
             }
+            _ => None,
         });
+
+        let error = db.delete_relationship("books", "writers").await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (
+                Kind::Database,
+                "Failed to persist metadata after retries for relationship deletion 'writers': the definitions could not be written"
+            )
+        );
+        assert_eq!(
+            error.previous().map(|previous| (previous.kind(), previous.message())),
+            Some((Kind::Runtime, "the definitions could not be written"))
+        );
+        adapter.off();
+        assert!(attribute_keys(&db, "books").await.contains(&"writers".to_owned()));
+    });
+}
+
+#[test]
+fn a_failed_definition_write_on_delete_reports_the_indexes_it_cannot_restore() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", many_to_one()).await.unwrap();
+        adapter.on(|call| match call {
+            call if drops_from(call, "books", "author") => {
+                Some(Reply::Error(runtime("the definitions could not be written")))
+            }
+            Call::CreateIndex { .. } => Some(Reply::Error(runtime("the index could not be restored"))),
+            _ => None,
+        });
+
         let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+        let metadata = "Failed to persist metadata after retries for relationship deletion 'author': the definitions could not be written";
+        assert_eq!(error.kind(), Kind::Database);
         assert_eq!(
             error.message(),
-            "Failed to persist metadata after retries for relationship deletion 'author': the definitions could not be written"
+            format!(
+                "Failed to restore the indexes of 'books' (rollback incomplete): the index could not be restored | Cause: {metadata}"
+            )
         );
-        armed.store(false, Ordering::SeqCst);
+        let previous = error.previous().expect("the metadata failure is chained");
+        assert_eq!((previous.kind(), previous.message()), (Kind::Database, metadata));
+        assert_eq!(
+            previous.previous().map(|cause| (cause.kind(), cause.message())),
+            Some((Kind::Runtime, "the definitions could not be written"))
+        );
+        adapter.off();
         assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()));
+    });
+}
+
+/// `testAFailedDeleteLeavesEveryIndexAsItWas()`: the `skipped`-th call of
+/// `method` after the setup fails.
+async fn a_failed_delete_leaves_every_index_as_it_was(method: &'static str, skipped: usize) {
+    let (adapter, db) = library().await;
+    db.create_relationship("books", many_to_one()).await.unwrap();
+    let ordered = |key: &str, attributes: [&str; 2], lengths, orders| Index::key(key, attributes, lengths, orders);
+    db.create_index(
+        "books",
+        Index::key("by_author", ["author"], Vec::new(), vec![Some(OrderDirection::Desc)]).unwrap(),
+    )
+    .await
+    .unwrap();
+    db.create_index("books", Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()).unwrap())
+        .await
+        .unwrap();
+    let author_title = ordered(
+        "author_title",
+        ["author", "title"],
+        vec![None, Some(32)],
+        vec![Some(OrderDirection::Asc), Some(OrderDirection::Desc)],
+    );
+    db.create_index("books", author_title.unwrap()).await.unwrap();
+    seed_authors(&db).await;
+    for (id, author) in [("notes", "ada"), ("letters", "grace")] {
+        db.create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)])).await.unwrap();
+    }
+    let indexes = db.get_collection("books").await.unwrap().indexes().unwrap().to_vec();
+    let failure = runtime(&format!("the engine failed {method}"));
+    let thrown = failure.clone();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let calls = seen.clone();
+    adapter.on(move |call| {
+        (call.method() == method && calls.fetch_add(1, Ordering::SeqCst) == skipped)
+            .then(|| Reply::Error(thrown.clone()))
+    });
+
+    let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+    adapter.off();
+    assert!(seen.load(Ordering::SeqCst) > skipped, "{method}: the failure was injected");
+    assert!(error.message().contains(failure.message()), "{method}: {}", error.message());
+    assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()), "{method}");
+    assert!(attribute_keys(&db, "authors").await.contains(&"books".to_owned()), "{method}");
+    assert_eq!(
+        db.get_collection("books").await.unwrap().indexes().unwrap(),
+        indexes.as_slice(),
+        "{method}: every index is back as it was, in its place"
+    );
+    let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
+    let refused = db.create_document("books", copy).await.unwrap_err();
+    assert!(refused.is_a(Kind::Duplicate), "{method}: the unique index is back in the engine, got {refused:?}");
+}
+
+#[test]
+fn a_failed_rebuild_of_a_pruned_index_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("createIndex", 0));
+}
+
+#[test]
+fn a_failed_drop_of_the_second_pruned_index_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("deleteIndex", 1));
+}
+
+#[test]
+fn a_failed_drop_of_the_relationship_leaves_every_index_as_it_was() {
+    block_on(a_failed_delete_leaves_every_index_as_it_was("deleteRelationship", 0));
+}
+
+#[test]
+fn a_failed_reread_on_delete_restores_the_shrunk_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", many_to_one()).await.unwrap();
+        db.create_index("books", Index::unique("title_author", ["title", "author"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        seed_authors(&db).await;
+        for (id, author) in [("notes", "ada"), ("letters", "grace")] {
+            db.create_document("books", doc(&[(document::ID, id), ("title", "Notes"), ("author", author)]))
+                .await
+                .unwrap();
+        }
+        let indexes = db.get_collection("books").await.unwrap().indexes().unwrap().to_vec();
+        let failure = runtime("the definition could not be reread");
+        let thrown = failure.clone();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let reread = Arc::new(AtomicBool::new(false));
+        let (dropping, rereading) = (dropped.clone(), reread.clone());
+        adapter.on(move |call| match call {
+            Call::DeleteIndex { .. } => {
+                dropping.store(true, Ordering::SeqCst);
+                None
+            }
+            Call::GetDocument { collection, id, .. }
+                if collection.id() == METADATA
+                    && id == "books"
+                    && dropping.load(Ordering::SeqCst)
+                    && !rereading.swap(true, Ordering::SeqCst) =>
+            {
+                Some(Reply::Error(thrown.clone()))
+            }
+            _ => None,
+        });
+
+        let error = db.delete_relationship("books", "author").await.unwrap_err();
+
+        adapter.off();
+        assert!(dropped.load(Ordering::SeqCst), "an index was dropped before the reread");
+        assert!(reread.load(Ordering::SeqCst), "the reread failed");
+        assert_eq!((error.kind(), error.message()), (failure.kind(), failure.message()));
+        assert!(attribute_keys(&db, "books").await.contains(&"author".to_owned()));
+        assert!(attribute_keys(&db, "authors").await.contains(&"books".to_owned()));
+        assert_eq!(db.get_collection("books").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        let copy = doc(&[(document::ID, "copy"), ("title", "Notes"), ("author", "ada")]);
+        let refused = db.create_document("books", copy).await.unwrap_err();
+        assert!(refused.is_a(Kind::Duplicate), "the shrunk unique index is back in the engine, got {refused:?}");
     });
 }
 
