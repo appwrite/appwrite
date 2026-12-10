@@ -158,6 +158,7 @@ pub enum Authentication {
     /// `email-otp`
     EmailOtp,
     Passkey,
+    Qr,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
