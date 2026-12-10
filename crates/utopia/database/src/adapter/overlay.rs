@@ -774,9 +774,9 @@ impl Adapter for Overlay {
         let selections = selections(&queries);
         let queries: Vec<Query> = queries.into_iter().filter(|q| q.method() != Method::Select).collect();
         // Every row the page could hold once the buffer's are taken out of it.
-        let page = options.limit.map(|limit| {
-            limit.saturating_add(options.offset.unwrap_or(0)).saturating_add(held.len() as i64)
-        });
+        let page = options
+            .limit
+            .map(|limit| limit.saturating_add(options.offset.unwrap_or(0)).saturating_add(held.len() as i64));
         let under = Find { limit: page, offset: None, ..options.clone() };
         let mut documents: Vec<Document> = self
             .inner
