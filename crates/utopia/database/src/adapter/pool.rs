@@ -239,6 +239,31 @@ fn pool_error(error: utopia_pools::Error) -> Error {
     }
 }
 
+utopia_async::task_local! {
+    static APPLIED: Arc<AtomicBool>;
+}
+
+/// `future`, telling apart whether a call of it may have applied something to a pooled
+/// database ([`may_have_applied`]): an API request.
+pub async fn tracking_writes<F: Future>(future: F) -> F::Output {
+    APPLIED.scope(Arc::new(AtomicBool::new(false)), future).await
+}
+
+/// Whether, in [`tracking_writes`], a write or a transaction got a pooled connection, and so
+/// may have applied something; `true` outside it. Overstates doubt (a write that failed, a
+/// transaction rolled back), never understates it, as Cloud's `Pool::$applied` does.
+pub fn may_have_applied() -> bool {
+    APPLIED.try_with(|applied| applied.load(Ordering::Relaxed)).unwrap_or(true)
+}
+
+/// The calls [`Pool::is_write`] counts as writes that apply nothing.
+const NOT_APPLYING: [&str; 4] = ["getSequences", "reconnect", "rollbackTransaction", "analyzeCollection"];
+
+/// A call of the current [`tracking_writes`] may have applied something.
+fn applied() {
+    let _ = APPLIED.try_with(|applied| applied.store(true, Ordering::Relaxed));
+}
+
 /// The [`Error::state`] of a call whose pool lent it no connection in time
 /// ([`utopia_pools::Error::Exhausted`]).
 pub const EXHAUSTED_STATE: &str = "exhausted";
@@ -718,7 +743,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 
     /// Runs `f` on a connection (`delegate()` / `borrowAndInvoke()`): the
     /// pinned one, else one checked out of the pool the call goes to.
+    /// A write that got a connection may have applied something ([`may_have_applied`]).
     async fn delegate<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
+    where
+        F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
+        Fut: Future<Output = Result<R>> + Send,
+        R: Send,
+    {
+        let result = self.route(method, decides_write, f).await;
+        if Self::is_write(method, decides_write)
+            && !NOT_APPLYING.contains(&method)
+            && !result.as_ref().is_err_and(is_exhausted)
+        {
+            applied();
+        }
+        result
+    }
+
+    /// [`Pool::delegate`]'s call, on the pool it goes to.
+    async fn route<R, F, Fut>(&self, method: &'static str, decides_write: bool, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
@@ -1365,6 +1408,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     ) -> std::result::Result<BoxFuture<'a, Result<()>>, TransactionBody<'a>> {
         Ok(Box::pin(async move {
             let result = self.transaction(body).await;
+            if !result.as_ref().is_err_and(is_exhausted) {
+                applied();
+            }
             if let Some(replica) = &self.replica {
                 replica.stick();
             }

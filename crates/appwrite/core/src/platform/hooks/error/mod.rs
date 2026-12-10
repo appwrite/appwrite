@@ -21,8 +21,7 @@ use crate::response::ErrorModel;
 /// The response of an error the request failed with.
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
-    let read = context.request.method() == http::Method::GET || context.request.method() == http::Method::HEAD;
-    let error = edition(&*state.hooks, error, !read);
+    let error = edition(&*state.hooks, error, utopia_database::adapter::pool::may_have_applied());
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
     // own view (the router's refusals) shows the page to every client.

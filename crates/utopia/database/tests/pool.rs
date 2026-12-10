@@ -320,6 +320,29 @@ async fn test_an_exhausted_pool_fails_the_call_with_its_exception_marked() {
     assert!(!utopia_database::adapter::pool::is_exhausted(&refused));
 }
 
+/// Within a request's [`tracking_writes`], a read leaves it clean, a write that got a connection
+/// may have applied something, and one refused for an exhausted pool did not; outside one, every
+/// call may have.
+#[utopia_async::test]
+async fn test_a_write_that_got_a_connection_may_have_applied() {
+    use utopia_database::adapter::pool::{may_have_applied, tracking_writes};
+    let probe = Arc::new(Probe::new("memory"));
+    let (connections, _) = connections_of("tracked", 1, move || probe.clone() as Arc<dyn Adapter>);
+    let pool = handle(connections.clone());
+    assert!(may_have_applied());
+    tracking_writes(async {
+        pool.list().await.unwrap();
+        assert!(!may_have_applied(), "a read");
+        let held = connections.pop().await.unwrap();
+        pool.delete("gone").await.unwrap_err();
+        assert!(!may_have_applied(), "refused for an exhausted pool");
+        connections.reclaim(&held);
+        let _ = pool.delete("gone").await;
+        assert!(may_have_applied(), "a write that got a connection");
+    })
+    .await;
+}
+
 // PoolTimeoutTest
 
 #[utopia_async::test]
