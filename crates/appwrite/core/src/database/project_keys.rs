@@ -1,5 +1,5 @@
 //! Reading values encrypted with a project key: the key rows of `projectKeys`
-//! (`Appwrite\Encryption\ProjectKeys`) and the project that owns a stored value
+//! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
 //! (`Appwrite\Encryption\Slot`).
 
 use std::sync::{Arc, RwLock};
@@ -32,13 +32,13 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
 /// `Slot::CONSOLE`: the console project's internal id.
 const CONSOLE: &str = "console";
 
-/// The wrapper `EnvWrapper` names on the rows it seals.
+/// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
-/// `ProjectCipher::METHOD`.
+/// `Project\Cipher::METHOD`.
 const METHOD: &str = "aes-256-gcm";
 
-/// `ProjectCipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
+/// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the plain text of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the key is another project's, its row is missing or does not
 /// unwrap, or the value was encrypted for another project, collection or attribute.
@@ -101,13 +101,13 @@ pub async fn decrypt(
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
 
-/// `ProjectCipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
+/// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
     let hex = hex.as_str().filter(|hex| hex.len() == N * 2)?;
     hex::decode(hex).ok()?.try_into().ok()
 }
 
-/// `ProjectKeys::get()` and `ProjectCipher::key()`: the unwrapped key of `version` of the
+/// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
 /// project `project_internal_id`.
 async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
