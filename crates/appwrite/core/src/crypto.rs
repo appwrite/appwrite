@@ -8,6 +8,8 @@
 //! A value with a `key`, `"<projectInternalId>:<projectKeyVersion>"`, is
 //! encrypted with that project key instead (AES-256-GCM, [`open_with_project_key`]),
 //! which is stored wrapped under `_APP_OPENSSL_KEY_V<n>` ([`unwrap_project_key`]).
+//! Such a value is `{"data":<base64>,"iv":<hex>,"tag":<hex>,"key":<id>}`, with no
+//! `method` or `version`.
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
 use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
