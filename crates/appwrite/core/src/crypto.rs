@@ -4,11 +4,17 @@
 //! `{"data":<base64>,"method":"aes-128-gcm","iv":<hex>,"tag":<hex>,"version":"1"}`
 //! keyed by `_APP_OPENSSL_KEY_V<version>`. PHP's OpenSSL uses the key bytes
 //! truncated (or zero-padded) to 16 bytes and no additional data.
+//!
+//! A value with a `key`, `"<projectInternalId>:<projectKeyVersion>"`, is
+//! encrypted with that project key instead (AES-256-GCM, [`open_with_project_key`]),
+//! which is stored wrapped under `_APP_OPENSSL_KEY_V<n>` ([`unwrap_project_key`]).
 
 use aes_gcm::aead::{AeadInPlace, KeyInit};
-use aes_gcm::{Aes128Gcm, Nonce, Tag};
+use aes_gcm::{Aes128Gcm, Aes256Gcm, Nonce, Tag};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use zeroize::Zeroizing;
 
 fn key_bytes(raw: &str) -> [u8; 16] {
     let mut key = [0u8; 16];
@@ -49,9 +55,23 @@ pub fn encrypt(key: &str, version: &str, plain: &str) -> String {
     serde_json::to_string(&envelope).expect("the envelope serializes")
 }
 
+/// The fields of a stored JSON document; `None` when it is not a JSON object.
+pub fn fields(stored: &str) -> Option<Map<String, Value>> {
+    serde_json::from_str(stored).ok()
+}
+
 /// Decrypts a stored JSON document. `keys` resolves `version` to key material.
+/// A value naming a project key is not decrypted here.
 pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<String> {
-    let envelope: Envelope = serde_json::from_str(stored).ok()?;
+    decrypt_fields(fields(stored)?, keys)
+}
+
+/// [`decrypt`] of the [`fields`] of a stored document.
+pub fn decrypt_fields(fields: Map<String, Value>, keys: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if fields.contains_key("key") {
+        return None;
+    }
+    let envelope: Envelope = serde_json::from_value(Value::Object(fields)).ok()?;
     if envelope.method != "aes-128-gcm" {
         return None;
     }
@@ -65,6 +85,41 @@ pub fn decrypt(stored: &str, keys: impl Fn(&str) -> Option<String>) -> Option<St
     let mut buffer = base64::engine::general_purpose::STANDARD.decode(envelope.data.as_bytes()).ok()?;
     cipher.decrypt_in_place_detached(Nonce::from_slice(&iv), b"", &mut buffer, Tag::from_slice(&tag)).ok()?;
     String::from_utf8(buffer).ok()
+}
+
+/// `openssl_decrypt($data, 'aes-256-gcm', $key, 0, $iv, $tag, $aad)`: the value encrypted
+/// with a project `key`, `data` being the base64 ciphertext, authenticated with `aad`.
+/// `None` when it does not open.
+pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u8; 16], aad: &[u8]) -> Option<String> {
+    let mut buffer = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).ok()?;
+    Aes256Gcm::new(key.into())
+        .decrypt_in_place_detached(Nonce::from_slice(iv), aad, &mut buffer, Tag::from_slice(tag))
+        .ok()?;
+    String::from_utf8(buffer).ok()
+}
+
+/// `EnvWrapper::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
+/// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
+/// base64, and authenticated with `context`. Fails with `EnvWrapper`'s messages.
+pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+    let master = env_key(version)
+        .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
+        .map(Zeroizing::new)
+        .filter(|master| master.len() == 32)
+        .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(wrapped.as_bytes())
+        .ok()
+        .filter(|bytes| bytes.len() > 12 + 16)
+        .ok_or_else(|| "Wrapped key is malformed.".to_owned())?;
+    let (iv, rest) = bytes.split_at(12);
+    let (sealed, tag) = rest.split_at(rest.len() - 16);
+    let mut key = Zeroizing::new(sealed.to_vec());
+    Aes256Gcm::new_from_slice(&master)
+        .map_err(|_| "Master key is not 32 bytes.".to_owned())?
+        .decrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut *key, Tag::from_slice(tag))
+        .map_err(|_| format!("Wrapped key does not open with master key version {version}."))?;
+    Ok(key)
 }
 
 /// `openssl_encrypt($plain, 'aes-128-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag)`
