@@ -157,8 +157,6 @@ describe('prerendered client HTML path resolution', () => {
         isFeatureGatedDocsSlugHidden(slug, {
           deferPartnersOnServer: true,
           deferAnalyticsOnServer: true,
-          deferVideosOnServer: true,
-          deferMonitorsOnServer: true,
           deferBeepOnServer: true,
           deferZeroOnServer: true,
         }),

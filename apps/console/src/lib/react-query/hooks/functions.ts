@@ -26,7 +26,6 @@ import {
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { isFeatureEnabled } from '@/lib/console-profiles'
 import { SpecificationType } from '@/lib/specifications'
 import {
   fetchAllVariables,
@@ -257,22 +256,8 @@ function templatesSortKey(arr: string[] | undefined): string {
   return [...arr].sort().join('\u0001')
 }
 
-/** Use case of the alert function templates, listed only while the alerts preview is on. */
+/** Use case of the alert function templates. */
 export const ALERT_TEMPLATES_USE_CASE = 'monitoring'
-
-/**
- * Use cases to ask the API for. Without the alerts preview that is every use case but
- * monitoring, and `[]` when a filter asked for monitoring alone, so nothing is listed.
- */
-function visibleTemplateUseCases(
-  useCases: string[] | undefined,
-): string[] | undefined {
-  if (isFeatureEnabled('alerts')) return useCases
-  const requested = useCases?.length
-    ? useCases
-    : Object.values(FunctionTemplateUseCase)
-  return requested.filter((useCase) => useCase !== ALERT_TEMPLATES_USE_CASE)
-}
 
 /** SDK types use enum arrays; API accepts the same string values as the template catalog. */
 function listTemplatesFilterPayload(
@@ -302,14 +287,9 @@ export async function fetchFunctionTemplatesPage(
     return { templates: [], total: 0 }
   }
 
-  const visibleUseCases = visibleTemplateUseCases(useCases)
-  if (visibleUseCases?.length === 0) {
-    return { templates: [], total: 0 }
-  }
-
   const projectSdk = sdk.forProject(projectId)
   const response = await projectSdk.functions.listTemplates({
-    ...listTemplatesFilterPayload(runtimes, visibleUseCases),
+    ...listTemplatesFilterPayload(runtimes, useCases),
     limit,
     offset,
     total: true,
@@ -342,7 +322,6 @@ export function functionTemplatesPageQueryOptions(
       limit,
       templatesSortKey(rt),
       templatesSortKey(uc),
-      isFeatureEnabled('alerts'),
     ],
     queryFn: () =>
       fetchFunctionTemplatesPage(projectId!, offset, limit, rt, uc),
@@ -373,18 +352,13 @@ export async function fetchAllFunctionTemplates(
     return { templates: [], total: 0 }
   }
 
-  const visibleUseCases = visibleTemplateUseCases(filters?.useCases)
-  if (visibleUseCases?.length === 0) {
-    return { templates: [], total: 0 }
-  }
-
   const projectSdk = sdk.forProject(projectId)
   const all: Models.TemplateFunction[] = []
   let offset = 0
   let total = 0
   while (true) {
     const response = await projectSdk.functions.listTemplates({
-      ...listTemplatesFilterPayload(filters?.runtimes, visibleUseCases),
+      ...listTemplatesFilterPayload(filters?.runtimes, filters?.useCases),
       limit: FUNCTION_TEMPLATES_LIST_BATCH,
       offset,
       total: offset === 0,
@@ -435,7 +409,6 @@ export function allFunctionTemplatesQueryOptions(
       projectId,
       templatesSortKey(filters?.runtimes),
       templatesSortKey(filters?.useCases),
-      isFeatureEnabled('alerts'),
     ],
     queryFn: () => fetchAllFunctionTemplates(projectId!, filters),
     enabled: !!projectId,

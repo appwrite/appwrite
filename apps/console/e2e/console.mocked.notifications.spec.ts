@@ -220,10 +220,7 @@ async function mockApi(
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true },
-      }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -401,10 +398,7 @@ async function enableAlertCtas(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true, alertCtas: true },
-      }),
+      JSON.stringify({ id: 'cloud', features: { alertCtas: true } }),
     )
   })
 }

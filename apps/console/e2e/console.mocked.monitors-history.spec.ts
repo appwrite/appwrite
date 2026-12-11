@@ -450,7 +450,7 @@ async function setup(
   await page.addInitScript((uptime) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alerts: true, uptime } }),
+      JSON.stringify({ id: 'cloud', features: { uptime } }),
     )
     window.localStorage.setItem('debug:showConstruction', 'false')
   }, options.uptime ?? true)
