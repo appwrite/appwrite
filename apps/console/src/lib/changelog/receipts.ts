@@ -1,3 +1,4 @@
+import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { sdk } from '@/lib/appwrite/sdk'
 
 const prefixFor = (accountId: string) =>
@@ -9,21 +10,35 @@ export function queueChangelogReads(accountId: string, slugs: string[]) {
     localStorage.setItem(prefixFor(accountId) + slug, '1')
 }
 
-export async function syncChangelogReads(accountId: string): Promise<string[]> {
+export async function syncChangelogReads(
+  accountId: string,
+  refreshAccount: boolean,
+): Promise<string[]> {
   const prefix = prefixFor(accountId)
   const pending = Object.keys(localStorage).filter((key) =>
     key.startsWith(prefix),
   )
   const batch = pending.slice(0, 100)
+  if (!batch.length) {
+    const account = await fetchConsoleAccount({ force: refreshAccount })
+    if (account.$id !== accountId)
+      throw new Error('The signed-in account changed.')
+    const prefs = account.prefs
+    const seen =
+      prefs && 'console.changelog.seen' in prefs
+        ? prefs['console.changelog.seen']
+        : undefined
+    return Array.isArray(seen)
+      ? seen.filter((slug): slug is string => typeof slug === 'string')
+      : []
+  }
   const { client } = sdk.forConsole
-  const url = new URL(client.config.endpoint + '/account/changelog/seen')
+  const url = new URL(client.config.endpoint + '/account/changelog/receipts')
   const result = (await client.call(
-    batch.length ? 'put' : 'get',
+    'patch',
     url,
     { 'content-type': 'application/json' },
-    batch.length
-      ? { accountId, slugs: batch.map((key) => key.slice(prefix.length)) }
-      : { accountId },
+    { accountId, slugs: batch.map((key) => key.slice(prefix.length)) },
   )) as { slugs: string[] }
   for (const key of batch) localStorage.removeItem(key)
   return [

@@ -243,10 +243,14 @@ async function mockApi(
       return route.fulfill({ status: 204, headers })
     }
     if (apiPath === '/account') {
-      return json(200, { ...ACCOUNT, prefs: serverPrefs, targets })
+      return json(200, {
+        ...ACCOUNT,
+        prefs: { ...serverPrefs, 'console.changelog.seen': [...writes.seenSlugs] },
+        targets,
+      })
     }
-    if (apiPath === '/account/changelog/seen') {
-      if (request.method() === 'PUT') {
+    if (apiPath === '/account/changelog/receipts') {
+      if (request.method() === 'PATCH') {
         const { accountId, slugs } = request.postDataJSON()
         if (accountId !== ACCOUNT.$id) return json(401, {})
         writes.seenBatches.push(slugs)

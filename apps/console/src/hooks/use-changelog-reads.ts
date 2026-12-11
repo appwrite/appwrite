@@ -7,13 +7,15 @@ import {
 
 export function useChangelogReads(accountId?: string) {
   const client = useQueryClient()
+  const key = ['changelog-seen', accountId]
   const {
     data: seen,
     isError,
     fetchStatus,
   } = useQuery({
-    queryKey: ['changelog-seen', accountId],
-    queryFn: () => syncChangelogReads(accountId!),
+    queryKey: key,
+    queryFn: () =>
+      syncChangelogReads(accountId!, client.getQueryData(key) !== undefined),
     enabled: !!accountId && typeof window !== 'undefined',
     staleTime: 0,
     refetchOnWindowFocus: true,
