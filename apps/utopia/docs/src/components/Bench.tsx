@@ -40,16 +40,15 @@ function scale(values: number[], floor = 0.7, ceiling = 12) {
 
 /**
  * Every benchmark's speedup as a tick on one log scale (a rug), parity (`1×`, where PHP and Rust tie) marked,
- * and the geometric mean in the accent (or, with `peak`, the fastest): the spread behind a single figure. With
+ * and the figure they make (`mean`, named by `label`) in the accent: the spread behind a single figure. With
  * `cap`, the few past it are pinned at the end of the scale and counted, so one outlier does not squeeze the rest.
  */
-export function Spread({ values, mean, cap, peak = false, className = '' }: { values: number[]; mean: number; cap?: number; peak?: boolean; className?: string }) {
-  const mark = peak ? Math.max(...values) : mean
+export function Spread({ values, mean, cap, label = 'Geometric mean', of = 'benchmarks', className = '' }: { values: number[]; mean: number; cap?: number; label?: string; of?: string; className?: string }) {
   const over = cap ? values.filter((v) => v > cap) : []
   const { at, ticks } = scale(cap ? values.map((v) => Math.min(v, cap)) : values, 0.7, cap ?? 12)
   const end = cap ? at(cap) + (100 - at(cap)) / 2 : 0
   return (
-    <div className={`relative h-[34px] ${className}`} role="img" aria-label={`${values.length} benchmarks from ${times(Math.min(...values))} to ${times(Math.max(...values))}, geometric mean ${times(mean)}`}>
+    <div className={`relative h-[34px] ${className}`} role="img" aria-label={`${values.length} ${of} from ${times(Math.min(...values))} to ${times(Math.max(...values))}, ${label.toLowerCase()} ${times(mean)}`}>
       <div className="absolute inset-x-0 top-[13px] h-px bg-border" />
       {ticks.map((d) => (
         <div key={d} className="absolute top-[9px] h-[9px] w-px bg-ring" style={{ left: `${at(d)}%` }}>
@@ -66,7 +65,7 @@ export function Spread({ values, mean, cap, peak = false, className = '' }: { va
           <span className="absolute -top-[13px] left-0 -translate-x-1/4 font-mono text-[9.5px] whitespace-nowrap text-muted-foreground tabular-nums">+{over.length}</span>
         </div>
       ) : null}
-      <span className="absolute top-[2px] size-[7px] -translate-x-1/2 rotate-45 bg-highlight" style={{ left: `${at(Math.min(mark, cap ?? mark))}%` }} title={peak ? `Fastest: ${times(mark)}` : `Geometric mean: ${times(mean)}`} />
+      <span className="absolute top-[2px] size-[7px] -translate-x-1/2 rotate-45 bg-highlight" style={{ left: `${at(Math.min(mean, cap ?? mean))}%` }} title={`${label}: ${times(mean)}`} />
     </div>
   )
 }

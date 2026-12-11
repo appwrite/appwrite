@@ -96,11 +96,11 @@ function Metrics({ index }: { index: Index }) {
       {b ? (
         <Metric
           n={1}
-          label="Peak speed"
+          label="Speed"
           to="/benchmarks"
           figure={
             <>
-              {times(b.peak.speedup).slice(0, -1)}
+              {times(b.typical).slice(0, -1)}
               <span className="text-[0.56em] text-muted-foreground">×</span>
             </>
           }
@@ -111,13 +111,10 @@ function Metrics({ index }: { index: Index }) {
               than PHP
             </>
           }
-          drawing={<Spread values={b.speedups} mean={b.speedup} peak />}
+          drawing={<Spread values={b.crates.map((c) => c.speedup)} mean={b.typical} label="Median crate" of="crates" />}
           note={
             <>
-              <span title={b.peak.description}>
-                {b.peak.title}, <span className="font-mono text-[11.5px] text-ink-soft">{b.peak.name}</span>.
-              </span>{' '}
-              Across all {b.benchmarks} benchmarks: {times(b.speedup)} typical, and Rust wins {b.faster}.
+              The median of {b.libraries} crates against their PHP packages, which run from {times(b.crates[0].speedup)} to {times(b.crates[b.crates.length - 1].speedup)}. Rust wins {b.faster} of {b.benchmarks} benchmarks.
             </>
           }
         />
@@ -232,7 +229,7 @@ export function Hero({ index, factory }: { index: Index; factory: Plan | null })
               <span className="marker" aria-hidden />
               <span className="truncate">Benchmarks against PHP</span>
               <span className="h-3.5 w-px bg-border" aria-hidden />
-              <span className="text-foreground tabular-nums">Up to {times(index.bench.peak.speedup)} faster</span>
+              <span className="text-foreground tabular-nums">{times(index.bench.typical)} faster</span>
               <ArrowRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-highlight" />
             </Link>
           ) : null}

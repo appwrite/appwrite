@@ -813,10 +813,12 @@ const index: Index = {
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
 const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
-// The fastest of them against PHP: the headline, read beside the geometric mean.
-const [peak] = summaries
-  .flatMap((l) => (l.bench ? benchmarks(l.slug)!.results.filter((r) => !r.compat).map((r) => ({ slug: l.slug, title: l.title, name: r.name, description: r.description ?? r.name, speedup: r.php.ns / r.rust.ns })) : []))
-  .sort((a, b) => b.speedup - a.speedup)
+// Each library's own mean, slowest first, and their median: the typical crate against its PHP package, which
+// neither one outlying benchmark nor a library with many benchmarks can sway. An even count takes the geometric
+// mean of the middle two, as ratios average.
+const means = summaries.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
+const middle = Math.floor(means.length / 2)
+const typical = means.length % 2 ? means[middle]?.speedup : Math.sqrt((means[middle - 1]?.speedup ?? 0) * (means[middle]?.speedup ?? 0))
 if (pooled.length)
   index.bench = {
     libraries: summaries.filter((l) => l.bench).length,
@@ -824,7 +826,8 @@ if (pooled.length)
     faster: pooled.filter((x) => x > 1).length,
     speedup: geomean(pooled),
     speedups: pooled.map((x) => Math.round(x * 1000) / 1000),
-    peak,
+    crates: means,
+    typical,
   }
 write('index.json', index)
 

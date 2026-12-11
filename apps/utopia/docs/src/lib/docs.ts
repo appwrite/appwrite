@@ -131,8 +131,10 @@ export interface Index {
     faster: number
     speedup: number
     speedups: number[]
-    /** The fastest benchmark against PHP. */
-    peak: { slug: string; title: string; name: string; description: string; speedup: number }
+    /** Each library's geometric mean, slowest first. */
+    crates: { slug: string; title: string; speedup: number }[]
+    /** Their median: the typical crate against its PHP package. */
+    typical: number
   } | null
 }
 
