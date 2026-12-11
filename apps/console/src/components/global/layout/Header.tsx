@@ -149,6 +149,7 @@ import { resolveInitHref } from '@/lib/init/links'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
+import { BeepHeaderPromo } from '@/components/global/shared/beep-header/BeepHeaderPromo'
 import { TerraformPromoPopover } from '@/components/global/shared/TerraformPromoPopover'
 import { AGENT_TOGGLE_SHORTCUT_RAW } from '@/lib/assistant/agent-shortcuts'
 import { useChangelogNavBadge } from '@/hooks/use-changelog-nav-badge'
@@ -1865,6 +1866,9 @@ export function ConsoleHeader({
                   </Suspense>
                 </div>
               ) : null}
+
+              {/* Appwrite Beep: a phone that buzzes beside Notifications, for three weeks */}
+              {showNotifications ? <BeepHeaderPromo /> : null}
 
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (

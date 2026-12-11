@@ -54,6 +54,8 @@ export const MCP1_LAUNCH_BANNER_ID = 'mcp1-launch-2026-11'
 export const TERRAFORM_PROMO_BANNER_ID = 'terraform-promo-2026-12'
 /** Appwrite Beep promotion at the foot of the notifications popover. */
 export const BEEP_PROMO_BANNER_ID = 'beep-promo-2026-11'
+/** A small phone in the console header that buzzes, promoting Appwrite Beep. */
+export const BEEP_HEADER_PROMO_BANNER_ID = 'beep-header-promo-2026-12'
 /** GPU compute for video renditions, on a video's Renditions page. */
 export const VIDEOS_GPU_BANNER_ID = 'videos-gpu-renditions-2026-11'
 export const HALLOWEEN_BANNER_ID = 'halloween-2026-10'
@@ -271,6 +273,21 @@ export const TERRAFORM_PROMO_BANNER_END_MS = Date.UTC(
 )
 
 /**
+ * Beep header phone: three weeks, Fri 11 through Thu 31 Dec 2026 (inclusive,
+ * UTC). The holiday lights hang off the header's edge, so they share it.
+ */
+export const BEEP_HEADER_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 11, 0, 0, 0, 0)
+export const BEEP_HEADER_PROMO_BANNER_END_MS = Date.UTC(
+  2026,
+  11,
+  31,
+  23,
+  59,
+  59,
+  999,
+)
+
+/**
  * Halloween console decorations (header cobwebs, sidebar scene, terminal tape).
  * Seven days ending on Halloween (inclusive, UTC).
  */
@@ -428,6 +445,16 @@ export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
     endMs: TERRAFORM_PROMO_BANNER_END_MS,
     cloudOnly: true,
     event: 'terraform-promo-set-up',
+  },
+  {
+    id: BEEP_HEADER_PROMO_BANNER_ID,
+    title: 'Appwrite Beep in the header',
+    scope: 'console',
+    placement: 'header',
+    startMs: BEEP_HEADER_PROMO_BANNER_START_MS,
+    endMs: BEEP_HEADER_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'beep-header-promo-phone',
   },
   {
     id: HALLOWEEN_BANNER_ID,

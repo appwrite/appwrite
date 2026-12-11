@@ -53,6 +53,7 @@ plausible.init({autoCapturePageviews:false,endpoint:${endpoint},captureOnLocalho
 }
 
 export type AnalyticsEventName =
+  | 'Beep Header Promo Shown'
   | 'Button Clicked'
   | 'Command Executed'
   | 'Control Changed'

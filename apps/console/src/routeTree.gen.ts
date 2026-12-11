@@ -15,6 +15,7 @@ import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as PublicRouteImport } from './routes/_public'
 import { Route as AlternativeToDotmdRouteImport } from './routes/alternative-to[.]md'
 import { Route as AuthDotmdRouteImport } from './routes/auth[.]md'
+import { Route as BeepRouteImport } from './routes/beep'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
 import { Route as ChangelogDotmdRouteImport } from './routes/changelog[.]md'
 import { Route as DiscordRouteImport } from './routes/discord'
@@ -590,6 +591,11 @@ const AlternativeToDotmdRoute = AlternativeToDotmdRouteImport.update({
 const AuthDotmdRoute = AuthDotmdRouteImport.update({
   id: '/auth.md',
   path: '/auth.md',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BeepRoute = BeepRouteImport.update({
+  id: '/beep',
+  path: '/beep',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogDotmdRoute = BlogDotmdRouteImport.update({
@@ -3986,6 +3992,7 @@ export interface FileRoutesByFullPath {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -4540,6 +4547,7 @@ export interface FileRoutesByTo {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -5038,6 +5046,7 @@ export interface FileRoutesById {
   '/_public': typeof PublicRouteWithChildren
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -5595,6 +5604,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -6149,6 +6159,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -6646,6 +6657,7 @@ export interface FileRouteTypes {
     | '/_public'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -7205,6 +7217,7 @@ export interface RootRouteChildren {
   PublicRoute: typeof PublicRouteWithChildren
   AlternativeToDotmdRoute: typeof AlternativeToDotmdRoute
   AuthDotmdRoute: typeof AuthDotmdRoute
+  BeepRoute: typeof BeepRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
   ChangelogDotmdRoute: typeof ChangelogDotmdRoute
   DiscordRoute: typeof DiscordRoute
@@ -7302,6 +7315,13 @@ declare module '@tanstack/react-router' {
       path: '/auth.md'
       fullPath: '/auth.md'
       preLoaderRoute: typeof AuthDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/beep': {
+      id: '/beep'
+      path: '/beep'
+      fullPath: '/beep'
+      preLoaderRoute: typeof BeepRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog.md': {
@@ -13465,6 +13485,7 @@ const rootRouteChildren: RootRouteChildren = {
   PublicRoute: PublicRouteWithChildren,
   AlternativeToDotmdRoute: AlternativeToDotmdRoute,
   AuthDotmdRoute: AuthDotmdRoute,
+  BeepRoute: BeepRoute,
   BlogDotmdRoute: BlogDotmdRoute,
   ChangelogDotmdRoute: ChangelogDotmdRoute,
   DiscordRoute: DiscordRoute,
