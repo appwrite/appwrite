@@ -28,15 +28,15 @@ export const PUSH_MESSAGE_SORTS = ['newest', 'opened'] as const
 export type PushMessageSort = (typeof PUSH_MESSAGE_SORTS)[number]
 
 /**
- * Opens as a share of the devices a push reached. Devices often don't report
- * a receipt (iOS, or Android while the app isn't running), but every open
- * proves one, and Messaging's delivered count is the fuller reach when known,
- * so the rate never goes past 100%. Opens with no receipt or delivery
- * reported have no reach to measure against.
+ * Opens as a share of receipts, the same for the card's total and each
+ * message, so a row's rate is its own Opened over Received. Devices often
+ * don't report a receipt (iOS, or Android while the app isn't running), but
+ * every open proves one, so the rate never goes past 100%. Opens with no
+ * receipt reported have nothing to measure against.
  */
-export function openRate(received: number, opened: number, delivered = 0) {
-  if (received + delivered === 0) return null
-  return opened / Math.max(received, opened, delivered)
+export function openRate(received: number, opened: number) {
+  if (received === 0) return null
+  return opened / Math.max(received, opened)
 }
 
 /** When Messaging sent a message: delivered, else scheduled, else created. */
@@ -139,7 +139,7 @@ export function PushMessageRow({
   const t = useT()
   const title = (message?.data as { title?: string } | undefined)?.title
   const label = title || row.messageId
-  const rate = openRate(row.received, row.opened, message?.deliveredTotal)
+  const rate = openRate(row.received, row.opened)
   const cells = (
     <>
       <span className="min-w-0">

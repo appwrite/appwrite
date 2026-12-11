@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-cursor-origin-support",
+    "href": "/blog/post/announcing-cursor-origin-support",
+    "title": "Announcing Origin support for Sites and Functions",
+    "description": "Connect a Grok Build codebase to Appwrite and deploy Sites and Functions from Origin repositories, with branch previews, check runs, and PR comments.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 5,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-runtime-logs",
     "href": "/blog/post/announcing-runtime-logs",
     "title": "Announcing runtime logs for Functions, Sites, and databases",
