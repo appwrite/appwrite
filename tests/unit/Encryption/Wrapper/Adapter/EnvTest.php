@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Encryption;
+namespace Tests\Unit\Encryption\Wrapper\Adapter;
 
-use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\Wrapper\Adapter\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-final class EnvWrapperTest extends TestCase
+final class EnvTest extends TestCase
 {
     private const array VARIABLES = ['_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V4'];
 
@@ -37,7 +37,7 @@ final class EnvWrapperTest extends TestCase
 
     public function testUnwrapsWhatItWrapped(): void
     {
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $key = \random_bytes(32);
 
         $wrapped = $wrapper->wrap($key, self::CONTEXT);
@@ -47,7 +47,7 @@ final class EnvWrapperTest extends TestCase
 
     public function testWrappedKeyDoesNotHoldTheKey(): void
     {
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $key = \random_bytes(32);
 
         $first = $wrapper->wrap($key, self::CONTEXT);
@@ -60,7 +60,7 @@ final class EnvWrapperTest extends TestCase
 
     public function testOtherMasterKeyDoesNotUnwrap(): void
     {
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $wrapped = $wrapper->wrap(\random_bytes(32), self::CONTEXT);
 
         \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
@@ -73,7 +73,7 @@ final class EnvWrapperTest extends TestCase
 
     public function testOtherContextDoesNotUnwrap(): void
     {
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $wrapped = $wrapper->wrap(\random_bytes(32), self::CONTEXT);
 
         $this->expectException(\RuntimeException::class);
@@ -85,10 +85,10 @@ final class EnvWrapperTest extends TestCase
     public function testNewMasterVersionStillUnwrapsKeysSealedUnderTheOldOne(): void
     {
         $key = \random_bytes(32);
-        $wrapped = (new EnvWrapper('3'))->wrap($key, self::CONTEXT);
+        $wrapped = (new Env('3'))->wrap($key, self::CONTEXT);
 
         \putenv('_APP_OPENSSL_KEY_V4=' . \base64_encode(\random_bytes(32)));
-        $wrapper = new EnvWrapper('4');
+        $wrapper = new Env('4');
 
         $this->assertSame('4', $wrapper->getVersion());
         $this->assertSame($key, $wrapper->unwrap($wrapped, '3', self::CONTEXT));
@@ -96,21 +96,21 @@ final class EnvWrapperTest extends TestCase
 
     public function testResolveGeneratesAMasterKeyTheWrapperAccepts(): void
     {
-        $master = EnvWrapper::resolve('');
+        $master = Env::resolve('');
         \putenv('_APP_OPENSSL_KEY_V3=' . $master);
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $key = \random_bytes(32);
 
         $wrapper->verify();
         $this->assertSame($key, $wrapper->unwrap($wrapper->wrap($key, self::CONTEXT), '3', self::CONTEXT));
-        $this->assertNotSame($master, EnvWrapper::resolve(''), 'Every install gets its own key');
+        $this->assertNotSame($master, Env::resolve(''), 'Every install gets its own key');
     }
 
     public function testResolveKeepsAConfiguredMasterKey(): void
     {
         $master = \base64_encode(\random_bytes(32));
 
-        $this->assertSame($master, EnvWrapper::resolve($master));
+        $this->assertSame($master, Env::resolve($master));
     }
 
     /**
@@ -128,7 +128,7 @@ final class EnvWrapperTest extends TestCase
     public function testRefusesToWrapWithoutUsableMasterKey(?string $master): void
     {
         \putenv($master === null ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $master);
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
 
         try {
             $wrapper->verify();
