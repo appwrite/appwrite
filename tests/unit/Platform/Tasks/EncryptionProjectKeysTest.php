@@ -4,18 +4,26 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Tasks;
 
+use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
 use Appwrite\Platform\Tasks\Encryption;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
-use Utopia\Database\Adapter\Memory;
+use Utopia\Database\Adapter;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Filter\Callback;
+use Utopia\Database\Filter\Registry as Filters;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Group;
+use Utopia\Pools\Pool;
+use Utopia\Registry\Registry;
 
 /**
  * `bin/encryption --to=project-keys`: values without a project `key` move onto their project's key.
@@ -26,8 +34,12 @@ final class EncryptionProjectKeysTest extends TestCase
 
     private const string GLOBAL_KEY = 'global-key';
 
+    private const string HOST = 'database_db_main';
+
     /** @var array<string, string|false> */
     private array $environment = [];
+
+    private mixed $register = null;
 
     private Database $dbForPlatform;
 
@@ -48,7 +60,24 @@ final class EncryptionProjectKeysTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
         \putenv('_APP_REGION=default');
 
-        $this->dbForPlatform = $this->database('appwrite');
+        // Databases built by the real factory, as the task gets them, with the registry the encrypt filter reads
+        $pools = new Group();
+        foreach (['console', self::HOST] as $name) {
+            $connection = new ConnectedMemory();
+            $pools->add(new Pool(new Stack(), $name, 4, static fn (): Adapter => $connection, 1.0));
+        }
+        $cache = new Cache(new MemoryCache());
+        $register = new Registry();
+        $register->set('pools', fn () => $pools);
+        $register->set('cache', fn () => $cache);
+        $register->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new Factory($pools, $cache, $authorization));
+        $this->register = $GLOBALS['register'] ?? null;
+        $GLOBALS['register'] = $register;
+
+        // Tasks run with authorization disabled, as app/cli.php sets it up
+        $factory = new Factory($pools, $cache, new Authorization()->disable());
+        $this->dbForPlatform = $factory->platform();
+        $this->dbForPlatform->create();
         $this->collection($this->dbForPlatform, 'projects', [
             Attribute::string(key: 'region', size: 128),
             Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
@@ -63,8 +92,12 @@ final class EncryptionProjectKeysTest extends TestCase
 
         $this->project = $this->raw($this->dbForPlatform, 'projects', ['$id' => 'project', 'region' => 'default', 'encryptionKeyVersion' => 0, 'smtp' => null]);
 
-        // A project with tables of its own is in namespace `_<project internal id>`, which is how its values find their project
-        $this->dbForProject = $this->database('_' . $this->project->getSequence());
+        $this->dbForProject = $factory->project(new Document([
+            '$id' => 'project',
+            '$sequence' => $this->project->getSequence(),
+            'database' => 'mysql://' . self::HOST,
+        ]));
+        $this->dbForProject->create();
         $this->collection($this->dbForProject, 'databases', [Attribute::string(key: 'type', size: 128)]);
         $this->collection($this->dbForProject, 'variables', [Attribute::string(key: 'value', size: 8192, filters: ['encrypt'])]);
         $this->collection($this->dbForProject, 'tokens', [
@@ -75,6 +108,8 @@ final class EncryptionProjectKeysTest extends TestCase
 
     protected function tearDown(): void
     {
+        $GLOBALS['register'] = $this->register;
+
         foreach ($this->environment as $name => $value) {
             \putenv($value === false ? $name : $name . '=' . $value);
         }
@@ -82,10 +117,10 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testDryRunCountsValuesWithoutAProjectKeyAndWritesNothing(): void
     {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => 'one']);
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => 'two']);
-        $this->unencoded($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $this->keyed()]);
-        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => 'pass']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => $this->legacy('two')]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $this->keyed()]);
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('pass')]);
         $before = $this->stored();
 
         $found = $this->move(commit: false);
@@ -98,8 +133,8 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testLegacyValuesMoveOntoAKeyCreatedForTheProject(): void
     {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => 'one']);
-        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => 'pass']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('pass')]);
 
         $moved = $this->move(commit: true);
 
@@ -115,7 +150,7 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testValuesThatAlreadyNameAKeyAreNotRewritten(): void
     {
         $keyed = $this->keyed();
-        $this->unencoded($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
         $moved = $this->move(commit: true);
 
@@ -126,7 +161,7 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testRotatingTheGlobalKeyLeavesValuesUnderAProjectKeyAlone(): void
     {
         $keyed = $this->keyed();
-        $this->unencoded($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
         $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class));
 
@@ -137,8 +172,8 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testASecondRunHasNothingLeftToMove(): void
     {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => 'one']);
-        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => 'pass']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'hook', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => $this->legacy('pass')]);
         $this->move(commit: true);
         $after = $this->stored();
 
@@ -149,7 +184,7 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testMovingAValueKeepsTheRowsUpdatedAt(): void
     {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => 'one', '$updatedAt' => '2020-01-01T00:00:00.000+00:00']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one'), '$updatedAt' => '2020-01-01T00:00:00.000+00:00']);
 
         $this->move(commit: true);
 
@@ -159,7 +194,7 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testPausesOnceAfterEachBatchThatWrote(): void
     {
         foreach (['a', 'b', 'c', 'd', 'e'] as $id) {
-            $this->raw($this->dbForProject, 'variables', ['$id' => $id, 'value' => $id]);
+            $this->raw($this->dbForProject, 'variables', ['$id' => $id, 'value' => $this->legacy($id)]);
         }
 
         $this->move(commit: true, batch: 2, pause: 250);
@@ -176,8 +211,8 @@ final class EncryptionProjectKeysTest extends TestCase
     public function testTokensThatExpireOnTheirOwnAreLeftOnTheGlobalKey(): void
     {
         $expiring = 'short';
-        $this->raw($this->dbForProject, 'tokens', ['$id' => 'expiring', 'secret' => 'short', 'expire' => '2099-01-01T00:00:00.000+00:00']);
-        $this->raw($this->dbForProject, 'tokens', ['$id' => 'lasting', 'secret' => 'long', 'expire' => null]);
+        $this->raw($this->dbForProject, 'tokens', ['$id' => 'expiring', 'secret' => $this->legacy('short'), 'expire' => '2099-01-01T00:00:00.000+00:00']);
+        $this->raw($this->dbForProject, 'tokens', ['$id' => 'lasting', 'secret' => $this->legacy('long'), 'expire' => null]);
         $expiring = $this->envelope($this->dbForProject, 'tokens', 'expiring', 'secret');
 
         $moved = $this->move(commit: true);
@@ -190,12 +225,12 @@ final class EncryptionProjectKeysTest extends TestCase
 
     public function testAKeyLeftByAnInterruptedRunIsUsedRatherThanReplaced(): void
     {
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => 'one']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
         // A run that stopped after creating the key row and before recording the project's key version
         $this->move(commit: true);
         $wrapped = $this->keyRow()->getAttribute('wrappedKey');
         $this->dbForPlatform->updateDocument('projects', 'project', new Document(['encryptionKeyVersion' => 0]));
-        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => 'two']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'second', 'value' => $this->legacy('two')]);
 
         $moved = $this->move(commit: true);
 
@@ -223,18 +258,6 @@ final class EncryptionProjectKeysTest extends TestCase
         );
     }
 
-    private function database(string $namespace): Database
-    {
-        $database = new Database(new Memory(), new Cache(new MemoryCache()))
-            ->setDatabase('appwrite')
-            ->setNamespace($namespace)
-            // Tasks run with authorization disabled, as app/cli.php sets it up
-            ->setAuthorization(new Authorization()->disable());
-        $database->create();
-
-        return $database;
-    }
-
     /**
      * @param list<Attribute> $attributes
      */
@@ -244,30 +267,33 @@ final class EncryptionProjectKeysTest extends TestCase
     }
 
     /**
-     * Create a row through the encrypt filter, which stores values as rows written before project keys hold them:
-     * under the global key, without `key`.
+     * Store a row with its encrypted attributes as given, the way rows written before project keys hold them.
+     * This handle's own `encrypt` passes values through; every other handle still encrypts.
      *
      * @param array<string, mixed> $attributes
      */
     private function raw(Database $database, string $collection, array $attributes): Document
     {
-        return $database->withPreserveDates(true, fn () => $database->createDocument($collection, new Document($attributes)));
+        $filters = $database->getFilters();
+        $database->setFilters(new Filters()->register(new Callback('encrypt', fn (mixed $value) => $value, fn (mixed $value) => $value)));
+
+        try {
+            return $database->withPreserveDates(true, fn () => $database->createDocument($collection, new Document($attributes)));
+        } finally {
+            $database->setFilters($filters);
+        }
     }
 
     /**
-     * Store a row's values exactly as given, past the encrypt filter, for a value that already names a project key.
-     *
-     * @param array<string, mixed> $attributes
+     * A value as the encrypt filter stored it before project keys: under the global key, without `key`.
      */
-    private function unencoded(Database $database, string $collection, array $attributes): void
+    private function legacy(string $plain): string
     {
-        $now = '2020-01-01T00:00:00.000+00:00';
-        $database->getAdapter()->createDocument($database->getCollection($collection), new Document([
-            '$createdAt' => $now,
-            '$updatedAt' => $now,
-            '$permissions' => [],
-            ...$attributes,
-        ]));
+        $iv = \random_bytes(12);
+        $tag = '';
+        $data = \openssl_encrypt($plain, 'aes-128-gcm', self::GLOBAL_KEY, 0, $iv, $tag);
+
+        return (string) \json_encode(['data' => $data, 'method' => 'aes-128-gcm', 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'version' => '2'], JSON_UNESCAPED_SLASHES);
     }
 
     /**
