@@ -9,6 +9,8 @@ final class ChangelogReads
 {
     public const string KEY = 'console.changelog.seen';
 
+    private const int PREFS_BYTES = 65535;
+
     /** @return list<string> */
     public static function seen(Document $user): array
     {
@@ -28,7 +30,7 @@ final class ChangelogReads
             if ($added === []) {
                 return $user;
             }
-            $prefs[self::KEY] = [...$seen, ...$added];
+            $prefs = self::withReceipts($prefs, [...$seen, ...$added]);
 
             return $db->updateDocument('users', $userId, new Document(['prefs' => $prefs]));
         });
@@ -43,12 +45,32 @@ final class ChangelogReads
     {
         return $db->withTransaction(function () use ($db, $userId, $prefs): Document {
             $user = $db->getDocument('users', $userId, forUpdate: true);
-            $current = (array) $user->getAttribute('prefs', []);
-            unset($prefs[self::KEY]);
-            if (isset($current[self::KEY])) {
-                $prefs[self::KEY] = $current[self::KEY];
-            }
+            $prefs = self::withReceipts($prefs, self::seen($user));
             return $db->updateDocument('users', $userId, new Document(['prefs' => $prefs]));
         });
+    }
+
+    /**
+     * Give settings priority, retaining the newest receipts that fit in the JSON column.
+     * @param array<string, mixed> $prefs
+     * @param list<string> $seen
+     * @return array<string, mixed>
+     */
+    private static function withReceipts(array $prefs, array $seen): array
+    {
+        unset($prefs[self::KEY]);
+        $bytes = strlen(json_encode(array_replace($prefs, [self::KEY => []]), JSON_THROW_ON_ERROR));
+        $count = 0;
+        for ($i = count($seen) - 1; $i >= 0; $i--) {
+            $bytes += strlen(json_encode($seen[$i], JSON_THROW_ON_ERROR)) + ($count > 0 ? 1 : 0);
+            if ($bytes > self::PREFS_BYTES) {
+                break;
+            }
+            $count++;
+        }
+        if ($count > 0) {
+            $prefs[self::KEY] = array_slice($seen, -$count);
+        }
+        return $prefs;
     }
 }

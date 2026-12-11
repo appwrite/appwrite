@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Modules\Console;
 
+use Appwrite\Console\ChangelogReads;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Console\Http\Changelog\Seen\Get;
 use Appwrite\Platform\Modules\Console\Http\Changelog\Seen\Update;
@@ -45,6 +46,16 @@ final class ChangelogSeenTest extends TestCase
         $update->action('ada', ['first'], $project, $ada, $db, $response);
         (new Get())->action('ada', $project, $db->getDocument('users', 'ada'), $response);
         $this->assertSame(['slugs' => ['first', 'second']], $reply);
+
+        // A settings save near the column limit evicts the oldest receipt first.
+        $settings = ['note' => str_repeat('x', 65488)];
+        $saved = ChangelogReads::replacePrefs($db, 'ada', $settings);
+        $this->assertSame($settings['note'], $saved->getAttribute('prefs')['note']);
+        $this->assertSame(['second'], ChangelogReads::seen($saved));
+        $saved = ChangelogReads::record($db, 'ada', ['third']);
+        $this->assertSame(['third'], ChangelogReads::seen($saved));
+        $saved = ChangelogReads::replacePrefs($db, 'ada', ['note' => str_repeat('x', 65520)]);
+        $this->assertSame([], ChangelogReads::seen($saved));
 
         try {
             $update->action('ada', ['queued-on-phone'], $project, $ben, $db, $response);
