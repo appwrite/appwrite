@@ -79,7 +79,7 @@ final class ProjectKeysTest extends TestCase
         $this->assertNull($row->getAttribute('retiredAt'));
 
         foreach ($row->getArrayCopy() as $attribute => $value) {
-            $this->assertStringNotContainsString($key, \is_scalar($value) ? (string) $value : \json_encode($value), "{$attribute} holds the plain key");
+            $this->assertStringNotContainsString($key, \is_scalar($value) ? (string) $value : (string) \json_encode($value), "{$attribute} holds the plain key");
         }
         $this->assertStringNotContainsString($key, (string) \base64_decode($row->getAttribute('wrappedKey'), true));
     }

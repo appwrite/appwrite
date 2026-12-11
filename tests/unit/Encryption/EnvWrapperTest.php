@@ -95,16 +95,14 @@ final class EnvWrapperTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: string|null}>
+     * @return \Iterator<string, array{0: string|null}>
      */
-    public static function unusableMasterKeys(): array
+    public static function unusableMasterKeys(): \Iterator
     {
-        return [
-            'missing' => [null],
-            'placeholder' => ['your-secret-key'],
-            'not base64' => [\str_repeat('!', 44)],
-            'too short' => [\base64_encode(\random_bytes(16))],
-        ];
+        yield 'missing' => [null];
+        yield 'placeholder' => ['your-secret-key'];
+        yield 'not base64' => [\str_repeat('!', 44)];
+        yield 'too short' => [\base64_encode(\random_bytes(16))];
     }
 
     #[DataProvider('unusableMasterKeys')]
