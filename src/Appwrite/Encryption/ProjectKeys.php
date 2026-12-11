@@ -4,6 +4,7 @@ namespace Appwrite\Encryption;
 
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
 
 /**
  * Each project's data keys: random, versioned, and stored only wrapped, one
@@ -52,6 +53,32 @@ final class ProjectKeys
             'status' => self::STATUS_ACTIVE,
             'retiredAt' => null,
         ])));
+    }
+
+    /**
+     * The version the project's new data encrypts with. A project without a key gets
+     * version 1 here, on its first write; concurrent first writes share that version.
+     *
+     * @throws \RuntimeException When the master key is unavailable
+     */
+    public function current(Document $project): int
+    {
+        $version = (int) $project->getAttribute('encryptionKeyVersion', 0);
+        if ($version > 0) {
+            return $version;
+        }
+
+        try {
+            $this->create($project, 1);
+        } catch (Duplicate) {
+        }
+
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $project->getId(), new Document([
+            'encryptionKeyVersion' => 1,
+        ])));
+        $project->setAttribute('encryptionKeyVersion', 1);
+
+        return 1;
     }
 
     /**
