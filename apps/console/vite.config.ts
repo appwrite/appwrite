@@ -28,7 +28,10 @@ const decimalJsLightShim = path.resolve(
   'src/lib/shims/decimal-js-light.ts',
 )
 const decimalJsShim = path.resolve(projectRoot, 'src/lib/shims/decimal-js.ts')
-const nextThemesShim = path.resolve(projectRoot, 'src/lib/shims/next-themes.tsx')
+const nextThemesShim = path.resolve(
+  projectRoot,
+  'src/lib/shims/next-themes.tsx',
+)
 const coverLucideIconNodesPath = path
   .resolve(projectRoot, 'src/lib/cover-generator/lucide-icon-nodes.ts')
   .replaceAll('\\', '/')
@@ -114,7 +117,10 @@ function coverLucideIconsPlugin() {
   }
 }
 
-async function copyPublicDirFast(publicDir: string, outDir: string): Promise<void> {
+async function copyPublicDirFast(
+  publicDir: string,
+  outDir: string,
+): Promise<void> {
   if (!existsSync(publicDir)) return
   await mkdir(outDir, { recursive: true })
 
@@ -469,11 +475,11 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       outDir: 'dist',
       copyPublicDir: false,
       reportCompressedSize: false,
-      // Disable JS modulepreload injection on dynamic route imports so Vite
-      // does not emit ~1.3 MB of __vite__mapDeps asset tables and thrash
-      // document.head with 200+ querySelector/appendChild calls at boot.
-      // Dynamic CSS loading for split chunks remains enabled in Vite.
-      modulePreload: false,
+      // Keep Vite's dynamic-import modulepreload enabled so SPA route clicks
+      // (Console, Auth, Databases, Storage) download their transitive chunks
+      // in 1 parallel RTT instead of chasing a 5–6 hop serial waterfall. Skip
+      // the legacy modulepreload polyfill (all supported browsers implement it).
+      modulePreload: { polyfill: false },
       sourcemap: isSitesBuild
         ? false
         : process.env.SENTRY_AUTH_TOKEN

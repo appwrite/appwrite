@@ -1,5 +1,9 @@
 import { useEffect, useState, useRef, useMemo, useReducer } from 'react'
-import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query'
+import {
+  useIsFetching,
+  useIsMutating,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useRouterState, useLocation, useMatches } from '@tanstack/react-router'
 import { isOptionalAuthPage } from '@/components/global/auth/RequireAuth'
 import {
@@ -85,7 +89,7 @@ const LOADER_ROUTE_PREFIXES = [
 
 export function isInitialLoaderSkippedRoute(
   pathname: string,
-  matches: Array<{ routeId?: string; staticData?: unknown }>,
+  matches?: Array<{ routeId?: string; staticData?: unknown }>,
 ): boolean {
   return (
     AUTH_LOADER_SKIP_PATHS.has(pathname) ||
@@ -108,16 +112,25 @@ export function shouldShowInitialLoaderForPath(
 
 export function useInitialLoader() {
   const routerStatus = useRouterState({ select: (s) => s.status })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname,
+  })
   const location = useLocation()
   const matches = useMatches()
+  // `matches` describes the currently rendered route, not an in-flight target
+  // (e.g. clicking Console from a marketing page). Ignore stale matches while
+  // navigating so the branded loader can arm immediately on click.
+  const effectiveMatches =
+    resolvedPathname !== undefined && resolvedPathname !== location.pathname
+      ? undefined
+      : matches
   const projectShellGateBypass = useProjectQueryShellGateBypass(
     location.pathname,
   )
   const shellGatesReadyFromSelector = useInitialLoaderShellGatesReady(
     location.pathname,
   )
-  const shellGatesReady =
-    shellGatesReadyFromSelector || projectShellGateBypass
+  const shellGatesReady = shellGatesReadyFromSelector || projectShellGateBypass
 
   // Only queries that have not produced data yet. Cached refetches and intent
   // preloads of already-warmed keys must not re-arm the branded overlay.
@@ -152,8 +165,12 @@ export function useInitialLoader() {
   )
 
   const isMarketingRoute = useMemo(
-    () => isMarketingPage({ pathname: location.pathname, matches }),
-    [location.pathname, matches],
+    () =>
+      isMarketingPage({
+        pathname: location.pathname,
+        matches: effectiveMatches,
+      }),
+    [location.pathname, effectiveMatches],
   )
 
   const skipStaticLoader =
