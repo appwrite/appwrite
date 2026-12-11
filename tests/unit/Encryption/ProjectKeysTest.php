@@ -155,6 +155,8 @@ final class ProjectKeysTest extends TestCase
         $this->projectKeys->create($this->project('7'), 1);
         $copy = $this->row('7-1')->getArrayCopy();
         $copy['$id'] = '8-1';
+        $copy['projectInternalId'] = '8';
+        $copy['projectId'] = 'project8';
         unset($copy['$sequence']);
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projectKeys', new Document($copy)));
 
