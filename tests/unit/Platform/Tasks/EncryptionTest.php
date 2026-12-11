@@ -96,7 +96,7 @@ final class EncryptionTest extends TestCase
 
         // database_8 is a dedicated engine's, kept outside Appwrite's metadata, and database_9's collection is gone:
         // walking either throws `Collection not found` and ends the run before the project is done
-        new Encryption()->action('true', '', 100, 'documents', $database, fn () => $database, $provisioner, $this->projectKeys);
+        new Encryption()->action('true', '', 100, 'documents', 'current-version', 0, $database, fn () => $database, $provisioner, $this->projectKeys);
 
         $this->assertSame(['projects', 'databases', 'database_7'], $database->cursors);
     }
@@ -234,7 +234,7 @@ final class EncryptionTest extends TestCase
     private function reencrypt(CursorRecordingDatabase $database): void
     {
         // The console and the project share this double, so the file is met twice: the second visit must change nothing
-        new Encryption()->action('true', '', 100, 'files', $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
+        new Encryption()->action('true', '', 100, 'files', 'current-version', 0, $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         \putenv('_APP_OPENSSL_KEY_V1');
     }
 

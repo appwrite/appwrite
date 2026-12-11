@@ -1722,6 +1722,64 @@ final class StorageCustomServerTest extends Scope
         $this->assertEquals('renamed.png', $file['body']['name']);
     }
 
+    public function testUpdateFileKeepsMetadataWrittenSinceTheFileWasRead(): void
+    {
+        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'bucketId' => Id::unique(),
+            'name' => 'Metadata Bucket',
+        ]);
+        $this->assertEquals(201, $bucket['headers']['status-code']);
+        $bucketId = $bucket['body']['$id'];
+
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile(realpath(__DIR__ . '/../../../resources/logo.png'), 'image/png', 'logo.png'),
+        ]);
+        $this->assertEquals(201, $file['headers']['status-code']);
+        $fileId = $file['body']['$id'];
+
+        // The API reads the file through the document cache. Another writer (the move of file keys onto the
+        // project key, or a region whose cache purge has not arrived) changes the row underneath that copy.
+        $this->withFactory(function ($factory) use ($bucketId, $fileId): void {
+            $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+            $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
+
+            $this->assertFalse($dbForProject->getDocument($collection, $fileId)->isEmpty());
+
+            $raw = $dbForProject->skipFilters(fn () => $dbForProject->getDocument($collection, $fileId, forUpdate: true));
+            $metadata = \json_decode((string) $raw->getAttribute('metadata'), true);
+            $metadata['rewritten'] = 'elsewhere';
+            $dbForProject->getAdapter()->updateDocument($dbForProject->getCollection($collection), $fileId, $raw->setAttribute('metadata', \json_encode($metadata)), true);
+        });
+
+        /**
+         * Test for SUCCESS
+         */
+        $file = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucketId . '/files/' . $fileId, array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'name' => 'renamed.png',
+        ]);
+        $this->assertEquals(200, $file['headers']['status-code']);
+        $this->assertEquals('renamed.png', $file['body']['name']);
+
+        $this->withFactory(function ($factory) use ($bucketId, $fileId): void {
+            $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
+            $collection = 'bucket_' . $dbForProject->getDocument('buckets', $bucketId)->getSequence();
+            $stored = $dbForProject->getDocument($collection, $fileId, forUpdate: true);
+
+            $this->assertSame('renamed.png', $stored->getAttribute('name'));
+            $this->assertSame('elsewhere', $stored->getAttribute('metadata')['rewritten'] ?? null, 'The update wrote back the metadata it had read');
+        });
+    }
+
     public function testCreateFileRejectsDisallowedContent(): void
     {
         $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', array_merge([
