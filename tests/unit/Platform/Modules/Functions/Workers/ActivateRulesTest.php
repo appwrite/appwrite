@@ -100,7 +100,7 @@ final class ActivateRulesTest extends TestCase
 
         $captured = [];
         foreach (['sites', 'functions'] as $collection) {
-            (new ActivateRulesTestJobs())->exposeActivate(
+            (new ActivateRulesTestJobs($this->createStub(Executor::class)))->exposeActivate(
                 $dbForProject,
                 $this->platformDatabaseCapturing($captured),
                 new Document(['$id' => 'project-1', '$sequence' => '7']),
