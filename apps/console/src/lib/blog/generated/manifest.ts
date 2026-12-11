@@ -5,7 +5,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
   {
     "slug": "appwrite-vs-pocketbase",
     "href": "/blog/post/appwrite-vs-pocketbase",
-    "title": "Appwrite vs PocketBase: which is best?",
+    "title": "Appwrite vs PocketBase: key differences",
     "description": "Appwrite vs PocketBase: see why Appwrite's managed cloud, Postgres, functions, and auth make it the better open-source backend for growing apps.",
     "date": "2026-12-11",
     "lastUpdated": "2026-12-11",
@@ -14,7 +14,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "category": "comparisons",
     "featured": false,
     "unlisted": false,
-    "metaTitle": "Appwrite vs PocketBase: which backend is better?",
+    "metaTitle": "Appwrite vs PocketBase: key differences explained",
     "cover": "/images/blog/appwrite-vs-pocketbase/cover.avif",
     "hasCover": true
   },
