@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Organization\Http\Projects\Keys\Ephemeral;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event as QueueEvent;
 use Appwrite\Extend\Exception;
@@ -108,7 +108,7 @@ class Create extends Action
         $auditContext->project = $project;
         $keyId = Id::unique();
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $duration, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);
 
         $secret = $jwt->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
