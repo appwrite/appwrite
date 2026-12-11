@@ -86,8 +86,40 @@ const WRITE_CONFLICT_RETRIES: u32 = 20;
 /// again (`WRITE_CONFLICT_SLEEP`, 5 ms).
 const WRITE_CONFLICT_SLEEP: Duration = Duration::from_micros(5_000);
 
-/// MongoDB's `WriteConflict` code.
+/// MongoDB's `TypeMismatch` code (`TYPE_MISMATCH`).
+const TYPE_MISMATCH: i64 = 14;
+
+/// MongoDB's `NamespaceExists` code (`NAMESPACE_EXISTS`).
+const NAMESPACE_EXISTS: i64 = 48;
+
+/// MongoDB's `MaxTimeMSExpired` code (`MAXIMUM_TIME_EXPIRED`).
+const MAXIMUM_TIME_EXPIRED: i64 = 50;
+
+/// MongoDB's `IndexOptionsConflict` code (`INDEX_OPTIONS_CONFLICT`).
+const INDEX_OPTIONS_CONFLICT: i64 = 85;
+
+/// MongoDB's `WriteConflict` code (`WRITE_CONFLICT`).
 const WRITE_CONFLICT: i64 = 112;
+
+/// MongoDB's `NoSuchTransaction` code (`NO_SUCH_TRANSACTION`).
+const NO_SUCH_TRANSACTION: i64 = 251;
+
+/// MongoDB's `ExceededTimeLimit` code (`EXCEEDED_TIME_LIMIT`).
+const EXCEEDED_TIME_LIMIT: i64 = 262;
+
+/// MongoDB's `DuplicateKey` code (`DUPLICATE_KEY`).
+const DUPLICATE_KEY: i64 = 11000;
+
+/// The duplicate key error of an update on servers before 2.6
+/// (`DUPLICATE_KEY_ON_UPDATE`).
+const DUPLICATE_KEY_ON_UPDATE: i64 = 11001;
+
+/// MongoDB's code of a value out of range (`VALUE_OUT_OF_RANGE`).
+const VALUE_OUT_OF_RANGE: i64 = 28764;
+
+/// MongoDB's code of an invalid regular expression
+/// (`INVALID_REGULAR_EXPRESSION`).
+const INVALID_REGULAR_EXPRESSION: i64 = 51091;
 
 /// How many times a commit whose result is unknown is sent again
 /// (`COMMIT_RETRIES`).
@@ -195,18 +227,18 @@ pub fn process_exception(e: Error) -> Error {
     let code = e.code();
     let mapped = |kind: Kind, message: &str| Error::new(kind, message).with_code(code).with_previous(e.clone());
     match code {
-        50 | 262 => mapped(Kind::Timeout, "Query timed out"),
-        11000 | 11001 => match violated_index(e.message()) {
+        MAXIMUM_TIME_EXPIRED | EXCEEDED_TIME_LIMIT => mapped(Kind::Timeout, "Query timed out"),
+        DUPLICATE_KEY | DUPLICATE_KEY_ON_UPDATE => match violated_index(e.message()) {
             Some(index) if index != "_uid" && index != "_id_" => mapped(Kind::Unique, crate::error::UNIQUE_MESSAGE),
             _ => mapped(Kind::Duplicate, "Document already exists"),
         },
-        48 => mapped(Kind::Duplicate, "Collection already exists"),
-        85 => mapped(Kind::Duplicate, "Index already exists"),
-        251 => mapped(Kind::Transaction, "No active transaction"),
-        112 => mapped(Kind::Transaction, "Transaction aborted"),
-        14 => mapped(Kind::Type, "Invalid operation"),
-        51091 => mapped(Kind::Query, "Invalid regular expression"),
-        28764 => mapped(Kind::Limit, "Value out of range"),
+        NAMESPACE_EXISTS => mapped(Kind::Duplicate, "Collection already exists"),
+        INDEX_OPTIONS_CONFLICT => mapped(Kind::Duplicate, "Index already exists"),
+        NO_SUCH_TRANSACTION => mapped(Kind::Transaction, "No active transaction"),
+        WRITE_CONFLICT => mapped(Kind::Transaction, "Transaction aborted"),
+        TYPE_MISMATCH => mapped(Kind::Type, "Invalid operation"),
+        INVALID_REGULAR_EXPRESSION => mapped(Kind::Query, "Invalid regular expression"),
+        VALUE_OUT_OF_RANGE => mapped(Kind::Limit, "Value out of range"),
         _ => e,
     }
 }

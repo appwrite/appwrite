@@ -16,7 +16,10 @@ use utopia_query::OrderDirection;
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::filters::{assoc, map};
-use super::{BATCH_SIZE, Mongo, batch, bson, from_client, is_mongo, key, process_exception, text};
+use super::{
+    BATCH_SIZE, DUPLICATE_KEY, DUPLICATE_KEY_ON_UPDATE, Mongo, batch, bson, from_client, is_mongo, key,
+    process_exception, text,
+};
 use crate::adapter::{Adapter, filter, index_keys};
 use crate::attribute::Attribute;
 use crate::collection::Collection;
@@ -553,7 +556,7 @@ impl Mongo {
         }
         .await;
         outcome.map_err(|error| {
-            if matches!(error.code(), 11000 | 11001) {
+            if matches!(error.code(), DUPLICATE_KEY | DUPLICATE_KEY_ON_UPDATE) {
                 return Error::unique(crate::error::UNIQUE_MESSAGE).with_code(error.code()).with_previous(error);
             }
             process_exception(error)
