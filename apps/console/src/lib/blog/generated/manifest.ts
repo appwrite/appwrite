@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-cursor-origin-support",
+    "href": "/blog/post/announcing-cursor-origin-support",
+    "title": "Announcing Origin support for Sites and Functions",
+    "description": "Connect a Grok Build codebase to Appwrite and deploy Sites and Functions from Origin repositories, with branch previews, check runs, and PR comments.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 5,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "how-we-made-account-less-appwrite-cloud-safe-to-run",
     "href": "/blog/post/how-we-made-account-less-appwrite-cloud-safe-to-run",
     "title": "How we made account-less Appwrite Cloud safe to run",
@@ -45,20 +59,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "featured": false,
     "draft": true,
     "cover": "/images/blog/take-a-claimed-appwrite-zero-project-to-production/cover.avif",
-    "hasCover": true
-  },
-  {
-    "slug": "announcing-cursor-origin-support",
-    "href": "/blog/post/announcing-cursor-origin-support",
-    "title": "Announcing Cursor Origin support for Sites and Functions",
-    "description": "Connect a Cursor workspace to Appwrite and deploy Sites and Functions from Cursor Origin repositories, with branch previews, check runs, and PR comments.",
-    "date": "2026-11-27",
-    "lastUpdated": "2026-11-27",
-    "timeToRead": 5,
-    "author": "aditya-oberai",
-    "category": "announcements",
-    "featured": false,
-    "cover": "/images/blog/announcing-cursor-origin-support/cover.avif",
     "hasCover": true
   },
   {
