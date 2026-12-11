@@ -5,31 +5,23 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Tasks\Encryption;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Generator;
 use PHPUnit\Framework\TestCase;
-use Utopia\Cache\Adapter\Memory as MemoryCache;
-use Utopia\Cache\Cache;
-use Utopia\Config\Config;
-use Utopia\Database\Adapter\Memory;
-use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\PermissionType;
-use Utopia\Database\Validator\Authorization;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Cipher;
 use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_V5'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -46,10 +38,6 @@ final class EncryptionTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_CURRENT=2');
         \putenv('_APP_OPENSSL_KEY_V1=first-key');
         \putenv('_APP_OPENSSL_KEY_V2=second-key');
-        // Master keys that wrap project keys; version 4 is the one new wraps use in these tests
-        foreach (['3', '4', '5'] as $version) {
-            \putenv('_APP_OPENSSL_KEY_V' . $version . '=' . \base64_encode(\random_bytes(32)));
-        }
         $this->root = \sys_get_temp_dir() . '/encryption-test-' . \bin2hex(\random_bytes(4));
         $this->device = new Local($this->root);
     }
@@ -176,136 +164,6 @@ final class EncryptionTest extends TestCase
         $this->reencrypt($database);
 
         $this->assertSame('pixels', $this->download($database));
-    }
-
-    public function testProjectKeysOnAnOlderMasterKeyVersionAreRewrapped(): void
-    {
-        $dbForPlatform = $this->keyStore();
-        $old = new ProjectKeys($dbForPlatform, new EnvWrapper('3'));
-        $current = new ProjectKeys($dbForPlatform, new EnvWrapper('4'));
-        $old->create($this->project('7'), 1);
-        $old->create($this->project('8'), 1);
-        $current->create($this->project('7'), 2);
-        $keys = [$old->get($this->project('7'), 1), $old->get($this->project('8'), 1), $current->get($this->project('7'), 2)];
-        $before = $this->keyRows($dbForPlatform);
-        $project = $dbForPlatform->getDocument('projects', 'project7')->getArrayCopy();
-
-        $this->rewrapKeys($dbForPlatform, 'true');
-        \putenv('_APP_OPENSSL_KEY_V3');
-
-        $after = $this->keyRows($dbForPlatform);
-        // Read through the cache that held the rows before the run, with the old master key removed
-        $this->assertSame($keys, [$current->get($this->project('7'), 1), $current->get($this->project('8'), 1), $current->get($this->project('7'), 2)]);
-        $this->assertSame(['7-1' => '4', '7-2' => '4', '8-1' => '4'], \array_map(fn (array $row) => $row['wrapperVersion'], $after));
-        $this->assertSame($before['7-2'], $after['7-2']);
-        foreach (['7-1', '8-1'] as $id) {
-            $this->assertNotSame($before[$id]['wrappedKey'], $after[$id]['wrappedKey']);
-            $this->assertSame(
-                \array_diff_key($before[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
-                \array_diff_key($after[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
-            );
-        }
-        $this->assertSame($project, $dbForPlatform->getDocument('projects', 'project7')->getArrayCopy());
-    }
-
-    public function testASecondRewrapChangesNoProjectKey(): void
-    {
-        $dbForPlatform = $this->keyStore();
-        new ProjectKeys($dbForPlatform, new EnvWrapper('3'))->create($this->project('7'), 1);
-        $this->rewrapKeys($dbForPlatform, 'true');
-        $first = $this->keyRows($dbForPlatform);
-
-        $this->rewrapKeys($dbForPlatform, 'true');
-
-        // Each wrap draws a new IV, so a key wrapped again would show a different wrappedKey
-        $this->assertSame($first, $this->keyRows($dbForPlatform));
-    }
-
-    public function testDryRunCountsProjectKeysPerOlderMasterKeyVersionAndChangesNothing(): void
-    {
-        $dbForPlatform = $this->keyStore();
-        new ProjectKeys($dbForPlatform, new EnvWrapper('3'))->create($this->project('7'), 1);
-        new ProjectKeys($dbForPlatform, new EnvWrapper('3'))->create($this->project('8'), 1);
-        new ProjectKeys($dbForPlatform, new EnvWrapper('5'))->create($this->project('9'), 1);
-        new ProjectKeys($dbForPlatform, new EnvWrapper('4'))->create($this->project('9'), 2);
-        $before = $this->keyRows($dbForPlatform);
-
-        $this->rewrapKeys($dbForPlatform, 'false');
-
-        $this->assertSame($before, $this->keyRows($dbForPlatform));
-        // What the dry run reports: versions 3 and 5 must stay configured, version 4 is current
-        $this->assertSame(['3' => 2, '5' => 1], new ProjectKeys($dbForPlatform, new EnvWrapper('4'))->pendingRewraps());
-    }
-
-    public function testAProjectKeyWhoseMasterKeyIsGoneIsLeftAsItIs(): void
-    {
-        $dbForPlatform = $this->keyStore();
-        $old = new ProjectKeys($dbForPlatform, new EnvWrapper('3'));
-        $old->create($this->project('7'), 1);
-        new ProjectKeys($dbForPlatform, new EnvWrapper('5'))->create($this->project('8'), 1);
-        $key = $old->get($this->project('7'), 1);
-        $master = (string) \getenv('_APP_OPENSSL_KEY_V3');
-        $before = $this->keyRows($dbForPlatform);
-        \putenv('_APP_OPENSSL_KEY_V3');
-
-        $this->rewrapKeys($dbForPlatform, 'true');
-
-        $after = $this->keyRows($dbForPlatform);
-        $this->assertSame($before['7-1'], $after['7-1']);
-        // The run goes on past it
-        $this->assertSame('4', $after['8-1']['wrapperVersion']);
-        $this->assertSame(['3' => 1], new ProjectKeys($dbForPlatform, new EnvWrapper('4'))->pendingRewraps());
-        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
-        $this->assertSame($key, $old->get($this->project('7'), 1));
-    }
-
-    /**
-     * A platform database holding the key rows and one project, with authorization off as the CLI runs it.
-     */
-    private function keyStore(): Database
-    {
-        $authorization = new Authorization();
-        $authorization->disable();
-
-        $dbForPlatform = new Database(new Memory(), new Cache(new MemoryCache()))
-            ->setDatabase('appwrite')
-            ->setNamespace('keys')
-            ->setAuthorization($authorization);
-        $dbForPlatform->create();
-
-        $schema = Config::getParam('collections', [])['console']['projectKeys'];
-        $dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
-        $dbForPlatform->createCollection(Collection::create(id: 'projects', attributes: [
-            Attribute::string(key: 'region', size: 64),
-            Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
-        ]));
-        $dbForPlatform->createDocument('projects', new Document(['$id' => 'project7', 'region' => 'default', 'encryptionKeyVersion' => 1]));
-
-        return $dbForPlatform;
-    }
-
-    private function project(string $sequence): Document
-    {
-        return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence]);
-    }
-
-    /**
-     * @return array<string, array<string, mixed>> Each stored key row by id
-     */
-    private function keyRows(Database $dbForPlatform): array
-    {
-        $rows = [];
-        foreach ($dbForPlatform->find('projectKeys') as $row) {
-            $rows[$row->getId()] = $row->getArrayCopy();
-        }
-        \ksort($rows);
-
-        return $rows;
-    }
-
-    private function rewrapKeys(Database $dbForPlatform, string $commit): void
-    {
-        new Encryption()->action($commit, '', 100, 'keys', $dbForPlatform, fn () => $dbForPlatform, $this->createStub(Provisioner::class), null, new EnvWrapper('4'));
     }
 
     /**

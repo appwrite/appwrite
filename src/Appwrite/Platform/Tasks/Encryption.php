@@ -5,7 +5,6 @@ namespace Appwrite\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\KeyWrapper;
 use Appwrite\Encryption\ProjectKeys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
@@ -62,12 +61,11 @@ class Encryption extends Action
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ?callable $getDeviceForFiles = null, ?KeyWrapper $wrapper = null): void
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ?callable $getDeviceForFiles = null): void
     {
         $documents = \in_array($only, ['', 'documents'], true);
         $files = \in_array($only, ['', 'files'], true);
         $keys = \in_array($only, ['', 'keys'], true);
-        $wrapper ??= new EnvWrapper();
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
@@ -83,7 +81,7 @@ class Encryption extends Action
 
         // Key rows are not per project, so a run resumed with --after still re-wraps what is left of them
         if ($keys) {
-            $this->projectKeys($dbForPlatform, $wrapper, $commit, $batch);
+            $this->projectKeys($dbForPlatform, $commit, $batch);
         }
 
         if (!$documents && !$files) {
@@ -170,32 +168,21 @@ class Encryption extends Action
      * Wrap every project key row still under an older master key version again
      * with the current one, then report the rows left on each older version.
      */
-    private function projectKeys(Database $dbForPlatform, KeyWrapper $wrapper, bool $commit, int $batch): void
+    private function projectKeys(Database $dbForPlatform, bool $commit, int $batch): void
     {
         // Before the migration that creates the collection there are no key rows
         if ($dbForPlatform->findCollection('projectKeys') === null) {
             return;
         }
 
+        $wrapper = new EnvWrapper();
         $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
-        $version = $wrapper->getVersion();
 
         if ($commit) {
             try {
-                $wrapper->verify();
-                $count = 0;
-
-                foreach ($dbForPlatform->cursor('projectKeys', [Query::notEqual('wrapperVersion', $version), Query::orderAsc('$sequence')], batchSize: $batch) as $row) {
-                    // A row whose master key version is gone is left as it is, never dropped: restoring that key recovers it
-                    try {
-                        $projectKeys->rewrap($row);
-                        $count++;
-                    } catch (\RuntimeException $error) {
-                        Console::warning('  projectKeys/' . $row->getId() . ': ' . $error->getMessage() . ', skipped');
-                    }
+                foreach ($projectKeys->rewrapAll($batch) as $id => $reason) {
+                    Console::warning('  projectKeys/' . $id . ': ' . $reason . ', skipped');
                 }
-
-                Console::log('Re-wrapped ' . $count . ' project keys with master key version ' . $version);
             } catch (\RuntimeException $error) {
                 Console::error('Project keys not re-wrapped: ' . $error->getMessage());
             }
@@ -208,7 +195,7 @@ class Encryption extends Action
         }
 
         if ($pending === []) {
-            Console::log('Every project key is wrapped with master key version ' . $version);
+            Console::log('Every project key is wrapped with master key version ' . $wrapper->getVersion());
         }
     }
 

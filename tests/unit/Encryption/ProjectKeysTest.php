@@ -21,7 +21,13 @@ final class ProjectKeysTest extends TestCase
 {
     private const string VARIABLE = '_APP_OPENSSL_KEY_V3';
 
+    /** Master key versions a later one replaces in the re-wrap tests; 4 is the one new wraps use there */
+    private const array OTHER_VERSIONS = ['_APP_OPENSSL_KEY_V4', '_APP_OPENSSL_KEY_V5'];
+
     private string|false $environment = false;
+
+    /** @var array<string, string|false> */
+    private array $otherEnvironment = [];
 
     private RecordingMemory $storage;
 
@@ -33,6 +39,10 @@ final class ProjectKeysTest extends TestCase
     {
         $this->environment = \getenv(self::VARIABLE);
         \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
+        foreach (self::OTHER_VERSIONS as $name) {
+            $this->otherEnvironment[$name] = \getenv($name);
+            \putenv($name . '=' . \base64_encode(\random_bytes(32)));
+        }
 
         // Platform reads and writes in production run with authorization on, so the store must skip it itself
         $authorization = new Authorization();
@@ -57,6 +67,9 @@ final class ProjectKeysTest extends TestCase
     protected function tearDown(): void
     {
         \putenv($this->environment === false ? self::VARIABLE : self::VARIABLE . '=' . $this->environment);
+        foreach ($this->otherEnvironment as $name => $value) {
+            \putenv($value === false ? $name : $name . '=' . $value);
+        }
     }
 
     public function testCreateStoresOnlyTheWrappedKey(): void
@@ -186,6 +199,92 @@ final class ProjectKeysTest extends TestCase
         $this->expectExceptionMessage('Project key 7-1 not found.');
 
         $this->projectKeys->get($this->project('7'), 1);
+    }
+
+    public function testRewrapAllMovesKeysOffAnOlderMasterKeyVersion(): void
+    {
+        $old = new ProjectKeys($this->dbForPlatform, new EnvWrapper('3'));
+        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+        $old->create($this->project('7'), 1);
+        $old->create($this->project('8'), 1);
+        $current->create($this->project('7'), 2);
+        $keys = [$old->get($this->project('7'), 1), $old->get($this->project('8'), 1), $current->get($this->project('7'), 2)];
+        $before = $this->rows();
+
+        $this->assertSame([], $current->rewrapAll());
+        \putenv(self::VARIABLE);
+
+        $after = $this->rows();
+        // Read through the cache that held the rows before the re-wrap, with the old master key removed
+        $this->assertSame($keys, [$current->get($this->project('7'), 1), $current->get($this->project('8'), 1), $current->get($this->project('7'), 2)]);
+        $this->assertSame(['7-1' => '4', '7-2' => '4', '8-1' => '4'], \array_map(fn (array $row) => $row['wrapperVersion'], $after));
+        $this->assertSame($before['7-2'], $after['7-2']);
+        foreach (['7-1', '8-1'] as $id) {
+            $this->assertNotSame($before[$id]['wrappedKey'], $after[$id]['wrappedKey']);
+            $this->assertSame(
+                \array_diff_key($before[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
+                \array_diff_key($after[$id], ['wrappedKey' => true, 'wrapperVersion' => true]),
+            );
+        }
+    }
+
+    public function testASecondRewrapAllChangesNoRow(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+        $current->rewrapAll();
+        $first = $this->rows();
+
+        $current->rewrapAll();
+
+        // Each wrap draws a new IV, so a key wrapped again would show a different wrappedKey
+        $this->assertSame($first, $this->rows());
+    }
+
+    public function testPendingRewrapsCountsRowsPerOlderMasterKeyVersion(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        $this->projectKeys->create($this->project('8'), 1);
+        new ProjectKeys($this->dbForPlatform, new EnvWrapper('5'))->create($this->project('9'), 1);
+        new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'))->create($this->project('9'), 2);
+
+        $this->assertSame(['3' => 2, '5' => 1], new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'))->pendingRewraps());
+    }
+
+    public function testARowWhoseMasterKeyIsGoneIsLeftAsItIsAndReported(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        new ProjectKeys($this->dbForPlatform, new EnvWrapper('5'))->create($this->project('8'), 1);
+        $key = $this->projectKeys->get($this->project('7'), 1);
+        $master = (string) \getenv(self::VARIABLE);
+        $before = $this->rows();
+        \putenv(self::VARIABLE);
+        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+
+        $skipped = $current->rewrapAll();
+
+        $after = $this->rows();
+        $this->assertSame(['7-1'], \array_keys($skipped));
+        $this->assertSame($before['7-1'], $after['7-1']);
+        // The rows after it are still moved
+        $this->assertSame('4', $after['8-1']['wrapperVersion']);
+        $this->assertSame(['3' => 1], $current->pendingRewraps());
+        \putenv(self::VARIABLE . '=' . $master);
+        $this->assertSame($key, $this->projectKeys->get($this->project('7'), 1));
+    }
+
+    /**
+     * @return array<string, array<string, mixed>> Each stored row by id, read from storage
+     */
+    private function rows(): array
+    {
+        $rows = [];
+        foreach ($this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->find('projectKeys')) as $row) {
+            $rows[$row->getId()] = $row->getArrayCopy();
+        }
+        \ksort($rows);
+
+        return $rows;
     }
 
     private function project(string $sequence): Document

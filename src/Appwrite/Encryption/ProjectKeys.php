@@ -78,29 +78,49 @@ final class ProjectKeys
     }
 
     /**
-     * Wrap a stored key again under the master key version new wraps use, so the
-     * version that wrapped it can be removed. Only `wrappedKey` and
-     * `wrapperVersion` change: the key, and everything encrypted with it, stays.
+     * Wrap every stored key still under an older master key version again with
+     * the version new wraps use, so the older one can be removed. Only
+     * `wrappedKey` and `wrapperVersion` change: the keys, and everything
+     * encrypted with them, stay. A row that does not open is left as it is.
      *
-     * @return Document The row as stored, as given when it already uses that version
+     * @return array<string, string> Row id => why it was left, for each row left on its older version
+     * @throws \RuntimeException When the master key new wraps use is unavailable
+     */
+    public function rewrapAll(int $batch = 100): array
+    {
+        $this->wrapper->verify();
+
+        return $this->dbForPlatform->getAuthorization()->skip(function () use ($batch): array {
+            $skipped = [];
+
+            foreach ($this->dbForPlatform->cursor('projectKeys', [Query::notEqual('wrapperVersion', $this->wrapper->getVersion()), Query::orderAsc('$sequence')], batchSize: $batch) as $row) {
+                try {
+                    $this->rewrap($row);
+                } catch (\RuntimeException $error) {
+                    // Never dropped: configuring its master key version again and re-running moves it
+                    $skipped[$row->getId()] = $error->getMessage();
+                }
+            }
+
+            return $skipped;
+        });
+    }
+
+    /**
      * @throws \RuntimeException When the row's master key version is unavailable or does not open it
      */
-    public function rewrap(Document $row): Document
+    private function rewrap(Document $row): void
     {
-        if ((string) $row->getAttribute('wrapperVersion', '') === $this->wrapper->getVersion() && $row->getAttribute('wrapper') === $this->wrapper->getName()) {
-            return $row;
-        }
-
         // The row's own project and version: a re-wrapped key stays bound to the same ones
         $context = $this->context((string) $row->getAttribute('projectInternalId', ''), (int) $row->getAttribute('version', 0));
         $wrapped = $this->wrapper->wrap($this->unwrap($row, $context), $context);
 
         // The key itself is unchanged, so the row keeps its $updatedAt
-        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->withPreserveDates(true, fn () => $this->dbForPlatform->updateDocument('projectKeys', $row->getId(), new Document([
+        $this->dbForPlatform->withPreserveDates(true, fn () => $this->dbForPlatform->updateDocument('projectKeys', $row->getId(), new Document([
             'wrappedKey' => $wrapped,
             'wrapperVersion' => $this->wrapper->getVersion(),
             '$updatedAt' => $row->getUpdatedAt(),
-        ]))));
+        ])));
     }
 
     /**
