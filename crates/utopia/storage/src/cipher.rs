@@ -346,4 +346,39 @@ mod tests {
         assert!(cipher.decrypt(&sealed, 20, true).is_err());
         assert!(Cipher::unwrap(&wrapped, b"another master").is_err());
     }
+
+    #[test]
+    #[ignore = "requires PHP CLI with OpenSSL and the PHP storage package"]
+    fn php_opens_a_key_and_segments_written_by_rust() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let cipher = Cipher::generate();
+        let data = b"\x00\xffFile data".repeat(8192);
+        let wrapped = cipher.wrap(b"test master").unwrap();
+        let sealed = cipher.encrypt(&data, 19, true).unwrap();
+
+        let mut php = Command::new("php")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../packages/storage/src"))
+            .args([
+                "-r",
+                r#"
+                require 'Exception/StorageException.php';
+                require 'Cipher.php';
+                $sealed = stream_get_contents(STDIN);
+                $cipher = Utopia\Storage\Cipher::unwrap(hex2bin($argv[1]), 'test master');
+                echo $cipher->decrypt($sealed, 19, true);
+            "#,
+            ])
+            .arg(hex::encode(wrapped))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start the PHP storage reader");
+        php.stdin.take().unwrap().write_all(&sealed).unwrap();
+        let output = php.wait_with_output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(output.stdout == data, "PHP decrypted different plaintext");
+    }
 }
