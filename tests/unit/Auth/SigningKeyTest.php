@@ -18,6 +18,20 @@ final class SigningKeyTest extends TestCase
     ];
 
     /**
+     * Signed by `adhocore/jwt` with `parity-signing-key`, `{"userId":"php"}` until 2035;
+     * `crates/appwrite/core/src/config.rs` verifies it.
+     */
+    private const string PHP_TOKEN = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJwaHAiLCJleHAiOjIwODA3OTIxMDB9.ExQbmz2gaNPz3p2BlRDPNHne_bkil_ZaOhIr63DqE44';
+
+    /**
+     * Signed by `appwrite_core::auth::jwt::encode` with `parity-signing-key`, `{"userId":"rust"}`
+     * until 2035; `crates/appwrite/core/src/config.rs` checks Rust still makes it.
+     */
+    private const string RUST_TOKEN = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VySWQiOiJydXN0IiwiaWF0IjoxNzY1NDMyMTAwLCJleHAiOjIwODA3OTIxMDB9.lITjAi_6BlzGq2VoLDYA4SqCoD6lCe6Z8f2O07c1GHI';
+
+    private const int TEN_YEARS = 315360000;
+
+    /**
      * @var array<string, string|false>
      */
     private array $environment = [];
@@ -141,6 +155,14 @@ final class SigningKeyTest extends TestCase
         $this->expectException(JWTException::class);
         $this->expectExceptionCode(JWT::ERROR_TOKEN_EXPIRED);
         SigningKey::decode(self::token('first-key', issued: \time() - 7200));
+    }
+
+    public function testPhpAndRustTokensVerifyEachOther(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=parity-signing-key');
+
+        $this->assertSame('rust', SigningKey::decode(self::RUST_TOKEN, maxAge: self::TEN_YEARS)['userId']);
+        $this->assertSame(self::PHP_TOKEN, (new JWT(SigningKey::current(), 'HS256', self::TEN_YEARS, 0))->setTestTimestamp(1765432100)->encode(['userId' => 'php']));
     }
 
     private static function token(string $key, ?int $issued = null): string
