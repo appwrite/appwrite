@@ -1,0 +1,193 @@
+{
+    "description": "Values encrypted with a project key, for the encrypt filter and its Rust reader. Every key and IV here is a fixed test value.",
+    "aad": "appwrite/1|{projectInternalId}|{collection}|{attribute}",
+    "masterKey": {
+        "variable": "_APP_OPENSSL_KEY_V3",
+        "version": "3",
+        "value": "hyXEgohyvmshcRVnvW3j/s4QVuyQ6ofzBrHPgFumPUY="
+    },
+    "projectKeys": [
+        {
+            "projectInternalId": "42",
+            "version": 1,
+            "key": "b83b1d414553a6e62bf794d24a31c6c8297d8c17c0776e714bae731932309929",
+            "wrapContext": "appwrite/project-key/1|42|1",
+            "wrappedKey": "jW9VAGFQbXZnRz2f4CFLBZayI0eNiUfnUx4QXi4l8Kzo0B9zSmdjoUIME9JKdmQghSVZelraQE2ONJ4p",
+            "wrapper": "env",
+            "wrapperVersion": "3"
+        },
+        {
+            "projectInternalId": "42",
+            "version": 2,
+            "key": "c5c737c398d9e23af4b16c77f6c74a9d30fa2e4b56f7cccf8ae75f54a040c659",
+            "wrapContext": "appwrite/project-key/1|42|2",
+            "wrappedKey": "Dmc2/LaVvaG41+ly5FPQUt2VdWeV4ctOngx/k2DnLdMMGZCmosSNg9bCE7yqYjrAPLQ/dc66leJbJVZK",
+            "wrapper": "env",
+            "wrapperVersion": "3"
+        },
+        {
+            "projectInternalId": "console",
+            "version": 1,
+            "key": "bf5c7cb9faeeee18dce331a8acd919a09c6599ec8898cd9437db62f0353db20c",
+            "wrapContext": "appwrite/project-key/1|console|1",
+            "wrappedKey": "B3S7XTCKGa4lWWL2fCkApvhKEHqpgqYVgOTPVdOH4JekANn/DRwP02bzuLoL1HgPGCZa9RbJvpsi+GWd",
+            "wrapper": "env",
+            "wrapperVersion": "3"
+        },
+        {
+            "projectInternalId": "43",
+            "version": 1,
+            "key": "df652f1b6df76e2dc3224aa2470edadedb9ac8fbee8fd4d66d371a5be69d6d64",
+            "wrapContext": "appwrite/project-key/1|43|1",
+            "wrappedKey": "FgJLBZuOxAftp3ZURpY25CmoJM639QhAj3kMT0cczi2ITpU2ZaQvrSZjB5vHtI925mpH7K3wmx7rgHXB",
+            "wrapper": "env",
+            "wrapperVersion": "3"
+        }
+    ],
+    "vectors": [
+        {
+            "name": "secret of a user column",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "aad": "appwrite/1|42|database_1_collection_2|secret",
+            "iv": "434a679a3a564bcde26ea5e9",
+            "plaintext": "Hello, world",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "empty string",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "aad": "appwrite/1|42|database_1_collection_2|secret",
+            "iv": "70536525f9968e6aa04d00f8",
+            "plaintext": "",
+            "value": "{\"data\":\"\",\"method\":\"aes-256-gcm\",\"iv\":\"70536525f9968e6aa04d00f8\",\"tag\":\"acc750fc0f0b23093d0d1629c8e6378a\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "multibyte text",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "notes",
+            "aad": "appwrite/1|42|database_1_collection_2|notes",
+            "iv": "ced9d36411e6d0f873a55b19",
+            "plaintext": "Grüße, 世界 🔐",
+            "value": "{\"data\":\"1jSVSxoab4ptFL3yw4wPRDK9cYQ=\",\"method\":\"aes-256-gcm\",\"iv\":\"ced9d36411e6d0f873a55b19\",\"tag\":\"d0e41413ca172fffcb4c9fcd863109ba\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "JSON attribute (json filter runs before encrypt)",
+            "projectInternalId": "42",
+            "collection": "providers",
+            "attribute": "credentials",
+            "aad": "appwrite/1|42|providers|credentials",
+            "iv": "83eb6b899026283e9d46f100",
+            "plaintext": "{\"apiKey\":\"key-123\",\"domain\":\"example.com\"}",
+            "value": "{\"data\":\"PGqwpReN3KeikF/LWeOeGJoilydoUgi+S1PGyKmR24oOwEFGJykt2ijm7g==\",\"method\":\"aes-256-gcm\",\"iv\":\"83eb6b899026283e9d46f100\",\"tag\":\"79556767db462b459fcfcce701acdb40\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "second key version",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "aad": "appwrite/1|42|database_1_collection_2|secret",
+            "iv": "48b8df94d97849d246b145de",
+            "plaintext": "rotated value",
+            "value": "{\"data\":\"rjsYPo1jaCuGZX459w==\",\"method\":\"aes-256-gcm\",\"iv\":\"48b8df94d97849d246b145de\",\"tag\":\"d929f51503ced75bfc4e484d33d98bf3\",\"version\":\"3\",\"key\":\"42:2\"}"
+        },
+        {
+            "name": "platform row of a project",
+            "projectInternalId": "42",
+            "collection": "webhooks",
+            "attribute": "httpPass",
+            "aad": "appwrite/1|42|webhooks|httpPass",
+            "iv": "0b8a76fc2365799bc28b4609",
+            "plaintext": "webhook-password",
+            "value": "{\"data\":\"7MUd9t+ZMxgLqXeGwWJlzw==\",\"method\":\"aes-256-gcm\",\"iv\":\"0b8a76fc2365799bc28b4609\",\"tag\":\"674543bf35ef9e2a451a594ad4436b34\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "console user",
+            "projectInternalId": "console",
+            "collection": "users",
+            "attribute": "password",
+            "aad": "appwrite/1|console|users|password",
+            "iv": "34d98c27750b685fb93b40cd",
+            "plaintext": "$argon2id$v=19$m=7168,t=5,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo",
+            "value": "{\"data\":\"09aehXL3GK/Xbl/ZR98GLFvz6EhTMN4/S+bCrPvUI8y+Ot0p9a1eZm+e25mLU1DwdrJwNlObJUOUYw==\",\"method\":\"aes-256-gcm\",\"iv\":\"34d98c27750b685fb93b40cd\",\"tag\":\"ed0180d195c86d9d56fada853a0ef141\",\"version\":\"3\",\"key\":\"console:1\"}"
+        },
+        {
+            "name": "API key secret, longest platform secret",
+            "projectInternalId": "42",
+            "collection": "keys",
+            "attribute": "secret",
+            "aad": "appwrite/1|42|keys|secret",
+            "iv": "37e0be1ed8b689c6eac624c2",
+            "plaintext": "standard_87b8d6a0f00d7d7d8f4399b1b681feb40042e3b6eb7fd97cb70aaf37301c92900a031bfc5d93a1cda7f46fe00d2f985a1d74cfa6232c109d7b611b98e44d17e2",
+            "value": "{\"data\":\"31pxoBoIERFIucbRugs0iJEekTNRjMgQRjURfoHFyVnY3AoqvqaKVq55uCfwvaDC2zwMF69oUFKvGbm4M+vtQjQlTftMXbLSvg2sHCYYACQ2Vemrzx26VimVDVkXgK9168ZZ3lwUHpSX5T0vtIr3IlhDVQFXfhv4uj4FqINTKEWLY7PKIUmSahw=\",\"method\":\"aes-256-gcm\",\"iv\":\"37e0be1ed8b689c6eac624c2\",\"tag\":\"50babd8a338d94dbd9410dc9ebbf0787\",\"version\":\"3\",\"key\":\"42:1\"}"
+        }
+    ],
+    "rejects": [
+        {
+            "name": "stored in another project",
+            "projectInternalId": "43",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "stored in another collection",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_3",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "stored in another attribute",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "notes",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "names another key version",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:2\"}"
+        },
+        {
+            "name": "names a key version that does not exist",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:9\"}"
+        },
+        {
+            "name": "names the key of the project it was copied to",
+            "projectInternalId": "43",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"43:1\"}"
+        },
+        {
+            "name": "tampered tag",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a100\",\"version\":\"3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "truncated tag",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3\",\"version\":\"3\",\"key\":\"42:1\"}"
+        }
+    ],
+    "legacy": {
+        "variable": "_APP_OPENSSL_KEY_V1",
+        "key": "legacy-server-key-v1",
+        "plaintext": "legacy secret",
+        "value": "{\"data\":\"gtfPQgu8pyFezoPx7A==\",\"method\":\"aes-128-gcm\",\"iv\":\"a16c65ecb7ddb37560bf1e15\",\"tag\":\"6fb74a2d69f781cfcf0e533d46a1a340\",\"version\":\"1\"}"
+    }
+}
