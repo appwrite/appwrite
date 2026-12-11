@@ -53,10 +53,9 @@ fn platform() -> Result<(String, Database), String> {
     Ok((platform.namespace.clone(), database))
 }
 
-/// Whether `value` is the empty default of a `projects` row of the platform database with no
-/// internal id yet, which the `encrypt` filter stores as it is (see `filters.php`).
-pub fn is_unkeyed_project_default(value: &str, collection: &str) -> bool {
-    value == "[]" && collection == "projects"
+/// Whether `value` is empty, which the `encrypt` filter stores as it is, as it does null (see `filters.php`).
+pub fn is_empty_value(value: &str) -> bool {
+    matches!(value, "" | "[]" | "{}")
 }
 
 /// The stored JSON of a value encrypted with a project key, in `ProjectCipher::encrypt()`'s field order.
@@ -81,16 +80,13 @@ pub async fn encrypt(
     attribute: &str,
     collection: &str,
 ) -> Result<String, String> {
-    let (namespace, platform) = platform()?;
-    let collection = if collection.is_empty() { document.collection() } else { collection };
-
-    // A project row not yet inserted has no internal id to bind its values to.
-    if is_unkeyed_project_default(plain, collection)
-        && document.sequence().is_none()
-        && database.namespace() == namespace
-    {
+    if is_empty_value(plain) {
         return Ok(plain.to_owned());
     }
+    let (namespace, platform) = platform()?;
+    // A platform write may hold the platform's pooled connection in a transaction: read its keys through it.
+    let platform = if database.namespace() == namespace { database.clone() } else { platform };
+    let collection = if collection.is_empty() { document.collection() } else { collection };
 
     if namespace.is_empty() || collection.is_empty() || attribute.is_empty() {
         return Err(

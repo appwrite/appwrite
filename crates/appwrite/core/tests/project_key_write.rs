@@ -191,7 +191,7 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     assert_eq!(key_of(&stored(&platform, "users", "admin", "password").await), "console:1");
     assert_eq!(read(&platform, "users", "admin", "password").await, Ok(Value::from("hash")));
 
-    // A new project row stores its empty default as it is until it has an internal id.
+    // An empty value, such as a new project row's default, is stored as it is.
     let created = platform
         .authorization()
         .skip(platform.create_document("projects", doc(&[("$id", Value::from("gamma"))])))
@@ -208,6 +208,11 @@ async fn the_encrypt_filter_writes_with_the_owning_projects_key() {
     let ownerless = database("").await;
     collection(&ownerless, "secrets", vec![encrypted("secret")]).await;
     assert!(write(&ownerless, "secrets", "one", "secret", "plain text").await.is_err());
+    // An empty value needs no key, so it is written even where none could be found.
+    write(&ownerless, "secrets", "empty", "secret", "").await.unwrap();
+    assert_eq!(stored(&ownerless, "secrets", "empty", "secret").await, "");
+    assert_eq!(read(&ownerless, "secrets", "empty", "secret").await, Ok(Value::from("")));
+    ownerless.authorization().skip(ownerless.delete_document("secrets", "empty")).await.unwrap();
     for database in [&missing, &ownerless] {
         let found = database
             .authorization()
