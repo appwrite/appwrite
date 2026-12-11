@@ -65,6 +65,7 @@ jobs:
           - worker-functions
           - worker-mails
           - worker-screenshots
+          - worker-stats-usage
           - worker-webhooks
     steps:
     - name: Checkout repository

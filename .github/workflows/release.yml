@@ -68,6 +68,7 @@ jobs:
           - worker-functions
           - worker-mails
           - worker-screenshots
+          - worker-stats-usage
           - worker-webhooks
         platform:
           - arch: amd64
@@ -149,6 +150,7 @@ jobs:
           - worker-executions
           - worker-functions
           - worker-mails
+          - worker-stats-usage
           - worker-webhooks
     env:
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}

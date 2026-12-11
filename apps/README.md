@@ -10,6 +10,7 @@ Deployable applications that live in this repository but are not part of the PHP
 | [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
 | [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
+| [worker-stats-usage](worker-stats-usage) | The `v1-stats-usage` queue worker (usage events to ClickHouse), Rust | `appwrite/appwrite:<version>-worker-stats-usage` |
 | [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app
