@@ -161,7 +161,11 @@ export function Terminal({
         rows = terminal.rows
         void sandboxes
           .updateProcessSize({ sandboxId, processId, cols, rows })
-          .catch(() => undefined)
+          .catch(() => {
+            // Forget the size so the next observation sends it again.
+            cols = 0
+            rows = 0
+          })
       }
       observer = new ResizeObserver(() => {
         clearTimeout(resizeTimer)
