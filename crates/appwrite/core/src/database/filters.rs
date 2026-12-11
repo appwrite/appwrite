@@ -239,12 +239,14 @@ impl Filter for Encrypt {
     async fn encode(
         &self,
         value: Value,
-        _document: &Document,
-        _database: &Database,
-        _attribute: &str,
-        _collection: &str,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        collection: &str,
     ) -> Result<Value> {
-        crypto::encrypt_env(&to_text(&value))
+        // Written with the owning project's key, never the server key.
+        super::project_keys::encrypt(&to_text(&value), database, document, attribute, collection)
+            .await
             .map(|stored| Value::from(stored.as_str()))
             .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
     }
@@ -255,15 +257,21 @@ impl Filter for Encrypt {
         document: &Document,
         database: &Database,
         attribute: &str,
-        _collection: &str,
+        collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
-        let fields = crypto::fields(&to_text(&value));
+        let collection = if collection.is_empty() { document.collection() } else { collection };
+        let stored = to_text(&value);
+        // The empty default of a project row stored before its key existed (see encode).
+        if super::project_keys::is_unkeyed_project_default(&stored, collection) {
+            return Ok(value);
+        }
+        let fields = crypto::fields(&stored);
         // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
-            return super::project_keys::decrypt(fields, database, document, attribute)
+            return super::project_keys::decrypt(fields, database, document, attribute, collection)
                 .await
                 .map(|plain| Value::from(plain.as_str()))
                 .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
