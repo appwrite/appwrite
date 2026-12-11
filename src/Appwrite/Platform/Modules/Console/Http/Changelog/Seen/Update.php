@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Console\Http\Changelog\Seen;
 
+use Appwrite\Console\ChangelogReads;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
@@ -45,22 +46,7 @@ class Update extends Action
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
-        // Serialize read/union/write so two devices opening different entries keep both receipts.
-        $seen = $dbForPlatform->withTransaction(function () use ($dbForPlatform, $user, $slugs): array {
-            $current = $dbForPlatform->getDocument('users', $user->getId(), forUpdate: true);
-            $previous = $current->getAttribute('changelogSeen', []);
-            $added = array_diff(array_unique($slugs), $previous);
-            if ($added === []) {
-                return $previous;
-            }
-            $seen = [...$previous, ...$added];
-            if (count($seen) > 4096) {
-                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Too many seen changelog entries.');
-            }
-            $dbForPlatform->updateDocument('users', $user->getId(), new Document(['changelogSeen' => $seen]));
-
-            return $seen;
-        });
-        $response->json(['slugs' => $seen]);
+        $updated = ChangelogReads::record($dbForPlatform, $user->getId(), $slugs);
+        $response->json(['slugs' => ChangelogReads::seen($updated)]);
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Unit\Platform\Modules\Console;
 
 use Appwrite\Extend\Exception;
@@ -25,7 +27,7 @@ final class ChangelogSeenTest extends TestCase
         $db->setDatabase('platform')->setNamespace('seen');
         $db->create();
         $db->createCollection(Collection::create(id: 'users', attributes: [
-            Attribute::mediumText(key: 'changelogSeen', size: 1_000_000, filters: [Filter::Json]),
+            Attribute::string(key: 'prefs', size: 65535, filters: [Filter::Json]),
         ]));
         $project = new Document(['$id' => 'console']);
         $ada = $db->createDocument('users', new Document(['$id' => 'ada']));
@@ -42,15 +44,15 @@ final class ChangelogSeenTest extends TestCase
         $update->action('ada', ['second', 'second'], $project, $ada, $db, $response);
         $update->action('ada', ['first'], $project, $ada, $db, $response);
         (new Get())->action('ada', $project, $db->getDocument('users', 'ada'), $response);
-        self::assertSame(['slugs' => ['first', 'second']], $reply);
+        $this->assertSame(['slugs' => ['first', 'second']], $reply);
 
         try {
             $update->action('ada', ['queued-on-phone'], $project, $ben, $db, $response);
             self::fail('A pending read crossed accounts.');
         } catch (Exception $error) {
-            self::assertSame(Exception::USER_UNAUTHORIZED, $error->getType());
+            $this->assertSame(Exception::USER_UNAUTHORIZED, $error->getType());
         }
         (new Get())->action('ben', $project, $db->getDocument('users', 'ben'), $response);
-        self::assertSame(['slugs' => []], $reply);
+        $this->assertSame(['slugs' => []], $reply);
     }
 }

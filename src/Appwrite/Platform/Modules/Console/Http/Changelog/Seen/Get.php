@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Console\Http\Changelog\Seen;
 
+use Appwrite\Console\ChangelogReads;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Document;
@@ -39,6 +40,6 @@ class Get extends Action
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
-        $response->json(['slugs' => $user->getAttribute('changelogSeen', [])]);
+        $response->json(['slugs' => ChangelogReads::seen($user)]);
     }
 }
