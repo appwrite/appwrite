@@ -75,6 +75,15 @@ final class BuildRedactorTest extends TestCase
         $this->assertSame(Redaction::HIDDEN, $redactor->redact('DATABASE_URL=postgres://preview'));
     }
 
+    public function testWithholdsOutputWhenAnOverrideWasRotatedBeforeTheFirstRead(): void
+    {
+        $function = new Document(['$id' => 'function-1', '$collection' => 'functions', 'vars' => []]);
+        $redactor = new BuildRedactor(Redaction::fingerprint($function, new Document(['overrides' => ['DATABASE_URL' => 'postgres://old-secret']])));
+        $redactor->observe($function, new Document(['overrides' => ['DATABASE_URL' => 'postgres://new-secret']]));
+
+        $this->assertSame(Redaction::HIDDEN, $redactor->redact('DATABASE_URL=postgres://old-secret'), 'The old value cannot be masked, so the output is withheld');
+    }
+
     public function testKeepsMaskingOverridesClearedMidBuild(): void
     {
         $function = new Document(['$id' => 'function-1', '$collection' => 'functions', 'vars' => []]);

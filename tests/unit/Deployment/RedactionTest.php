@@ -68,12 +68,13 @@ final class RedactionTest extends TestCase
         $this->assertSame([], Redaction::secrets(new Document(['$collection' => 'functions']), new Document(['overrides' => 'ciphertext'])));
     }
 
-    public function testFingerprintChangesWhenOverridesAreClearedOrUnreadable(): void
+    public function testFingerprintChangesWhenOverridesAreRotatedClearedOrUnreadable(): void
     {
         $resource = new Document(['$collection' => 'functions']);
         $submitted = Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']]));
 
         $this->assertSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']])));
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://rotated']])), 'A rotated override value changes it');
         $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => []])), 'Cleared overrides change it');
         $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => 'ciphertext'])), 'Unreadable overrides change it');
         $this->assertSame(Redaction::fingerprint($resource, new Document()), Redaction::fingerprint($resource, new Document(['overrides' => []])), 'A deployment without overrides keeps the fingerprint it had before overrides');

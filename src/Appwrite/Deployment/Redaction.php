@@ -2,6 +2,7 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Auth\EncryptionKey;
 use Appwrite\Extend\Exception;
 use Utopia\Database\Document;
 
@@ -25,11 +26,12 @@ final class Redaction
 
     /**
      * Identifies the secrets a build receives without carrying their values:
-     * the IDs of its secret variables and when each last changed, and the keys
-     * of its deployment's overrides. The build is submitted with it, and
-     * redaction compares it with what it reads later; a difference means a
-     * secret was rotated, deleted or cleared in between, and the old value,
-     * which the build may still print, is no longer known.
+     * the IDs of its secret variables and when each last changed, and each of
+     * its deployment's overrides with an HMAC of its value under the server
+     * secret. The build is submitted with it, and redaction compares it with
+     * what it reads later; a difference means a secret was rotated, deleted or
+     * cleared in between, and the old value, which the build may still print,
+     * is no longer known.
      */
     public static function fingerprint(Document $resource, Document $deployment): string
     {
@@ -44,8 +46,8 @@ final class Redaction
         if ($overrides === null) {
             $secrets[] = 'overrides:unreadable';
         } else {
-            foreach (\array_keys($overrides) as $key) {
-                $secrets[] = 'override:' . $key;
+            foreach ($overrides as $key => $value) {
+                $secrets[] = 'override:' . $key . '@' . \hash_hmac('sha256', $value, EncryptionKey::current());
             }
         }
         \sort($secrets);
