@@ -8,18 +8,6 @@
   "e2e/console.mocked.oauth-redirect.spec.ts": {
     "TS2344: Type '\"$id\" | \"description\" | \"logo\" | \"name\" | \"privacyPolicyUrl\" | \"termsUrl\" | \"url\"' does not satisfy the constraint 'keyof App'.": 1
   },
-  "e2e/fixtures/native.ts": {
-    "TS2345: Argument of type '{ mysqlSuite: [({ browser }: { mysqlSuite: NativeSuite; } & PlaywrightWorkerArgs & PlaywrightWorkerOptions, use: (r: NativeSuite) => Promise<void>) => Promise<void>, { scope: \"worker\"; timeout: number; }]; }' is not assignable to parameter of type 'Fixtures<Record<string, never>, { mysqlSuite: NativeSuite; }, PlaywrightTestArgs & PlaywrightTestOptions, PlaywrightWorkerArgs & PlaywrightWorkerOptions>'.": 1,
-    "TS2345: Argument of type '{ postgresSuite: [({ browser }: { postgresSuite: NativeSuite; } & PlaywrightWorkerArgs & PlaywrightWorkerOptions, use: (r: NativeSuite) => Promise<void>) => Promise<void>, { scope: \"worker\"; timeout: number; }]; }' is not assignable to parameter of type 'Fixtures<Record<string, never>, { postgresSuite: NativeSuite; }, PlaywrightTestArgs & PlaywrightTestOptions, PlaywrightWorkerArgs & PlaywrightWorkerOptions>'.": 1
-  },
-  "e2e/fixtures/product.ts": {
-    "TS2345: Argument of type '{ documentsdbSuite: [({ browser }: { documentsdbSuite: DatabaseSuite; } & PlaywrightWorkerArgs & PlaywrightWorkerOptions, use: (r: DatabaseSuite) => Promise<void>) => Promise<void>, { scope: \"worker\"; timeout: number; }]; }' is not assignable to parameter of type 'Fixtures<Record<string, never>, { documentsdbSuite: DatabaseSuite; }, PlaywrightTestArgs & PlaywrightTestOptions, PlaywrightWorkerArgs & PlaywrightWorkerOptions>'.": 1,
-    "TS2345: Argument of type '{ tablesdbSuite: [({ browser }: { tablesdbSuite: DatabaseSuite; } & PlaywrightWorkerArgs & PlaywrightWorkerOptions, use: (r: DatabaseSuite) => Promise<void>) => Promise<void>, { scope: \"worker\"; timeout: number; }]; }' is not assignable to parameter of type 'Fixtures<Record<string, never>, { tablesdbSuite: DatabaseSuite; }, PlaywrightTestArgs & PlaywrightTestOptions, PlaywrightWorkerArgs & PlaywrightWorkerOptions>'.": 1,
-    "TS2345: Argument of type '{ vectorsdbSuite: [({ browser }: { vectorsdbSuite: DatabaseSuite; } & PlaywrightWorkerArgs & PlaywrightWorkerOptions, use: (r: DatabaseSuite) => Promise<void>) => Promise<void>, { scope: \"worker\"; timeout: number; }]; }' is not assignable to parameter of type 'Fixtures<Record<string, never>, { vectorsdbSuite: DatabaseSuite; }, PlaywrightTestArgs & PlaywrightTestOptions, PlaywrightWorkerArgs & PlaywrightWorkerOptions>'.": 1
-  },
-  "playwright.config.ts": {
-    "TS2353: Object literal may only specify known properties, and 'screen' does not exist in type 'UseOptions<PlaywrightTestOptions & CustomProperties<{}>, PlaywrightWorkerOptions & CustomProperties<{}>>'.": 1
-  },
   "scripts/generate-content-covers.ts": {
     "TS2503: Cannot find namespace 'sharp'.": 1
   },
