@@ -201,6 +201,24 @@ const PUSH_MESSAGES = [
     opened: 1,
     sentHoursAgo: 1,
   },
+  // Data-only pushes, named as Messaging lists them: by the title their data
+  // carries for the app, else by their data keys.
+  {
+    id: 'msg-shipped',
+    data: { title: 'Order shipped', orderId: 'A-42' },
+    delivered: 6,
+    received: 3,
+    opened: 1,
+    sentHoursAgo: 168,
+  },
+  {
+    id: 'msg-sync',
+    data: { type: 'sync', scope: 'feed', version: '3', region: 'eu' },
+    delivered: 6,
+    received: 2,
+    opened: 1,
+    sentHoursAgo: 200,
+  },
 ]
 
 /** `user-a` is a project user; `user-b` was sent by a server and has none. */
@@ -583,7 +601,9 @@ async function mockAppwriteApi(
               deliveredAt: new Date(
                 Date.now() - message.sentHoursAgo * 3_600_000,
               ).toISOString(),
-              data: { title: message.title, body: '' },
+              data: message.title
+                ? { title: message.title, body: '' }
+                : { title: '', body: '', data: message.data },
             }),
           )
         : ids?.includes('msg-sale')
@@ -1534,8 +1554,10 @@ test.describe('analytics property (mocked API)', () => {
       `/projects/${PROJECT_ID}/messaging/msg-sale`,
     )
     await expect(sale).toContainText('2.4K delivered')
-    // 500 opens of the 2.4K Messaging delivered, not of the 2.0K receipts.
-    await expect(sale).toContainText('20.8%')
+    // The row's own Opened over Received (500 of 2.0K), like the card's
+    // total, not of the 2.4K Messaging delivered.
+    await expect(sale).toContainText('25.0%')
+    await expect(sale).not.toContainText('20.8%')
     await expect(push.getByText('msg-launch')).toBeVisible()
     await expect(push.getByText(/^(Black Friday sale|msg-launch)$/)).toHaveText(
       ['Black Friday sale', 'msg-launch'],
@@ -1564,10 +1586,12 @@ test.describe('analytics property (mocked API)', () => {
     ])
     await expect(rows.first()).toContainText('1 hour ago')
 
-    // Four opens on three receipts: the rate is of the 36 Messaging delivered.
+    // Four opens on three receipts: every open proves a receipt, so the rate
+    // stops at 100%, and it ignores the 36 Messaging delivered.
     const spring = rows.nth(2)
     await expect(spring).toContainText('36 delivered')
-    await expect(spring).toContainText('11.1%')
+    await expect(spring).toContainText('100.0%')
+    await expect(spring).not.toContainText('11.1%')
     await expect(push).not.toContainText('133')
 
     // The rows and "Show more" stay inside the card.
@@ -1610,19 +1634,30 @@ test.describe('analytics property (mocked API)', () => {
       'Weekly digest',
       'Spring launch',
       'Security update',
+      'Order shipped',
+      'type, scope, version, +1',
     ])
-    await expect(dialog).toContainText('4 messages')
+    await expect(dialog).toContainText('6 messages')
+    // Data-only pushes read as their data, never their ID, and say so.
+    await expect(rows.nth(4)).toContainText('Data only')
+    await expect(rows.nth(5)).toContainText('Data only')
+    await expect(rows.first()).not.toContainText('Data only')
+    await expect(dialog).not.toContainText('msg-shipped')
+    await expect(dialog).not.toContainText('msg-sync')
+    await attachScreenshot(page, 'property-mobile-push-dialog')
 
     // The card's sort, from inside the dialog.
     await dialog.getByRole('radio', { name: 'Most opened' }).click()
     await expect(rows.first()).toContainText('Spring launch')
-    await expect(rows.last()).toContainText('Price drop')
+    await expect(rows.last()).toContainText('type, scope, version, +1')
 
-    // Filter by title.
-    await dialog.getByPlaceholder('Filter messages...').fill('digest')
+    // Filter by title, and by the title a data-only push carries.
+    const filter = dialog.getByPlaceholder('Filter messages...')
+    await filter.fill('digest')
     await expect(rows.locator('span[title]')).toHaveText(['Weekly digest'])
     await expect(dialog).toContainText('1 message')
-    await attachScreenshot(page, 'property-mobile-push-dialog')
+    await filter.fill('shipped')
+    await expect(rows.locator('span[title]')).toHaveText(['Order shipped'])
   })
 
   test('asks for the tracking SDK before the first install', async ({

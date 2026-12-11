@@ -15,13 +15,11 @@ import {
   secondarySidebarNavLinkClassName,
 } from '@/lib/layout/secondary-sidebar-nav'
 import { useAuth } from '@/components/global/auth/RequireAuth'
-import {
-  useSidebarCollapsed,
-  useProject,
-  useOrganizationScopes,
-  useAccountConsents,
-  useConsoleVariables,
-} from '@/lib/react-query/hooks'
+import { useAccountConsents } from '@/lib/react-query/hooks/account-applications'
+import { useSidebarCollapsed } from '@/lib/react-query/hooks/auth'
+import { useConsoleVariables } from '@/lib/react-query/hooks/console-variables'
+import { useOrganizationScopes } from '@/lib/react-query/hooks/organizations'
+import { useProject } from '@/lib/react-query/hooks/projects'
 import {
   canSeeProjectNavItem,
   canSeeUsageNav,
@@ -40,13 +38,13 @@ import {
 } from '@/lib/analytics-actions'
 import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import {
   LayoutDashboard,
   Database,
   Users,
   Folder,
   Zap,
-  SquareTerminal,
   MessageSquare,
   Settings,
   BarChart3,
@@ -241,7 +239,7 @@ const getNavItems = (projectId: string, sidebarCopy: SidebarCopy) => {
         {
           id: 'sandboxes',
           label: sidebarCopy.items.sandboxes,
-          icon: SquareTerminal,
+          icon: SANDBOXES_PRODUCT_ICON,
           path: `/projects/${projectId}/sandboxes`,
         },
         {
@@ -426,14 +424,6 @@ export function ConsoleSidebar({
             return (
               features.analytics &&
               canSeeProjectNavItem(access, features, item.id)
-            )
-          if (item.id === 'monitors')
-            return (
-              features.alerts && canSeeProjectNavItem(access, features, item.id)
-            )
-          if (item.id === 'videos')
-            return (
-              features.videos && canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'sandboxes')
             return (

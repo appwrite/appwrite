@@ -30,7 +30,7 @@ import { pageTitle } from '@/lib/utils/page-title'
 
 /**
  * `?metric=` (and optionally the resource and a threshold) opens the create form
- * filled in; `?monitor=` opens that monitor.
+ * filled in; `?probe=` opens it on that endpoint check; `?monitor=` opens that monitor.
  */
 const searchSchema = z.object({
   monitor: z.string().optional().catch(undefined),
@@ -38,6 +38,7 @@ const searchSchema = z.object({
   resourceType: z.string().optional().catch(undefined),
   resourceId: z.string().optional().catch(undefined),
   threshold: z.coerce.number().optional().catch(undefined),
+  probe: z.enum(['http', 'dns', 'tcp', 'smtp']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_public/projects/$projectId/monitors/')({
@@ -143,6 +144,7 @@ function MonitorsPage() {
     <Monitors
       projectId={projectId}
       prefill={prefill}
+      probe={search.probe}
       onPrefillConsumed={clearSearch}
       createDisabled={!canWrite || isAtPlanLimit}
       createDisabledTooltip={

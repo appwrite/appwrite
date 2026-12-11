@@ -1,18 +1,36 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { useMatches, useRouterState } from '@tanstack/react-router'
-import { InitOrgPromoBanner } from '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { StandaloneCommandCenterScope } from '@/components/global/providers/StandaloneCommandCenterScope'
-import { DocsLeftNav } from '@/components/pages/docs/DocsLeftNav'
-import {
-  DocsSearchProvider,
-  useDocsSearchContext,
-} from '@/components/pages/docs/DocsSearchProvider'
 import { MarketingScrollToTop } from '@/lib/marketing/MarketingScrollToTop'
 import { MarketingSiteLayoutProvider } from '@/lib/marketing/marketing-site-layout-context'
 import { resolveMarketingRouteShellOptions } from '@/lib/marketing/marketing-route-shell'
-import { isApiReferenceExplorerPath } from '@/lib/docs/references/is-api-reference-explorer-path'
-import { setMarketingDocumentScroll } from '@/lib/layout/marketing-document-scroll'
+import type { DocsMarketingSiteLayout as DocsMarketingSiteLayoutComponent } from '@/lib/marketing/DocsMarketingSiteLayout'
+
+// Keep a direct module reference once preloaded before `hydrateRoot` (and in
+// `/docs` `beforeLoad`) so initial hydration on `/docs*` renders synchronously
+// without suspending while fast auth probes settle.
+let loadedDocsMarketingSiteLayout:
+  | typeof DocsMarketingSiteLayoutComponent
+  | undefined
+export function preloadDocsMarketingSiteLayout() {
+  return import('@/lib/marketing/DocsMarketingSiteLayout').then(
+    (m) => (loadedDocsMarketingSiteLayout = m.DocsMarketingSiteLayout),
+  )
+}
+const DocsMarketingSiteLayoutLazy = lazy(() =>
+  preloadDocsMarketingSiteLayout().then((DocsMarketingSiteLayout) => ({
+    default: DocsMarketingSiteLayout,
+  })),
+)
+
+const InitOrgPromoBannerLazy = lazy(() =>
+  import(
+    '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
+  ).then((m) => ({
+    default: m.InitOrgPromoBanner,
+  })),
+)
 
 type MarketingSiteLayoutProps = {
   children: ReactNode
@@ -27,23 +45,18 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
   const pathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
-  const isDocs = isDocsPath(pathname)
-  const isReferenceExplorer = isDocs && isApiReferenceExplorerPath(pathname)
-  const docsSearch = useDocsSearchContext()
-  const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  // Console keeps a nested scroller (`#main-content`) because the shell is
-  // `position: fixed`. Plausible only measures window/document scroll, so that
-  // nested scroller reported 100% depth on every marketing visit. Explorer
-  // stays nested so the API docs pane can manage its own overflow.
-  useEffect(() => {
-    if (isReferenceExplorer) {
-      setMarketingDocumentScroll(false)
-      return
+  if (isDocsPath(pathname)) {
+    if (loadedDocsMarketingSiteLayout) {
+      const DocsLayout = loadedDocsMarketingSiteLayout
+      return <DocsLayout>{children}</DocsLayout>
     }
-    setMarketingDocumentScroll(true)
-    return () => setMarketingDocumentScroll(false)
-  }, [isReferenceExplorer])
+    return (
+      <Suspense fallback={null}>
+        <DocsMarketingSiteLayoutLazy>{children}</DocsMarketingSiteLayoutLazy>
+      </Suspense>
+    )
+  }
 
   const shellOptions =
     resolveMarketingRouteShellOptions(matches) ?? {
@@ -52,46 +65,22 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
     }
 
   const headerBanner =
-    !isDocs && shellOptions.headerBanner === 'init-org-promo' ? (
-      <InitOrgPromoBanner />
+    shellOptions.headerBanner === 'init-org-promo' ? (
+      <Suspense fallback={null}>
+        <InitOrgPromoBannerLazy />
+      </Suspense>
     ) : undefined
 
   return (
     <StandaloneCommandCenterScope context="account">
       <ConsoleLayout
-        header={
-          isDocs
-            ? {
-                marketingNav: true,
-                headerTitleSuffix: 'Docs',
-                centerSearch: true,
-                centerSearchPlaceholder: 'Search documentation...',
-                onCommandCenterOpen: docsSearch?.openDocsSearch,
-              }
-            : {
-                marketingNav: true,
-              }
-        }
+        header={{
+          marketingNav: true,
+        }}
         headerBanner={headerBanner}
-        leftSidebar={
-          isDocs
-            ? {
-                mobileOpen: sidebarOpen,
-                onMobileClose: () => setSidebarOpen(false),
-                onMenuClick: () => setSidebarOpen(true),
-                content: (
-                  <DocsLeftNav
-                    mobileOpen={sidebarOpen}
-                    onMobileClose={() => setSidebarOpen(false)}
-                  />
-                ),
-              }
-            : undefined
-        }
-        fixedLayout={isReferenceExplorer}
-        showFooter={isDocs ? !isReferenceExplorer : shellOptions.showFooter}
+        showFooter={shellOptions.showFooter}
         footer={{
-          expanded: isDocs ? false : shellOptions.expandedFooter,
+          expanded: shellOptions.expandedFooter,
         }}
       >
         <MarketingScrollToTop />
@@ -104,9 +93,7 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
 export function MarketingSiteLayout({ children }: MarketingSiteLayoutProps) {
   return (
     <MarketingSiteLayoutProvider>
-      <DocsSearchProvider>
-        <MarketingConsoleShell>{children}</MarketingConsoleShell>
-      </DocsSearchProvider>
+      <MarketingConsoleShell>{children}</MarketingConsoleShell>
     </MarketingSiteLayoutProvider>
   )
 }

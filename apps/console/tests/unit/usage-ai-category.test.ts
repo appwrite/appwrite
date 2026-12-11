@@ -40,7 +40,6 @@ describe('AI usage category', () => {
 
   test('the nav shows AI in Products, after videos', () => {
     const products = getUsageNavGroups('pro', {
-      videos: true,
       ai: planSupportsAI(plan({ supportsAI: true })),
     }).find((group) => group.id === 'products')
     const ids = products?.categories.map((category) => category.id) ?? []
@@ -50,8 +49,8 @@ describe('AI usage category', () => {
   })
 
   test('hiding AI leaves every other category in the nav', () => {
-    const withAI = navCategoryIds({ videos: true, ai: true })
-    const withoutAI = navCategoryIds({ videos: true, ai: false })
+    const withAI = navCategoryIds({ ai: true })
+    const withoutAI = navCategoryIds({ ai: false })
 
     expect(withoutAI).toEqual(withAI.filter((id) => id !== 'ai'))
   })

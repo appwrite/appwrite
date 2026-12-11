@@ -1,4 +1,14 @@
-import * as Sentry from '@sentry/tanstackstart-react'
+import {
+  captureException,
+  captureMessage,
+  flush,
+  getClient,
+  init,
+  lastEventId,
+  setContext,
+  setTag,
+  setUser,
+} from '@sentry/tanstackstart-react'
 import { getRuntimeConfig } from '@/lib/runtime-config'
 import {
   getSentryEnvironment,
@@ -9,6 +19,18 @@ import {
   redactSentryEvent,
 } from '@/lib/sentry/redact-url'
 import { shouldSkipSentryError } from '@/lib/sentry/skip-error'
+
+const SentryClientApi = {
+  captureException,
+  captureMessage,
+  flush,
+  getClient,
+  init,
+  lastEventId,
+  setContext,
+  setTag,
+  setUser,
+} as const
 
 let sentryInitialized = false
 
@@ -23,13 +45,13 @@ type InitSentryClientOptions = {
  */
 export function initSentryClient(options?: InitSentryClientOptions): boolean {
   if (typeof window === 'undefined') return false
-  if (sentryInitialized) return !!Sentry.getClient()
+  if (sentryInitialized) return !!getClient()
 
   const sentryDsn = getRuntimeConfig().sentryDsn
   if (!sentryDsn) return false
   if (!options?.force && isLocalDevelopmentRuntime()) return false
 
-  Sentry.init({
+  init({
     dsn: sentryDsn,
     environment: getSentryEnvironment(),
     sendDefaultPii: false,
@@ -40,11 +62,11 @@ export function initSentryClient(options?: InitSentryClientOptions): boolean {
     beforeBreadcrumb: redactSentryBreadcrumb,
   })
   sentryInitialized = true
-  return !!Sentry.getClient()
+  return !!getClient()
 }
 
 export function isSentryClientInitialized(): boolean {
-  return sentryInitialized && !!Sentry.getClient()
+  return sentryInitialized && !!getClient()
 }
 
 /**
@@ -52,11 +74,11 @@ export function isSentryClientInitialized(): boolean {
  * this module so the SDK stays out of the public first-load graph (INP).
  */
 export function withSentryClient(
-  fn: (sentry: typeof Sentry) => void,
+  fn: (sentry: typeof SentryClientApi) => void,
   options?: InitSentryClientOptions,
 ): boolean {
   if (!initSentryClient(options)) return false
-  fn(Sentry)
+  fn(SentryClientApi)
   return true
 }
 
@@ -82,18 +104,15 @@ export async function sendSentryDebugTestError(): Promise<SentryDebugTestResult>
     return { ok: false, reason: 'Sentry client failed to initialize' }
   }
 
-  const eventId = Sentry.captureException(
-    new Error('Debug menu Sentry test error'),
-    {
-      tags: { error_source: 'debug-menu' },
-      extra: {
-        timestamp: new Date().toISOString(),
-        environment: getSentryEnvironment(),
-      },
+  const eventId = captureException(new Error('Debug menu Sentry test error'), {
+    tags: { error_source: 'debug-menu' },
+    extra: {
+      timestamp: new Date().toISOString(),
+      environment: getSentryEnvironment(),
     },
-  )
+  })
 
-  const resolvedId = eventId || Sentry.lastEventId()
+  const resolvedId = eventId || lastEventId()
   if (!resolvedId) {
     return {
       ok: false,
@@ -101,7 +120,7 @@ export async function sendSentryDebugTestError(): Promise<SentryDebugTestResult>
     }
   }
 
-  const flushed = await Sentry.flush(5000)
+  const flushed = await flush(5000)
   if (!flushed) {
     return {
       ok: false,

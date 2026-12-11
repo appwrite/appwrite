@@ -1,5 +1,5 @@
 import { Link, getRouteApi, useMatch, useRouterState } from '@tanstack/react-router'
-import { ChevronDown, Menu as MenuIcon } from 'lucide-react'
+import { BookMarked, ChevronDown, Menu as MenuIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { DiscordMark, GitHubMark, Logo } from './Logo'
 import { item, menuCategories } from './Sidebar'
@@ -65,6 +65,9 @@ function Menu() {
         Libraries
       </Link>
       <CategoriesMenu />
+      <Link to="/benchmarks" className={link} activeProps={{ className: active }}>
+        Benchmarks
+      </Link>
       <Link to="/map" className={link} activeProps={{ className: active }}>
         Map
       </Link>
@@ -79,12 +82,13 @@ function Menu() {
 }
 
 export function Header({ onMenu }: { onMenu: () => void }) {
+  const repos = root.useLoaderData()?.repos
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background">
       <button type="button" onClick={onMenu} className="ml-2 inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent lg:hidden" aria-label="Open navigation">
         <MenuIcon className="size-5" />
       </button>
-      <Link to="/" className="flex h-14 flex-none items-center gap-2 px-4 lg:pl-5" aria-label="Utopia for Rust, home">
+      <Link to="/" className="flex h-14 flex-none items-center gap-2 px-3 sm:px-4 lg:pl-5" aria-label="Utopia for Rust, home">
         <Logo />
       </Link>
       <span className="hidden h-5 w-px bg-border lg:block" aria-hidden />
@@ -100,15 +104,27 @@ export function Header({ onMenu }: { onMenu: () => void }) {
         >
           <DiscordMark className="size-[17px]" />
         </a>
+        {/* Every crate is mirrored to its own repository in the utopia-rs organization. */}
         <a
           href="https://github.com/utopia-rs"
           target="_blank"
           rel="noopener"
-          className="inline-flex size-8 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          aria-label="utopia-rs on GitHub"
-          title="utopia-rs on GitHub"
+          className="group ml-1 inline-flex h-8 items-stretch border border-border text-[12.5px] text-sidebar-strong transition-colors hover:border-ring hover:bg-accent/40"
+          aria-label={`utopia-rs on GitHub${repos ? `, ${repos} repositories` : ''}`}
         >
-          <GitHubMark className="size-[17px]" />
+          <span className="inline-flex items-center gap-2 px-2.5 sm:px-3">
+            <GitHubMark className="size-[15px]" />
+            {/* A phone keeps the mark and the count; without a count, the name. */}
+            {repos ? null : <span className="sm:hidden">utopia-rs</span>}
+            <span className="hidden sm:inline">utopia-rs on GitHub</span>
+          </span>
+          {repos ? (
+            <span className="inline-flex items-center gap-1.5 border-l border-border px-2.5 font-mono text-[11px] text-muted-foreground tabular-nums transition-colors group-hover:border-ring group-hover:text-foreground" title={`${repos} repositories`}>
+              <BookMarked className="size-3 transition-colors group-hover:text-highlight" />
+              {repos}
+              <span className="hidden sm:inline">repos</span>
+            </span>
+          ) : null}
         </a>
       </div>
     </header>

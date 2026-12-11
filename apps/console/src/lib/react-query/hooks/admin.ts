@@ -16,6 +16,7 @@ import {
 import { useCallback } from 'react'
 import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   RESOURCE_KINDS,
   type ResourceKind,
@@ -623,7 +624,10 @@ export function adminSince(days: number) {
 }
 
 async function countOf(source: AdminCountSource, queries: string[]) {
-  const q = [...queries, Query.limit(1)]
+  // A list still reads one row next to its total. Ordered by `$createdAt`,
+  // a `$createdAt` window reads that row from its own index; in the default
+  // order MySQL walks the primary key from the oldest record on busy days.
+  const q = [...queries, Query.orderDesc('$createdAt'), Query.limit(1)]
   const admin = sdk.forAdmin()
   switch (source) {
     case 'users':
@@ -788,6 +792,8 @@ export function adminUserQueryOptions(userId: string) {
 /** An organization a console user belongs to, with their roles in it. */
 export type AdminUserOrganization = {
   $id: string
+  /** The user's membership; missing when it could not be read. */
+  membershipId?: string
   name: string
   members: number
   roles: string[]
@@ -797,8 +803,10 @@ export type AdminUserOrganization = {
 
 /**
  * The organizations a console user belongs to, read as that user: the Users
- * API keeps memberships from impersonators. One more call per organization
- * reads the user's roles in it.
+ * API keeps memberships from impersonators. Cloud refuses `teams.list` on the
+ * console project, so it reads them from its organizations API, as the
+ * Console's own organization list does. One more call per organization reads
+ * the user's roles in it.
  */
 export function adminUserOrganizationsQueryOptions(
   userId: string,
@@ -807,7 +815,9 @@ export function adminUserOrganizationsQueryOptions(
   return queryOptions({
     ...adminList(['user', userId, 'organizations'], paging, async (queries) => {
       const consoleAs = sdk.forConsoleAs(userId)
-      const { teams, total } = await consoleAs.teams.list({ queries })
+      const { teams, total } = getActiveProfileFeatures().billing
+        ? await consoleAs.organizations.list({ queries })
+        : await consoleAs.teams.list({ queries })
       const items = await Promise.all(
         teams.map(async (team): Promise<AdminUserOrganization> => {
           const membership = await consoleAs.teams
@@ -820,6 +830,7 @@ export function adminUserOrganizationsQueryOptions(
             .catch(() => undefined)
           return {
             $id: team.$id,
+            membershipId: membership?.$id,
             name: team.name,
             members: team.total,
             roles: membership?.roles ?? [],

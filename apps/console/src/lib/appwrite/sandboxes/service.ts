@@ -12,7 +12,6 @@ import type {
   Sandbox,
   SandboxExecution,
   SandboxFileList,
-  SandboxImage,
   SandboxList,
   SandboxOutput,
   SandboxPortList,
@@ -52,7 +51,6 @@ export class Sandboxes {
    */
   create(params: {
     sandboxId: string
-    image: SandboxImage
     specification?: string
     timeout?: number
     idleTimeout?: number
@@ -60,7 +58,6 @@ export class Sandboxes {
   }): Promise<Sandbox> {
     const payload: Record<string, unknown> = {
       sandboxId: params.sandboxId,
-      image: params.image,
     }
     for (const key of [
       'specification',
@@ -93,6 +90,22 @@ export class Sandboxes {
       this.uri(this.sandbox(params.sandboxId)),
       this.json(),
       {},
+    )
+  }
+
+  /**
+   * Stop or start a sandbox. `stopped` saves its files and frees its compute;
+   * `ready` brings it back with them, at a new sandbox URL.
+   */
+  updateStatus(params: {
+    sandboxId: string
+    status: 'stopped' | 'ready'
+  }): Promise<Sandbox> {
+    return this.client.call(
+      'PATCH',
+      this.uri(`${this.sandbox(params.sandboxId)}/status`),
+      this.json(),
+      { status: params.status },
     )
   }
 

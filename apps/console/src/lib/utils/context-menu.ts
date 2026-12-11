@@ -1,4 +1,3 @@
-import { toast } from 'sonner'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 export type CopyToClipboardOptions = {
@@ -16,10 +15,12 @@ export async function copyToClipboard(
   try {
     await navigator.clipboard.writeText(value)
     if (showToast) {
+      const { toast } = await import('sonner')
       toast.success(`${label} copied to clipboard`)
     }
     return true
   } catch {
+    const { toast } = await import('sonner')
     toast.error('Failed to copy')
     return false
   }
@@ -53,11 +54,13 @@ export async function copyResourceAsJson(
     const resource = await Promise.resolve(fetchResource())
     const payload = resource ?? options?.fallback
     if (payload == null) {
+      const { toast } = await import('sonner')
       toast.error('Resource not found')
       return false
     }
     return await copyToClipboard('JSON', toPrettyJson(payload))
   } catch (error) {
+    const { toast } = await import('sonner')
     toast.error(getErrorMessage(error) ?? 'Failed to copy JSON')
     return false
   }

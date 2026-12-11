@@ -30,7 +30,13 @@ import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
-import { HOME_HERO_DARK_SRC, HOME_HERO_LIGHT_SRC } from './head'
+import {
+  HOME_HERO_DARK_SRC,
+  HOME_HERO_DARK_SRCSET,
+  HOME_HERO_LIGHT_SRC,
+  HOME_HERO_LIGHT_SRCSET,
+  HOME_HERO_SIZES,
+} from './head'
 
 const HOME_COPY = getEnglishCatalog().website.home
 
@@ -208,21 +214,25 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
                   <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
                     <img
                       src={HOME_HERO_LIGHT_SRC}
+                      srcSet={HOME_HERO_LIGHT_SRCSET}
+                      sizes={HOME_HERO_SIZES}
                       alt={homeCopy.heroImageAlt}
                       width={1920}
                       height={1234}
-                      fetchPriority="high"
+                      loading="lazy"
                       decoding="async"
-                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 dark:hidden sm:rounded-t-lg"
+                      className="block h-full w-full rounded-t-md object-cover object-top opacity-95 sm:rounded-t-lg dark:hidden"
                     />
                     <img
                       src={HOME_HERO_DARK_SRC}
+                      srcSet={HOME_HERO_DARK_SRCSET}
+                      sizes={HOME_HERO_SIZES}
                       alt={homeCopy.heroImageAlt}
                       width={1920}
                       height={1234}
                       fetchPriority="high"
                       decoding="async"
-                      className="hidden h-full w-full rounded-t-md object-cover object-top opacity-95 dark:block sm:rounded-t-lg"
+                      className="hidden h-full w-full rounded-t-md object-cover object-top opacity-95 sm:rounded-t-lg dark:block"
                     />
                   </div>
                 </div>

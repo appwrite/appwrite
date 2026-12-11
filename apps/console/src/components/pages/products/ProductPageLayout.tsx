@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Link } from '@tanstack/react-router'
 import { MarketingFaqSection } from '@/components/pages/marketing/MarketingFaqSection'
 import { ProductExploreSection } from '@/components/pages/products/ProductExploreSection'
@@ -10,7 +11,10 @@ import { ProductHeroIcon } from '@/components/pages/products/_components/Product
 import { Button } from '@/components/ui/button'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { PRODUCT_HERO_LOGO_STRIPS } from '@/lib/products/hero-logo-strip'
-import { PRODUCT_HERO_ART, PRODUCT_HERO_SCATTER } from '@/lib/products/hero-visuals'
+import {
+  getLazyProductHeroArt,
+  getLazyProductHeroScatter,
+} from '@/lib/products/hero-visuals-lazy'
 import { PRODUCT_REGISTRY } from '@/lib/products/registry'
 import { getProductTheme, productToneAttrs } from '@/lib/products/theme'
 import type { ProductPageContent } from '@/lib/products/types'
@@ -64,7 +68,14 @@ export function ProductPageLayout({ content }: ProductPageLayoutProps) {
   const theme = getProductTheme(content.id)
   const ProductIcon = product.icon
   const heroLogoStrip = PRODUCT_HERO_LOGO_STRIPS[content.id]
-  const heroScatter = PRODUCT_HERO_SCATTER[content.id]
+  const heroArt = useMemo(
+    () => getLazyProductHeroArt(content.id),
+    [content.id],
+  )
+  const heroScatter = useMemo(
+    () => getLazyProductHeroScatter(content.id),
+    [content.id],
+  )
   const productName = productNamesCopy[content.id] ?? product.name
 
   return (
@@ -74,7 +85,7 @@ export function ProductPageLayout({ content }: ProductPageLayoutProps) {
         badge={<ProductHeroIcon icon={ProductIcon} name={productName} />}
         title={content.hero.title}
         description={content.hero.description}
-        art={PRODUCT_HERO_ART[content.id]}
+        art={heroArt}
         scatter={heroScatter}
         stats={content.hero.stats}
         footer={

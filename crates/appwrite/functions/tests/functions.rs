@@ -124,6 +124,33 @@ async fn functions_list_filter_and_page() {
     remove_databases("list");
 }
 
+/// The Console's functions page: `[limit, offset, orderDesc('')]`. An order without an attribute
+/// is `$sequence` (`Utopia\Database\Query::__construct`), so the newest function comes first.
+#[utopia_async::test]
+async fn functions_list_in_the_console_s_order() {
+    let (platform, _) = serving("console-order", None).await;
+    let key = key(&["functions.read"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let ids = |body: &serde_json::Value| -> Vec<String> {
+        body["functions"].as_array().unwrap().iter().map(|f| f["$id"].as_str().unwrap().to_owned()).collect()
+    };
+    let limit = query(r#"{"method":"limit","values":[1]}"#);
+    let desc = query(r#"{"method":"orderDesc","attribute":""}"#);
+    for (offset, expected) in [(0, "fn2"), (1, "fn1")] {
+        let offset_query = query(&format!(r#"{{"method":"offset","values":[{offset}]}}"#));
+        let answer = get(&platform, &format!("/v1/functions?{limit}&{offset_query}&{desc}"), &headers).await;
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        assert_eq!(answer.body["total"], 2);
+        assert_eq!(ids(&answer.body), [expected], "offset {offset}");
+    }
+
+    let asc = query(r#"{"method":"orderAsc"}"#);
+    let answer = get(&platform, &format!("/v1/functions?{asc}"), &headers).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(ids(&answer.body), ["fn1", "fn2"]);
+    remove_databases("console-order");
+}
+
 /// `V21`, `V19` and `V18` for older formats; `V16`'s schedule runs are refused, and counted.
 #[utopia_async::test]
 async fn older_formats_get_older_functions() {

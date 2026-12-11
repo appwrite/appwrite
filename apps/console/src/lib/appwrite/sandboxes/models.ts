@@ -5,10 +5,14 @@
  * generated SDK carries the `sandboxes` service.
  */
 
-export type SandboxStatus = 'creating' | 'ready' | 'failed' | 'deleting'
-
-/** Image keys Cloud accepts (`app/config/sandboxes.php`). */
-export type SandboxImage = 'node-22' | 'python-3.12' | 'ubuntu-24.04'
+export type SandboxStatus =
+  | 'creating'
+  | 'ready'
+  | 'failed'
+  | 'stopping'
+  | 'stopped'
+  | 'starting'
+  | 'deleting'
 
 export type Sandbox = {
   /** Sandbox ID. */
@@ -30,8 +34,12 @@ export type Sandbox = {
   url: string
   /** Maximum duration of one request to the sandbox URL, in seconds. 0 means no limit. */
   timeout: number
-  /** Seconds without traffic after which the sandbox is deleted. */
+  /** Seconds without traffic after which the sandbox is stopped. */
   idleTimeout: number
+  /** When the sandbox was last stopped, in ISO 8601 format. Empty while it runs. */
+  stoppedAt: string
+  /** Size in bytes of the files the sandbox saved when it last stopped. */
+  storage: number
 }
 
 export type SandboxList = {

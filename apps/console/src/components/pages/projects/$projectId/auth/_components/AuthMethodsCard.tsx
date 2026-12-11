@@ -9,22 +9,24 @@ import {
 import { PUBLIC_CATALOG_LOGO_IMAGE_CLASSES } from '@/lib/public-icon-classes'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
-import { AUTH_METHODS } from '../Settings'
+import type { AUTH_METHODS } from '../Settings'
 
 export function AuthMethodsCard({
   projectId,
+  authMethods,
   methods,
   providerIds,
   canManage,
 }: {
   projectId: string
+  authMethods: typeof AUTH_METHODS
   methods: Record<ProjectAuthMethodId, boolean>
   /** Enabled social providers; undefined when the viewer cannot read them. */
   providerIds: string[] | undefined
   canManage: boolean
 }) {
   const t = useT()
-  const enabledCount = AUTH_METHODS.filter(
+  const enabledCount = authMethods.filter(
     (method) => methods[method.key],
   ).length
 
@@ -38,14 +40,14 @@ export function AuthMethodsCard({
           <p className="h-4 truncate text-[12px] leading-4 text-muted-foreground">
             {t('{enabled} of {total} enabled')
               .replace('{enabled}', enabledCount.toLocaleString())
-              .replace('{total}', AUTH_METHODS.length.toLocaleString())}
+              .replace('{total}', authMethods.length.toLocaleString())}
           </p>
         </div>
       </div>
       <div className="border-t border-border" />
       <div className="space-y-5 px-6 py-5">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {AUTH_METHODS.map((method) => {
+          {authMethods.map((method) => {
             const Icon = method.icon
             const enabled = methods[method.key]
             return (

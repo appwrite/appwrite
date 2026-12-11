@@ -5,7 +5,8 @@ import {
   useVisitorCountryQueryState,
   useVisitorCountryResolutionComplete,
 } from '@/hooks/use-visitor-country'
-import { organizationsQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
+import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
 import {
   isNonPayingConsoleCustomer,
   isStartPromoBannerCountry,
@@ -20,19 +21,33 @@ export type StartPromoBannerAudienceState =
  * Start-eligible country + non-paying customers (signed-in) or eligible guests.
  * Waits for locale, account session, and (when signed in) organizations before resolving.
  */
-export function useStartPromoBannerAudience(): StartPromoBannerAudienceState {
+export function useStartPromoBannerAudience(options?: {
+  enabled?: boolean
+}): StartPromoBannerAudienceState {
   const {
     isAuthenticated,
     isFetched: accountSettled,
     isPending: accountPending,
   } = useAuth()
-  const countryCode = useVisitorCountryCode()
-  const resolutionComplete = useVisitorCountryResolutionComplete()
-  const localeQueries = useVisitorCountryQueryState()
+  const countryCode = useVisitorCountryCode(options)
+  const resolutionComplete = useVisitorCountryResolutionComplete(options)
+  const localeQueries = useVisitorCountryQueryState(options)
   const inEligibleCountry = isStartPromoBannerCountry(countryCode)
 
   const orgQuery = useQuery({
-    ...organizationsQueryOptions(),
+    queryKey: ['organizations', 'console', getConsoleAccountQueryRevision()],
+    queryFn: async () => {
+      const { fetchOrganizations } = await import(
+        '@/lib/react-query/hooks/organizations'
+      )
+      return fetchOrganizations()
+    },
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     enabled: isAuthenticated && resolutionComplete && inEligibleCountry,
   })
 

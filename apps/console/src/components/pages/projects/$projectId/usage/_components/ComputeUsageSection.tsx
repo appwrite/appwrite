@@ -38,7 +38,6 @@ import {
   useUsageResourceBreakdownLookups,
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { GbHoursUnitInfo } from '../../overview/GbHoursUnitInfo'
 import { ComputeMetricBentoCard } from './ComputeMetricBentoCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
@@ -79,10 +78,9 @@ export function ComputeUsageSection({
 }: ComputeUsageSectionProps) {
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
-  const { features } = useConsoleProfile()
   // Video encode compute is already inside the combined GB-hours; this card
-  // shows its share while the Videos product is enabled.
-  const showVideos = scope === 'combined' && Boolean(features.videos)
+  // shows its share.
+  const showVideos = scope === 'combined'
 
   const combinedExecutionsQuery = useProjectExecutionsOverview(
     projectId,

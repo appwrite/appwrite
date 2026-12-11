@@ -30,6 +30,7 @@ mod dsn;
 mod emails;
 mod emails_validators;
 mod ffi;
+mod geo;
 mod http_router;
 mod libraries;
 mod locale;
