@@ -157,6 +157,8 @@ function corsHeaders(route: Route) {
 }
 
 type Writes = {
+  seenSlugs: Set<string>
+  seenBatches: string[][]
   prefs: Record<string, unknown>[]
   reads: { id: string; read: boolean }[]
   acknowledgements: {
@@ -197,6 +199,8 @@ async function mockApi(
   let hold: Promise<void> | null = null
   let readSinceArmed = false
   const writes: Writes = {
+    seenSlugs: new Set(),
+    seenBatches: [],
     prefs: [],
     reads: [],
     acknowledgements: [],
@@ -246,6 +250,15 @@ async function mockApi(
     }
     if (apiPath === '/account') {
       return json(200, { ...ACCOUNT, prefs: serverPrefs, targets })
+    }
+    if (apiPath === '/account/changelog/seen') {
+      if (request.method() === 'PUT') {
+        const { accountId, slugs } = request.postDataJSON()
+        if (accountId !== ACCOUNT.$id) return json(401, {})
+        writes.seenBatches.push(slugs)
+        for (const slug of slugs) writes.seenSlugs.add(slug)
+      }
+      return json(200, { slugs: [...writes.seenSlugs] })
     }
     if (apiPath === '/account/prefs') {
       if (request.method() === 'PATCH') {
@@ -327,6 +340,9 @@ async function mockApi(
         })
       }
       setStatus('acknowledged')
+      for (const item of notifications) {
+        if (item.subjectId === alertId && item.resourceId === ACCOUNT.$id) item.read = true
+      }
       return json(200, {
         ...ALERT,
         $id: alertId,
@@ -708,10 +724,8 @@ test.describe('Notification center (mocked API)', () => {
       ])
     await expect(page.getByText('Alert acknowledged')).toBeVisible()
     await expect(row.getByText('Acknowledged', { exact: true })).toBeVisible()
-    // Acknowledging is seeing it, so the notification is read.
-    await expect
-      .poll(() => writes.reads)
-      .toEqual([{ id: 'alertwarning00000001', read: true }])
+    await expect(row.locator('.bg-primary.rounded-full')).toHaveCount(0)
+    expect(writes.reads).toEqual([])
 
     await openRowMenu(popover, 'Bandwidth is over 80%')
     await expect(
@@ -765,6 +779,23 @@ test.describe('Notification center (mocked API)', () => {
       ),
     ).toBeVisible()
   })
+  test('opening a changelog detail records one slug and the inbox only sends the remaining reads', async ({ page }) => {
+    const writes = await mockApi(page)
+    const feed = await page.request.get('/changelog.json')
+    const { entries } = await feed.json()
+    const [slug, phoneSlug] = entries.slice(0, 2).map((entry: { slug: string }) => entry.slug)
+    await page.goto(`/changelog/entry/${slug}`)
+    await expect.poll(() => writes.seenBatches).toEqual([[slug]])
+    // A second entry has already been opened from a phone.
+    writes.seenSlugs.add(phoneSlug)
+    const popover = await openNotifications(page)
+    await popover.getByRole('tab', { name: 'Updates' }).click()
+    await expect.poll(() => writes.seenBatches.length).toBe(2)
+    expect(writes.seenBatches[1]).not.toContain(slug)
+    expect(writes.seenBatches[1]).not.toContain(phoneSlug)
+    expect(writes.seenBatches[1].length).toBeGreaterThan(0)
+  })
+
   test('keeps its size and header in place when switching tabs', async ({
     page,
   }) => {

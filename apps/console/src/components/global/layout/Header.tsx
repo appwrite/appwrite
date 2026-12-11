@@ -825,7 +825,7 @@ export function ConsoleHeader({
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
-  const showChangelogBadge = useChangelogNavBadge()
+  const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
   const showOrgDomainsLink = Boolean(
     orgId && canShowOrgDomainsTab(access, features),
   )

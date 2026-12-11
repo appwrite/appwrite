@@ -524,7 +524,9 @@ class Notifications extends Action
         if (($alert['status'] ?? '') === Change::Firing->value) {
             $firing = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('monitorAlerts', $alert['alertId'] ?? ''));
             if ($firing->getAttribute('acknowledgedAt') !== null) {
-                (new Acknowledgements($dbForPlatform))->updateNotifications($firing);
+                // A late delivery can mark only its own recipient's row read.
+                $readerId = $recipient['resourceId'] === $firing->getAttribute('acknowledgedBy') ? $recipient['resourceId'] : '';
+                (new Acknowledgements($dbForPlatform))->updateNotifications($firing, $readerId);
             }
         }
 

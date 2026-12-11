@@ -1,4 +1,7 @@
+import type { Models } from '@appwrite.io/console'
 import { useEffect, useState } from 'react'
+import { useAuth } from '@/components/global/auth/RequireAuth'
+import { useChangelogReads } from '@/hooks/use-changelog-reads'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, TriangleAlert, Wrench } from 'lucide-react'
 import { TAG_LABELS } from '@/components/pages/changelog/ChangelogFilters'
@@ -12,7 +15,7 @@ import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { useT } from '@/lib/i18n/translate'
 import { NotificationIcon, UnreadDot } from './NotificationCenterPopover'
 
-const LATEST = 6
+const entries = getAllChangelogEntries().slice(0, 6)
 
 const STATUS_PAGE_URL = 'https://appwrite.online'
 
@@ -74,13 +77,27 @@ export function NotificationUpdates({
   const [unseen] = useState(() => {
     const seen = getStoredChangelogSeenCount()
     // Nothing stored reads as all unseen, as the changelog badge does.
-    return seen === null ? LATEST : Math.max(0, changelogCount - seen)
+    return seen === null ? entries.length : Math.max(0, changelogCount - seen)
   })
-  const entries = getAllChangelogEntries().slice(0, LATEST)
+  const { account } = useAuth()
+  const accountId = (account as Models.User | undefined)?.$id
+  const { seen, mark, offline } = useChangelogReads(accountId)
+  const [unreadAtOpen, setUnreadAtOpen] = useState<{
+    accountId: string
+    slugs: string[]
+  }>()
 
   useEffect(() => {
-    markChangelogSeen()
-  }, [])
+    if (!accountId) {
+      markChangelogSeen()
+    } else if ((seen || offline) && unreadAtOpen?.accountId !== accountId) {
+      const unread = entries
+        .map((entry) => entry.slug)
+        .filter((slug) => !seen?.includes(slug))
+      setUnreadAtOpen({ accountId, slugs: unread })
+      mark(unread)
+    }
+  }, [accountId, seen, mark, unreadAtOpen, offline])
 
   return (
     <div>
@@ -102,7 +119,14 @@ export function NotificationUpdates({
               onClick={onNavigate}
               className="relative block px-5 py-3 transition-colors hover:bg-accent/50"
             >
-              {index < unseen ? <UnreadDot /> : null}
+              {(
+                accountId
+                  ? unreadAtOpen?.accountId === accountId &&
+                    unreadAtOpen.slugs.includes(entry.slug)
+                  : index < unseen
+              ) ? (
+                <UnreadDot />
+              ) : null}
               <p className="text-[13px] font-medium leading-snug text-foreground">
                 {entry.title}
               </p>

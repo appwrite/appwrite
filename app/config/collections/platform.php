@@ -624,4 +624,7 @@ $platformCollections['teams']['attributes'][] = Attribute::string(key: 'keys', s
 // Account API keys subquery
 $platformCollections['users']['attributes'][] = Attribute::string(key: 'keys', size: 16384, filters: ['subQueryAccountKeys']);
 
+// Account-scoped changelog reads, shared by Console and Beep.
+$platformCollections['users']['attributes'][] = Attribute::mediumText(key: 'changelogSeen', size: 1_000_000, filters: [Filter::Json]);
+
 return $platformCollections;

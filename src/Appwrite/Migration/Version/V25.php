@@ -458,6 +458,12 @@ class V25 extends Migration
                     break;
 
                 case 'users':
+                    if ($collectionType === 'console') {
+                        try {
+                            $this->createAttributeFromCollection($this->dbForProject, $id, 'changelogSeen');
+                        } catch (Duplicate) {
+                        }
+                    }
                     // Added in V23. An install whose V23 users step failed, or one that
                     // upgraded straight from 1.8.x, arrives here without them and every
                     // user write fails with Unknown attribute: "emailCanonical".
