@@ -26,7 +26,7 @@ faqs:
     answer: "Yes. A project can hold installations from several Git providers at once. Codebases and organizations from every connected provider appear in one repository picker, so different Sites and Functions in the same project can deploy from different providers."
 ---
 
-Origin launched in August as the Git host built into Cursor, which is now Grok Build. It keeps repositories, pull requests, and code browsing in the same app where agents write the code. Teams that moved repositories to Origin still needed a way to ship them. Until now, deploying an Origin repository to Appwrite meant also pushing it to a Git provider that Appwrite could deploy from, or deploying by hand with the [Appwrite CLI](/docs/tooling/command-line/installation).
+[Origin](https://docs.grok.com/build/agents-window/origin) launched in August as the Git host built into Cursor, which is now Grok Build. It keeps repositories, pull requests, and code browsing in the same app where agents write the code. Teams that moved repositories to Origin still needed a way to ship them. Until now, deploying an Origin repository to Appwrite meant also pushing it to a Git provider that Appwrite could deploy from, or deploying by hand with the [Appwrite CLI](/docs/tooling/command-line/installation).
 
 Today, we're announcing **Origin support for Appwrite Sites and Functions**. Connect a Grok Build codebase to your Appwrite project, pick a repository, and every push builds and deploys.
 
