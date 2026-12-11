@@ -1850,6 +1850,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'Uptime',
+                'Show the Uptime tab in Monitors: endpoint uptime against an SLA target, the error budget and incidents.',
+                'uptime',
+                profileId,
+                features.uptime,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Appwrite push',
                 'Show the Appwrite push provider in messaging (create wizard and QoS/expiry settings).',
                 'appwritePush',
@@ -2207,6 +2215,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.alerts,
     features.sandboxes,
     features.functionFrameworks,
+    features.uptime,
     features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,
