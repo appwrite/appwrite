@@ -5,7 +5,7 @@ namespace Appwrite\Platform\Modules\Console\Services;
 use Appwrite\Platform\Modules\Console\Http\Alerts\Unsubscribe\Create as CreateAlertsUnsubscribe;
 use Appwrite\Platform\Modules\Console\Http\Alerts\Unsubscribe\Delete as DeleteAlertsUnsubscribe;
 use Appwrite\Platform\Modules\Console\Http\Alerts\Unsubscribe\Get as GetAlertsUnsubscribe;
-use Appwrite\Platform\Modules\Console\Http\Changelog\Receipts\Update as UpdateChangelogReceipts;
+use Appwrite\Platform\Modules\Console\Http\Changelog\Receipts\Update as UpdateReceipts;
 use Appwrite\Platform\Modules\Console\Http\Init\API;
 use Appwrite\Platform\Modules\Console\Http\Init\Web;
 use Appwrite\Platform\Modules\Console\Http\OAuth2Providers\XList as ListOAuth2Providers;
@@ -42,7 +42,7 @@ class Http extends Service
         $this->addAction('getResource', GetResourceAvailability::class);
         $this->addAction('getVersions', GetVersions::class);
 
-        $this->addAction('updateChangelogReceipts', UpdateChangelogReceipts::class);
+        $this->addAction('updateReceipts', UpdateReceipts::class);
 
         // Alert email unsubscribe links, which carry a signed token instead of a session
         $this->addAction('getAlertsUnsubscribe', GetAlertsUnsubscribe::class);

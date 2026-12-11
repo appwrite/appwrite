@@ -19,7 +19,7 @@ class Update extends Action
 
     public static function getName(): string
     {
-        return 'updateChangelogReceipts';
+        return 'updateReceipts';
     }
 
     public function __construct()
