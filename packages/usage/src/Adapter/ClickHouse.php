@@ -1795,9 +1795,12 @@ class ClickHouse extends SQL
      * `storage` are summed over their resources. An environment's series is
      * folded into the parent its latest reading names, so a series that gained
      * the tag is not counted twice. With no lower bound an idle series' last
-     * reading stands; `staleAfterHours` drops a series whose latest reading
-     * arrived longer before the window's end, for per-resource storage, whose
-     * deleted resources get no zero. Served by `p_meter_readings`.
+     * reading stands. `staleAfterHours` is for per-resource storage, whose
+     * deleted resources get no zero: a series counts only if its latest reading
+     * arrived within that many hours of the newest reading of the same tenant
+     * and metric. A project still reporting gets the aggregation's window, and a
+     * deleted resource drops out; an idle project keeps its last snapshot, as
+     * the aggregation's carry-forward does. Served by `p_meter_readings`.
      *
      * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
      * @return list<array{project: string, metric: string, resourceType: string, value: int}>
@@ -1948,8 +1951,8 @@ class ClickHouse extends SQL
             if ($staleAfterHours < 1) {
                 throw new Exception("{$operation} needs staleAfterHours of at least 1");
             }
-            $fresh = "HAVING toStartOfHour(max(insertedAt), 'UTC') >= {freshHour:DateTime('UTC')} ";
-            $params['freshHour'] = self::utc($to)->modify("-{$staleAfterHours} hours")->format('Y-m-d H:00:00');
+            $fresh = 'WHERE last >= newest - toIntervalHour({staleAfterHours:UInt32}) ';
+            $params['staleAfterHours'] = (string) $staleAfterHours;
         }
 
         $rows = $this->decodeRows($this->query(
@@ -1960,7 +1963,9 @@ class ClickHouse extends SQL
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
             . 'GROUP BY tenant, parentInternalId, metric'
-            . ') GROUP BY project, metric '
+            . ') '
+            . ($fresh === '' ? '' : '')
+            . 'GROUP BY project, metric '
             . 'SETTINGS force_optimize_projection = 1 FORMAT JSON',
             $params,
         ));
@@ -2009,12 +2014,9 @@ class ClickHouse extends SQL
     }
 
     /**
-     * An `Array(String)` query parameter in ClickHouse's text format: single
-     * quotes, with quotes and backslashes escaped. A JSON array is refused.
+     * An `Array(Tuple(String, String))` query parameter in ClickHouse's text
+     * format, each value quoted as `stringArray()` quotes it.
      *
-     * @param list<string> $values
-     */
-    /**
      * @param list<array{0: string, 1: string}> $pairs
      */
     private static function pairArray(array $pairs): string
@@ -2027,6 +2029,12 @@ class ClickHouse extends SQL
         )) . ']';
     }
 
+    /**
+     * An `Array(String)` query parameter in ClickHouse's text format: single
+     * quotes, with quotes and backslashes escaped. A JSON array is refused.
+     *
+     * @param list<string> $values
+     */
     private static function stringArray(array $values): string
     {
         return '[' . implode(',', array_map(

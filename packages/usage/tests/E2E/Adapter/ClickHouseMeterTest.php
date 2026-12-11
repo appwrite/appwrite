@@ -96,25 +96,36 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         ], $totals, 'The environment\'s reading from before the parent tag is not a second series');
     }
 
-    public function testAResourceThatStoppedReportingDropsOutAfterStaleAfterHours(): void
+    public function testAResourceThatStoppedReportingDropsOutWhileItsProjectStillReports(): void
     {
         $adapter = $this->meterAdapter('utopia_usage_meter_stale');
         $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
 
         $this->gauge($adapter, $gauges, '7', 'storage', 70, '2026-11-29 18:00:00', resource: 'f1', type: 'function');
         $this->gauge($adapter, $gauges, '7', 'storage', 20, '2026-11-30 22:00:00', resource: 'f2', type: 'function');
+        $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-30 20:00:00', resource: 'b1', type: 'bucket');
+        $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-20 10:00:00', resource: 'f3', type: 'function');
+        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-20 10:00:00', resource: 'b2', type: 'bucket');
         $to = new DateTimeImmutable('2026-12-01 00:00:00');
+        $series = [['storage', 'function'], ['storage', 'bucket']];
+        $sorted = static function (array $rows): array {
+            usort($rows, static fn (array $a, array $b): int => [$a['project'], $a['resourceType']] <=> [$b['project'], $b['resourceType']]);
 
-        $this->assertSame(
-            [['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 20]],
-            $adapter->getMeterLatestTotals(self::TEAM, [['storage', 'function']], $to, staleAfterHours: 24),
-            'A deleted function gets no zero; its last size stops counting a day after its last reading',
-        );
-        $this->assertSame(
-            [['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 90]],
-            $adapter->getMeterLatestTotals(self::TEAM, [['storage', 'function']], $to),
-            'Without the bound, every resource\'s last reading stands',
-        );
+            return $rows;
+        };
+
+        $this->assertSame([
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 5],
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 20],
+            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 60],
+            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 40],
+        ], $sorted($adapter->getMeterLatestTotals(self::TEAM, $series, $to, staleAfterHours: 24)), 'A deleted function gets no zero and stops counting a day before its project\'s newest reading; an idle project keeps its last snapshot');
+        $this->assertSame([
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 5],
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 90],
+            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 60],
+            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 40],
+        ], $sorted($adapter->getMeterLatestTotals(self::TEAM, $series, $to)), 'Without the bound, every resource\'s last reading stands');
     }
 
     public function testALastNonZeroTotalBillsAResourceDeletedDuringTheWindow(): void
