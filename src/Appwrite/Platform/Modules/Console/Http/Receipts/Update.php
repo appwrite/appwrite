@@ -1,8 +1,8 @@
 <?php
 
-namespace Appwrite\Platform\Modules\Console\Http\Changelog\Receipts;
+namespace Appwrite\Platform\Modules\Console\Http\Receipts;
 
-use Appwrite\Console\ChangelogReceipts;
+use Appwrite\Console\Receipts;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
@@ -12,6 +12,7 @@ use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 class Update extends Action
 {
@@ -26,12 +27,13 @@ class Update extends Action
     {
         $this
             ->setHttpMethod(self::HTTP_REQUEST_METHOD_PATCH)
-            ->setHttpPath('/v1/account/changelog/receipts')
-            ->desc('Update seen changelog entries')
+            ->setHttpPath('/v1/account/receipts/:type')
+            ->desc('Record account receipts')
             ->groups(['api', 'account'])
             ->label('scope', 'account')
+            ->param('type', '', new WhiteList(Receipts::TYPES, true), 'Receipt type.')
             ->param('accountId', '', new UID(), 'Expected signed-in account. Prevents replay after switching accounts.')
-            ->param('slugs', [], new ArrayList(new Text(128, 1), 100), 'Changelog entries seen during this visit.')
+            ->param('ids', [], new ArrayList(new Text(128, 1), 100), 'Item IDs to record for this type.')
             ->inject('project')
             ->inject('user')
             ->inject('dbForPlatform')
@@ -39,14 +41,14 @@ class Update extends Action
             ->callback($this->action(...));
     }
 
-    /** @param list<string> $slugs */
-    public function action(string $accountId, array $slugs, Document $project, Document $user, Database $dbForPlatform, Response $response): void
+    /** @param list<string> $ids */
+    public function action(string $type, string $accountId, array $ids, Document $project, Document $user, Database $dbForPlatform, Response $response): void
     {
         if ($project->getId() !== 'console' || $user->isEmpty() || $accountId !== $user->getId()) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
-        $updated = ChangelogReceipts::record($dbForPlatform, $user->getId(), $slugs);
-        $response->json(['slugs' => ChangelogReceipts::seen($updated)]);
+        $stored = Receipts::record($dbForPlatform, $user->getId(), $type, $ids);
+        $response->json(['type' => $type, 'ids' => $stored]);
     }
 }

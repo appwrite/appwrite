@@ -1,20 +1,27 @@
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { sdk } from '@/lib/appwrite/sdk'
 
-const prefixFor = (accountId: string) =>
-  `console.changelog.pending:${accountId}:`
+type ReceiptType = 'changelog'
+
+const prefixFor = (type: ReceiptType, accountId: string) =>
+  `console.${type}.pending:${accountId}:`
 
 // Separate keys let two offline tabs enqueue different entries without replacing each other's reads.
-export function queueChangelogReads(accountId: string, slugs: string[]) {
-  for (const slug of slugs)
-    localStorage.setItem(prefixFor(accountId) + slug, '1')
+export function queueReceipts(
+  type: ReceiptType,
+  accountId: string,
+  ids: string[],
+) {
+  for (const id of ids)
+    localStorage.setItem(prefixFor(type, accountId) + id, '1')
 }
 
-export async function syncChangelogReads(
+export async function syncReceipts(
+  type: ReceiptType,
   accountId: string,
   refreshAccount: boolean,
 ): Promise<string[]> {
-  const prefix = prefixFor(accountId)
+  const prefix = prefixFor(type, accountId)
   const pending = Object.keys(localStorage).filter((key) =>
     key.startsWith(prefix),
   )
@@ -24,26 +31,30 @@ export async function syncChangelogReads(
     if (account.$id !== accountId)
       throw new Error('The signed-in account changed.')
     const prefs = account.prefs
+    const groups =
+      prefs && 'console.receipts' in prefs
+        ? prefs['console.receipts']
+        : undefined
     const seen =
-      prefs && 'console.changelog.seen' in prefs
-        ? prefs['console.changelog.seen']
+      groups && typeof groups === 'object'
+        ? (groups as Record<string, unknown>)[type]
         : undefined
     return Array.isArray(seen)
-      ? seen.filter((slug): slug is string => typeof slug === 'string')
+      ? seen.filter((id): id is string => typeof id === 'string')
       : []
   }
   const { client } = sdk.forConsole
-  const url = new URL(client.config.endpoint + '/account/changelog/receipts')
+  const url = new URL(client.config.endpoint + `/account/receipts/${type}`)
   const result = (await client.call(
     'patch',
     url,
     { 'content-type': 'application/json' },
-    { accountId, slugs: batch.map((key) => key.slice(prefix.length)) },
-  )) as { slugs: string[] }
+    { accountId, ids: batch.map((key) => key.slice(prefix.length)) },
+  )) as { ids: string[] }
   for (const key of batch) localStorage.removeItem(key)
   return [
     ...new Set([
-      ...result.slugs,
+      ...result.ids,
       ...pending.slice(batch.length).map((key) => key.slice(prefix.length)),
     ]),
   ]

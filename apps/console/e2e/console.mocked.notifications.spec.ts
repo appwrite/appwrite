@@ -245,18 +245,18 @@ async function mockApi(
     if (apiPath === '/account') {
       return json(200, {
         ...ACCOUNT,
-        prefs: { ...serverPrefs, 'console.changelog.seen': [...writes.seenSlugs] },
+        prefs: { ...serverPrefs, 'console.receipts': { changelog: [...writes.seenSlugs] } },
         targets,
       })
     }
-    if (apiPath === '/account/changelog/receipts') {
+    if (apiPath === '/account/receipts/changelog') {
       if (request.method() === 'PATCH') {
-        const { accountId, slugs } = request.postDataJSON()
+        const { accountId, ids } = request.postDataJSON()
         if (accountId !== ACCOUNT.$id) return json(401, {})
-        writes.seenBatches.push(slugs)
-        for (const slug of slugs) writes.seenSlugs.add(slug)
+        writes.seenBatches.push(ids)
+        for (const slug of ids) writes.seenSlugs.add(slug)
       }
-      return json(200, { slugs: [...writes.seenSlugs] })
+      return json(200, { type: 'changelog', ids: [...writes.seenSlugs] })
     }
     if (apiPath === '/account/prefs') {
       if (request.method() === 'PATCH') {

@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\Prefs;
 
-use Appwrite\Console\ChangelogReceipts;
+use Appwrite\Console\Receipts;
 use Appwrite\Event\Event;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -69,7 +69,7 @@ class Update extends Action
         Event $queueForEvents,
     ): void {
         $user = $project->getId() === 'console'
-            ? ChangelogReceipts::replacePrefs($dbForProject, $user->getId(), $prefs)
+            ? Receipts::replacePrefs($dbForProject, $user->getId(), $prefs)
             : $dbForProject->updateDocument('users', $user->getId(), new Document(['prefs' => $prefs]));
 
         $queueForEvents->setParam('userId', $user->getId());

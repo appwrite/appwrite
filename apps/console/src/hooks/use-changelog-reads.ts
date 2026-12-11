@@ -1,9 +1,6 @@
 import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  queueChangelogReads,
-  syncChangelogReads,
-} from '@/lib/changelog/receipts'
+import { queueReceipts, syncReceipts } from '@/lib/appwrite/receipts'
 
 export function useChangelogReads(accountId?: string) {
   const client = useQueryClient()
@@ -15,7 +12,11 @@ export function useChangelogReads(accountId?: string) {
   } = useQuery({
     queryKey: key,
     queryFn: () =>
-      syncChangelogReads(accountId!, client.getQueryData(key) !== undefined),
+      syncReceipts(
+        'changelog',
+        accountId!,
+        client.getQueryData(key) !== undefined,
+      ),
     enabled: !!accountId && typeof window !== 'undefined',
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -28,7 +29,7 @@ export function useChangelogReads(accountId?: string) {
       const previous = client.getQueryData<string[]>(key) ?? []
       const added = slugs.filter((slug) => !previous.includes(slug))
       if (!added.length) return
-      queueChangelogReads(accountId, added)
+      queueReceipts('changelog', accountId, added)
       client.setQueryData(key, [...previous, ...added])
       void client.invalidateQueries({ queryKey: key })
     },
