@@ -1,13 +1,13 @@
 <?php
 
-namespace Appwrite\Encryption;
+namespace Appwrite\Encryption\Wrapper;
 
 /**
  * Seals project keys under a master key that never encrypts data itself.
  * Moving to another wrapper or master key version re-wraps the key rows; it
  * never re-encrypts the data those keys protect.
  */
-interface KeyWrapper
+interface Adapter
 {
     /**
      * Name stored on each key row, so a row is unwrapped by the wrapper that sealed it.

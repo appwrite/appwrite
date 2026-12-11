@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Encryption;
+namespace Tests\Unit\Encryption\Project;
 
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Adapter\Env;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Encryption\Fakes\RecordingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -17,7 +17,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Validator\Authorization;
 
-final class ProjectKeysTest extends TestCase
+final class KeysTest extends TestCase
 {
     private const string VARIABLE = '_APP_OPENSSL_KEY_V3';
 
@@ -27,7 +27,7 @@ final class ProjectKeysTest extends TestCase
 
     private Database $dbForPlatform;
 
-    private ProjectKeys $projectKeys;
+    private Keys $projectKeys;
 
     protected function setUp(): void
     {
@@ -51,7 +51,7 @@ final class ProjectKeysTest extends TestCase
             indexes: $schema['indexes'],
         ));
 
-        $this->projectKeys = new ProjectKeys($this->dbForPlatform, new EnvWrapper());
+        $this->projectKeys = new Keys($this->dbForPlatform, new Env());
     }
 
     protected function tearDown(): void
