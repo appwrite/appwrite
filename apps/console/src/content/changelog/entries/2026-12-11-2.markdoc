@@ -14,7 +14,7 @@ Appwrite Cloud now keeps the [runtime logs](/docs/products/functions/logs) of yo
 - **Filters, live tail, and a volume chart:** filter by level, stream, and time, follow new lines, zoom into a spike, and download a `.log` file.
 - **API:** list and get log lines with the Logs service and an API key with the `log.read` scope.
 
-Free keeps runtime logs for 1 day, Pro for 7 days, and Scale for 14 days.
+Free keeps runtime logs for 1 day, and Start and Pro keep them for 7 days.
 
 {% arrow_link href="/blog/post/announcing-runtime-logs" %}
 Read the announcement

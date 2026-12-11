@@ -504,8 +504,8 @@ How long Appwrite keeps runtime logs depends on your organization's plan:
 | Plan | Runtime log retention |
 | --- | --- |
 | Free | 1 day |
+| Start | 7 days |
 | Pro | 7 days |
-| Scale | 14 days |
 | Enterprise | 7 days by default |
 
 To keep logs longer, download them from the Console or read them with the API and store them yourself.

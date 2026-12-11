@@ -48,8 +48,8 @@ To see your site's logs next to your functions and databases, open your project'
 | Plan | Runtime log retention |
 | --- | --- |
 | Free | 1 day |
+| Start | 7 days |
 | Pro | 7 days |
-| Scale | 14 days |
 | Enterprise | 7 days by default |
 
 # Request logs {% #request-logs %}

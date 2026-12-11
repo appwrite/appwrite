@@ -14,7 +14,7 @@ faqs:
   - question: "How are runtime logs different from execution logs?"
     answer: "Execution logs belong to one execution and hold the `context.log()` and `context.error()` output of that run. Runtime logs belong to a deployment and hold everything it writes to stdout and stderr across all executions, including output from logging libraries and from code that runs while the function starts. Use execution logs for one request and runtime logs to follow a deployment over time. See [runtime logs and execution logs](/docs/products/functions/logs#execution-logs)."
   - question: "How long does Appwrite keep runtime logs?"
-    answer: "It depends on your plan. Free keeps runtime logs for 1 day, Pro for 7 days, Scale for 14 days, and Enterprise for 7 days by default. To keep logs longer, download them as a `.log` file or read them with the API and store them yourself. See [retention](/docs/products/functions/logs#retention)."
+    answer: "It depends on your plan. Free keeps runtime logs for 1 day, Start and Pro for 7 days, and Enterprise for 7 days by default. To keep logs longer, download them as a `.log` file or read them with the API and store them yourself. See [retention](/docs/products/functions/logs#retention)."
   - question: "Do I need to change my code to get log levels in Appwrite runtime logs?"
     answer: "No. Appwrite reads the level from each line. JSON lines from loggers such as pino, bunyan, winston, structlog, slog, zap, Serilog, and OpenTelemetry get a level badge and their fields inline, logfmt lines are read the same way, plain text lines get a level from words like `ERROR` or `[warn]`, and uncaught exceptions get the error level. See [levels and structured logs](/docs/products/functions/logs#levels)."
   - question: "How do I read Appwrite runtime logs with the API?"
@@ -411,7 +411,7 @@ Functions and sites need a `deploymentId` query, because runtime logs are kept p
 These details affect how you use runtime logs:
 
 - **Appwrite Cloud only.** Self-hosted Appwrite doesn't collect runtime logs. Execution logs and request logs work as before.
-- **Retention follows your plan.** Free keeps runtime logs for 1 day, Pro for 7 days, Scale for 14 days, and Enterprise for 7 days by default. To keep logs longer, download them or copy them out with the API.
+- **Retention follows your plan.** Free keeps runtime logs for 1 day, Start and Pro for 7 days, and Enterprise for 7 days by default. To keep logs longer, download them or copy them out with the API.
 - **Search covers loaded lines.** The time range and stream filter run on the server. Search and the level filter apply to the lines loaded in the viewer, which loads a few older pages on its own when few lines match. Select **Load older** or widen the time range to search further back.
 - **Live tail checks every 5 seconds.** It keeps the latest 1,000 lines and pauses while the browser tab is hidden.
 - **stdout and stderr only.** Files your code writes inside the container aren't collected, so log to stdout or stderr.
