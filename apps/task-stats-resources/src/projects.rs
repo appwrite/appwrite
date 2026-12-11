@@ -395,9 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn accepts_mysql_mariadb_and_postgres_schemes_and_rejects_unknown() {
-        assert!(
-            PlatformProjectLister::connect("mysql://user:pass@localhost:3306/appwrite", "console15x").await.is_ok()
-        );
+        assert!(PlatformProjectLister::connect("mysql://user:pass@localhost:3306/appwrite", "_console").await.is_ok());
         assert!(
             PlatformProjectLister::connect("mariadb://user:pass@localhost:3306/appwrite", "_console").await.is_ok()
         );

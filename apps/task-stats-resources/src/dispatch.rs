@@ -13,7 +13,7 @@ use crate::queue::StatsQueue;
 use crate::source::ScheduleItem;
 
 /// Dispatches a batch of due occurrences:
-/// 1. Checks ClickHouse usage schema readiness (15s TTL on self-hosted CE; no-op on Cloud).
+/// 1. Checks ClickHouse usage schema readiness (when enabled via `UsageStore::is_ready()`).
 /// 2. Checks advisory queue backpressure (`pending >= batch` skips the round with a
 ///    `schedule.stats.backpressure` span; a probe failure logs a warning and continues).
 /// 3. For each occurrence, records a `schedule.stats.enqueue` span and either samples realtime
@@ -195,7 +195,7 @@ mod tests {
     }
 
     fn worker_config() -> appwrite_worker::Config {
-        appwrite_worker::Config::load(&[&Environment::from_iter([("_APP_REGION", "fra")])]).unwrap()
+        appwrite_worker::Config::load(&[&Environment::from_iter([("_APP_REGION", "default")])]).unwrap()
     }
 
     fn occ(id: &str, payload: ScheduleItem, due_secs: i64) -> Occurrence<ScheduleItem> {

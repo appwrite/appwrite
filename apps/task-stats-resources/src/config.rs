@@ -1,6 +1,5 @@
-//! Configuration for `task-stats-resources`, supporting both Appwrite CE (`_APP_DB_*`,
-//! `_APP_REDIS_*`) and Appwrite Cloud (`_APP_CONNECTIONS_*`), plus an optional YAML file and
-//! `--interval` CLI flag.
+//! Configuration for `task-stats-resources`, read from the environment, an optional YAML file
+//! named as the first positional argument, and an optional `--interval` CLI flag.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -10,10 +9,12 @@ use utopia_validators::Range;
 
 /// Default queue name (`Event::STATS_RESOURCES_QUEUE_NAME`).
 pub const DEFAULT_QUEUE_NAME: &str = "v1-stats-resources";
+/// Default platform projects table namespace (`APP_NAMESPACE`).
+pub const DEFAULT_PLATFORM_NAMESPACE: &str = "_console";
 /// Connection name used when `_APP_CONNECTIONS_QUEUE_STATS_RESOURCES` is unset.
 const DEFAULT_QUEUE_CONNECTION: &str = "queue";
 
-/// Platform database settings (`_APP_CONNECTIONS_DB_CONSOLE` or self-hosted `_APP_DB_*`).
+/// Platform database settings (`_APP_CONNECTIONS_DB_CONSOLE` or `_APP_DB_*`).
 #[derive(utopia_config::Config, Debug)]
 pub struct DatabaseConfig {
     /// Platform console DB DSN (`_APP_CONNECTIONS_DB_CONSOLE`, e.g. `console=mysql://...`).
@@ -31,12 +32,12 @@ pub struct DatabaseConfig {
     pub pass: Secret<String>,
     #[key(env = "_APP_DB_SCHEMA", path = "database.schema", default = "appwrite")]
     pub schema: String,
-    /// Platform table namespace (defaults to `console15x` when `_APP_EDITION=cloud`, else `_console`).
+    /// Platform table namespace (defaults to `_console`).
     #[key(env = "_APP_DATABASE_PLATFORM_NAMESPACE", path = "database.platform_namespace")]
     pub platform_namespace: Option<String>,
 }
 
-/// Self-hosted Redis fallback settings when `_APP_CONNECTIONS_QUEUE*` are unset.
+/// Redis fallback settings when `_APP_CONNECTIONS_QUEUE*` are unset.
 #[derive(utopia_config::Config, Debug)]
 pub struct RedisConfig {
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
@@ -55,9 +56,15 @@ pub struct Config {
     /// Whether usage statistics are enabled (`_APP_USAGE_STATS`, default `enabled`).
     #[key(env = "_APP_USAGE_STATS", path = "usage.stats", default = "enabled")]
     pub usage_stats: String,
+    /// Whether to probe ClickHouse usage schema readiness before dispatching (`_APP_USAGE_READINESS_CHECK`).
+    #[key(env = "_APP_USAGE_READINESS_CHECK", path = "usage.readiness_check")]
+    pub readiness_check: Option<String>,
     /// Scheduling interval in seconds (`_APP_STATS_RESOURCES_INTERVAL`, default 3600).
     #[key(env = "_APP_STATS_RESOURCES_INTERVAL", path = "task.interval", Range::new(1, 31_536_000), default = 3600)]
     pub interval: u64,
+    /// Optional comma-separated static project IDs scheduled in every full snapshot (`_APP_STATS_RESOURCES_EXTRA_PROJECTS`).
+    #[key(env = "_APP_STATS_RESOURCES_EXTRA_PROJECTS", path = "task.extra_projects", default = "")]
+    pub extra_projects: String,
     /// ClickHouse usage DSN (`_APP_CONNECTIONS_DB_USAGE`, `clickhouse://...`).
     #[key(env = "_APP_CONNECTIONS_DB_USAGE", path = "database.usage", default = "")]
     pub usage_db: Secret<String>,
@@ -118,9 +125,18 @@ impl Config {
         self.usage_stats.trim() != "disabled"
     }
 
-    /// True when running under Appwrite Cloud (`_APP_EDITION=cloud`).
-    pub fn is_cloud(&self) -> bool {
-        self.worker.edition.eq_ignore_ascii_case("cloud")
+    /// Whether to probe ClickHouse schema readiness before dispatch, falling back to `default`
+    /// when `_APP_USAGE_READINESS_CHECK` is unset or empty.
+    pub fn readiness_check_enabled(&self, default: bool) -> bool {
+        match self.readiness_check.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+            Some(value)
+                if value.eq_ignore_ascii_case("disabled") || value.eq_ignore_ascii_case("false") || value == "0" =>
+            {
+                false
+            }
+            Some(_) => true,
+            None => default,
+        }
     }
 
     /// Region identifier, defaulting to `default` (matching `System::getEnv('_APP_REGION', 'default')`).
@@ -134,13 +150,27 @@ impl Config {
         if trimmed.is_empty() { DEFAULT_QUEUE_NAME } else { trimmed }
     }
 
-    /// Platform database table namespace (`_APP_DATABASE_PLATFORM_NAMESPACE`, else `console15x` on
-    /// Cloud and `_console` on self-hosted CE).
-    pub fn platform_namespace(&self) -> String {
-        if let Some(ns) = self.database.platform_namespace.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
-            return ns.to_owned();
+    /// Static project IDs parsed from `_APP_STATS_RESOURCES_EXTRA_PROJECTS`.
+    pub fn extra_projects(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for entry in self.extra_projects.split(',') {
+            let id = entry.trim();
+            if !id.is_empty() && !out.iter().any(|existing| existing == id) {
+                out.push(id.to_owned());
+            }
         }
-        if self.is_cloud() { "console15x".to_owned() } else { "_console".to_owned() }
+        out
+    }
+
+    /// Platform database table namespace (`_APP_DATABASE_PLATFORM_NAMESPACE`, falling back to `default`).
+    pub fn platform_namespace_or(&self, default: &str) -> String {
+        self.database
+            .platform_namespace
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(default)
+            .to_owned()
     }
 
     /// Platform console DB DSN (`_APP_CONNECTIONS_DB_CONSOLE`, falling back to `_APP_DB_*`).
@@ -164,7 +194,7 @@ impl Config {
     /// 1. If `_APP_CONNECTIONS_QUEUE_STATS_RESOURCES` is a DSN (`scheme://...`), use it directly.
     /// 2. If it is a connection name (e.g. `queue-t2`), look it up in `_APP_CONNECTIONS_QUEUE`.
     /// 3. If unset/empty and `_APP_CONNECTIONS_QUEUE` is set, look up `queue` in it.
-    /// 4. Otherwise fall back to self-hosted Redis (`_APP_REDIS_*`).
+    /// 4. Otherwise fall back to Redis (`_APP_REDIS_*`).
     pub fn queue_dsn(&self) -> Result<String, String> {
         let override_raw = self.queue.as_ref().map(|value| value.expose().trim()).unwrap_or("");
         if override_raw.contains("://") {
@@ -221,8 +251,7 @@ fn percent_encode_userinfo(raw: &str) -> String {
     out
 }
 
-/// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names, matching
-/// PHP `QueueConnections::parse()`).
+/// Parses comma-separated `name=dsn` pairs (keeping the first entry for duplicate names).
 fn parse_named_dsns(raw: &str) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for entry in raw.split(',') {
@@ -305,25 +334,25 @@ mod tests {
 
     use utopia_config::{Config as _, Environment};
 
-    use super::{Config, parse_cli_args};
+    use super::{Config, DEFAULT_PLATFORM_NAMESPACE, parse_cli_args};
 
     fn from_env(pairs: &[(&str, &str)]) -> Config {
         Config::load(&[&Environment::from_iter(pairs.iter().copied())]).unwrap()
     }
 
     #[test]
-    fn resolves_queue_dsn_from_shared_list_override_or_ce_redis_fallback() {
+    fn resolves_queue_dsn_from_shared_list_override_or_redis_fallback() {
         let fallback =
             from_env(&[("_APP_REDIS_HOST", "redis-ce"), ("_APP_REDIS_PORT", "6380"), ("_APP_REDIS_PASS", "s@cret")]);
         assert_eq!(fallback.queue_dsn().unwrap(), "redis://:s%40cret@redis-ce:6380");
 
         let shared =
-            from_env(&[("_APP_CONNECTIONS_QUEUE", "queue=nats://nats.cloud:4222?replicas=3,queue-t2=nats://t2:4222")]);
-        assert_eq!(shared.queue_dsn().unwrap(), "nats://nats.cloud:4222?replicas=3");
+            from_env(&[("_APP_CONNECTIONS_QUEUE", "queue=nats://nats:4222?replicas=3,queue-t2=nats://t2:4222")]);
+        assert_eq!(shared.queue_dsn().unwrap(), "nats://nats:4222?replicas=3");
 
         let named = from_env(&[
             ("_APP_CONNECTIONS_QUEUE_STATS_RESOURCES", "queue-t2"),
-            ("_APP_CONNECTIONS_QUEUE", "queue=nats://nats.cloud:4222,queue-t2=nats://t2:4222"),
+            ("_APP_CONNECTIONS_QUEUE", "queue=nats://nats:4222,queue-t2=nats://t2:4222"),
         ]);
         assert_eq!(named.queue_dsn().unwrap(), "nats://t2:4222");
 
@@ -332,8 +361,8 @@ mod tests {
     }
 
     #[test]
-    fn resolves_console_db_and_platform_namespace_for_ce_and_cloud() {
-        let ce = from_env(&[
+    fn resolves_console_db_namespace_readiness_and_extra_projects() {
+        let defaults = from_env(&[
             ("_APP_DB_ADAPTER", "postgresql"),
             ("_APP_DB_HOST", "postgres"),
             ("_APP_DB_PORT", "5432"),
@@ -341,19 +370,24 @@ mod tests {
             ("_APP_DB_PASS", "pass"),
             ("_APP_DB_SCHEMA", "appwrite"),
         ]);
-        assert_eq!(ce.console_db_dsn(), "postgresql://user:pass@postgres:5432/appwrite");
-        assert_eq!(ce.platform_namespace(), "_console");
-        assert!(!ce.is_cloud());
+        assert_eq!(defaults.console_db_dsn(), "postgresql://user:pass@postgres:5432/appwrite");
+        assert_eq!(defaults.platform_namespace_or(DEFAULT_PLATFORM_NAMESPACE), "_console");
+        assert!(defaults.readiness_check_enabled(true));
+        assert!(!defaults.readiness_check_enabled(false));
+        assert!(defaults.extra_projects().is_empty());
 
-        let cloud = from_env(&[
-            ("_APP_EDITION", "cloud"),
+        let customized = from_env(&[
+            ("_APP_DATABASE_PLATFORM_NAMESPACE", "custom_ns"),
+            ("_APP_USAGE_READINESS_CHECK", "disabled"),
+            ("_APP_STATS_RESOURCES_EXTRA_PROJECTS", "alpha, beta, alpha, "),
             ("_APP_CONNECTIONS_DB_CONSOLE", "other=mysql://u:p@other/db,console=mysql://u:p@proxysql:6033/appwrite"),
             ("_APP_CONNECTIONS_DB_USAGE", "clickhouse://u:p@ch:8123/usage?secure=true"),
         ]);
-        assert_eq!(cloud.console_db_dsn(), "mysql://u:p@proxysql:6033/appwrite");
-        assert_eq!(cloud.usage_db_dsn().as_deref(), Some("clickhouse://u:p@ch:8123/usage?secure=true"));
-        assert_eq!(cloud.platform_namespace(), "console15x");
-        assert!(cloud.is_cloud());
+        assert_eq!(customized.console_db_dsn(), "mysql://u:p@proxysql:6033/appwrite");
+        assert_eq!(customized.usage_db_dsn().as_deref(), Some("clickhouse://u:p@ch:8123/usage?secure=true"));
+        assert_eq!(customized.platform_namespace_or(DEFAULT_PLATFORM_NAMESPACE), "custom_ns");
+        assert!(!customized.readiness_check_enabled(true));
+        assert_eq!(customized.extra_projects(), vec!["alpha", "beta"]);
     }
 
     #[test]

@@ -1,12 +1,11 @@
-//! Schedule source for `task-stats-resources`, combining CE's `Appwrite\Schedule\Source\Stats`
-//! with Cloud's manager-region `console` scheduling (`Appwrite\Cloud\Schedule\Source\Stats`).
+//! Schedule source for `task-stats-resources`, mirroring `Appwrite\Schedule\Source\Stats`.
 //!
 //! Emits:
 //! - `"concurrency"` on an unshifted `Interval(interval)`.
 //! - Every project accessed within the last 24h in the configured region, on
 //!   `Shifted::later(Interval(interval), crc32_ieee(id) % interval)` so sweeps spread evenly
 //!   across the interval while keeping each project's slot stable across deploys.
-//! - `"console"` when `include_console` is enabled (Appwrite Cloud manager region `fra`).
+//! - Any configured static `extra_projects` IDs in `snapshot()`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,10 +17,6 @@ use crate::projects::ProjectLister;
 
 /// Special schedule entry ID for realtime concurrency sampling (`Stats::CONCURRENCY`).
 pub const CONCURRENCY_ID: &str = "concurrency";
-/// Special project ID scheduled on the Cloud manager region (`Cloud\Schedule\Source\Stats::CONSOLE`).
-pub const CONSOLE_ID: &str = "console";
-/// Cloud manager region that owns organization-level console resource counts (`REGION_MANAGER`).
-pub const REGION_MANAGER: &str = "fra";
 /// Lookback window for full snapshot project listing (`P1D`).
 const SNAPSHOT_LOOKBACK: time::Duration = time::Duration::hours(24);
 
@@ -38,12 +33,12 @@ pub struct StatsSource<L, C = SystemClock> {
     clock: C,
     region: String,
     interval: u64,
-    include_console: bool,
+    extra_projects: Vec<String>,
 }
 
 impl<L: ProjectLister> StatsSource<L, SystemClock> {
-    pub fn new(lister: Arc<L>, region: impl Into<String>, interval: u64, include_console: bool) -> Self {
-        Self::with_clock(lister, SystemClock, region, interval, include_console)
+    pub fn new(lister: Arc<L>, region: impl Into<String>, interval: u64, extra_projects: Vec<String>) -> Self {
+        Self::with_clock(lister, SystemClock, region, interval, extra_projects)
     }
 }
 
@@ -53,9 +48,9 @@ impl<L: ProjectLister, C: Clock> StatsSource<L, C> {
         clock: C,
         region: impl Into<String>,
         interval: u64,
-        include_console: bool,
+        extra_projects: Vec<String>,
     ) -> Self {
-        Self { lister, clock, region: region.into(), interval: interval.max(1), include_console }
+        Self { lister, clock, region: region.into(), interval: interval.max(1), extra_projects }
     }
 }
 
@@ -67,14 +62,13 @@ impl<L: ProjectLister + 'static, C: Clock + Send + Sync + 'static> Source for St
         let since = self.clock.now() - SNAPSHOT_LOOKBACK;
         let project_ids = self.lister.list_active(&self.region, since).await?;
 
-        let extra = if self.include_console { 2 } else { 1 };
-        let mut rows = Vec::with_capacity(project_ids.len() + extra);
+        let mut rows = Vec::with_capacity(project_ids.len() + 1 + self.extra_projects.len());
         rows.push(Row::new(CONCURRENCY_ID, "", ()));
         for id in project_ids {
             rows.push(Row::new(id, "", ()));
         }
-        if self.include_console {
-            rows.push(Row::new(CONSOLE_ID, "", ()));
+        for id in &self.extra_projects {
+            rows.push(Row::new(id.as_str(), "", ()));
         }
         Ok(rows)
     }
@@ -123,7 +117,7 @@ mod tests {
     use time::OffsetDateTime;
     use utopia_schedule::{Source, TestClock};
 
-    use super::{CONCURRENCY_ID, CONSOLE_ID, ScheduleItem, StatsSource, crc32_ieee, project_slot};
+    use super::{CONCURRENCY_ID, ScheduleItem, StatsSource, crc32_ieee, project_slot};
     use crate::projects::ProjectLister;
 
     struct FakeLister {
@@ -148,26 +142,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_includes_console_only_when_enabled() {
+    async fn snapshot_lists_concurrency_active_projects_and_optional_extra_projects() {
         let now = OffsetDateTime::from_unix_timestamp(1_765_480_800).unwrap();
         let lister = Arc::new(FakeLister { ids: vec!["p1".into(), "p2".into()], calls: Mutex::default() });
 
-        let cloud_fra = StatsSource::with_clock(lister.clone(), TestClock::new(now), "fra", 3600, true);
-        let rows = cloud_fra.snapshot().await.unwrap();
+        let with_extra =
+            StatsSource::with_clock(lister.clone(), TestClock::new(now), "default", 3600, vec!["extra-1".into()]);
+        let rows = with_extra.snapshot().await.unwrap();
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
-        assert_eq!(ids, [CONCURRENCY_ID, "p1", "p2", CONSOLE_ID]);
+        assert_eq!(ids, [CONCURRENCY_ID, "p1", "p2", "extra-1"]);
 
-        let entry = cloud_fra.make(&rows[0]).await.unwrap();
+        let entry = with_extra.make(&rows[0]).await.unwrap();
         assert_eq!(entry.payload, ScheduleItem::Concurrency);
-        let console_entry = cloud_fra.make(&rows[3]).await.unwrap();
-        assert_eq!(console_entry.payload, ScheduleItem::Project(CONSOLE_ID.to_owned()));
+        let extra_entry = with_extra.make(&rows[3]).await.unwrap();
+        assert_eq!(extra_entry.payload, ScheduleItem::Project("extra-1".to_owned()));
 
-        let ce = StatsSource::with_clock(lister.clone(), TestClock::new(now), "default", 3600, false);
-        let rows = ce.snapshot().await.unwrap();
+        let plain = StatsSource::with_clock(lister.clone(), TestClock::new(now), "default", 3600, Vec::new());
+        let rows = plain.snapshot().await.unwrap();
         let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, [CONCURRENCY_ID, "p1", "p2"]);
 
-        let since = ce.since(now).await.unwrap().unwrap();
+        let since = plain.since(now).await.unwrap().unwrap();
         let since_ids: Vec<&str> = since.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(since_ids, ["p1", "p2"]);
     }

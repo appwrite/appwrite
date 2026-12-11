@@ -207,9 +207,9 @@ pub struct ClickHouseUsageStore {
 }
 
 impl ClickHouseUsageStore {
-    /// Builds a ClickHouse store. When `check_readiness` is true (self-hosted CE), `is_ready()`
-    /// probes the usage tables with a 15-second cache matching `Appwrite\Usage\Connection::isReady()`.
-    /// When false (Appwrite Cloud), `is_ready()` always returns `true` (`Connection::fromUsage()`).
+    /// Builds a ClickHouse store. When `check_readiness` is true, `is_ready()` probes the usage
+    /// tables with a 15-second cache matching `Appwrite\Usage\Connection::isReady()`. When false,
+    /// `is_ready()` assumes the schema is provisioned out-of-band (`Connection::fromUsage()`).
     pub fn from_dsn(dsn: &str, check_readiness: bool) -> Result<Self, String> {
         let client = ClickHouse::from_dsn(dsn).map_err(|error| error.to_string())?;
         let db = quote_identifier(client.database());
