@@ -3485,7 +3485,6 @@ export async function createProjectTableRow(
 
   const projectSdk = sdk.forProject(projectId)
   const kind = resolveProjectDatabaseType(dbKind)
-  const { ID } = await import('@appwrite.io/console')
   const id = rowId || (data.$id as string) || ID.unique()
 
   let payload = { ...data } as Record<string, unknown>
@@ -3624,7 +3623,6 @@ export async function createProjectTableRows(
   // Bulk insert is only supported for TablesDB; Documents/Vectors always insert one-by-one below.
   if (!hasRelationshipColumns && kind === DatabaseType.Tablesdb) {
     try {
-      const { ID } = await import('@appwrite.io/console')
       const rowsToInsert = rows.map((row) => {
         const rowRec = row as Record<string, unknown>
         const rowData = { ...rowRec }

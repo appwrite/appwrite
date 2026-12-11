@@ -32,10 +32,10 @@ export function HorizontalScrollFade({
     const element = scrollRef.current
     if (!element) return
 
-    updateFades()
-
     element.addEventListener('scroll', updateFades, { passive: true })
 
+    // ResizeObserver fires after layout before paint, avoiding synchronous
+    // reflow reads (`scrollWidth`/`clientWidth`) during mount/hydration.
     const resizeObserver = new ResizeObserver(updateFades)
     resizeObserver.observe(element)
 

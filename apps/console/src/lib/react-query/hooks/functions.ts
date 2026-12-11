@@ -17,6 +17,8 @@ import {
   Runtime,
   FunctionTemplateUseCase,
   ID,
+  ProxyResourceType,
+  StatusCode,
 } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -25,6 +27,7 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isFeatureEnabled } from '@/lib/console-profiles'
 import { SpecificationType } from '@/lib/specifications'
 import {
@@ -1486,6 +1489,35 @@ export function useProjectRuntimes(projectId: string | null | undefined) {
   return useQuery(projectRuntimesQueryOptions(projectId))
 }
 
+export function functionFrameworksQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['functionFrameworks', 'project', projectId],
+    queryFn: () => sdk.forProject(projectId!).functions.listFrameworks(),
+    enabled: !!projectId,
+    staleTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useFunctionFrameworks(projectId: string | null | undefined) {
+  // While the feature flag is off the list is empty, which hides every framework UI.
+  const { features } = useConsoleProfile()
+  const { data, isLoading } = useQuery({
+    ...functionFrameworksQueryOptions(projectId),
+    enabled: features.functionFrameworks && !!projectId,
+  })
+  return {
+    frameworks: features.functionFrameworks ? (data?.frameworks ?? []) : [],
+    isLoading,
+  }
+}
+
 /**
  * Hook to fetch function specifications
  */
@@ -1549,9 +1581,6 @@ export function useCreateFunctionDomainRule(
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]

@@ -4941,4 +4941,48 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Connect with MCP': 'חיבור עם MCP',
   'Copy MCP prompt': 'העתקת פרומפט ל-MCP',
   'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
+  // Monitors: Uptime
+  'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
+    'עד כמה נקודות הקצה שלכם היו אמינות: זמינות מול היעד, זמן ההשבתה שעוד מותר, וכמה מהר נפתרו תקריות.',
+  'See how reliable your endpoints are': 'ראו עד כמה נקודות הקצה שלכם אמינות',
+  'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
+    'הוסיפו בדיקת HTTP, DNS, TCP או SMTP. הזמינות, התקריות ותקציב השגיאות שלה יופיעו כאן מיד כשתרוץ.',
+  'Create endpoint check': 'יצירת בדיקת נקודת קצה',
+  "Couldn't load uptime": 'לא ניתן לטעון את נתוני הזמינות',
+  "We couldn't fetch the alert history. Check your connection and try again.":
+    'לא הצלחנו לטעון את היסטוריית ההתראות. בדקו את החיבור ונסו שוב.',
+  'All endpoints are up': 'כל נקודות הקצה זמינות',
+  '{name} is down': '{name} לא זמין',
+  '{count} of {total} endpoints are down':
+    '{count} מתוך {total} נקודות קצה לא זמינות',
+  'Waiting for the first checks': 'ממתין לבדיקות הראשונות',
+  'All endpoint checks are paused': 'כל הבדיקות של נקודות הקצה מושהות',
+  '1 endpoint': 'נקודת קצה אחת',
+  '{count} endpoints': '{count} נקודות קצה',
+  '{count} paused': '{count} מושהות',
+  'Uptime target': 'יעד זמינות',
+  'Meets {target} target': 'עומד ביעד {target}',
+  'Below {target} target': 'מתחת ליעד {target}',
+  'Error budget': 'תקציב שגיאות',
+  '{target} target': 'יעד {target}',
+  '{duration} left': 'נותרו {duration}',
+  '{duration} over': 'חריגה של {duration}',
+  '{used} of {allowed} allowed downtime used':
+    'נוצלו {used} מתוך {allowed} של זמן השבתה מותר',
+  'No checks ran in this period': 'לא רצו בדיקות בתקופה הזו',
+  Incidents: 'תקריות',
+  Downtime: 'זמן השבתה',
+  'Mean time to recover': 'זמן התאוששות ממוצע',
+  'Longest incident': 'התקרית הארוכה ביותר',
+  'Last incident': 'תקרית אחרונה',
+  'Uptime of each endpoint check over the selected period. Select one to see its alerts.':
+    'הזמינות של כל בדיקת נקודת קצה בתקופה שנבחרה. בחרו אחת כדי לראות את ההתראות שלה.',
+  'Certificate expires in {count} days': 'התעודה תפוג בעוד {count} ימים',
+  'An endpoint counts as down from the check that fired its alert until the check that resolved it. Time before a check was created is not counted, and paused checks are left out of the totals.':
+    'נקודת קצה נחשבת לא זמינה מהבדיקה שהפעילה את ההתראה שלה ועד הבדיקה שסגרה אותה. הזמן שלפני יצירת הבדיקה אינו נספר, ובדיקות מושהות אינן נכללות בסיכומים.',
+  Up: 'זמין',
+  Degraded: 'מוגבל',
+  Outage: 'השבתה',
+  'Down for': 'לא זמין במשך',
+  'Endpoints affected': 'נקודות קצה שנפגעו',
 }

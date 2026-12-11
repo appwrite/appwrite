@@ -449,8 +449,9 @@ impl Database {
             }
         }
         let mut keys: Vec<&str> = self.internal_attributes().iter().map(|a| a.key.as_str()).collect();
+        let relationship_columns = self.inner.toggles.relationship_columns.get();
         for attribute in collection.attributes()? {
-            if attribute.relationship.is_none() {
+            if attribute.relationship.is_none() || relationship_columns {
                 keys.push(attribute.key.as_str());
             }
         }
