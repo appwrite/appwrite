@@ -148,6 +148,17 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('pass', $this->dbForPlatform->getDocument('webhooks', 'hook')->getAttribute('httpPass'));
     }
 
+    public function testAMovedValueIsEncryptedOnce(): void
+    {
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'first', 'value' => $this->legacy('one')]);
+
+        $this->move(commit: true);
+
+        // Writing the stored ciphertext back through the filter would encrypt it a second time and read back as JSON
+        $this->dbForProject->purgeCachedDocument('variables', 'first');
+        $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
+    }
+
     public function testTheConsolesOwnRowsMoveOntoTheConsoleKey(): void
     {
         $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $this->legacy('hash')]);
