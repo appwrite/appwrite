@@ -202,8 +202,8 @@ final class CipherTest extends TestCase
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $slot = new Slot('42', 'database_1_collection_2', 'secret');
 
-        $first = $cipher->encrypt('written under version 1', $slot, 1, '3');
-        $second = $cipher->encrypt('written under version 2', $slot, 2, '3');
+        $first = $cipher->encrypt('written under version 1', $slot, 1);
+        $second = $cipher->encrypt('written under version 2', $slot, 2);
 
         $this->assertSame('42:1', \json_decode($first, true)['key']);
         $this->assertSame('42:2', \json_decode($second, true)['key']);
@@ -216,16 +216,34 @@ final class CipherTest extends TestCase
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
 
-        $first = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3'), true);
-        $second = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3'), true);
+        $first = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1), true);
+        $second = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1), true);
 
+        $this->assertSame(['data', 'iv', 'tag', 'key'], \array_keys($fixture));
         $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(Cipher::METHOD, $first['method']);
         $this->assertSame(24, \strlen($first['iv']));
         $this->assertSame(32, \strlen($first['tag']));
-        $this->assertSame('3', $first['version']);
         $this->assertNotSame($first['iv'], $second['iv'], 'Every value gets its own IV');
         $this->assertNotSame($first['data'], $second['data']);
+    }
+
+    /**
+     * The longest platform secret, on MongoDB, where an internal id is a 36-character UUID.
+     */
+    public function testAnApiKeySecretFitsItsColumnWhenTheInternalIdIsAUuid(): void
+    {
+        $vector = self::vector('API key secret of a project with a 36-character internal id');
+        $this->assertSame(36, \strlen($vector['projectInternalId']));
+        $this->assertSame(\strlen('standard_') + 256, \strlen($vector['plaintext']));
+
+        $columns = Config::getParam('collections', [])['console']['keys']['attributes'];
+        $size = \array_values(\array_filter($columns, fn ($attribute) => $attribute->key === 'secret'))[0]->size;
+
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
+        $stored = $cipher->encrypt($vector['plaintext'], new Slot($vector['projectInternalId'], 'keys', 'secret'), 1);
+
+        $this->assertLessThanOrEqual($size, \strlen($stored));
+        $this->assertSame($vector['plaintext'], $this->storeAndRead($vector['projectInternalId'], 'keys', 'secret', $stored));
     }
 
     public static function copies(): \Iterator
@@ -239,7 +257,7 @@ final class CipherTest extends TestCase
     public function testAnEncryptedValueCopiedToAnotherSlotIsAnError(string $projectInternalId, string $collection, string $attribute): void
     {
         $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
-        $value = $cipher->encrypt('copied value', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3');
+        $value = $cipher->encrypt('copied value', new Slot('42', 'database_1_collection_2', 'secret'), 1);
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
         $this->assertReadFails($projectInternalId, $collection, $attribute, $value);
@@ -252,7 +270,7 @@ final class CipherTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key 42-9 not found.');
 
-        $cipher->encrypt('value', new Slot('42', 'database_1_collection_2', 'secret'), 9, '3');
+        $cipher->encrypt('value', new Slot('42', 'database_1_collection_2', 'secret'), 9);
     }
 
     /**
@@ -261,6 +279,14 @@ final class CipherTest extends TestCase
     private static function fixture(): array
     {
         return \json_decode((string) \file_get_contents(self::FIXTURE), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function vector(string $name): array
+    {
+        return \array_values(\array_filter(self::fixture()['vectors'], fn (array $vector) => $vector['name'] === $name))[0];
     }
 
     /**
