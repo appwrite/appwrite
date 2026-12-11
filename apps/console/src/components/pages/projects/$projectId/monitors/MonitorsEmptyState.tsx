@@ -181,7 +181,7 @@ export function MonitorsEmptyState({
   createDisabledTooltip?: string
 }) {
   const t = useT()
-  const { isCloud, features } = useConsoleProfile()
+  const { isCloud } = useConsoleProfile()
   return (
     <div className="mx-auto w-full max-w-4xl py-4 sm:py-6">
       <ProductEmptyStateHero
@@ -200,12 +200,7 @@ export function MonitorsEmptyState({
             >
               {t('Create monitor')}
             </ProductEmptyStateCreateButton>
-            {/* Without marketing pages the button opens appwrite.io, where the
-                Monitors docs stay hidden behind a preview flag this browser
-                hasn't set there. */}
-            {features.marketing && (
-              <ProductEmptyStateDocsButton path="/docs/products/monitors" />
-            )}
+            <ProductEmptyStateDocsButton path="/docs/products/monitors" />
           </>
         }
       />

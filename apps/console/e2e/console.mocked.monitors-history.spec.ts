@@ -130,7 +130,8 @@ function checks({ checkoutDown = false } = {}) {
       method: 'GET',
       latency: 142,
       code: 200,
-      certificateExpiresAt: ago(-64 * DAY),
+      // A 30-day Cloud certificate partway through, before its renewal: no warning.
+      certificateExpiresAt: ago(-12 * DAY - HOUR),
     }),
     check(
       'monitor00000000000000002',
@@ -141,8 +142,8 @@ function checks({ checkoutDown = false } = {}) {
         method: 'GET',
         latency: 88,
         code: 200,
-        // Within the warning window, so its row says so.
-        certificateExpiresAt: ago(-12 * DAY - HOUR),
+        // Past when any renewal would have replaced it, so its row says so.
+        certificateExpiresAt: ago(-5 * DAY - HOUR),
       },
       checkoutDown
         ? {
@@ -450,7 +451,7 @@ async function setup(
   await page.addInitScript((uptime) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alerts: true, uptime } }),
+      JSON.stringify({ id: 'cloud', features: { uptime } }),
     )
     window.localStorage.setItem('debug:showConstruction', 'false')
   }, options.uptime ?? true)
@@ -524,10 +525,14 @@ test.describe('monitors uptime (mocked API)', () => {
 
     const rows = page.locator('ul li a[href*="/monitors/monitor"]')
     await expect(rows).toHaveCount(6)
-    // Clean endpoints read 100%; the warned certificate shows in its row.
+    // Clean endpoints read 100%. Only a certificate that missed its renewal
+    // warns; one partway through a 30-day life does not.
     await expect(rows.filter({ hasText: 'Auth' })).toContainText('100%')
     const checkout = rows.filter({ hasText: 'Checkout API' })
-    await expect(checkout).toContainText('Certificate expires in 12 days')
+    await expect(checkout).toContainText('Certificate expires in 5 days')
+    await expect(rows.filter({ hasText: 'Storefront' })).not.toContainText(
+      'Certificate',
+    )
     // The address drops the usual GET and https://; hovering gives it in full.
     await expect(
       checkout.getByText('api.acme.dev/v1/health', { exact: true }),
@@ -557,8 +562,15 @@ test.describe('monitors uptime (mocked API)', () => {
     await setup(page)
     await openUptime(page)
 
-    await page.getByRole('combobox', { name: 'Uptime target' }).click()
-    await page.getByRole('option', { name: '99.99%' }).click()
+    // While the page settles, the terminal panel's layout dispatches window
+    // resize events, and a resize closes an open select: reopen it until the
+    // option is picked.
+    await expect(async () => {
+      await page.getByRole('combobox', { name: 'Uptime target' }).click()
+      await page
+        .getByRole('option', { name: '99.99%' })
+        .click({ timeout: 2_000 })
+    }).toPass({ timeout: 30_000 })
     await expect(page).toHaveURL(/target=99\.99/)
     await expect(page.getByText('Below 99.99% target')).toBeVisible()
     await expect(page.getByText(/^\d[\d dhms]* over$/)).toBeVisible()

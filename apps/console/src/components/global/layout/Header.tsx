@@ -605,8 +605,13 @@ export function ConsoleHeader({
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setThemeMounted(true)
-  }, [])
+    if (
+      getConsoleHeaderLogoClass(theme, resolvedTheme, true) !==
+      getConsoleHeaderLogoClass(theme, resolvedTheme, false)
+    ) {
+      setThemeMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   const headerLogoClassName = getConsoleHeaderLogoClass(
     theme,
@@ -694,8 +699,7 @@ export function ConsoleHeader({
   )
   const showMarketingNav = marketingNavItems.length > 0 && !preLaunch
   const showAgent = features.agent && !showMarketingNav && !preLaunch
-  const showNotifications =
-    features.notifications && !showMarketingNav && !preLaunch
+  const showNotifications = !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
   const t = useT()
   const canCreateProjectFlag =
@@ -1654,7 +1658,7 @@ export function ConsoleHeader({
               className={cn(
                 'flex min-w-0 items-center gap-1 @[640px]:gap-2',
                 fadeInAccountCluster &&
-                  'animate-in fade-in-0 duration-700 ease-out motion-reduce:animate-none',
+                  'animate-gpu-fade-in-slow motion-reduce:animate-none',
               )}
             >
           {showGuestHeader ? (

@@ -1,3 +1,4 @@
+import { markConsoleShell } from '@/styles/console-shell'
 import { createFileRoute } from '@tanstack/react-router'
 import { isOptionalAuthPage } from '@/components/global/auth/RequireAuth'
 import { ensureConsoleAccountQueryData } from '@/lib/react-query/hooks/auth'
@@ -7,6 +8,7 @@ import { consoleVariablesQueryOptions } from '@/lib/react-query/hooks/console-va
 export const Route = createFileRoute('/_public')({
   ssr: false,
   loader: async ({ context, location }) => {
+    markConsoleShell()
     if (typeof window !== 'undefined') {
       const { queryClient } = context
 

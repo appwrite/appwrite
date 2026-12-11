@@ -1,3 +1,4 @@
+import { markConsoleShell } from '@/styles/console-shell'
 import { createFileRoute, Navigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { z } from 'zod'
@@ -21,6 +22,7 @@ export const Route = createFileRoute('/transfer')({
 })
 
 function TransferPage() {
+  markConsoleShell()
   const search = Route.useSearch()
   const transferId = search.transferId ?? ''
   const secret = search.secret ?? ''

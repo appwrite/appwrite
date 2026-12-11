@@ -9,7 +9,7 @@ import {
   fetchProject,
   organizationPlanQueryOptions,
 } from '@/lib/react-query/hooks'
-import { ANALYTICS_PLATFORMS } from '@/lib/analytics-wizard/snippets'
+import { ANALYTICS_PLATFORMS } from '@/lib/analytics-wizard/platforms'
 
 const ANALYTICS_PROPERTY_TYPES = [
   'web',

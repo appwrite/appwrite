@@ -1,0 +1,64 @@
+/* Standalone stylesheet for public marketing, blog, docs, and product pages.
+ * Loaded exclusively on public routes (never alongside console-app.css) so
+ * Tailwind v4 emits a single ordered @layer utilities with zero Console bloat. */
+@import 'tailwindcss' source("..");
+
+@source not "../../e2e";
+@source not "../../tests";
+@source not "../../scripts";
+@source not "../../public";
+@source not "../../docs";
+@source not "../../AGENTS.md";
+@source not "../../README.md";
+@source not "../../types-baseline.json";
+@source not "../../postgresql-mysql-service-methods.md";
+@source not "../content";
+@source not "../lib/i18n/dictionaries";
+@source not "../lib/docs/references/generated";
+
+/* Console-only routes and components (served by console-app.css). */
+@source not "../components/pages/projects";
+@source not "../components/pages/organizations";
+@source not "../components/pages/account";
+@source not "../components/pages/admin";
+@source not "../components/pages/onboarding";
+@source not "../components/pages/debug";
+@source not "../components/pages/generator";
+@source not "../components/pages/blocks";
+@source not "../components/pages/agent";
+@source not "../components/global/cli-shell";
+@source not "../components/global/csv-migrations";
+@source not "../components/global/environment-copy";
+@source not "../components/global/command-center";
+@source not "../components/global/providers/agent";
+@source not "../routes/_public";
+@source not "../routes/_auth";
+@source not "../routes/_protected";
+@source not "../routes/generator";
+@source not "../components/global/providers/AgentChat.tsx";
+@source not "../components/global/providers/AgentChatRuntime.tsx";
+@source not "../components/global/providers/DebugMenu.tsx";
+@source not "../components/global/providers/BuildNotificationsProvider.tsx";
+@source not "../components/global/providers/ConsoleRightPane.tsx";
+@source not "../components/global/providers/ConsoleRootMounts.tsx";
+@source not "../components/global/auth/SignIn.tsx";
+@source not "../components/global/auth/MFAChallenge.tsx";
+@source not "../components/global/auth/OAuth2ConsentCard.tsx";
+@source not "../components/global/auth/OAuth2OutcomeCard.tsx";
+@source not "../components/global/shared/sso";
+@source not "../components/global/shared/sso-addon";
+@source not "../components/global/shared/github-star-wizard";
+
+/* Shared components inside Console dirs imported by marketing/docs routes. */
+@source "../components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner.tsx";
+@source "../components/pages/projects/$projectId/databases/_components/database-mascot-icons.tsx";
+@source "../components/pages/projects/$projectId/firewall/_components/FirewallImpactChart.tsx";
+@source "../components/pages/projects/$projectId/firewall/_components/FirewallTrafficChart.tsx";
+@source "../components/pages/projects/$projectId/overview/chart-panel.ts";
+@source "../components/pages/projects/$projectId/sites/_components/SiteTemplateGallery.tsx";
+
+@import './base.css';
+
+[data-appwrite-css="marketing"] {
+  --appwrite-style-shell: marketing;
+}

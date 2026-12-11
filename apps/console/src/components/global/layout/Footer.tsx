@@ -181,13 +181,11 @@ function getExpandedFooterGroups(
     agent: boolean
     isCloud: boolean
     analytics: boolean
-    videos: boolean
     zero: boolean
-    monitors: boolean
     beep: boolean
   },
 ): readonly ExpandedFooterGroup[] {
-  const { agent, isCloud, analytics, videos, zero, monitors, beep } = options
+  const { agent, isCloud, analytics, zero, beep } = options
   return [
     {
       title: footerCopy.groups.quickStarts,
@@ -313,17 +311,12 @@ function getExpandedFooterGroups(
           marketing,
           'messaging',
         ),
-        // Videos stays out until its flag is on, as in the header's Products menu.
-        ...(videos
-          ? [
-              productFooterLink(
-                footerCopy.expanded.products.videos,
-                '/products/videos',
-                marketing,
-                'videos',
-              ),
-            ]
-          : []),
+        productFooterLink(
+          footerCopy.expanded.products.videos,
+          '/products/videos',
+          marketing,
+          'videos',
+        ),
         productFooterLink(
           footerCopy.expanded.products.realtime,
           '/products/realtime',
@@ -387,17 +380,13 @@ function getExpandedFooterGroups(
                     ),
                   ]
                 : []),
-              // Monitors, Beep, and Reviews stay out until launch, as in the header's Products menu.
-              ...(monitors
-                ? [
-                    productFooterLink(
-                      footerCopy.expanded.products.monitors,
-                      '/products/monitors',
-                      marketing,
-                      'monitors',
-                    ),
-                  ]
-                : []),
+              productFooterLink(
+                footerCopy.expanded.products.monitors,
+                '/products/monitors',
+                marketing,
+                'monitors',
+              ),
+              // Beep stays out on self-hosted, as in the header's Products menu.
               ...(beep
                 ? [
                     productFooterLink(
@@ -647,15 +636,11 @@ function getExpandedFooterGroups(
               ),
             ]
           : []),
-        ...(videos
-          ? [
-              comparisonFooterLink(
-                footerCopy.expanded.compare.vsMux,
-                'mux',
-                marketing,
-              ),
-            ]
-          : []),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsMux,
+          'mux',
+          marketing,
+        ),
         comparisonFooterLink(
           footerCopy.expanded.compare.vsCodeRabbit,
           'coderabbit',
@@ -775,9 +760,7 @@ export function ConsoleFooter({
       agent: features.agent,
       isCloud,
       analytics: features.analytics,
-      videos: features.videos,
       zero: features.zero,
-      monitors: features.alerts,
       beep: features.beep,
     },
   )
