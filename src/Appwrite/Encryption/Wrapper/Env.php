@@ -1,9 +1,8 @@
 <?php
 
-namespace Appwrite\Encryption\Wrapper\Adapter;
+namespace Appwrite\Encryption\Wrapper;
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Encryption\Wrapper\Adapter;
 
 /**
  * Wraps project keys with AES-256-GCM under `_APP_OPENSSL_KEY_V{version}`,
