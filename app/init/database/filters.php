@@ -329,10 +329,10 @@ Database::addFilter(
         $collection = $collection !== '' ? $collection : $document->getCollection();
 
         $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
-        $wrapper = new EnvWrapper();
-        $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
+        $wrapper = new Env();
+        $projectKeys = new Keys($dbForPlatform, $wrapper);
 
-        return (new ProjectCipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
+        return (new Cipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
