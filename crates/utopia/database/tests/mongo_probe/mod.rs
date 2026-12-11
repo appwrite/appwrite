@@ -2,13 +2,14 @@
 //! and answers them from scripted replies, the counterpart of the client
 //! PHP's `MongoAdapterPathsTest` extends from `Utopia\Mongo\Client`.
 //!
-//! `find`, `get_more` and `query` are recorded and answered by the reply
-//! set with their `on_*` method, else as PHP's stand-in answers them: an
-//! empty batch, success. `update`, `create_indexes` and `drop_indexes` are
-//! recorded and answered as PHP's stand-in answers them: one document
-//! written, success. Every other call the adapter makes is a failure, so a
-//! test notices an unexpected one.
+//! `find`, `get_more`, `query`, `update`, `create_indexes` and
+//! `drop_indexes` are recorded, then answered by the reply set with their
+//! `on_*` method, else as PHP's stand-in answers them: an empty batch,
+//! success, one document written. A call is recorded before it is answered,
+//! so a call a reply fails is among the calls. Every other call the adapter
+//! makes is a failure, so a test notices an unexpected one.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -26,19 +27,22 @@ pub enum Call {
     Connect,
     Find { collection: String, filter: BsonDocument },
     GetMore { cursor: i64 },
-    Update { collection: String, updates: BsonDocument },
+    Update { collection: String, filter: BsonDocument, updates: BsonDocument },
     CreateIndexes { collection: String, indexes: Vec<BsonDocument> },
     DropIndexes { collection: String, indexes: Vec<String> },
     Query,
 }
 
-type Responder<A, T> = Box<dyn Fn(A) -> DriverResult<T> + Send + Sync>;
+type Responder<A, T> = Arc<dyn Fn(A) -> DriverResult<T> + Send + Sync>;
 
 #[derive(Default)]
 struct Replies {
     find: Option<Responder<(String, BsonDocument), BsonDocument>>,
     get_more: Option<Responder<(i64, String, i64), BsonDocument>>,
     query: Option<Responder<BsonDocument, Reply>>,
+    update: Option<Responder<(String, BsonDocument, BsonDocument), i64>>,
+    create_indexes: Option<Responder<(String, Vec<BsonDocument>), bool>>,
+    drop_indexes: Option<Responder<(String, Vec<String>), ()>>,
 }
 
 /// The recording driver. See the [module docs](self).
@@ -59,18 +63,40 @@ impl Fake {
 
     /// Answers `find` with `reply(collection, filter)`.
     pub fn on_find(&self, reply: impl Fn(&str, &BsonDocument) -> DriverResult<BsonDocument> + Send + Sync + 'static) {
-        self.replies().find = Some(Box::new(move |(collection, filter)| reply(&collection, &filter)));
+        self.replies().find = Some(Arc::new(move |(collection, filter)| reply(&collection, &filter)));
     }
 
     /// Answers `get_more` with `reply(cursor, collection, batch_size)`.
     pub fn on_get_more(&self, reply: impl Fn(i64, &str, i64) -> DriverResult<BsonDocument> + Send + Sync + 'static) {
         self.replies().get_more =
-            Some(Box::new(move |(cursor, collection, batch_size)| reply(cursor, &collection, batch_size)));
+            Some(Arc::new(move |(cursor, collection, batch_size)| reply(cursor, &collection, batch_size)));
     }
 
     /// Answers `query` with `reply(command)`.
     pub fn on_query(&self, reply: impl Fn(&BsonDocument) -> DriverResult<Reply> + Send + Sync + 'static) {
-        self.replies().query = Some(Box::new(move |command| reply(&command)));
+        self.replies().query = Some(Arc::new(move |command| reply(&command)));
+    }
+
+    /// Answers `update` with `reply(collection, filter, updates)`.
+    pub fn on_update(
+        &self,
+        reply: impl Fn(&str, &BsonDocument, &BsonDocument) -> DriverResult<i64> + Send + Sync + 'static,
+    ) {
+        self.replies().update =
+            Some(Arc::new(move |(collection, filter, updates)| reply(&collection, &filter, &updates)));
+    }
+
+    /// Answers `create_indexes` with `reply(collection, indexes)`.
+    pub fn on_create_indexes(
+        &self,
+        reply: impl Fn(&str, &[BsonDocument]) -> DriverResult<bool> + Send + Sync + 'static,
+    ) {
+        self.replies().create_indexes = Some(Arc::new(move |(collection, indexes)| reply(&collection, &indexes)));
+    }
+
+    /// Answers `drop_indexes` with `reply(collection, indexes)`.
+    pub fn on_drop_indexes(&self, reply: impl Fn(&str, &[String]) -> DriverResult<()> + Send + Sync + 'static) {
+        self.replies().drop_indexes = Some(Arc::new(move |(collection, indexes)| reply(&collection, &indexes)));
     }
 
     /// Answers each `listIndexes` with `indexes` built and ready, so the
@@ -86,7 +112,8 @@ impl Fake {
         self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
-    /// The `(collection, updates)` of every `update` so far.
+    /// The `(collection, updates)` of every `update` so far, without their
+    /// filters.
     pub fn updates(&self) -> Vec<(String, BsonDocument)> {
         self.calls()
             .into_iter()
@@ -107,6 +134,26 @@ impl Fake {
 
     fn unscripted<T>(method: &str) -> DriverResult<T> {
         Err(Error::exception(format!("{method} is not scripted"), 0))
+    }
+}
+
+/// A reply that fails the `call`th time it answers, with `error`, and
+/// succeeds every other time (`failOnCall($call, $exception)`).
+pub struct FailOnCall {
+    call: usize,
+    calls: AtomicUsize,
+    error: utopia_mongo::Error,
+}
+
+/// A [`FailOnCall`] failing the `call`th answer, counted from one.
+pub fn fail_on_call(call: usize, error: utopia_mongo::Error) -> FailOnCall {
+    FailOnCall { call, calls: AtomicUsize::new(0), error }
+}
+
+impl FailOnCall {
+    /// The answer of one call: `error` on the `call`th, else `success`.
+    pub fn answer<T>(&self, success: T) -> DriverResult<T> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) + 1 == self.call { Err(self.error.clone()) } else { Ok(success) }
     }
 }
 
@@ -148,9 +195,15 @@ impl Driver for Fake {
         Ok(())
     }
 
-    async fn query(&self, _session: Option<&Session>, command: BsonDocument, _db: Option<&str>) -> DriverResult<Reply> {
+    async fn query(
+        &self,
+        _session: Option<&Session>,
+        command: BsonDocument,
+        _database: Option<&str>,
+    ) -> DriverResult<Reply> {
         self.record(Call::Query);
-        match &self.replies().query {
+        let reply = self.replies().query.clone();
+        match reply {
             Some(reply) => reply(command),
             None => Ok(Reply::Count(Bson::Int64(1))),
         }
@@ -160,7 +213,7 @@ impl Driver for Fake {
         Fake::unscripted("listDatabaseNames")
     }
 
-    async fn drop_database(&self, _options: BsonDocument, _db: Option<&str>) -> DriverResult<bool> {
+    async fn drop_database(&self, _options: BsonDocument, _database: Option<&str>) -> DriverResult<bool> {
         Fake::unscripted("dropDatabase")
     }
 
@@ -178,13 +231,21 @@ impl Driver for Fake {
         indexes: Vec<BsonDocument>,
         _options: Options,
     ) -> DriverResult<bool> {
-        self.record(Call::CreateIndexes { collection: collection.to_owned(), indexes });
-        Ok(true)
+        self.record(Call::CreateIndexes { collection: collection.to_owned(), indexes: indexes.clone() });
+        let reply = self.replies().create_indexes.clone();
+        match reply {
+            Some(reply) => reply((collection.to_owned(), indexes)),
+            None => Ok(true),
+        }
     }
 
     async fn drop_indexes(&self, collection: &str, indexes: Vec<String>, _options: Options) -> DriverResult<()> {
-        self.record(Call::DropIndexes { collection: collection.to_owned(), indexes });
-        Ok(())
+        self.record(Call::DropIndexes { collection: collection.to_owned(), indexes: indexes.clone() });
+        let reply = self.replies().drop_indexes.clone();
+        match reply {
+            Some(reply) => reply((collection.to_owned(), indexes)),
+            None => Ok(()),
+        }
     }
 
     async fn insert(
@@ -208,13 +269,21 @@ impl Driver for Fake {
     async fn update(
         &self,
         collection: &str,
-        _filter: BsonDocument,
+        filter: BsonDocument,
         updates: BsonDocument,
         _options: Options,
         _multi: bool,
     ) -> DriverResult<i64> {
-        self.record(Call::Update { collection: collection.to_owned(), updates });
-        Ok(1)
+        self.record(Call::Update {
+            collection: collection.to_owned(),
+            filter: filter.clone(),
+            updates: updates.clone(),
+        });
+        let reply = self.replies().update.clone();
+        match reply {
+            Some(reply) => reply((collection.to_owned(), filter, updates)),
+            None => Ok(1),
+        }
     }
 
     async fn upsert(&self, _collection: &str, _operations: Vec<Upsert>, _options: Options) -> DriverResult<i64> {
@@ -223,7 +292,8 @@ impl Driver for Fake {
 
     async fn find(&self, collection: &str, filter: BsonDocument, _options: Options) -> DriverResult<BsonDocument> {
         self.record(Call::Find { collection: collection.to_owned(), filter: filter.clone() });
-        match &self.replies().find {
+        let reply = self.replies().find.clone();
+        match reply {
             Some(reply) => reply((collection.to_owned(), filter)),
             None => Ok(batch(Vec::new())),
         }
@@ -240,7 +310,8 @@ impl Driver for Fake {
 
     async fn get_more(&self, cursor: i64, collection: &str, batch_size: i64) -> DriverResult<BsonDocument> {
         self.record(Call::GetMore { cursor });
-        match &self.replies().get_more {
+        let reply = self.replies().get_more.clone();
+        match reply {
             Some(reply) => reply((cursor, collection.to_owned(), batch_size)),
             None => Ok(doc! { "cursor": { "nextBatch": [], "id": 0_i64 } }),
         }

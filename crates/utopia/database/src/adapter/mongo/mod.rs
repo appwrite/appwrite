@@ -89,6 +89,9 @@ const WRITE_CONFLICT_SLEEP: Duration = Duration::from_micros(5_000);
 /// MongoDB's `TypeMismatch` code (`TYPE_MISMATCH`).
 const TYPE_MISMATCH: i64 = 14;
 
+/// MongoDB's `IndexNotFound` code (`INDEX_NOT_FOUND`).
+const INDEX_NOT_FOUND: i64 = 27;
+
 /// MongoDB's `NamespaceExists` code (`NAMESPACE_EXISTS`).
 const NAMESPACE_EXISTS: i64 = 48;
 
