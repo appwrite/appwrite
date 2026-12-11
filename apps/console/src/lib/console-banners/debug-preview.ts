@@ -79,18 +79,30 @@ export function subscribeToDebugConsoleBannerPreviews(
   }
 }
 
+const EMPTY_PREVIEW_IDS: string[] = []
+
+function areStringArraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
 export function useDebugConsoleBannerPreviews(): {
   previewIds: string[]
   isPreviewEnabled: (bannerId: string) => boolean
   setPreviewEnabled: (bannerId: string, enabled: boolean) => void
 } {
-  const [previewIds, setPreviewIds] = useState<string[]>([])
+  const [previewIds, setPreviewIds] = useState<string[]>(EMPTY_PREVIEW_IDS)
 
   useEffect(() => {
-    setPreviewIds(loadDebugConsoleBannerPreviewIds())
-    return subscribeToDebugConsoleBannerPreviews(() => {
-      setPreviewIds(loadDebugConsoleBannerPreviewIds())
-    })
+    const sync = () => {
+      const next = loadDebugConsoleBannerPreviewIds()
+      setPreviewIds((prev) => (areStringArraysEqual(prev, next) ? prev : next))
+    }
+    sync()
+    return subscribeToDebugConsoleBannerPreviews(sync)
   }, [])
 
   return {

@@ -1,9 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { redirect } from '@tanstack/react-router'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
-import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
-import { ensureConsoleAccountQueryData } from '@/lib/react-query/hooks'
-import { USER_PREFS_KEY_ORGANIZATION } from '@/lib/user-prefs-keys'
+import { ensureConsoleAccountQueryData } from '@/lib/react-query/hooks/console-account'
+
+const USER_PREFS_KEY_ORGANIZATION = 'organization'
 
 export type AgentSettingsSectionId = 'models' | 'memory' | 'mcp' | 'usage'
 
@@ -104,6 +104,9 @@ export async function redirectLegacyAgentLocation(options: {
     })
   }
 
+  const { resolvePostAuthOrganizationId } = await import(
+    '@/lib/ensure-personal-org'
+  )
   const orgId = await resolvePostAuthOrganizationId(account, queryClient)
   const href = mapLegacyAgentPathToOrg(orgId, pathname)
 

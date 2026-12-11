@@ -102,10 +102,7 @@ fn cast_sequence(content: &mut php_std::Array) {
 /// `output($document, MODEL_DOCUMENT | MODEL_ROW)`: the filtered document, copied as an array.
 fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
     filter(api, &mut document, kind);
-    match utopia_database::value::to_plain(&Value::Array(document.array_copy())) {
-        php_std::Value::Array(content) => content,
-        _ => php_std::Array::new(),
-    }
+    document.plain_copy()
 }
 
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:

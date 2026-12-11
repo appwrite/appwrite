@@ -1311,12 +1311,21 @@ class Jobs extends Action
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
         }
 
-        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document([
+        $update = [
             'live' => true,
             'deploymentId' => $deployment->getId(),
             'deploymentInternalId' => $deployment->getSequence(),
             'deploymentCreatedAt' => $deployment->getCreatedAt(),
-        ]));
+        ];
+
+        // The previous deployment's screenshots are deleted with it, so the site must not keep
+        // them when this one's capture fails. The screenshots worker fills these in.
+        if ($resource->getCollection() === 'sites') {
+            $update['deploymentScreenshotDark'] = $deployment->getAttribute('screenshotDark', '');
+            $update['deploymentScreenshotLight'] = $deployment->getAttribute('screenshotLight', '');
+        }
+
+        $dbForProject->updateDocument($resource->getCollection(), $resource->getId(), new Document($update));
     }
 
     /**

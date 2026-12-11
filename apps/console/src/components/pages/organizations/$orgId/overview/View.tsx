@@ -744,16 +744,12 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
               keywords: ['sso', 'single sign-on', 'domains', 'identity providers']},
           ]
         : []),
-      ...(features.alerts
-        ? [
-            {
-              id: 'escalations',
-              label: t('Escalations'),
-              to: '/organizations/$orgId/settings/escalations',
-              icon: BellRing,
-              keywords: ['escalation', 'alerts', 'on-call', 'monitors', 'notify']},
-          ]
-        : []),
+      {
+        id: 'escalations',
+        label: t('Escalations'),
+        to: '/organizations/$orgId/settings/escalations',
+        icon: BellRing,
+        keywords: ['escalation', 'alerts', 'on-call', 'monitors', 'notify']},
     ]
 
     const filtered = features.orgRoles
@@ -877,8 +873,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       (settingsSubTab === 'installations' &&
         !canShowOrgInstalledAppsSettings(access, features)) ||
       (settingsSubTab === 'partners' && !features.orgApiKeys) ||
-      (settingsSubTab === 'sso' && !showSso) ||
-      (settingsSubTab === 'escalations' && !features.alerts)
+      (settingsSubTab === 'sso' && !showSso)
     ) {
       navigate({
         to: '/organizations/$orgId/settings',

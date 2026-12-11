@@ -33,6 +33,44 @@ pub struct Timings {
     held: AtomicU64,
     pools: Mutex<Vec<PoolTimings>>,
     calls: Mutex<Vec<CallTimings>>,
+    phases: Mutex<Vec<PhaseTimings>>,
+}
+
+/// The stretches of one kind (`phase`, such as `bind` or `decode`) a unit of work ran: how many,
+/// their total time and the longest. A phase names a step of a call, never what it was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseTimings {
+    phase: &'static str,
+    count: u64,
+    took: Duration,
+    longest: Duration,
+}
+
+impl PhaseTimings {
+    /// `count` stretches of `phase`, `took` in all, the longest `longest`.
+    pub fn new(phase: &'static str, count: u64, took: Duration, longest: Duration) -> Self {
+        Self { phase, count, took, longest }
+    }
+
+    /// The phase.
+    pub fn phase(&self) -> &'static str {
+        self.phase
+    }
+
+    /// How many stretches.
+    pub fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// Their total time.
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
+    /// The longest stretch's time.
+    pub fn longest(&self) -> Duration {
+        self.longest
+    }
 }
 
 /// The calls of one kind (`event`, such as `find`) made on the connections of one pool: how
@@ -163,6 +201,26 @@ impl Timings {
         });
     }
 
+    /// Each phase, in the order first run.
+    pub fn phases(&self) -> Vec<PhaseTimings> {
+        self.phases.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Counts a stretch of `phase` that took `took`, when timings are current.
+    pub fn phased(phase: &'static str, took: Duration) {
+        let _ = CURRENT.try_with(|t| {
+            let mut phases = t.phases.lock().unwrap_or_else(|e| e.into_inner());
+            match phases.iter_mut().find(|p| p.phase == phase) {
+                Some(p) => {
+                    p.count += 1;
+                    p.took += took;
+                    p.longest = p.longest.max(took);
+                }
+                None => phases.push(PhaseTimings::new(phase, 1, took, took)),
+            }
+        });
+    }
+
     pub(crate) fn popped(pool: &Arc<str>, waited: Duration, took: bool) {
         let _ = CURRENT.try_with(|t| {
             if took {
@@ -223,6 +281,25 @@ mod tests {
         pool.with(async |_: &()| Ok::<_, crate::Error>(())).await.unwrap();
         assert_eq!(timings.pops(), 2);
         assert!(timings.held() >= Duration::from_millis(40), "{:?}", timings.held());
+    }
+
+    #[utopia_async::test]
+    async fn phases_are_counted_by_kind_within_their_scope_only() {
+        let ms = Duration::from_millis;
+        let timings = Arc::new(Timings::default());
+        timings
+            .clone()
+            .scope(async {
+                Timings::phased("bind", ms(30));
+                Timings::phased("decode", ms(5));
+                Timings::phased("bind", ms(10));
+            })
+            .await;
+        Timings::phased("bind", ms(1000));
+        assert_eq!(
+            timings.phases(),
+            [PhaseTimings::new("bind", 2, ms(40), ms(30)), PhaseTimings::new("decode", 1, ms(5), ms(5))]
+        );
     }
 
     #[utopia_async::test]

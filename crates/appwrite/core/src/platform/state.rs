@@ -445,7 +445,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
-/// database. Waits up to 30 seconds for the server, answers ahead what every
+/// database, waiting up to 10 seconds for a connection (`_APP_CONNECTIONS_TIMEOUT`'s default)
+/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
 async fn connect(
@@ -472,6 +473,7 @@ async fn connect(
         10.0,
         telemetry,
     )?;
+    pool.fail_fast();
     let mut attempt = 0;
     loop {
         match Pool::new(pool.clone()).warm().await {

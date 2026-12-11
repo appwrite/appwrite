@@ -26,7 +26,6 @@ import {
   useUsageResourceBreakdownLookups,
 } from '@/lib/react-query/hooks'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { StorageMetricBentoCard } from './_components/StorageMetricBentoCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
 import type { AlertMetric } from '@/lib/appwrite/monitors'
@@ -66,8 +65,6 @@ export function StorageSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
   const showBreakdown = true
-  const { features } = useConsoleProfile()
-  const showVideos = Boolean(features.videos)
 
   // One query per resource family of the unified `storage` gauge. Listed
   // explicitly rather than mapped so hook order stays fixed.
@@ -100,12 +97,12 @@ export function StorageSection({
     chartInterval,
   )
   // Video bytes are billed as one row per project, so this panel has no
-  // breakdown and is shown only while the Videos product is enabled.
+  // breakdown.
   const videosQuery = useProjectStorageResourceTypeUsage(
     'videos',
     projectId,
     dateRange,
-    showVideos,
+    true,
     chartInterval,
     false,
   )
@@ -131,7 +128,7 @@ export function StorageSection({
     () =>
       [
         ...OVERVIEW_STORAGE_BREAKDOWN_OPTIONS,
-        ...(showVideos ? [VIDEOS_STORAGE_BREAKDOWN_OPTION] : []),
+        VIDEOS_STORAGE_BREAKDOWN_OPTION,
       ].map((option) => {
         const query = storageQueries[option.value]
         const hasBreakdown = option.value !== 'videos'
@@ -150,7 +147,7 @@ export function StorageSection({
               : topConsumersToBreakdownItems(query.data?.topConsumers ?? []),
         }
       }),
-    [storageQueries, showVideos],
+    [storageQueries],
   )
 
   const imageTransformationsPoints = imageTransformationsQuery.isError

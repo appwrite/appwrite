@@ -36,6 +36,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
 | Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`) |
 | Getting started | `guide.md` next to the crate's `Cargo.toml` |
+| Benchmarks | `tests/compat/<lib>/bench.json` from `bin/compat bench`, else the snapshot in `content/benchmarks/<lib>.json` |
 | Dependencies and the map | the crates' manifests and `Cargo.lock`, the packages' `composer.json`, and the Appwrite server's imports in `app/` and `src/Appwrite` |
 | The home page's board | each part of Appwrite (API modules, workers, schedulers, realtime, MQTT) with the libraries its files import |
 

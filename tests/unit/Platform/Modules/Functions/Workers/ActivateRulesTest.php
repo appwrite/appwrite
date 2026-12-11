@@ -86,6 +86,42 @@ final class ActivateRulesTest extends TestCase
         $this->assertSame(1, $dispatched);
     }
 
+    public function testActivateReplacesThePreviousDeploymentsScreenshots(): void
+    {
+        $updates = [];
+        $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('updateDocument')->willReturnCallback(
+            function (string $collection, string $id, Document $data) use (&$updates): Document {
+                $updates[$collection] = $data->getArrayCopy();
+
+                return $data;
+            }
+        );
+
+        $captured = [];
+        foreach (['sites', 'functions'] as $collection) {
+            (new ActivateRulesTestJobs())->exposeActivate(
+                $dbForProject,
+                $this->platformDatabaseCapturing($captured),
+                new Document(['$id' => 'project-1', '$sequence' => '7']),
+                new Document([
+                    '$id' => 'resource-1',
+                    '$sequence' => '100',
+                    '$collection' => $collection,
+                    'deploymentScreenshotLight' => 'previous-light',
+                    'deploymentScreenshotDark' => 'previous-dark',
+                ]),
+                new Document(['$id' => 'dep-active', '$sequence' => '55']),
+                $this->createStub(Bus::class),
+            );
+        }
+
+        $this->assertSame('dep-active', $updates['sites']['deploymentId']);
+        $this->assertSame('', $updates['sites']['deploymentScreenshotLight']);
+        $this->assertSame('', $updates['sites']['deploymentScreenshotDark']);
+        $this->assertArrayNotHasKey('deploymentScreenshotLight', $updates['functions']);
+    }
+
     public function testActivateBranchRuleTargetsOnlyThatBranch(): void
     {
         $rebound = [];

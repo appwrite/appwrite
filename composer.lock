@@ -114,8 +114,7 @@
                 "source": "https://github.com/appwrite/sdk-for-php/tree/34.0.0",
                 "url": "https://appwrite.io/support"
             },
-            "time": "2026-12-08T16:33:29+00:00",
-            "published-time": "2026-12-08T16:33:52+00:00"
+            "time": "2026-12-08T16:33:29+00:00"
         },
         {
             "name": "appwrite/php-clamav",
@@ -170,16 +169,16 @@
         },
         {
             "name": "appwrite/php-runtimes",
-            "version": "0.20.7",
+            "version": "0.20.8",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/runtimes.git",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647"
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/d2da6695c9f9150a59386479777bd80e24485647",
-                "reference": "d2da6695c9f9150a59386479777bd80e24485647",
+                "url": "https://api.github.com/repos/appwrite/runtimes/zipball/ac2bbde3432a098899ecab50c246b4bff7a330b2",
+                "reference": "ac2bbde3432a098899ecab50c246b4bff7a330b2",
                 "shasum": ""
             },
             "require": {
@@ -219,9 +218,9 @@
             ],
             "support": {
                 "issues": "https://github.com/appwrite/runtimes/issues",
-                "source": "https://github.com/appwrite/runtimes/tree/0.20.7"
+                "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
             },
-            "time": "2026-10-22T20:46:12+00:00"
+            "time": "2026-12-09T15:27:07+00:00"
         },
         {
             "name": "brick/math",
@@ -2593,8 +2592,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-06T06:58:11+00:00",
-            "published-time": "2026-12-06T07:00:25+00:00"
+            "time": "2026-12-06T06:58:11+00:00"
         },
         {
             "name": "spomky-labs/cbor-php",
@@ -2666,8 +2664,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:33:32+00:00",
-            "published-time": "2026-12-05T22:54:43+00:00"
+            "time": "2026-12-05T22:33:32+00:00"
         },
         {
             "name": "spomky-labs/otphp",
@@ -2737,8 +2734,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T16:49:13+00:00",
-            "published-time": "2026-12-05T22:54:41+00:00"
+            "time": "2026-12-05T16:49:13+00:00"
         },
         {
             "name": "spomky-labs/pki-framework",
@@ -2837,8 +2833,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:21:51+00:00",
-            "published-time": "2026-12-05T22:27:39+00:00"
+            "time": "2026-12-05T22:21:51+00:00"
         },
         {
             "name": "symfony/clock",
@@ -3088,8 +3083,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-27T13:02:26+00:00",
-            "published-time": "2026-11-27T14:42:41+00:00"
+            "time": "2026-11-27T13:02:26+00:00"
         },
         {
             "name": "symfony/http-client-contracts",
@@ -4015,8 +4009,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-27T14:07:58+00:00",
-            "published-time": "2026-11-27T14:50:29+00:00"
+            "time": "2026-11-27T14:07:58+00:00"
         },
         {
             "name": "symfony/service-contracts",
@@ -4541,8 +4534,7 @@
                 "issues": "https://github.com/utopia-php/database/issues",
                 "source": "https://github.com/utopia-php/database/tree/10.4.1"
             },
-            "time": "2026-12-07T12:51:54+00:00",
-            "published-time": "2026-12-07T12:54:45+00:00"
+            "time": "2026-12-07T12:51:54+00:00"
         },
         {
             "name": "utopia-php/fetch",
@@ -4583,8 +4575,7 @@
                 "source": "https://github.com/utopia-php/fetch/tree/1.1.2"
             },
             "abandoned": true,
-            "time": "2026-04-29T11:19:19+00:00",
-            "published-time": "2026-04-29T11:20:30+00:00"
+            "time": "2026-04-29T11:19:19+00:00"
         },
         {
             "name": "utopia-php/mongo",
@@ -4644,8 +4635,7 @@
                 "issues": "https://github.com/utopia-php/mongo/issues",
                 "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-12-04T20:07:16+00:00",
-            "published-time": "2026-12-04T20:07:23+00:00"
+            "time": "2026-12-04T20:07:16+00:00"
         },
         {
             "name": "utopia-php/video",
@@ -4801,8 +4791,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-05T22:50:59+00:00",
-            "published-time": "2026-12-05T22:58:11+00:00"
+            "time": "2026-12-05T22:50:59+00:00"
         },
         {
             "name": "web-auth/webauthn-lib",
@@ -4888,8 +4877,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-04T09:04:46+00:00",
-            "published-time": "2026-12-04T10:22:48+00:00"
+            "time": "2026-12-04T09:04:46+00:00"
         },
         {
             "name": "webmozart/assert",
@@ -5033,16 +5021,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.22.1",
+            "version": "5.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
                 "shasum": ""
             },
             "require": {
@@ -5080,10 +5068,9 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.25.0"
             },
-            "time": "2026-12-03T00:40:12+00:00",
-            "published-time": "2026-12-03T00:40:34+00:00"
+            "time": "2026-12-11T08:04:11+00:00"
         },
         {
             "name": "brianium/paratest",
@@ -7903,5 +7890,5 @@
     "platform-dev": {
         "ext-fileinfo": "*"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }

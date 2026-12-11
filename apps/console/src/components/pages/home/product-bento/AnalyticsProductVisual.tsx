@@ -1,7 +1,7 @@
 import { Eye, LogIn, MousePointerClick } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { InitialsAvatar } from '@/components/global/shared/Avatar'
+import { InitialsAvatar } from '@/components/global/shared/InitialsAvatar'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { productBentoBrand, productBentoContainer, productBentoIdle } from './MockSyntax'
