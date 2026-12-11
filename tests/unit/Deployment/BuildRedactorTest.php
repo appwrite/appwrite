@@ -84,6 +84,29 @@ final class BuildRedactorTest extends TestCase
         $this->assertSame(Redaction::HIDDEN, $redactor->redact('DATABASE_URL=postgres://old-secret'), 'The old value cannot be masked, so the output is withheld');
     }
 
+    public function testRotatingTheServerSecretAloneDoesNotWithholdOutput(): void
+    {
+        $previous = ['_APP_OPENSSL_KEY_CURRENT' => \getenv('_APP_OPENSSL_KEY_CURRENT'), '_APP_OPENSSL_KEY_V1' => \getenv('_APP_OPENSSL_KEY_V1'), '_APP_OPENSSL_KEY_V2' => \getenv('_APP_OPENSSL_KEY_V2')];
+        $function = new Document(['$id' => 'function-1', '$collection' => 'functions', 'vars' => []]);
+        $deployment = new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']]);
+
+        try {
+            \putenv('_APP_OPENSSL_KEY_V1=key-one');
+            \putenv('_APP_OPENSSL_KEY_V2=key-two');
+            \putenv('_APP_OPENSSL_KEY_CURRENT=1');
+            $redactor = new BuildRedactor(Redaction::fingerprint($function, $deployment));
+
+            \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+            $redactor->observe($function, $deployment);
+
+            $this->assertSame('DATABASE_URL=' . Redaction::MASK, $redactor->redact('DATABASE_URL=postgres://preview'));
+        } finally {
+            foreach ($previous as $name => $value) {
+                \putenv($value === false ? $name : $name . '=' . $value);
+            }
+        }
+    }
+
     public function testKeepsMaskingOverridesClearedMidBuild(): void
     {
         $function = new Document(['$id' => 'function-1', '$collection' => 'functions', 'vars' => []]);

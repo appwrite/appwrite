@@ -32,9 +32,12 @@ final class Redaction
      * what it reads later; a difference means a secret was rotated, deleted or
      * cleared in between, and the old value, which the build may still print,
      * is no longer known.
+     *
+     * @param string|null $key The server secret to hash under; the current one by default
      */
-    public static function fingerprint(Document $resource, Document $deployment): string
+    public static function fingerprint(Document $resource, Document $deployment, ?string $key = null): string
     {
+        $key ??= EncryptionKey::current();
         $secrets = [];
         foreach ([...$resource->getAttribute('varsProject', []), ...$resource->getAttribute('vars', [])] as $variable) {
             if ($variable instanceof Document && $variable->getAttribute('secret', false) === true) {
@@ -47,7 +50,7 @@ final class Redaction
             $secrets[] = 'overrides:unreadable';
         } else {
             foreach ($overrides as $key => $value) {
-                $secrets[] = 'override:' . $key . '@' . \hash_hmac('sha256', $value, EncryptionKey::current());
+                $secrets[] = 'override:' . $key . '@' . \hash_hmac('sha256', $value, $key);
             }
         }
         \sort($secrets);

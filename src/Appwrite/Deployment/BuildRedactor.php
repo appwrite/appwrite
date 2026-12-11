@@ -2,6 +2,7 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Auth\EncryptionKey;
 use Utopia\Database\Document;
 
 /**
@@ -40,12 +41,27 @@ final class BuildRedactor
     {
         if (!$this->read) {
             $this->read = true;
-            $this->hidden = $this->fingerprint !== '' && Redaction::fingerprint($resource, $deployment) !== $this->fingerprint;
+            $this->hidden = $this->fingerprint !== '' && !$this->matches($resource, $deployment);
         }
 
         if (!$resource->isEmpty()) {
             $this->values = \array_values(\array_unique([...$this->values, ...Redaction::secrets($resource, $deployment)]));
         }
+    }
+
+    /**
+     * Whether the build's secrets are as submitted, under any accepted server
+     * secret, so rotating the key alone does not withhold the output.
+     */
+    private function matches(Document $resource, Document $deployment): bool
+    {
+        foreach (\array_unique([EncryptionKey::current(), ...EncryptionKey::accepted()]) as $key) {
+            if (Redaction::fingerprint($resource, $deployment, $key) === $this->fingerprint) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
