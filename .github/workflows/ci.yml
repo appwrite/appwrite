@@ -1451,9 +1451,12 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported), and
+          # the Storage suite's files whose key is wrapped by a project key, which PHP serves for now.
           EXPECTED: |-
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/storage/buckets/:bucketId/files/:fileId/download projectKey
+            /v1/storage/buckets/:bucketId/files/:fileId/view projectKey
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
