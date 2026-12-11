@@ -79,7 +79,7 @@ final class ProjectKeysTest extends TestCase
         $this->assertNull($row->getAttribute('retiredAt'));
 
         foreach ($row->getArrayCopy() as $attribute => $value) {
-            $this->assertStringNotContainsString($key, \is_scalar($value) ? (string) $value : \json_encode($value), "{$attribute} holds the plain key");
+            $this->assertStringNotContainsString($key, \is_scalar($value) ? (string) $value : (string) \json_encode($value), "{$attribute} holds the plain key");
         }
         $this->assertStringNotContainsString($key, (string) \base64_decode($row->getAttribute('wrappedKey'), true));
     }
@@ -132,6 +132,20 @@ final class ProjectKeysTest extends TestCase
         }
 
         $this->assertTrue($this->row('7-1')->isEmpty(), 'No row is stored');
+    }
+
+    public function testCreateRefusesVersionZero(): void
+    {
+        $project = $this->project('7');
+
+        try {
+            $this->projectKeys->create($project, 0);
+            $this->fail('Version 0 was created, which projects.encryptionKeyVersion reserves for no key');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertSame('Project key versions start at 1.', $error->getMessage());
+        }
+
+        $this->assertTrue($this->row('7-0')->isEmpty(), 'No row is stored');
     }
 
     public function testAnExistingVersionIsNeverReplaced(): void
