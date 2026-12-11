@@ -38,7 +38,7 @@ final class NotificationsCustomConsoleTest extends Scope
         $this->assertSame(401, $wrongAccount['headers']['status-code']);
         $refreshed = $this->client->call(Client::METHOD_GET, $path, $phone, ['accountId' => $accountId]);
         $this->assertContains('browser-entry', $refreshed['body']['slugs']);
-        $this->assertSame(1, array_count_values($refreshed['body']['slugs'])['phone-entry']);
+        $this->assertSame(['phone-entry'], array_values(array_filter($refreshed['body']['slugs'], fn ($slug) => $slug === 'phone-entry')));
         $this->assertNotContains('wrong-entry', $refreshed['body']['slugs']);
     }
 }
