@@ -164,8 +164,6 @@ type Writes = {
     alertId: string
     acknowledged: boolean
   }[]
-  /** Alerts fetched one at a time, as a deep link opens one. */
-  alerts: string[]
   /** Changes the server's prefs, as Beep does from a phone. */
   fromPhone: (beep: Record<string, unknown>) => void
   /**
@@ -200,7 +198,6 @@ async function mockApi(
     prefs: [],
     reads: [],
     acknowledgements: [],
-    alerts: [],
     held: false,
     readsWhileHeld: 0,
     fromPhone: (next) => {
@@ -220,10 +217,7 @@ async function mockApi(
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true },
-      }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 
@@ -292,7 +286,6 @@ async function mockApi(
     }
     const alertId = apiPath.match(/^\/alerts\/([^/]+)$/)?.[1]
     if (alertId && request.method() === 'GET') {
-      writes.alerts.push(alertId)
       return json(200, { ...ALERT, $id: alertId })
     }
     if (alertId && request.method() === 'PATCH') {
@@ -401,10 +394,7 @@ async function enableAlertCtas(page: Page) {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({
-        id: 'cloud',
-        features: { notifications: true, alerts: true, alertCtas: true },
-      }),
+      JSON.stringify({ id: 'cloud', features: { alertCtas: true } }),
     )
   })
 }
@@ -604,6 +594,8 @@ test.describe('Notification center (mocked API)', () => {
       .getByRole('button', { name: 'Bandwidth is over 80% on Production' })
       .click()
 
+    // The link names the open alert; the feed already lists it, so its drawer
+    // opens without fetching it on its own.
     await expect(page).toHaveURL(
       new RegExp(`/projects/${PROJECT_ID}/monitors/alerts\\?alert=${ALERT_ID}`),
     )

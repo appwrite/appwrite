@@ -33,7 +33,6 @@ import { useT } from '@/lib/i18n/translate'
  *
  * Props:
  * - orgId?: string - Organization ID
- * - recipientsEnabled?: boolean - Whether the recipients picker may show
  *
  * State:
  * - alerts: number[] - Current alert threshold percentages
@@ -51,13 +50,9 @@ const RECIPIENT_ROLES = [
 
 interface BillingAlertsSectionProps {
   orgId?: string
-  recipientsEnabled?: boolean
 }
 
-export function BillingAlertsSection({
-  orgId,
-  recipientsEnabled = false,
-}: BillingAlertsSectionProps) {
+export function BillingAlertsSection({ orgId }: BillingAlertsSectionProps) {
   const t = useT()
   const { organization, isLoading: orgLoading } = useOrganizationById(orgId)
   const updateBudgetMutation = useUpdateOrganizationBudget()
@@ -68,7 +63,7 @@ export function BillingAlertsSection({
   const alerts = organization?.budgetAlerts || []
   const budget = organization?.billingBudget || 0
   const enabled = budget > 0
-  const recipients = recipientsEnabled ? budgetRecipients(organization) : null
+  const recipients = budgetRecipients(organization)
 
   const usedThresholds = alerts
   const availableThresholds = AVAILABLE_THRESHOLDS.filter(

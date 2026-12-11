@@ -694,8 +694,7 @@ export function ConsoleHeader({
   )
   const showMarketingNav = marketingNavItems.length > 0 && !preLaunch
   const showAgent = features.agent && !showMarketingNav && !preLaunch
-  const showNotifications =
-    features.notifications && !showMarketingNav && !preLaunch
+  const showNotifications = !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
   const t = useT()
   const canCreateProjectFlag =

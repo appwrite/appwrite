@@ -636,7 +636,6 @@ export function OtherComparisons({ current }: { current: AlternativeId }) {
     (id) =>
       id !== current &&
       (features.analytics || ALTERNATIVE_REGISTRY[id].focusProduct !== 'analytics') &&
-      (features.videos || ALTERNATIVE_REGISTRY[id].focusProduct !== 'videos') &&
       isAlternativeReleased(id, features),
   )
   return (

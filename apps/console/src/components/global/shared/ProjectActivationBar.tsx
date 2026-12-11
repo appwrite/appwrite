@@ -269,10 +269,9 @@ export function ProjectActivationBar({
         projectName: cachedProject?.name || t('My first project'),
         building,
         analytics: features.analytics,
-        videos: features.videos,
         translate: t,
       }),
-    [building, cachedProject?.name, features.analytics, features.videos, t],
+    [building, cachedProject?.name, features.analytics, t],
   )
 
   if (!eligible) return null

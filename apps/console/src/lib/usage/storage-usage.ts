@@ -76,7 +76,7 @@ export type OverviewStorageBreakdownType =
   | 'functions'
   | 'sites'
 
-/** Usage page panels: the overview families plus Videos (shown behind its flag). */
+/** Usage page panels: the overview families plus Videos. */
 export type StorageBreakdownType = OverviewStorageBreakdownType | 'videos'
 
 export interface OverviewStorageBreakdownOption<
