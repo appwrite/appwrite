@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Tasks\Encryption;
 use Appwrite\Storage\Encryption as FileEncryption;
@@ -37,7 +37,7 @@ final class EncryptionTest extends TestCase
 
     private Local $device;
 
-    private ProjectKeys $projectKeys;
+    private Keys $projectKeys;
 
     protected function setUp(): void
     {
@@ -67,7 +67,7 @@ final class EncryptionTest extends TestCase
             attributes: \array_values(\array_filter($collections['projects']['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
         ));
         $dbForKeys->getAuthorization()->skip(fn () => $dbForKeys->createDocument('projects', new Document(['$id' => 'project', 'encryptionKeyVersion' => 0])));
-        $this->projectKeys = new ProjectKeys($dbForKeys, new EnvWrapper());
+        $this->projectKeys = new Keys($dbForKeys, new Env());
     }
 
     protected function tearDown(): void

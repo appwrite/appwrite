@@ -5,7 +5,7 @@ namespace Appwrite\Platform\Modules\Videos\Workers;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Message\Video as VideoMessage;
 use Appwrite\Event\Message\VideoAction;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
@@ -196,7 +196,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
     ): void {
         $payload = $message->getPayload();
 
@@ -294,7 +294,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -542,7 +542,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -751,7 +751,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -1924,7 +1924,7 @@ class Videos extends Action
         array $workspace,
         Realtime $queueForRealtime,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         Telemetry $telemetry,
         string $action,
         string &$stage

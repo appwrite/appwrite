@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Push;
 
 use Ahc\Jwt\JWTException;
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Storage\Encryption;
 use Appwrite\Utopia\Database\Documents\User;
@@ -73,7 +73,7 @@ class Get extends Action
         Authorization $authorization,
         User $user,
         Document $console,
-        ProjectKeys $projectKeys
+        Keys $projectKeys
     ) {
         try {
             $decoded = EncryptionKey::decode($jwt);

@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -56,7 +56,7 @@ class Encryption extends Action
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ProjectKeys $projectKeys, ?callable $getDeviceForFiles = null): void
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null): void
     {
         $documents = $only !== 'files';
         $files = $only !== 'documents';
@@ -236,7 +236,7 @@ class Encryption extends Action
     /**
      * Re-encrypt every file in the project's buckets stored under an older key version, returning how many there were.
      */
-    private function files(Database $dbForProject, Device $device, Document $project, ProjectKeys $projectKeys, string $version, bool $commit, int $batch): int
+    private function files(Database $dbForProject, Device $device, Document $project, Keys $projectKeys, string $version, bool $commit, int $batch): int
     {
         $count = 0;
 

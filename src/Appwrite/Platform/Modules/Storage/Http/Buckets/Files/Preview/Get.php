@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Preview;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Storage\Config\CacheControl;
@@ -147,7 +147,7 @@ class Get extends Action
         User $user,
         callable $cacheControlForStorage,
         AutogravityDetector $autogravity,
-        ProjectKeys $projectKeys
+        Keys $projectKeys
     ) {
 
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
