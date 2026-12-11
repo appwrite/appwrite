@@ -1785,38 +1785,33 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Q2 of the meter: one team's latest reading of each requested gauge
-     * series that arrived before the window's end, summed per project, metric
-     * and resource type as the billing aggregation reads them. A series is
-     * one (tenant, metric, resourceType, resourceId); the same metric name is
-     * written at several resource types in one batch (`databases.storage` at
-     * `project` and `database`), so the resource type is part of what is
-     * asked for, never left to the aggregate. Per-resource series such as
-     * `storage` are summed over their resources. An environment's series is
-     * folded into the parent its latest reading names, so a series that gained
+     * Q2 of the meter: one team's latest reading of each requested project-level
+     * series that arrived before the window's end, summed per project, metric and
+     * resource type. A series is (tenant, metric, resourceType), the key the
+     * billing aggregation reads them by: the same metric name is written at
+     * several resource types in one batch (`databases.storage` at `project` and
+     * `database`), so the resource type is part of what is asked for, never left
+     * to the aggregate. Each series written per resource, such as `storage`,
+     * is read with `getMeterPerResourceLatest()` instead. An environment's series
+     * is folded into the parent its latest reading names, so a series that gained
      * the tag is not counted twice. With no lower bound an idle series' last
-     * reading stands. `staleAfterHours` is for per-resource storage, whose
-     * deleted resources get no zero: a series counts only if its latest reading
-     * arrived within that many hours of the newest reading of the same tenant
-     * and metric. A project still reporting gets the aggregation's window, and a
-     * deleted resource drops out; an idle project keeps its last snapshot, as
-     * the aggregation's carry-forward does. Served by `p_meter_readings`.
+     * reading stands. Served by `p_meter_readings`.
      *
      * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
      * @return list<array{project: string, metric: string, resourceType: string, value: int}>
      * @throws Exception
      */
-    public function getMeterLatestTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $to, ?int $staleAfterHours = null): array
+    public function getMeterLatestTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $to): array
     {
-        return $this->readMeterTotals('getMeterLatestTotals()', 'argMax(value, insertedAt)', $teamInternalId, $series, null, $to, $staleAfterHours);
+        return $this->readMeterTotals('getMeterLatestTotals()', 'argMax(value, insertedAt)', $teamInternalId, $series, null, $to);
     }
 
     /**
      * Q3 of the meter: one team's last non-zero reading of each requested
-     * series that arrived inside the window, summed and folded like Q2. A
-     * project, environment or resource deleted during the window is billed
-     * from this reading, never from the zero written at its deletion. Served
-     * by `p_meter_readings`.
+     * project-level series that arrived inside the window, folded like Q2. A
+     * project or environment deleted during the window is billed from this
+     * reading, never from the zero written at its deletion. Served by
+     * `p_meter_readings`.
      *
      * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
      * @return list<array{project: string, metric: string, resourceType: string, value: int}>
@@ -1824,7 +1819,48 @@ class ClickHouse extends SQL
      */
     public function getMeterLastNonZeroTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to): array
     {
-        return $this->readMeterTotals('getMeterLastNonZeroTotals()', 'argMaxIf(value, insertedAt, value > 0)', $teamInternalId, $series, $from, $to, null);
+        return $this->readMeterTotals('getMeterLastNonZeroTotals()', 'argMaxIf(value, insertedAt, value > 0)', $teamInternalId, $series, $from, $to);
+    }
+
+    /**
+     * Q2 for a metric written once per resource, such as `storage`: for the given
+     * tenants, each resource's latest reading that arrived before the window's
+     * end, summed per tenant and resource type, from the base table through its
+     * sort key with an event-time lookback, as the billing aggregation reads its
+     * storage. A deleted resource gets no zero, so a resource counts only if its
+     * latest reading arrived within `staleAfterHours` of the tenant's newest
+     * reading of the metric: a project still reporting gets the aggregation's
+     * window, and an idle one keeps its last snapshot. A tenant with no reading
+     * inside the lookback is absent, and its caller carries its last total
+     * forward, as the aggregation does.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterPerResourceLatest(array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable $to, int $lookbackDays, int $staleAfterHours): array
+    {
+        if ($staleAfterHours < 1) {
+            throw new Exception('getMeterPerResourceLatest() needs staleAfterHours of at least 1');
+        }
+
+        return $this->readMeterPerResource('getMeterPerResourceLatest()', 'argMax(value, insertedAt)', $tenants, $metric, $resourceTypes, null, $to, $lookbackDays, $staleAfterHours);
+    }
+
+    /**
+     * Q3 for a metric written once per resource: each resource's last non-zero
+     * reading that arrived inside the window, summed per tenant and resource
+     * type, for a project or environment deleted during it.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterPerResourceLastNonZero(array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to, int $lookbackDays): array
+    {
+        return $this->readMeterPerResource('getMeterPerResourceLastNonZero()', 'argMaxIf(value, insertedAt, value > 0)', $tenants, $metric, $resourceTypes, $from, $to, $lookbackDays, null);
     }
 
     /**
@@ -1932,7 +1968,7 @@ class ClickHouse extends SQL
      * @return list<array{project: string, metric: string, resourceType: string, value: int}>
      * @throws Exception
      */
-    private function readMeterTotals(string $operation, string $aggregate, string $teamInternalId, array $series, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to, ?int $staleAfterHours): array
+    private function readMeterTotals(string $operation, string $aggregate, string $teamInternalId, array $series, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to): array
     {
         $this->requireSharedTables($operation);
         $this->setOperationContext($operation);
@@ -1946,14 +1982,6 @@ class ClickHouse extends SQL
             $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
             $params['fromHour'] = self::hour($from);
         }
-        $fresh = '';
-        if ($staleAfterHours !== null) {
-            if ($staleAfterHours < 1) {
-                throw new Exception("{$operation} needs staleAfterHours of at least 1");
-            }
-            $fresh = 'WHERE last >= newest - toIntervalHour({staleAfterHours:UInt32}) ';
-            $params['staleAfterHours'] = (string) $staleAfterHours;
-        }
 
         $rows = $this->decodeRows($this->query(
             "SELECT if(parentInternalId != '', parentInternalId, tenant) AS project, metric, any(rt) AS resourceType, sum(reading) AS total FROM ("
@@ -1963,9 +1991,7 @@ class ClickHouse extends SQL
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
             . 'GROUP BY tenant, parentInternalId, metric'
-            . ') '
-            . ($fresh === '' ? '' : '')
-            . 'GROUP BY project, metric '
+            . ') GROUP BY project, metric '
             . 'SETTINGS force_optimize_projection = 1 FORMAT JSON',
             $params,
         ));
@@ -1975,6 +2001,70 @@ class ClickHouse extends SQL
             $totals[] = [
                 'project' => self::toStr($row['project'] ?? ''),
                 'metric' => self::toStr($row['metric'] ?? ''),
+                'resourceType' => self::toStr($row['resourceType'] ?? ''),
+                'value' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $totals;
+    }
+
+    /**
+     * The per-resource reads share their shape: the aggregate per resource inside,
+     * then, for the latest reading, only the resources fresh against the tenant's
+     * newest, summed per tenant and resource type outside.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    private function readMeterPerResource(string $operation, string $aggregate, array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to, int $lookbackDays, ?int $staleAfterHours): array
+    {
+        $this->requireSharedTables($operation);
+        $this->setOperationContext($operation);
+        if ($tenants === [] || $resourceTypes === []) {
+            return [];
+        }
+
+        $params = [
+            'tenants' => self::stringArray($tenants),
+            'metric' => $metric,
+            'types' => self::stringArray($resourceTypes),
+            'lookbackFrom' => self::shifted($from ?? $to, -$lookbackDays),
+            'toHour' => self::hour($to),
+        ];
+        $lower = '';
+        if ($from !== null) {
+            $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
+            $params['fromHour'] = self::hour($from);
+        }
+        $fresh = '';
+        if ($staleAfterHours !== null) {
+            $fresh = 'WHERE last >= newest - toIntervalHour({staleAfterHours:UInt32}) ';
+            $params['staleAfterHours'] = (string) $staleAfterHours;
+        }
+
+        $rows = $this->decodeRows($this->query(
+            'SELECT tenant, resourceType, sum(reading) AS total FROM ('
+            . 'SELECT tenant, resourceType, reading, last, max(last) OVER (PARTITION BY tenant) AS newest FROM ('
+            . "SELECT tenant, resourceType, {$aggregate} AS reading, max(insertedAt) AS last "
+            . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
+            . 'WHERE tenant IN {tenants:Array(String)} AND metric = {metric:String} AND resourceType IN {types:Array(String)} '
+            . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} "
+            . $lower
+            . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
+            . 'GROUP BY tenant, resourceType'
+            . ')) '
+            . ($fresh === '' ? '' : '')
+            . 'GROUP BY tenant, resourceType FORMAT JSON',
+            $params,
+        ));
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[] = [
+                'tenant' => self::toStr($row['tenant'] ?? ''),
                 'resourceType' => self::toStr($row['resourceType'] ?? ''),
                 'value' => self::toInt($row['total'] ?? 0),
             ];

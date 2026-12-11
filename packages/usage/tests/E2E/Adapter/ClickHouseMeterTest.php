@@ -58,26 +58,24 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         ], $totals, 'Each tenant\'s latest reading before the end; the environment folded into its parent; an idle project\'s old total stands');
     }
 
-    public function testLatestTotalsAreReadPerResourceTypeAndSummedOverResources(): void
+    public function testLatestTotalsAreReadPerResourceType(): void
     {
         $adapter = $this->meterAdapter('utopia_usage_meter_types');
         $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
 
         $this->gauge($adapter, $gauges, '7', 'databases.storage', 300, '2026-11-20 10:00:00');
-        $this->gauge($adapter, $gauges, '7', 'databases.storage', 100, '2026-11-20 10:00:00', resource: 'db1', type: 'database');
-        $this->gauge($adapter, $gauges, '7', 'databases.storage', 200, '2026-11-20 10:00:00', resource: 'db2', type: 'database');
-        $this->gauge($adapter, $gauges, '7', 'storage', 10, '2026-11-20 09:00:00', resource: 'b1', type: 'bucket');
-        $this->gauge($adapter, $gauges, '7', 'storage', 20, '2026-11-20 10:00:00', resource: 'b2', type: 'bucket');
-        $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-20 10:00:00', resource: 'db1', type: 'database');
+        $this->gauge($adapter, $gauges, '7', 'databases.storage', 100, '2026-11-20 10:00:01', resource: 'db1', type: 'database');
+        $this->gauge($adapter, $gauges, '7', 'databases.storage', 200, '2026-11-20 10:00:01', resource: 'db2', type: 'database');
+        $this->gauge($adapter, $gauges, '7', 'builds.storage', 7, '2026-11-20 10:00:00', resource: '7', type: 'build');
+        $this->gauge($adapter, $gauges, '7', 'builds.storage', 99, '2026-11-20 10:00:01', resource: 'f1', type: 'function');
 
-        $totals = $adapter->getMeterLatestTotals(self::TEAM, [['databases.storage', 'project'], ['storage', 'bucket'], ['storage', 'database']], new DateTimeImmutable('2026-12-01 00:00:00'));
-        usort($totals, static fn (array $a, array $b): int => [$a['metric'], $a['resourceType']] <=> [$b['metric'], $b['resourceType']]);
+        $totals = $adapter->getMeterLatestTotals(self::TEAM, [['databases.storage', 'project'], ['builds.storage', 'build']], new DateTimeImmutable('2026-12-01 00:00:00'));
+        usort($totals, static fn (array $a, array $b): int => strcmp($a['metric'], $b['metric']));
 
         $this->assertSame([
+            ['project' => '7', 'metric' => 'builds.storage', 'resourceType' => 'build', 'value' => 7],
             ['project' => '7', 'metric' => 'databases.storage', 'resourceType' => 'project', 'value' => 300],
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 30],
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'database', 'value' => 5],
-        ], $totals, 'The project row of a metric also written per database, and per-resource storage summed over its resources, by resource type');
+        ], $totals, 'The series the aggregation bills, not the per-resource rows written under the same metric name');
     }
 
     public function testASeriesThatGainedItsParentTagIsCountedOnce(): void
@@ -96,36 +94,53 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         ], $totals, 'The environment\'s reading from before the parent tag is not a second series');
     }
 
-    public function testAResourceThatStoppedReportingDropsOutWhileItsProjectStillReports(): void
+    public function testPerResourceStorageIsSummedPerResourceTypeAndAgesOutAgainstTheTenantsNewest(): void
     {
-        $adapter = $this->meterAdapter('utopia_usage_meter_stale');
+        $adapter = $this->meterAdapter('utopia_usage_meter_per_resource');
         $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
 
         $this->gauge($adapter, $gauges, '7', 'storage', 70, '2026-11-29 18:00:00', resource: 'f1', type: 'function');
         $this->gauge($adapter, $gauges, '7', 'storage', 20, '2026-11-30 22:00:00', resource: 'f2', type: 'function');
-        $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-30 20:00:00', resource: 'b1', type: 'bucket');
-        $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-20 10:00:00', resource: 'f3', type: 'function');
-        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-20 10:00:00', resource: 'b2', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 10, '2026-11-30 20:00:00', resource: 'b1', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 15, '2026-11-30 21:00:00', resource: 'b1', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-30 21:00:00', resource: 'b2', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 300, '2026-11-30 21:00:00', resource: 'db1', type: 'database');
+        $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-28 10:00:00', resource: 'f3', type: 'function');
+        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 10:00:00', resource: 'b3', type: 'bucket');
+        $this->gauge($adapter, $gauges, '9', 'storage', 90, '2026-11-10 10:00:00', resource: 'b4', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 999, '2026-12-01 00:30:00', resource: 'f2', type: 'function');
+
+        $totals = $adapter->getMeterPerResourceLatest(['7', '8', '9'], 'storage', ['function', 'bucket'], new DateTimeImmutable('2026-12-01 00:00:00'), 7, 24);
+        usort($totals, static fn (array $a, array $b): int => [$a['tenant'], $a['resourceType']] <=> [$b['tenant'], $b['resourceType']]);
+
+        $this->assertSame([
+            ['tenant' => '7', 'resourceType' => 'bucket', 'value' => 20],
+            ['tenant' => '7', 'resourceType' => 'function', 'value' => 20],
+            ['tenant' => '8', 'resourceType' => 'bucket', 'value' => 60],
+            ['tenant' => '8', 'resourceType' => 'function', 'value' => 40],
+        ], $totals, 'Each resource\'s latest summed per type; a resource silent a day before its project\'s newest reading is gone; an idle project keeps its last snapshot; nothing inside the lookback is absent');
+    }
+
+    public function testAPerResourceLastNonZeroBillsADeletedProjectsResources(): void
+    {
+        $adapter = $this->meterAdapter('utopia_usage_meter_per_resource_deleted');
+        $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
+
+        $this->gauge($adapter, $gauges, '7', 'storage', 80, '2026-11-10 10:00:00', resource: 'f1', type: 'function');
+        $this->gauge($adapter, $gauges, '7', 'storage', 30, '2026-11-11 10:00:00', resource: 'b1', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 0, '2026-11-12 10:00:00', resource: 'f1', type: 'function');
+        $this->gauge($adapter, $gauges, '7', 'storage', 0, '2026-11-12 10:00:00', resource: 'b1', type: 'bucket');
+
+        $from = new DateTimeImmutable('2026-11-01 00:00:00');
         $to = new DateTimeImmutable('2026-12-01 00:00:00');
-        $series = [['storage', 'function'], ['storage', 'bucket']];
-        $sorted = static function (array $rows): array {
-            usort($rows, static fn (array $a, array $b): int => [$a['project'], $a['resourceType']] <=> [$b['project'], $b['resourceType']]);
-
-            return $rows;
-        };
+        $totals = $adapter->getMeterPerResourceLastNonZero(['7'], 'storage', ['function', 'bucket'], $from, $to, 7);
+        usort($totals, static fn (array $a, array $b): int => strcmp($a['resourceType'], $b['resourceType']));
 
         $this->assertSame([
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 5],
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 20],
-            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 60],
-            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 40],
-        ], $sorted($adapter->getMeterLatestTotals(self::TEAM, $series, $to, staleAfterHours: 24)), 'A deleted function gets no zero and stops counting a day before its project\'s newest reading; an idle project keeps its last snapshot');
-        $this->assertSame([
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 5],
-            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 90],
-            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 60],
-            ['project' => '8', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 40],
-        ], $sorted($adapter->getMeterLatestTotals(self::TEAM, $series, $to)), 'Without the bound, every resource\'s last reading stands');
+            ['tenant' => '7', 'resourceType' => 'bucket', 'value' => 30],
+            ['tenant' => '7', 'resourceType' => 'function', 'value' => 80],
+        ], $totals, 'A project deleted in the window is billed from each resource\'s last size, not from the deletion\'s zeros');
+        $this->assertSame([], $adapter->getMeterPerResourceLatest(['7'], 'storage', ['function', 'bucket'], $to, 7, 24), 'Its zeros are older than the lookback by the next window');
     }
 
     public function testALastNonZeroTotalBillsAResourceDeletedDuringTheWindow(): void
@@ -249,7 +264,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
             GROUP BY teamInternalId, tenant, metric, resourceType, insertedHour, eventHour
         )");
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` ADD PROJECTION IF NOT EXISTS p_meter_readings (
-            SELECT teamInternalId, tenant, parentInternalId, metric, resourceType, resourceId, insertedAt, value
+            SELECT teamInternalId, tenant, parentInternalId, metric, resourceType, insertedAt, value
             ORDER BY teamInternalId, metric, resourceType, insertedAt
         )");
 
