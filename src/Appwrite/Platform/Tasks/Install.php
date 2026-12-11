@@ -8,7 +8,7 @@ use Appwrite\Docker\Compose;
 use Appwrite\Docker\Compose\Files;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Docker\Env;
-use Appwrite\Encryption\Wrapper\Adapter\Env as WrapperEnv;
+use Appwrite\Encryption\Wrapper\Env as WrapperEnv;
 use Appwrite\Installer\Report;
 use Appwrite\Installer\Secret;
 use Appwrite\Migration\Infrastructure\Migration as InfrastructureMigration;

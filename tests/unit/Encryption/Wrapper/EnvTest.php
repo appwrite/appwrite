@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Encryption\Wrapper\Adapter;
+namespace Tests\Unit\Encryption\Wrapper;
 
-use Appwrite\Encryption\Wrapper\Adapter\Env;
+use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

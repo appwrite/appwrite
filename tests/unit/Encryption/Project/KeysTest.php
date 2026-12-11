@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Encryption\Project\Keys;
-use Appwrite\Encryption\Wrapper\Adapter\Env;
+use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Encryption\Fakes\RecordingMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
