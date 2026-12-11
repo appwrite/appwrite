@@ -7,12 +7,16 @@ import {
   marketingRouteLifetime,
 } from '@/lib/marketing/route-static-data'
 import { redirectIfMarketingDisabled } from '@/lib/marketing/marketing-route-guard'
+import { preloadDocsMarketingSiteLayout } from '@/lib/marketing/MarketingSiteLayout'
 import { SITE_TOOLS_SCRIPT } from '@/lib/webmcp/site/tools'
 import { useSiteTools } from '@/lib/webmcp/site/use-site-tools'
 
 export const Route = createFileRoute('/docs')({
   ...marketingRouteLifetime,
-  beforeLoad: ({ location }) => redirectIfMarketingDisabled(location.pathname),
+  beforeLoad: async ({ location }) => {
+    redirectIfMarketingDisabled(location.pathname)
+    await preloadDocsMarketingSiteLayout()
+  },
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
   notFoundComponent: NotFoundView,

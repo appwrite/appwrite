@@ -3,8 +3,6 @@ import { ProductPageLayout } from '@/components/pages/products/ProductPageLayout
 import { isProductReleased } from '@/lib/products/availability'
 import { getProductPageFeatures } from '@/lib/products/availability-ssr'
 import { loadProductContent } from '@/lib/products/content/load'
-import { preloadProductHeroVisuals } from '@/lib/products/hero-visuals-lazy'
-import { preloadProductFeatureSections } from '@/components/pages/products/ProductFeatureSections'
 import { getProductSchema } from '@/lib/products/seo'
 import { isProductId, PRODUCT_REGISTRY } from '@/lib/products/registry'
 import {
@@ -30,6 +28,13 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
     ) {
       throw notFound()
     }
+    const [
+      { preloadProductHeroVisuals },
+      { preloadProductFeatureSections },
+    ] = await Promise.all([
+      import('@/lib/products/hero-visuals-lazy'),
+      import('@/components/pages/products/ProductFeatureSections'),
+    ])
     await Promise.all([
       preloadProductHeroVisuals(params.productId),
       preloadProductFeatureSections(params.productId),

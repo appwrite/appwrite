@@ -62,6 +62,50 @@ function useProjectQueryShellGateBypass(pathname: string): boolean {
   }, [queryClient, projectId, cacheTick])
 }
 
+const AUTH_LOADER_SKIP_PATHS = new Set([
+  '/sign-in',
+  '/sign-up',
+  '/recovery',
+  '/sso',
+  '/mfa',
+  '/join',
+  '/sign-out',
+  '/verify-email',
+])
+
+const LOADER_ROUTE_PREFIXES = [
+  '/protected',
+  '/marketplace',
+  '/organizations',
+  '/projects',
+  '/console',
+  '/account',
+  '/generator',
+] as const
+
+export function isInitialLoaderSkippedRoute(
+  pathname: string,
+  matches: Array<{ routeId?: string; staticData?: unknown }>,
+): boolean {
+  return (
+    AUTH_LOADER_SKIP_PATHS.has(pathname) ||
+    isOptionalAuthPage(pathname) ||
+    isMarketingPage({ pathname, matches })
+  )
+}
+
+export function shouldShowInitialLoaderForPath(
+  pathname: string,
+  skipStaticLoader: boolean,
+): boolean {
+  return (
+    !skipStaticLoader &&
+    pathname !== '/' &&
+    pathname !== '/app' &&
+    LOADER_ROUTE_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+  )
+}
+
 export function useInitialLoader() {
   const routerStatus = useRouterState({ select: (s) => s.status })
   const location = useLocation()

@@ -2,8 +2,6 @@ import {
   lazy,
   ReactNode,
   Suspense,
-  useState,
-  useEffect,
   useLayoutEffect,
   useRef,
 } from 'react'
@@ -20,11 +18,7 @@ import { NetworkOfflineCurtain } from '@/components/global/shared/NetworkOffline
 import { SkipToContent } from './SkipToContent'
 import { APP_HEADER_HEIGHT_VAR } from '@/lib/layout/app-header-height'
 import { cn } from '@/lib/utils'
-import {
-  getDefaultDebugOverrides,
-  loadDebugOverrides,
-  subscribeToDebugOverrides,
-} from '@/lib/debug-overrides'
+import { useDebugOverrides } from '@/lib/debug-overrides'
 
 // The sidebar stays out of the marketing bundles, so it is code-split. Project
 // routes load it in `beforeLoad` (preloadProjectChrome) and render it directly:
@@ -180,11 +174,7 @@ export function ConsoleLayout({
   const ConsoleSidebar = loadedConsoleSidebar ?? ConsoleSidebarLazy
   const { account, isAuthenticated } = useAuth()
   const isOperator = isOperatorAccount(account as OperatorAccount | undefined)
-  const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
-  useEffect(() => {
-    setOverrides(loadDebugOverrides())
-    return subscribeToDebugOverrides(setOverrides)
-  }, [])
+  const overrides = useDebugOverrides()
 
   const showNativeAppBar = overrides.showNativeAppBar
   const showAppHeader = !hideHeader

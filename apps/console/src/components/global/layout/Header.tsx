@@ -605,8 +605,13 @@ export function ConsoleHeader({
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setThemeMounted(true)
-  }, [])
+    if (
+      getConsoleHeaderLogoClass(theme, resolvedTheme, true) !==
+      getConsoleHeaderLogoClass(theme, resolvedTheme, false)
+    ) {
+      setThemeMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   const headerLogoClassName = getConsoleHeaderLogoClass(
     theme,

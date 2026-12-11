@@ -11,7 +11,7 @@ import { useLocation } from '@tanstack/react-router'
 import {
   resolveDocsPreviewView,
   type DocsPreviewView,
-} from '@/lib/docs/docs-preview-menu'
+} from '@/lib/docs/docs-preview-view'
 import { isConsoleDocsPreviewPath } from '@/lib/docs/docs-preview-context'
 import {
   isAgentDocsEnabled,

@@ -449,6 +449,7 @@ function syncDebugProfileCookie(profile: StoredConsoleProfile | null) {
   if (typeof document === 'undefined') return
   const secure = window.location.protocol === 'https:' ? '; Secure' : ''
   if (!profile) {
+    if (!document.cookie.includes(`${DEBUG_PROFILE_COOKIE}=`)) return
     document.cookie = `${DEBUG_PROFILE_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`
     return
   }

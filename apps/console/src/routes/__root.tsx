@@ -47,7 +47,12 @@ import {
   FULLSCREEN_LOADER_HIDE_MS,
   FullscreenLoader,
 } from '@/components/ui/loader'
-import { useInitialLoader } from '@/hooks/use-initial-loader'
+import {
+  isInitialLoaderSkippedRoute,
+  shouldShowInitialLoaderForPath,
+  useInitialLoader,
+} from '@/hooks/use-initial-loader'
+import { hasInitialLoaderCompleted } from '@/lib/initial-loader/shell-gates'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { isConsoleImpersonationActive } from '@/lib/console-impersonation'
@@ -387,6 +392,18 @@ function LegacyThemeFavicon() {
  * theme script has already set the class before paint; consumers that draw by
  * theme wait for mount, as next-themes expects.
  */
+const APP_THEMES = [
+  'light',
+  'dark',
+  'crazy',
+  'stealth',
+  'premium',
+  'high-contrast',
+  'barbie',
+  'nineties',
+  'legacy',
+]
+
 function RootThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider
@@ -394,17 +411,7 @@ function RootThemeProvider({ children }: { children: React.ReactNode }) {
       defaultTheme="dark"
       enableSystem={false}
       disableTransitionOnChange
-      themes={[
-        'light',
-        'dark',
-        'crazy',
-        'stealth',
-        'premium',
-        'high-contrast',
-        'barbie',
-        'nineties',
-        'legacy',
-      ]}
+      themes={APP_THEMES}
     >
       <MigrateRemovedThemes />
       <DebugThemeStylesLoader />
@@ -523,10 +530,10 @@ function RootAppShell({ children }: { children: React.ReactNode }) {
 
 const STATUS_PAGE_URL = 'https://appwrite.online'
 
-function RootInitialLoadCoordinator({
-  children,
+function RootFullscreenLoaderController({
+  shellRef,
 }: {
-  children: React.ReactNode
+  shellRef: React.RefObject<HTMLDivElement | null>
 }) {
   const { isLoading, skipStaticLoader } = useInitialLoader()
   const pathname = useRouterState({
@@ -548,32 +555,38 @@ function RootInitialLoadCoordinator({
 
   const loaderVisible =
     !embedPlayer && (showFullscreenLoader || (!skipStaticLoader && isLoading))
-  const shellRef = useRef<HTMLDivElement>(null)
   const shellRevealedRef = useRef(!loaderVisible)
-  const [shellRevealed, setShellRevealed] = useState(() => !loaderVisible)
+  const isLoaderVisible = isLoading || showFullscreenLoader
 
   useEffect(() => {
+    if (!isLoaderVisible) return
     setClientMounted(true)
-  }, [])
+  }, [isLoaderVisible])
 
   useEffect(() => subscribeScreenshotMode(setScreenshotModeOpen), [])
 
   useEffect(() => {
+    const el = shellRef.current
     if (loaderVisible) {
       shellRevealedRef.current = false
-      setShellRevealed(false)
+      if (el) {
+        el.classList.add('pointer-events-none')
+        el.style.opacity = '0'
+      }
       return
     }
 
     if (shellRevealedRef.current) return
 
-    const el = shellRef.current
     const reduceMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches
     if (reduceMotion || !el) {
       shellRevealedRef.current = true
-      setShellRevealed(true)
+      if (el) {
+        el.classList.remove('pointer-events-none')
+        el.style.opacity = '1'
+      }
       return
     }
 
@@ -588,15 +601,15 @@ function RootInitialLoadCoordinator({
       animation.commitStyles()
       animation.cancel()
       shellRevealedRef.current = true
-      setShellRevealed(true)
+      el.classList.remove('pointer-events-none')
+      el.style.opacity = '1'
     }
     return () => {
       cancelled = true
       animation.cancel()
     }
-  }, [loaderVisible])
+  }, [loaderVisible, shellRef])
 
-  const isLoaderVisible = isLoading || showFullscreenLoader
   const statusBanner =
     cloudStatusEnabled &&
     !screenshotModeOpen &&
@@ -618,17 +631,45 @@ function RootInitialLoadCoordinator({
       : undefined
 
   return (
+    <FullscreenLoader
+      isVisible={loaderVisible}
+      statusBanner={
+        clientMounted && isLoaderVisible ? statusBanner : undefined
+      }
+    />
+  )
+}
+
+function RootInitialLoadCoordinator({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  const pathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+  })
+  const matches = useMatches()
+  const { showFullscreenLoader } = useDebugOverrides()
+  const embedPlayer = isEmbedPlayerPath(pathname)
+  const skipStaticLoader = isInitialLoaderSkippedRoute(pathname, matches)
+  const needsController =
+    !embedPlayer && (showFullscreenLoader || !skipStaticLoader)
+  const initialHidden =
+    needsController &&
+    (showFullscreenLoader ||
+      (shouldShowInitialLoaderForPath(pathname, skipStaticLoader) &&
+        !hasInitialLoaderCompleted()))
+  const shellRef = useRef<HTMLDivElement>(null)
+
+  return (
     <>
-      <FullscreenLoader
-        isVisible={loaderVisible}
-        statusBanner={
-          clientMounted && isLoaderVisible ? statusBanner : undefined
-        }
-      />
+      {needsController ? (
+        <RootFullscreenLoaderController shellRef={shellRef} />
+      ) : null}
       <div
         ref={shellRef}
-        className={cn(!shellRevealed && 'pointer-events-none')}
-        style={{ opacity: shellRevealed ? 1 : 0 }}
+        className={cn(initialHidden && 'pointer-events-none')}
+        style={{ opacity: initialHidden ? 0 : 1 }}
       >
         {children}
       </div>
