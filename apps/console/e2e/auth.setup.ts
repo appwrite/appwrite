@@ -76,18 +76,34 @@ async function reuseSession(page: Page, fallbackCookies: string) {
     window.localStorage.setItem('cookieFallback', value)
   }, fallbackCookies)
 
-  const accountPromise = page.waitForResponse(
-    (response) =>
-      response.request().resourceType() === 'fetch' &&
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname.endsWith('/account'),
-    { timeout: 30_000 },
-  )
-
-  await page.goto('/account', { waitUntil: 'domcontentloaded' })
-  await acceptCookieBannerIfPresent(page)
-
-  const response = await accountPromise
+  // Distinguish an API rejection from a browser that never receives an account response.
+  let accountRequested = false
+  let networkError = ''
+  let pageError = ''
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/v1/account')) accountRequested = true
+  })
+  page.on('requestfailed', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/v1/account')) {
+      networkError = request.failure()?.errorText ?? 'unknown'
+    }
+  })
+  page.on('pageerror', (error) => { pageError = error.name })
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().resourceType() === 'fetch' &&
+        res.request().method() === 'GET' &&
+        new URL(res.url()).pathname.endsWith('/account'),
+      { timeout: 30_000 },
+    ).catch((error) => {
+      throw new Error(
+        `Account setup timed out on ${new URL(page.url()).pathname}. Account request started: ${accountRequested}. Network error: ${networkError || 'none'}. Page error: ${pageError || 'none'}.`,
+        { cause: error },
+      )
+    }),
+    page.goto('/account', { waitUntil: 'domcontentloaded' }).then(() => acceptCookieBannerIfPresent(page)),
+  ])
   if (!response.ok()) {
     throw new Error(
       `Shared session rejected: ${response.status()} ${await response.text()}`,
