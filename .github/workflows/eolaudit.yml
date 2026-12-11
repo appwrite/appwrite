@@ -1,0 +1,14 @@
+name: eolaudit
+on:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+  workflow_dispatch:
+permissions:
+  issues: write
+  contents: read
+jobs:
+  eol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: amirparsadd/eolaudit@b632c5c24c83a33019d151fad17b8985e7a7e8f2 # eolaudit v0.1.0
