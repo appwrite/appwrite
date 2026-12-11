@@ -439,7 +439,10 @@ impl Context {
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
-        let message = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload);
+        let Some(message) = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload)
+        else {
+            return;
+        };
         if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
@@ -478,7 +481,10 @@ impl Context {
             ) else {
                 continue;
             };
-            let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
+            let Some(message) = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload)
+            else {
+                continue;
+            };
             if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
             }

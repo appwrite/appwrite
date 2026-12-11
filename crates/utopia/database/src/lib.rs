@@ -90,6 +90,8 @@ pub mod collection;
 #[cfg(feature = "engine")]
 pub mod connection;
 #[cfg(feature = "engine")]
+pub mod cooperative;
+#[cfg(feature = "engine")]
 pub mod database;
 pub mod datetime;
 #[cfg(feature = "engine")]
@@ -111,6 +113,8 @@ pub mod mirror;
 #[cfg(feature = "engine")]
 pub mod operator;
 pub mod permission;
+#[cfg(feature = "engine")]
+mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
 #[cfg(feature = "engine")]

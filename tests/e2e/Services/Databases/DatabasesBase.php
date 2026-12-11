@@ -1201,10 +1201,12 @@ trait DatabasesBase
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
             'description' => 'Invoices and refunds',
+            'enabled' => false,
         ]);
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1212,6 +1214,7 @@ trait DatabasesBase
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',

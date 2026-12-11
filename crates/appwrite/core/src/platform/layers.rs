@@ -392,11 +392,18 @@ where
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
-        let response = pools.clone().scope(self.inner.call(request));
+        // A request is awaited, so the database's long loops may yield in it.
+        let response = telemetry::HeldPolls::new(
+            pools.clone().scope(utopia_database::cooperative::cooperative(self.inner.call(request))),
+            &method,
+            &unfinished.path,
+            &unfinished.project,
+        );
         Box::pin(async move {
             let mut response = response.await?;
             unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
+            let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
             let served = Served {
                 method: &method,
                 scheme: &scheme,
@@ -405,6 +412,8 @@ where
                 request_size,
                 response_size: response.size(),
                 duration: start.elapsed(),
+                pool_wait: pools.wait(),
+                forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
             };
             http.ended(&served);
             drop(active);
@@ -752,6 +761,8 @@ mod tests {
         }
         assert_eq!(&received[end + 4..], &body[..]);
         assert_eq!(outcomes(&telemetry), ["forwarded"]);
+        let forwarded = response.extensions().get::<crate::fallback::Forwarded>();
+        assert_eq!(forwarded.map(|forwarded| forwarded.0.as_str()), Some("domainDeployment"));
     }
 
     fn active(telemetry: &MemoryTelemetry) -> f64 {

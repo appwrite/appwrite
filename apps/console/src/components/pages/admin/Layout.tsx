@@ -187,14 +187,9 @@ function AdminHeader({
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted/40">
           <ShieldCheck className="h-4 w-4 text-muted-foreground" />
         </span>
-        <div className="min-w-0">
-          <h1 className="m-0 truncate text-[14px] font-semibold leading-tight text-foreground">
-            Admin
-          </h1>
-          <p className="truncate text-[12px] leading-tight text-muted-foreground">
-            Appwrite Cloud
-          </p>
-        </div>
+        <h1 className="m-0 min-w-0 truncate text-[14px] font-semibold leading-tight text-foreground">
+          Admin
+        </h1>
       </div>
       <ToggleGroup
         type="single"

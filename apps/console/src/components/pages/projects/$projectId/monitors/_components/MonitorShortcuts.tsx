@@ -9,7 +9,7 @@ import {
 import { Gauge } from 'lucide-react'
 import { ContextMenuItem } from '@/components/ui/context-menu'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
-import type { ParsedMonitor } from '@/lib/appwrite/monitors'
+import type { ParsedMonitor, ProbeType } from '@/lib/appwrite/monitors'
 import { canWriteMonitors } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import {
@@ -20,6 +20,7 @@ import {
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
 import { CreateMonitor } from '../CreateMonitor'
+import type { ProbeForm } from '../ProbeFields'
 import type { RuleForm } from '../RuleFields'
 
 type MonitorShortcuts = {
@@ -29,6 +30,15 @@ type MonitorShortcuts = {
   charts: boolean
   /** Opens Create monitor filled in; absent where the viewer cannot create one. */
   onCreateMonitor?: (fields: Partial<RuleForm>) => void
+  /** Opens Create monitor on a synthetic check filled in; absent where the viewer cannot create one. */
+  onCreateProbe?: (type: ProbeType, fields: Partial<ProbeForm>) => void
+}
+
+/** What Create monitor opens on: a usage monitor, or a synthetic check. */
+type CreateStart = {
+  type: 'usage' | ProbeType
+  initial?: Partial<RuleForm>
+  probe?: Partial<ProbeForm>
 }
 
 const MonitorShortcutsContext = createContext<MonitorShortcuts | null>(null)
@@ -40,7 +50,8 @@ export function useMonitorShortcuts(): MonitorShortcuts | null {
 
 /**
  * Lets the charts and menus of a project's pages draw its monitors and create
- * new ones: a chart from a threshold, a menu for the resource it is on.
+ * new ones: a chart from a threshold, a menu for the resource it is on, a
+ * domain row for its uptime.
  */
 export function MonitorShortcutsProvider({
   projectId,
@@ -56,12 +67,20 @@ export function MonitorShortcutsProvider({
   const canCreate = shown && canWriteMonitors(access, features)
   const { monitors } = useMonitors(shown ? projectId : null)
   const [open, setOpen] = useState(false)
-  const [initial, setInitial] = useState<Partial<RuleForm>>()
+  const [start, setStart] = useState<CreateStart>({ type: 'usage' })
 
   const openCreateMonitor = useCallback((fields: Partial<RuleForm>) => {
-    setInitial(fields)
+    setStart({ type: 'usage', initial: fields })
     setOpen(true)
   }, [])
+
+  const openCreateProbe = useCallback(
+    (type: ProbeType, fields: Partial<ProbeForm>) => {
+      setStart({ type, probe: fields })
+      setOpen(true)
+    },
+    [],
+  )
 
   const value = useMemo(
     () =>
@@ -70,9 +89,10 @@ export function MonitorShortcutsProvider({
             monitors,
             charts: true,
             onCreateMonitor: canCreate ? openCreateMonitor : undefined,
+            onCreateProbe: canCreate ? openCreateProbe : undefined,
           }
         : null,
-    [shown, monitors, canCreate, openCreateMonitor],
+    [shown, monitors, canCreate, openCreateMonitor, openCreateProbe],
   )
 
   return (
@@ -83,7 +103,9 @@ export function MonitorShortcutsProvider({
           open={open}
           onOpenChange={setOpen}
           projectId={projectId}
-          initial={initial}
+          initial={start.initial}
+          initialType={start.type}
+          initialProbe={start.probe}
         />
       ) : null}
     </MonitorShortcutsContext.Provider>

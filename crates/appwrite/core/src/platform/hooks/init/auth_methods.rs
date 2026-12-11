@@ -36,6 +36,7 @@ pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
         Some(Authentication::Jwt) => ("JWT", true, "JWT"),
         Some(Authentication::EmailOtp) => ("emailOtp", true, "Email OTP"),
         Some(Authentication::Passkey) => ("passkey", false, "Passkey"),
+        Some(Authentication::Qr) => ("qr", true, "QR code"),
         None => {
             return Err(Error::with_message(ErrorType::UserAuthMethodUnsupported, "Unsupported authentication route"));
         }
