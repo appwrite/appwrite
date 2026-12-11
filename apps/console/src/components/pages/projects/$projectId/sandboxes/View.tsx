@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ID } from '@appwrite.io/console'
-import { Copy, Play, Square, Trash2 } from 'lucide-react'
+import { Copy, Play, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { SANDBOXES_PRODUCT_ICON } from '@/lib/sandboxes/product-icon'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -35,16 +35,20 @@ import {
   useProject,
   useSandboxes,
   useUpdateSandboxStatus,
+  type SandboxFilter,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { useT } from '@/lib/i18n/translate'
+import { formatDecimalBytes } from '@/lib/utils/byte-display-unit'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import {
   CreateSandbox,
   SANDBOX_IMAGES,
+  SANDBOX_SPECIFICATIONS,
   type CreateSandboxData,
 } from './CreateSandbox'
+import { ImageAvatar } from './ImageAvatar'
 import { SandboxStatusBadge } from './SandboxStatusBadge'
 
 const HEAD_CLASS =
@@ -53,6 +57,15 @@ const HEAD_CLASS =
 export function imageName(image: string): string {
   return SANDBOX_IMAGES.find((option) => option.id === image)?.name ?? image
 }
+
+export function specificationName(specification: string): string {
+  return (
+    SANDBOX_SPECIFICATIONS.find((option) => option.id === specification)
+      ?.label ?? specification
+  )
+}
+
+const FILTERS: SandboxFilter[] = ['all', 'running', 'stopped', 'failed']
 
 export function View() {
   const t = useT()
@@ -68,15 +81,33 @@ export function View() {
     : t("You don't have permission to create sandboxes.")
 
   // Keep the current page visible until the next one has loaded.
+  const [filter, setFilter] = useState<SandboxFilter>('all')
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [requestedPage, setRequestedPage] = useState(1)
   const [displayedPage, setDisplayedPage] = useState(1)
-  const { isFetching } = useSandboxes(projectId, requestedPage - 1, pageSize)
+  const { isFetching } = useSandboxes(
+    projectId,
+    requestedPage - 1,
+    pageSize,
+    filter,
+  )
   const { sandboxes, total } = useSandboxes(
     projectId,
     displayedPage - 1,
     pageSize,
+    filter,
   )
+  const filterLabels: Record<SandboxFilter, string> = {
+    all: t('All'),
+    running: t('Running'),
+    stopped: t('Stopped'),
+    failed: t('Failed'),
+  }
+  const openSandbox = (sandbox: Sandbox) =>
+    navigate({
+      to: '/projects/$projectId/sandboxes/$sandboxId',
+      params: { projectId, sandboxId: sandbox.$id },
+    })
   useEffect(() => {
     if (!isFetching && requestedPage !== displayedPage) {
       setDisplayedPage(requestedPage)
@@ -156,22 +187,34 @@ export function View() {
         onCreate={() => setCreateOpen(true)}
         createDisabled={!canWrite}
         createDisabledTooltip={writeTooltip}
+        tabs={FILTERS.map((id) => ({ id, label: filterLabels[id] }))}
+        activeTab={filter}
+        onTabChange={(tab) => {
+          setFilter(tab as SandboxFilter)
+          setRequestedPage(1)
+          setDisplayedPage(1)
+        }}
       />
 
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 sm:px-6 sm:pb-6">
-        {sandboxes.length > 0 ? (
+        {sandboxes.length === 0 && filter !== 'all' ? (
+          <EmptyState
+            icon={SANDBOXES_PRODUCT_ICON}
+            variant="card"
+            title={t('No sandboxes match this filter')}
+            description={t('Pick another status to see the rest.')}
+          />
+        ) : sandboxes.length > 0 ? (
           <>
             <div className="rounded-lg border border-border bg-card overflow-hidden">
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent border-b border-border">
-                    <TableHead className={HEAD_CLASS}>
-                      {t('Sandbox ID')}
-                    </TableHead>
-                    <TableHead className={HEAD_CLASS}>{t('Image')}</TableHead>
+                    <TableHead className={HEAD_CLASS}>{t('Sandbox')}</TableHead>
                     <TableHead className={HEAD_CLASS}>{t('Status')}</TableHead>
+                    <TableHead className={HEAD_CLASS}>{t('Size')}</TableHead>
                     <TableHead className={HEAD_CLASS}>{t('Created')}</TableHead>
-                    <TableHead className={`${HEAD_CLASS} text-end w-[100px]`} />
+                    <TableHead className={`${HEAD_CLASS} text-end w-[160px]`} />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -184,29 +227,40 @@ export function View() {
                         if (target.closest('a, button, [role="menuitem"]')) {
                           return
                         }
-                        navigate({
-                          to: '/projects/$projectId/sandboxes/$sandboxId',
-                          params: { projectId, sandboxId: sandbox.$id },
-                        })
+                        openSandbox(sandbox)
                       }}
                     >
                       <TableCell className="px-4 py-3">
                         <Link
                           to="/projects/$projectId/sandboxes/$sandboxId"
                           params={{ projectId, sandboxId: sandbox.$id }}
-                          className="flex min-w-0 items-center gap-2"
+                          className="flex min-w-0 items-center gap-3"
                         >
-                          <SANDBOXES_PRODUCT_ICON className="h-4 w-4 shrink-0 text-muted-foreground" />
-                          <span className="truncate font-mono text-[13px] font-medium text-foreground">
-                            {sandbox.$id}
+                          <ImageAvatar image={sandbox.image} />
+                          <span className="flex min-w-0 flex-col">
+                            <span className="truncate font-mono text-[13px] font-medium text-foreground">
+                              {sandbox.$id}
+                            </span>
+                            <span className="truncate text-[12px] text-muted-foreground">
+                              {imageName(sandbox.image)}
+                            </span>
                           </span>
                         </Link>
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-[13px] text-muted-foreground">
-                        {imageName(sandbox.image)}
-                      </TableCell>
                       <TableCell className="px-4 py-3">
-                        <SandboxStatusBadge status={sandbox.status} />
+                        <span className="flex items-center gap-2">
+                          <SandboxStatusBadge status={sandbox.status} />
+                          {sandbox.status === 'stopped' &&
+                            sandbox.storage > 0 && (
+                              <span className="text-[12px] text-muted-foreground">
+                                {t('Saved files')}:{' '}
+                                {formatDecimalBytes(sandbox.storage)}
+                              </span>
+                            )}
+                        </span>
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-[13px] text-muted-foreground">
+                        {specificationName(sandbox.specification)}
                       </TableCell>
                       <TableCell className="px-4 py-3">
                         <DateTooltip
@@ -215,53 +269,85 @@ export function View() {
                         />
                       </TableCell>
                       <TableCell className="px-4 py-3 text-end">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <RowActionsMenuTrigger />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                              onClick={() => {
-                                void navigator.clipboard.writeText(sandbox.$id)
-                                toast.success(t('Copied to clipboard'))
-                              }}
+                        <span className="inline-flex items-center gap-1.5">
+                          {sandbox.status === 'stopped' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 text-[13px]"
+                              disabled={!canWrite || statusMutation.isPending}
+                              title={writeTooltip}
+                              onClick={() =>
+                                void handleStatus(sandbox, 'ready')
+                              }
                             >
-                              <MenuItemContent icon={Copy}>
-                                {t('Copy ID')}
-                              </MenuItemContent>
-                            </DropdownMenuItem>
-                            {sandbox.status === 'ready' && (
+                              <Play className="h-3.5 w-3.5 me-1.5" />
+                              {t('Start')}
+                            </Button>
+                          ) : sandbox.status !== 'failed' &&
+                            sandbox.status !== 'deleting' ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 text-[13px]"
+                              onClick={() => openSandbox(sandbox)}
+                            >
+                              <SquareTerminal className="h-3.5 w-3.5 me-1.5" />
+                              {t('Open')}
+                            </Button>
+                          ) : null}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <RowActionsMenuTrigger />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(
+                                    sandbox.$id,
+                                  )
+                                  toast.success(t('Copied to clipboard'))
+                                }}
+                              >
+                                <MenuItemContent icon={Copy}>
+                                  {t('Copy ID')}
+                                </MenuItemContent>
+                              </DropdownMenuItem>
+                              {sandbox.status === 'ready' && (
+                                <DropdownMenuItem
+                                  disabled={!canWrite}
+                                  onClick={() => setStopTarget(sandbox)}
+                                >
+                                  <MenuItemContent icon={Square}>
+                                    {t('Stop')}
+                                  </MenuItemContent>
+                                </DropdownMenuItem>
+                              )}
+                              {sandbox.status === 'stopped' && (
+                                <DropdownMenuItem
+                                  disabled={
+                                    !canWrite || statusMutation.isPending
+                                  }
+                                  onClick={() =>
+                                    void handleStatus(sandbox, 'ready')
+                                  }
+                                >
+                                  <MenuItemContent icon={Play}>
+                                    {t('Start')}
+                                  </MenuItemContent>
+                                </DropdownMenuItem>
+                              )}
                               <DropdownMenuItem
                                 disabled={!canWrite}
-                                onClick={() => setStopTarget(sandbox)}
+                                onClick={() => setDeleteTarget(sandbox)}
                               >
-                                <MenuItemContent icon={Square}>
-                                  {t('Stop')}
+                                <MenuItemContent icon={Trash2}>
+                                  {t('Delete')}
                                 </MenuItemContent>
                               </DropdownMenuItem>
-                            )}
-                            {sandbox.status === 'stopped' && (
-                              <DropdownMenuItem
-                                disabled={!canWrite || statusMutation.isPending}
-                                onClick={() =>
-                                  void handleStatus(sandbox, 'ready')
-                                }
-                              >
-                                <MenuItemContent icon={Play}>
-                                  {t('Start')}
-                                </MenuItemContent>
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem
-                              disabled={!canWrite}
-                              onClick={() => setDeleteTarget(sandbox)}
-                            >
-                              <MenuItemContent icon={Trash2}>
-                                {t('Delete')}
-                              </MenuItemContent>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </span>
                       </TableCell>
                     </TableRow>
                   ))}
