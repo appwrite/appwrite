@@ -106,7 +106,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-30 21:00:00', resource: 'b2', type: 'bucket');
         $this->gauge($adapter, $gauges, '7', 'storage', 300, '2026-11-30 21:00:00', resource: 'db1', type: 'database');
         $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-28 10:00:00', resource: 'f3', type: 'function');
-        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 10:00:00', resource: 'b3', type: 'bucket');
+        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 09:58:00', resource: 'b3', type: 'bucket');
         $this->gauge($adapter, $gauges, '9', 'storage', 90, '2026-11-10 10:00:00', resource: 'b4', type: 'bucket');
         $this->gauge($adapter, $gauges, '10', 'storage', 30, '2026-11-29 20:00:00', resource: 'f4', type: 'function');
         $this->gauge($adapter, $gauges, '10', 'storage', 25, '2026-11-30 12:00:00', resource: 'f5', type: 'function');
@@ -121,7 +121,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
             ['tenant' => '8', 'resourceType' => 'bucket', 'value' => 60],
             ['tenant' => '8', 'resourceType' => 'function', 'value' => 40],
             ['tenant' => '10', 'resourceType' => 'function', 'value' => 25],
-        ], $totals, 'Each resource\'s latest summed per type; a project still reporting keeps what reported in the day before the window\'s end, as the aggregation does; an idle project keeps its last snapshot; nothing inside the lookback is absent');
+        ], $totals, 'Each resource\'s latest summed per type; a project still reporting keeps what reported in the day before the window\'s end, as the aggregation does; an idle project keeps its last recount, written in more than one insert; nothing inside the lookback is absent');
     }
 
     public function testAPerResourceLastNonZeroBillsADeletedProjectsResources(): void
