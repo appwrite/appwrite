@@ -324,6 +324,8 @@ Database::addFilter(
 
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
         $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
+        $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
         $collection = $collection !== '' ? $collection : $document->getCollection();
 
         $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
@@ -348,6 +350,8 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+            // As in encode: a platform read may run in a transaction holding the platform's only pooled connection
+            $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
             $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
             return (new ProjectCipher(new ProjectKeys($dbForPlatform, new EnvWrapper())))->decrypt($value, $slot);

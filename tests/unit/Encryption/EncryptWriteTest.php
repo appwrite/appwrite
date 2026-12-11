@@ -63,8 +63,8 @@ final class EncryptWriteTest extends TestCase
         $pools = new Group();
         foreach (['console', self::HOST] as $name) {
             $connection = new ConnectedMemory();
-            // More than one handle: the filter opens its own platform handle while a write may hold one
-            $pools->add(new Pool(new Stack(), $name, 4, static fn (): Adapter => $connection, 1.0));
+            // One connection each, as the E2E stack runs: a platform write holds it in its transaction while the filter reads keys
+            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
         }
         $cache = new Cache(new MemoryCache());
 
