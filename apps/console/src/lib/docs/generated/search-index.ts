@@ -4926,7 +4926,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/functions/executions",
     "title": "Execution",
     "description": "Learn how Appwrite handles serverless function executions. More specifically, execution status, details and function logging.",
-    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on this table. - Column - Description --- - Execution ID - Unique identifier for each execution --- - Status - The current status of the…",
+    "excerpt": "Each time an Appwrite Function runs, an **execution** is created. Each execution has a unique ID. If you enable execution logs in your function, you can find function executions logged in the **Executions** tab. On Appwrite Cloud, your function's **Logs** tab also shows everything a deployment writes to stdout and stderr across all of its executions. See runtime logs. Execution table In your function's **Executions** tab, you will see a table of your recent executions. Here's the information shown on…",
     "breadcrumbs": [
       "Functions",
       "Concepts",
@@ -4942,6 +4942,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
       "Functions",
       "Concepts",
       "Functions"
+    ]
+  },
+  {
+    "slug": "products/functions/logs",
+    "title": "Logs",
+    "description": "Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.",
+    "excerpt": "Appwrite Cloud keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. That includes output from and , from or , from logging libraries, and from uncaught exceptions. These are your function's **runtime logs**. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API. Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them. On a self-hosted instance, use execution…",
+    "breadcrumbs": [
+      "Functions",
+      "Concepts",
+      "Logs"
     ]
   },
   {
@@ -5650,8 +5661,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "products/sites/logs",
     "title": "Logs",
-    "description": "Learn how Appwrite Sites handles logs",
-    "excerpt": "Each time a URL path on an Appwrite Site is requested, a log is created. Each log has a unique ID. You can find site logs logged in the **Logs** tab. Logs table In your site's **Logs** tab, you will see a table of your recent logs. The following information is shown in this table: | Column | Description | | --- | --- | | Log ID | Unique identifier for each log | | Status code | The…",
+    "description": "Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.",
+    "excerpt": "Appwrite Sites keep two kinds of logs: - **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr), such as and output, your framework's server output, and uncaught errors. They are available on Appwrite Cloud, in your site's **Logs** tab. - **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. On Appwrite Cloud, they are in your site's **Requests** tab. On self-hosted Appwrite, they…",
     "breadcrumbs": [
       "Sites",
       "Concepts",

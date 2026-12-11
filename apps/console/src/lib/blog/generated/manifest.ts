@@ -17,6 +17,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "announcing-runtime-logs",
+    "href": "/blog/post/announcing-runtime-logs",
+    "title": "Announcing runtime logs for Functions, Sites, and databases",
+    "description": "Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 7,
+    "author": "torsten-dittmann",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-runtime-logs/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-2-8-self-hosted",
     "href": "/blog/post/appwrite-2-8-self-hosted",
     "title": "Appwrite 2.8 is now available for self-hosting",

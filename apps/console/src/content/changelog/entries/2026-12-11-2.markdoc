@@ -1,0 +1,25 @@
+---
+layout: changelog
+title: "Read what your functions, sites, and databases write to stdout and stderr"
+date: 2026-12-11
+cover: /images/blog/announcing-runtime-logs/cover.avif
+tags: functions, sites, databases, console, api
+---
+
+Appwrite Cloud now keeps the [runtime logs](/docs/products/functions/logs) of your functions, sites, and dedicated databases: every line they write to stdout and stderr.
+
+- **Logs tab on functions and sites:** read a deployment's output newest first, and switch a deployment's page between **Build** and **Runtime** logs. On sites, request logs move to the **Requests** tab.
+- **Project Logs page:** one list across every function, site, and dedicated database, under **Observe** in the project sidebar.
+- **Levels from your logger:** JSON and logfmt lines from common loggers get a level and their fields, with no code changes.
+- **Filters, live tail, and a volume chart:** filter by level, stream, and time, follow new lines, zoom into a spike, and download a `.log` file.
+- **API:** list and get log lines with the Logs service and an API key with the `log.read` scope.
+
+Free keeps runtime logs for 1 day, and Start and Pro keep them for 7 days.
+
+{% arrow_link href="/blog/post/announcing-runtime-logs" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/functions/logs" %}
+Read your function's runtime logs
+{% /arrow_link %}

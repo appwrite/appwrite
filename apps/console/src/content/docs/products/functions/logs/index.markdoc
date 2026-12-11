@@ -1,0 +1,515 @@
+---
+layout: article
+title: Logs
+description: Read what your Appwrite Functions write to stdout and stderr, in the Console or through the API, with level detection, filters, a volume chart, and live tail.
+---
+
+Appwrite Cloud keeps every line your function writes to standard output (stdout) and standard error (stderr) while its runtime is up. That includes output from `context.log()` and `context.error()`, from `console.log()` or `print()`, from logging libraries, and from uncaught exceptions. These are your function's **runtime logs**. You can read them in your function's **Logs** tab, on your project's **Logs** page, and through the API.
+
+{% info title="Appwrite Cloud only" %}
+Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them. On a self-hosted instance, use [execution logs](/docs/products/functions/executions).
+{% /info %}
+
+# Runtime logs and execution logs {% #execution-logs %}
+
+Appwrite Functions have two kinds of logs. [Execution logs](/docs/products/functions/executions#execution-details) belong to a single execution. Runtime logs belong to a deployment and cover every execution it serves.
+
+| | Execution logs | Runtime logs |
+| --- | --- | --- |
+| Where to find them | **Executions** tab, inside each execution | **Logs** tab of the function, and the project **Logs** page |
+| What they hold | `context.log()` and `context.error()` output of one execution | Everything the deployment writes to stdout and stderr, across executions |
+| How to read them | One execution at a time | Newest first, with levels, filters, search, and live tail |
+| Self-hosted Appwrite | Yes | No |
+
+Use execution logs to see what happened in one request. Use runtime logs to follow a deployment over time, find the first error after a release, or see output written outside an execution, such as code that runs while your function starts.
+
+# Read a function's logs {% #read %}
+
+1. Open your function in the Appwrite Console.
+2. Select the **Logs** tab.
+3. The function's active deployment is selected. To read another deployment, open the deployment picker and search by commit message, branch, commit hash, or deployment ID.
+
+{% only_dark %}
+![A function's Logs tab with the deployment picker, filters, a log volume chart, and log lines with level badges](/images/docs/functions/logs/dark/function-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![A function's Logs tab with the deployment picker, filters, a log volume chart, and log lines with level badges](/images/docs/functions/logs/function-logs.avif)
+{% /only_light %}
+
+Lines are listed newest first, with their time, level, and message. The tab opens on the last hour. Select **Load older** at the bottom of the list to read further back.
+
+Runtime logs are kept per deployment. To read every function, site, and database in the project in one list, use the [project Logs page](#project).
+
+## Build and runtime logs on a deployment {% #deployments %}
+
+A deployment's page shows its logs with a **Build** and **Runtime** switch. **Build** shows the output of the build, as described in [build logs](/docs/products/functions/deployments#build-logs). **Runtime** shows the deployment's runtime logs with the same filters as the **Logs** tab.
+
+{% only_dark %}
+![A deployment's logs pane with the Build and Runtime switch set to Runtime](/images/docs/functions/logs/dark/deployment-runtime.avif)
+{% /only_dark %}
+{% only_light %}
+![A deployment's logs pane with the Build and Runtime switch set to Runtime](/images/docs/functions/logs/deployment-runtime.avif)
+{% /only_light %}
+
+# Levels and structured logs {% #levels %}
+
+Every line gets one of four levels: **debug**, **info**, **warn**, or **error**. Appwrite reads the level from the line itself, so you don't need an SDK or any configuration.
+
+- **JSON lines** from common loggers, including pino, bunyan, winston, structlog, slog, zap, Serilog's compact JSON, and OpenTelemetry, show a level badge, the message first, and their other fields inline.
+- **logfmt lines**, such as `level=warn msg="Retrying payment" attempt=2`, are read the same way.
+- **Plain text lines** get their level from a word near the start, such as `ERROR`, `WARN`, or `[info]`.
+- **Uncaught exceptions**, such as `TypeError: ...` or a Python traceback, get the error level.
+- **Lines with no level** count as errors on stderr and as info on stdout.
+
+To get levels and fields on your own lines, write one JSON object per line:
+
+{% multicode %}
+```server-nodejs
+export default async ({ req, res, log, error }) => {
+    log(JSON.stringify({
+        level: 'info',
+        msg: 'Order created',
+        orderId: 'order_123',
+        total: 4999,
+    }));
+
+    return res.json({ ok: true });
+};
+```
+```python
+import json
+
+def main(context):
+    context.log(json.dumps({
+        "level": "info",
+        "msg": "Order created",
+        "orderId": "order_123",
+        "total": 4999,
+    }))
+
+    return context.res.json({"ok": True})
+```
+```php
+<?php
+
+return function ($context) {
+    $context->log(json_encode([
+        'level' => 'info',
+        'msg' => 'Order created',
+        'orderId' => 'order_123',
+        'total' => 4999,
+    ]));
+
+    return $context->res->json(['ok' => true]);
+};
+```
+{% /multicode %}
+
+# Filter and search {% #filter %}
+
+The toolbar above the lines narrows what you see:
+
+- **Time range:** the last 15 minutes, 1 hour, 6 hours, or 24 hours. Pick dates on the calendar to read further back, up to your plan's [retention](#retention).
+- **Filters:** show only some **levels** (debug, info, warn, error), with a count for each, or only one **stream** (stdout or stderr).
+- **Search:** show only lines that contain your text.
+- **Line menu:** right-click a line to show only lines with its level or stream, to hide them, or to copy the line, its message, or its JSON.
+
+{% only_dark %}
+![The Filters menu with a checkbox and a line count for each level](/images/docs/functions/logs/dark/level-filter.avif)
+{% /only_dark %}
+{% only_light %}
+![The Filters menu with a checkbox and a line count for each level](/images/docs/functions/logs/level-filter.avif)
+{% /only_light %}
+
+The page URL keeps your filters, so you can share a link to the exact view you're looking at.
+
+{% info title="Search and level filters cover loaded lines" %}
+The API applies the time range and stream filter. Search and the level filter apply to the lines already loaded in the viewer. When few lines match, the viewer loads a few older pages on its own. To search further back, select **Load older** or pick a wider time range.
+{% /info %}
+
+# Log volume chart {% #volume %}
+
+Above the lines, a chart counts the lines written in each interval of the time range, with stdout and stderr stacked. A spike of stderr lines is usually the first sign of a problem.
+
+Drag across the chart to zoom the list to that window. Reset the zoom from the chart to go back to the full range. The chart's counts can trail the newest lines by about a minute.
+
+# Live tail {% #live %}
+
+Turn on **Live** to follow new lines as they arrive. The viewer checks for new lines every 5 seconds and keeps the latest 1,000. It pauses while the browser tab is hidden. Live tail follows the clock, so turning it on clears a window you zoomed into on the chart.
+
+# Line details {% #details %}
+
+Select a line to open its details:
+
+- **Message:** the line's message, with its level.
+- **Fields:** every field of a JSON or logfmt line, including nested fields such as `err.stack`.
+- **Details:** level, stream, region, deployment, log ID, and timestamp.
+- **Raw:** the line as it was written, with JSON pretty-printed.
+
+{% only_dark %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/dark/log-details.avif)
+{% /only_dark %}
+{% only_light %}
+![Details of a JSON log line with its message, fields, details, and the raw line](/images/docs/functions/logs/log-details.avif)
+{% /only_light %}
+
+Select **Copy as JSON** to copy the line. Press the up and down arrow keys, or `k` and `j`, to step through the list without closing the details.
+
+# Download logs {% #download %}
+
+Select the download button in the toolbar to save the lines you're viewing, with your filters applied, as a `.log` file.
+
+# Project Logs page {% #project %}
+
+Your project's **Logs** page, under **Observe** in the project sidebar, lists runtime logs from every function, site, and dedicated database in the project in one place, newest first. Each line names the resource that wrote it, and you can open that resource from the line.
+
+{% only_dark %}
+![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/dark/project-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![The project Logs page with lines from functions, a site, and a database, and the resource picker open](/images/docs/functions/logs/project-logs.avif)
+{% /only_light %}
+
+Use the resource picker to narrow the list to all functions, one function, all sites, one site, or all databases. The same filters, chart, live tail, and download work here.
+
+Dedicated databases log what their engine writes, such as errors, crashes, checkpoints, and failed authentication attempts. They appear on the project **Logs** page only. Databases on the shared pool don't write logs of their own. Learn more in [PostgreSQL monitoring](/docs/products/databases/postgresql/monitoring#logs) and [MySQL monitoring](/docs/products/databases/mysql/monitoring#logs).
+
+# Read logs with the API {% #api %}
+
+Read runtime logs from your own code with the `list` and `get` methods of the Logs service. Create an [API key](/docs/partners/project/api-keys) with the `log.read` scope, which the Console lists under **Sites** when you choose scopes.
+
+To list a function's logs, pass `resourceType` as `functions`, the function ID as `resourceId`, and a `deploymentId` query. The example below lists the stderr lines a deployment wrote since a given time, newest first:
+
+{% multicode %}
+```server-nodejs
+import { Client, Logs, Query } from 'node-appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const logs = new Logs(client);
+
+const result = await logs.list({
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.orderDesc('timestamp'),
+        Query.limit(100),
+    ],
+});
+
+for (const line of result.logs) {
+    console.log(line.timestamp, line.message);
+}
+```
+```server-deno
+import { Client, Logs, Query } from "npm:node-appwrite";
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const logs = new Logs(client);
+
+const result = await logs.list({
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.orderDesc('timestamp'),
+        Query.limit(100),
+    ],
+});
+```
+```server-python
+from appwrite.client import Client
+from appwrite.query import Query
+from appwrite.services.logs import Logs
+
+client = Client()
+client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+client.set_project('<PROJECT_ID>')
+client.set_key('<API_KEY>')
+
+logs = Logs(client)
+
+result = logs.list(
+    resource_type='functions',
+    resource_id='<FUNCTION_ID>',
+    queries=[
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.greater_than_equal('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.order_desc('timestamp'),
+        Query.limit(100),
+    ],
+)
+```
+```server-php
+<?php
+
+use Appwrite\Client;
+use Appwrite\Query;
+use Appwrite\Services\Logs;
+
+$client = (new Client())
+    ->setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    ->setProject('<PROJECT_ID>')
+    ->setKey('<API_KEY>');
+
+$logs = new Logs($client);
+
+$result = $logs->list(
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query::equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query::equal('stream', ['stderr']),
+        Query::greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query::orderDesc('timestamp'),
+        Query::limit(100),
+    ],
+);
+```
+```server-ruby
+require 'appwrite'
+
+include Appwrite
+
+client = Client.new
+    .set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .set_project('<PROJECT_ID>')
+    .set_key('<API_KEY>')
+
+logs = Logs.new(client)
+
+result = logs.list(
+    resource_type: 'functions',
+    resource_id: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.greater_than_equal('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.order_desc('timestamp'),
+        Query.limit(100),
+    ]
+)
+```
+```server-dotnet
+using Appwrite;
+using Appwrite.Services;
+
+Client client = new Client()
+    .SetEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .SetProject("<PROJECT_ID>")
+    .SetKey("<API_KEY>");
+
+Logs logs = new Logs(client);
+
+var result = await logs.List(
+    resourceType: "functions",
+    resourceId: "<FUNCTION_ID>",
+    queries: new List<string> {
+        Query.Equal("deploymentId", new List<string> { "<DEPLOYMENT_ID>" }),
+        Query.Equal("stream", new List<string> { "stderr" }),
+        Query.GreaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+        Query.OrderDesc("timestamp"),
+        Query.Limit(100),
+    }
+);
+```
+```server-dart
+import 'package:dart_appwrite/dart_appwrite.dart';
+
+Client client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+Logs logs = Logs(client);
+
+final result = await logs.list(
+    resourceType: 'functions',
+    resourceId: '<FUNCTION_ID>',
+    queries: [
+        Query.equal('deploymentId', ['<DEPLOYMENT_ID>']),
+        Query.equal('stream', ['stderr']),
+        Query.greaterThanEqual('timestamp', '2026-12-10T09:00:00.000Z'),
+        Query.orderDesc('timestamp'),
+        Query.limit(100),
+    ],
+);
+```
+```server-kotlin
+import io.appwrite.Client
+import io.appwrite.Query
+import io.appwrite.services.Logs
+
+val client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+    .setKey("<API_KEY>")
+
+val logs = Logs(client)
+
+val result = logs.list(
+    resourceType = "functions",
+    resourceId = "<FUNCTION_ID>",
+    queries = listOf(
+        Query.equal("deploymentId", listOf("<DEPLOYMENT_ID>")),
+        Query.equal("stream", listOf("stderr")),
+        Query.greaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+        Query.orderDesc("timestamp"),
+        Query.limit(100),
+    ),
+)
+```
+```server-swift
+import Appwrite
+
+let client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+    .setKey("<API_KEY>")
+
+let logs = Logs(client)
+
+let result = try await logs.list(
+    resourceType: "functions",
+    resourceId: "<FUNCTION_ID>",
+    queries: [
+        Query.equal("deploymentId", value: ["<DEPLOYMENT_ID>"]),
+        Query.equal("stream", value: ["stderr"]),
+        Query.greaterThanEqual("timestamp", value: "2026-12-10T09:00:00.000Z"),
+        Query.orderDesc("timestamp"),
+        Query.limit(100),
+    ]
+)
+```
+```server-go
+package main
+
+import (
+    "fmt"
+
+    "github.com/appwrite/sdk-for-go/v7/appwrite"
+    "github.com/appwrite/sdk-for-go/v7/query"
+)
+
+func main() {
+    client := appwrite.NewClient(
+        appwrite.WithEndpoint("https://<REGION>.cloud.appwrite.io/v1"),
+        appwrite.WithProject("<PROJECT_ID>"),
+        appwrite.WithKey("<API_KEY>"),
+    )
+
+    logs := appwrite.NewLogs(client)
+
+    result, err := logs.List(
+        logs.WithListResourceType("functions"),
+        logs.WithListResourceId("<FUNCTION_ID>"),
+        logs.WithListQueries([]string{
+            query.Equal("deploymentId", []string{"<DEPLOYMENT_ID>"}),
+            query.Equal("stream", []string{"stderr"}),
+            query.GreaterThanEqual("timestamp", "2026-12-10T09:00:00.000Z"),
+            query.OrderDesc("timestamp"),
+            query.Limit(100),
+        }),
+    )
+    if err != nil {
+        panic(err)
+    }
+
+    for _, line := range result.Logs {
+        fmt.Println(line.Timestamp, line.Message)
+    }
+}
+```
+```server-rust
+use appwrite::Client;
+use appwrite::query::Query;
+use appwrite::services::logs::Logs;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Client::new()
+        .set_endpoint("https://<REGION>.cloud.appwrite.io/v1")
+        .set_project("<PROJECT_ID>")
+        .set_key("<API_KEY>");
+
+    let logs = Logs::new(&client);
+
+    let result = logs.list(
+        Some("functions"),
+        Some("<FUNCTION_ID>"),
+        Some(vec![
+            Query::equal("deploymentId", "<DEPLOYMENT_ID>").to_string(),
+            Query::equal("stream", "stderr").to_string(),
+            Query::greater_than_equal("timestamp", "2026-12-10T09:00:00.000Z").to_string(),
+            Query::order_desc("timestamp").to_string(),
+            Query::limit(100).to_string(),
+        ]),
+        None,
+    ).await?;
+
+    Ok(())
+}
+```
+```bash
+curl -G https://<REGION>.cloud.appwrite.io/v1/logs \
+  -H "X-Appwrite-Project: <PROJECT_ID>" \
+  -H "X-Appwrite-Key: <API_KEY>" \
+  --data-urlencode "resourceType=functions" \
+  --data-urlencode "resourceId=<FUNCTION_ID>" \
+  --data-urlencode 'queries[]={"method":"equal","attribute":"deploymentId","values":["<DEPLOYMENT_ID>"]}' \
+  --data-urlencode 'queries[]={"method":"equal","attribute":"stream","values":["stderr"]}' \
+  --data-urlencode 'queries[]={"method":"greaterThanEqual","attribute":"timestamp","values":["2026-12-10T09:00:00.000Z"]}' \
+  --data-urlencode 'queries[]={"method":"orderDesc","attribute":"timestamp"}' \
+  --data-urlencode 'queries[]={"method":"limit","values":[100]}'
+```
+{% /multicode %}
+
+A few rules apply to these requests:
+
+- **Functions and sites** need a `deploymentId` equal query. Databases don't, since they have no deployments.
+- **Filters:** besides `deploymentId`, you can filter on `stream`, `region`, and `timestamp`, order by `timestamp`, and page with `Query.cursorAfter()`.
+- **Whole project:** leave out both `resourceType` and `resourceId` to list every resource in the project. You can then filter on `resourceType` and `resourceId` in your queries, and `deploymentId` is optional.
+- **Retention:** results only go back as far as your plan's [retention](#retention). A `timestamp` lower bound older than that returns an error.
+
+To read one line, call `get` with its `logId`, `resourceType`, and `resourceId`. Each log has these fields:
+
+| Field | Description |
+| --- | --- |
+| `$id` | Log ID. |
+| `resourceType` | `functions`, `sites`, or `databases`. |
+| `resourceId` | ID of the resource that wrote the line. |
+| `deploymentId` | Deployment that wrote the line. Empty for databases. |
+| `region` | Region the runtime ran in when it wrote the line. |
+| `timestamp` | When the line was written. |
+| `stream` | `stdout` or `stderr`. |
+| `message` | The line as it was written. |
+
+# Retention {% #retention %}
+
+How long Appwrite keeps runtime logs depends on your organization's plan:
+
+| Plan | Runtime log retention |
+| --- | --- |
+| Free | 1 day |
+| Start | 7 days |
+| Pro | 7 days |
+| Enterprise | 7 days by default |
+
+To keep logs longer, download them from the Console or read them with the API and store them yourself.
+
+# What runtime logs capture {% #capture %}
+
+Runtime logs capture what your function writes to stdout and stderr. Files your code writes inside the runtime container aren't collected, so log to stdout or stderr rather than to a file.

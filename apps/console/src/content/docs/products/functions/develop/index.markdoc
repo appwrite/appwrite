@@ -2233,6 +2233,8 @@ You can access these logs through the following steps.
 3. Under the Executions tab, click on an execution.
 4. In the Response section, you'll be able to view logs under the Logs and Errors tabs.
 
+On Appwrite Cloud, these lines also go to your function's stdout and stderr, so you can read them across every execution of a deployment in the function's **Logs** tab. Learn more in [runtime logs](/docs/products/functions/logs).
+
 # Environment variables {% #environment-variables %}
 
 Pass constants and secrets into your function with environment variables, and read them inside your function using your runtime's standard environment lookup.

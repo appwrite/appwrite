@@ -1,14 +1,64 @@
 ---
 layout: article
 title: Logs
-description: Learn how Appwrite Sites handles logs
+description: Read what your Appwrite Site writes to stdout and stderr, and inspect each request it serves, with status codes, paths, headers, and durations.
 ---
 
-Each time a URL path on an Appwrite Site is requested, a log is created. Each log has a unique ID. You can find site logs logged in the **Logs** tab.
+Appwrite Sites keep two kinds of logs:
 
-# Logs table
+- **Runtime logs** are every line your site's server-side code writes to standard output (stdout) and standard error (stderr), such as `console.log()` and `console.error()` output, your framework's server output, and uncaught errors. They are available on Appwrite Cloud, in your site's **Logs** tab.
+- **Request logs** record each request your site serves, with its status code, method, path, duration, and headers. On Appwrite Cloud, they are in your site's **Requests** tab. On self-hosted Appwrite, they are in the **Logs** tab.
 
-In your site's **Logs** tab, you will see a table of your recent logs. The following information is shown in this table:
+# Runtime logs {% #runtime-logs %}
+
+{% info title="Appwrite Cloud only" %}
+Runtime logs are available on Appwrite Cloud. Self-hosted Appwrite instances don't collect them.
+{% /info %}
+
+Runtime logs come from your site's server-side code, so they apply to sites that use [SSR hosting](/docs/products/sites/rendering/ssr). A static site has no server-side code of its own to write them.
+
+To read a site's runtime logs:
+
+1. Open your site in the Appwrite Console.
+2. Select the **Logs** tab.
+3. The site's active deployment is selected. To read another deployment, open the deployment picker and search by commit message, branch, commit hash, or deployment ID.
+
+{% only_dark %}
+![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/dark/site-logs.avif)
+{% /only_dark %}
+{% only_light %}
+![A site's Logs tab with the deployment picker, filters, a log volume chart, and runtime log lines](/images/docs/sites/logs/site-logs.avif)
+{% /only_light %}
+
+Lines are listed newest first, and the tab opens on the last hour. Runtime logs for sites work the same way as [runtime logs for functions](/docs/products/functions/logs):
+
+- **Levels:** each line gets a debug, info, warn, or error level, read from JSON or logfmt lines written by common loggers, from words like `ERROR` or `[warn]`, or from uncaught exceptions. See [levels and structured logs](/docs/products/functions/logs#levels).
+- **Filters:** narrow the list by time range, level, and stream, search the loaded lines, or right-click a line to filter by its level or stream. See [filter and search](/docs/products/functions/logs#filter).
+- **Volume chart:** see how many lines were written over time, with stdout and stderr stacked, and drag across the chart to zoom into a window.
+- **Live tail:** turn on **Live** to check for new lines every 5 seconds.
+- **Line details:** select a line to see its fields, its stream, region, and deployment, and the raw line.
+- **Download:** save the lines you're viewing as a `.log` file.
+
+A deployment's page also shows its logs with a **Build** and **Runtime** switch, so you can read a deployment's build output and runtime output side by side.
+
+To see your site's logs next to your functions and databases, open your project's [Logs page](/docs/products/functions/logs#project) under **Observe** in the project sidebar. To read them from your own code, call `list` on the Logs service with `resourceType` set to `sites`, your site ID, and a `deploymentId` query. See [read logs with the API](/docs/products/functions/logs#api).
+
+## Runtime log retention {% #runtime-log-retention %}
+
+| Plan | Runtime log retention |
+| --- | --- |
+| Free | 1 day |
+| Start | 7 days |
+| Pro | 7 days |
+| Enterprise | 7 days by default |
+
+# Request logs {% #request-logs %}
+
+Each time a URL path on an Appwrite Site is requested, a request log is created. Each log has a unique ID. On Appwrite Cloud, you can find request logs in your site's **Requests** tab. On self-hosted Appwrite, they are in the **Logs** tab.
+
+## Request log table {% #request-log-table %}
+
+The tab shows a table of your recent requests, with the following information:
 
 | Column | Description |
 | --- | --- |
@@ -19,7 +69,7 @@ In your site's **Logs** tab, you will see a table of your recent logs. The follo
 | Path | The URL path the request was made to |
 | Duration | The time taken for the request |
 
-# Log details
+## Request log details {% #request-log-details %}
 
 When you click on a log, you will be shown a set of log details.
 
@@ -38,7 +88,7 @@ If your app uses **SSR hosting** on Appwrite Sites, you can also observe `consol
 
 {% /info %}
 
-# Disable logs
+## Disable request logging {% #disable-logs %}
 
 You can optionally disable logging for your site, which will exclude `console.log` and `console.error` outputs from the response logs and make site responses slightly faster. Here are the steps to disable logs:
 
@@ -53,7 +103,7 @@ You can optionally disable logging for your site, which will exclude `console.lo
 ![Logging settings](/images/docs/sites/logging-settings.avif)
 {% /only_light %}
 
-# Log retention
+## Request log retention {% #log-retention %}
 
 Logs are not retained forever in order to be compliant with GDPR and other data privacy standards. Free plan organizations will retain logs for 24 hours, Pro plan organizations will retain logs for 7 days.
 
