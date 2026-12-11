@@ -3,8 +3,8 @@
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\ProjectContext;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
@@ -56,7 +56,7 @@ return function (Container $container): void {
     $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(), ['databaseFactory']);
 
     // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
-    $container->set('projectKeys', fn (Database $dbForPlatform) => new ProjectKeys($dbForPlatform, new EnvWrapper()), ['dbForPlatform']);
+    $container->set('projectKeys', fn (Database $dbForPlatform) => new Keys($dbForPlatform, new Env()), ['dbForPlatform']);
 
     $container->set('projectContext', function (Message $message): ProjectContext {
         $payload = $message->getPayload();

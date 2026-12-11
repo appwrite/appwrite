@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Storage;
 
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception;
 use Appwrite\Storage\Encryption;
 use PHPUnit\Framework\TestCase;
@@ -30,7 +30,7 @@ final class EncryptionTest extends TestCase
 
     private Database $dbForPlatform;
 
-    private ProjectKeys $projectKeys;
+    private Keys $projectKeys;
 
     private string $root;
 
@@ -62,7 +62,7 @@ final class EncryptionTest extends TestCase
             attributes: \array_values(\array_filter($collections['projects']['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
         ));
 
-        $this->projectKeys = new ProjectKeys($this->dbForPlatform, new EnvWrapper());
+        $this->projectKeys = new Keys($this->dbForPlatform, new Env());
 
         $this->root = \sys_get_temp_dir() . '/storage-encryption-test-' . \bin2hex(\random_bytes(4));
         $this->device = new Local($this->root);

@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Workers;
 
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Messaging\Adapter\Mqtt;
@@ -105,7 +105,7 @@ class Messaging extends Action
      * @param Group $pools
      * @param SMSAdapter|null $adapterForSMS
      * @param PublicHostname $publicHostname
-     * @param ProjectKeys $projectKeys
+     * @param Keys $projectKeys
      * @return void
      * @throws \Exception
      */
@@ -119,7 +119,7 @@ class Messaging extends Action
         Group $pools,
         ?SMSAdapter $adapterForSMS,
         PublicHostname $publicHostname,
-        ProjectKeys $projectKeys
+        Keys $projectKeys
     ): void {
         $this->telemetry = $telemetry;
         $this->pools = $pools;
@@ -209,7 +209,7 @@ class Messaging extends Action
         Document $message,
         Device $deviceForFiles,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         UsagePublisher $publisherForUsage,
         string $attachmentsPath
     ): void {
@@ -1476,7 +1476,7 @@ class Messaging extends Action
         Document $message,
         Device $deviceForFiles,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
         string $directory
     ): array {
         $prepared = [];

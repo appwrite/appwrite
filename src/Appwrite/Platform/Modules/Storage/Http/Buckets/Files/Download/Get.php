@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Download;
 
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -92,7 +92,7 @@ class Get extends Action
         Authorization $authorization,
         User $user,
         Document $project,
-        ProjectKeys $projectKeys,
+        Keys $projectKeys,
     ) {
         /* @type Document $bucket */
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));

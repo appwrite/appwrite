@@ -3,7 +3,7 @@
 namespace Appwrite\Storage;
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\OpenSSL\OpenSSL;
 use Utopia\Compression\Compression;
@@ -40,7 +40,7 @@ final readonly class Encryption
         private Document $file,
         private Document $bucket,
         private Document $project,
-        private ProjectKeys $projectKeys,
+        private Keys $projectKeys,
     ) {
     }
 
@@ -68,7 +68,7 @@ final readonly class Encryption
      *
      * @param array{key: string, version?: string, method?: string, projectKey?: string} $envelope
      */
-    public static function cipher(array $envelope, ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    public static function cipher(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
         if (isset($envelope['projectKey'])) {
             return self::unwrap($envelope, $projectKeys, $project, $bucket, $fileId);
@@ -154,7 +154,7 @@ final readonly class Encryption
     /**
      * @param array{key: string, method?: string, projectKey: string} $envelope
      */
-    private static function unwrap(array $envelope, ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
+    private static function unwrap(array $envelope, Keys $projectKeys, Document $project, Document $bucket, string $fileId): Cipher
     {
         [$sequence, $version] = \explode(':', $envelope['projectKey'], 2) + ['', ''];
         if ($sequence !== (string) $project->getSequence() || !\ctype_digit($version) || ($envelope['method'] ?? '') !== self::METHOD) {
