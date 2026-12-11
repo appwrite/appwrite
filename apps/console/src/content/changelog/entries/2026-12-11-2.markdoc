@@ -1,7 +1,7 @@
 ---
 layout: changelog
 title: "Read what your functions, sites, and databases write to stdout and stderr"
-date: 2026-12-10
+date: 2026-12-11
 cover: /images/blog/announcing-runtime-logs/cover.avif
 tags: functions, sites, databases, console, api
 ---

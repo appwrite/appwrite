@@ -2,7 +2,7 @@
 layout: post
 title: "Announcing runtime logs for Functions, Sites, and databases"
 description: Appwrite Cloud now keeps what your functions, sites, and dedicated databases write to stdout and stderr, with log levels, filters, live tail, and an API.
-date: 2026-12-10
+date: 2026-12-11
 cover: /images/blog/announcing-runtime-logs/cover.avif
 timeToRead: 7
 author: torsten-dittmann
