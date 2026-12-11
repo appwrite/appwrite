@@ -40,6 +40,22 @@ async fn database(namespace: &str) -> Database {
     database
 }
 
+/// A database whose tables projects share, as tenant `project`, holding `collection` with an
+/// encrypted `attribute`.
+async fn shared(collection: &str, attribute: &str, project: &str) -> Database {
+    let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap());
+    let database = Database::new(adapter, cache());
+    database.set_database("appwrite");
+    database.set_namespace("shared");
+    database.set_shared_tables(true);
+    database.set_tenant(Value::Int(project.parse().unwrap()));
+    database.create(None).await.unwrap();
+    let definition =
+        Collection::create(collection, collection, vec![encrypted(attribute)], vec![], None, false, Default::default());
+    database.create_collection(definition.unwrap()).await.unwrap();
+    database
+}
+
 fn encrypted(key: &str) -> Attribute {
     let mut attribute = Attribute::string(key, 1024);
     attribute.filters.push("encrypt".to_owned());
@@ -51,6 +67,10 @@ fn encrypted(key: &str) -> Attribute {
 async fn insert(database: &Database, collection: &str, id: &str, attributes: &[(&str, &str)]) {
     let stored = Arc::new(Callback::new("encrypt", Ok, Ok));
     let writer = Database::with_filters(database.adapter().clone(), cache(), vec![stored]).unwrap();
+    writer.set_database(&database.database());
+    writer.set_namespace(&database.namespace());
+    writer.set_shared_tables(database.shared_tables());
+    writer.set_tenant(database.tenant());
     let mut document = Document::default();
     document.put("$id", Value::from(id));
     for (key, value) in attributes {
@@ -222,6 +242,23 @@ async fn the_encrypt_filter_reads_values_php_encrypted_with_a_project_key() {
     let read = databases.store_and_read_case(&vectors[0], "copied", &copied).await;
     let reason = "Wrapped key does not open with master key version 3.";
     assert!(read.as_ref().is_err_and(|message| message.contains(reason)), "{read:?}");
+
+    // Projects whose tables are shared are told apart by the handle's tenant.
+    let vector = &vectors[0];
+    let (project, collection, attribute) =
+        (text(vector, "projectInternalId"), text(vector, "collection"), text(vector, "attribute"));
+    let shared = shared(&collection, &attribute, &project).await;
+    insert(&shared, &collection, "shared", &[(&attribute, &text(vector, "value"))]).await;
+    let opened = crate::read(&shared, &collection, "shared", &attribute).await;
+    assert_eq!(opened, Ok(Value::from(text(vector, "plaintext").as_str())), "shared tables, tenant {project}");
+    // Copied to another tenant, it does not.
+    let other = crate::shared(&collection, &attribute, "43").await;
+    insert(&other, &collection, "shared", &[(&attribute, &text(vector, "value"))]).await;
+    let opened = crate::read(&other, &collection, "shared", &attribute).await;
+    assert!(
+        opened.as_ref().is_err_and(|m| m.contains("names project key 42:1, but is stored in project 43.")),
+        "{opened:?}"
+    );
 
     // A value encrypted with the server key reads as before.
     let read = databases.store_and_read("42", "variables", "value", "legacy", &text(legacy, "value")).await;
