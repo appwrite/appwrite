@@ -86,7 +86,7 @@ final class SlotTest extends TestCase
 
     public function testTheConsoleIsTheConsoleProjectsInternalId(): void
     {
-        $this->assertSame(Config::getParam('console')['$sequence'], Slot::CONSOLE);
+        $this->assertSame(Slot::CONSOLE, Config::getParam('console')['$sequence']);
     }
 
     public function testEveryEncryptedPlatformAttributeHasAnOwner(): void
