@@ -314,22 +314,15 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    function (mixed $value) {
-        $version = EncryptionKey::version();
-        $key = EncryptionKey::get($version);
-        if ($key === '') {
-            throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
-        }
-        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
-        $tag = null;
+    // Encrypts with the key of the project that owns the slot. A value whose project cannot be found is never written, and never with the server key
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
+        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
+        $wrapper = new EnvWrapper();
+        $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
 
-        return json_encode([
-            'data' => OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag),
-            'method' => OpenSSL::CIPHER_AES_128_GCM,
-            'iv' => \bin2hex($iv),
-            'tag' => \bin2hex($tag ?? ''),
-            'version' => $version,
-        ], JSON_UNESCAPED_SLASHES);
+        return (new ProjectCipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
     },
     function (mixed $value, Document $document, Database $database, string $attribute = '') {
         if (is_null($value)) {
