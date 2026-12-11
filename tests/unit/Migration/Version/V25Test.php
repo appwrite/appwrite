@@ -651,7 +651,9 @@ final class V25Test extends TestCase
                 $this->dbForProject = $database;
                 $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
                 $this->collections = ['console' => [
-                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [], 'indexes' => []],
+                    'projects' => ['$collection' => Database::METADATA, '$id' => 'projects', 'attributes' => [
+                        Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+                    ], 'indexes' => []],
                 ]];
             }
         };
@@ -663,7 +665,7 @@ final class V25Test extends TestCase
             \ob_end_clean();
         }
 
-        $this->assertSame(['name'], \array_map(
+        $this->assertSame(['name', 'encryptionKeyVersion'], \array_map(
             fn (Attribute $attribute): string => $attribute->key,
             $database->getCollection('projects')->attributes()
         ));
