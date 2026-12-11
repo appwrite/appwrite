@@ -318,16 +318,30 @@ Database::addFilter(
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
         $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
+        $collection = $collection !== '' ? $collection : $document->getCollection();
+
+        // A project row not yet inserted has no internal id to bind its values to: only its empty default is stored, as it is,
+        // and ProjectKeys::createProject() encrypts it once the row has one
+        if ($value === '[]' && $collection === 'projects' && empty($document->getSequence()) && $database->getNamespace() === $dbForPlatform->getNamespace()) {
+            return $value;
+        }
+
+        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
         $wrapper = new EnvWrapper();
         $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
 
         return (new ProjectCipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
     },
-    function (mixed $value, Document $document, Database $database, string $attribute = '') {
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
             return;
         }
+
+        // The empty default of a project row stored before its key existed (see encode)
+        if ($value === '[]' && ($collection !== '' ? $collection : $document->getCollection()) === 'projects') {
+            return $value;
+        }
+
         $value = json_decode($value, true);
 
         // A value naming a project key opens only with that key, never with the server key

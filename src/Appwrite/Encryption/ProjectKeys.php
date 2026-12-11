@@ -144,45 +144,21 @@ final class ProjectKeys
     /**
      * Store a new project row with its first key, version 1.
      *
-     * Encrypted attributes are bound to the project's internal id, which the
-     * row only has once it is inserted. So the row is inserted with those
-     * attributes unencrypted, then they are encrypted and the key version set,
-     * in one transaction: no reader ever sees the row before it is encrypted.
+     * The row's encrypted attributes are bound to its internal id, which it
+     * only has once inserted. Until then the `encrypt` filter stores their
+     * empty default `[]` as it is; recording the key version right after
+     * rewrites the row, which encrypts them with the new key.
      *
      * @throws Duplicate When the project id is taken
      */
     public function createProject(Document $project): Document
     {
-        $cipher = new ProjectCipher($this);
-        $encrypted = [];
-        foreach ($this->dbForPlatform->getCollection('projects')->attributes() as $attribute) {
-            if (\in_array('encrypt', $attribute->filters, true)) {
-                $encrypted[] = $attribute->key;
-            }
-        }
+        $created = $this->dbForPlatform->createDocument('projects', $project);
+        $this->create($created, 1);
 
-        $id = $this->dbForPlatform->withTransaction(function () use ($project, $cipher, $encrypted) {
-            $created = $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->createDocument('projects', $project), ['encrypt']);
-            $this->create($created, 1);
-
-            $update = new Document(['encryptionKeyVersion' => 1]);
-            foreach ($encrypted as $key) {
-                $value = $created->getAttribute($key);
-                if ($value === null) {
-                    continue;
-                }
-                // The json filter runs before encrypt, so the plaintext is the JSON text
-                $plaintext = \is_array($value) || $value instanceof \stdClass ? \json_encode($value, JSON_THROW_ON_ERROR) : (string) $value;
-                $update->setAttribute($key, $cipher->encrypt($plaintext, new Slot($created->getSequence(), 'projects', $key), 1, $this->wrapper->getVersion()));
-            }
-
-            $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->updateDocument('projects', $created->getId(), $update), ['encrypt']);
-
-            return $created->getId();
-        });
-
-        // Read back through the filter once committed, as every later reader will
-        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', $id));
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocument('projects', $created->getId(), new Document([
+            'encryptionKeyVersion' => 1,
+        ])));
     }
 
     /**
