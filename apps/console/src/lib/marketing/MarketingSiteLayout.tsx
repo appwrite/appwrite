@@ -6,11 +6,10 @@ import { MarketingScrollToTop } from '@/lib/marketing/MarketingScrollToTop'
 import { MarketingSiteLayoutProvider } from '@/lib/marketing/marketing-site-layout-context'
 import { resolveMarketingRouteShellOptions } from '@/lib/marketing/marketing-route-shell'
 import type { DocsMarketingSiteLayout as DocsMarketingSiteLayoutComponent } from '@/lib/marketing/DocsMarketingSiteLayout'
-import type { InitOrgPromoBanner as InitOrgPromoBannerComponent } from '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
 
-// Keep direct module references once preloaded before `hydrateRoot` so initial
-// hydration on `/docs*` and `/` renders synchronously inside `<Suspense>`
-// without throwing a lazy promise while fast auth probes settle.
+// Keep a direct module reference once preloaded before `hydrateRoot` (and in
+// `/docs` `beforeLoad`) so initial hydration on `/docs*` renders synchronously
+// without suspending while fast auth probes settle.
 let loadedDocsMarketingSiteLayout:
   | typeof DocsMarketingSiteLayoutComponent
   | undefined
@@ -25,15 +24,11 @@ const DocsMarketingSiteLayoutLazy = lazy(() =>
   })),
 )
 
-let loadedInitOrgPromoBanner: typeof InitOrgPromoBannerComponent | undefined
-export function preloadInitOrgPromoBanner() {
-  return import(
-    '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
-  ).then((m) => (loadedInitOrgPromoBanner = m.InitOrgPromoBanner))
-}
 const InitOrgPromoBannerLazy = lazy(() =>
-  preloadInitOrgPromoBanner().then((InitOrgPromoBanner) => ({
-    default: InitOrgPromoBanner,
+  import(
+    '@/components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner'
+  ).then((m) => ({
+    default: m.InitOrgPromoBanner,
   })),
 )
 
@@ -69,11 +64,10 @@ function MarketingConsoleShell({ children }: MarketingSiteLayoutProps) {
       expandedFooter: true,
     }
 
-  const InitBanner = loadedInitOrgPromoBanner ?? InitOrgPromoBannerLazy
   const headerBanner =
     shellOptions.headerBanner === 'init-org-promo' ? (
       <Suspense fallback={null}>
-        <InitBanner />
+        <InitOrgPromoBannerLazy />
       </Suspense>
     ) : undefined
 

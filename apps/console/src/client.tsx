@@ -16,13 +16,6 @@ async function preloadInitialRouteVisuals(): Promise<void> {
     await preloadDocsMarketingSiteLayout()
     return
   }
-  if (pathname === '/' || pathname === '/home' || pathname === '/home1') {
-    const { preloadInitOrgPromoBanner } = await import(
-      './lib/marketing/MarketingSiteLayout'
-    )
-    await preloadInitOrgPromoBanner()
-    return
-  }
   if (!pathname.startsWith('/products/')) return
   const slug = pathname.slice('/products/'.length).replace(/\/+$/, '')
   if (!slug || slug.includes('/')) return
