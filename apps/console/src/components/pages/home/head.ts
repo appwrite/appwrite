@@ -69,3 +69,15 @@ export function getFactoryHomePageHead() {
     links: head.links.filter((link) => link.rel !== 'preload'),
   }
 }
+
+/**
+ * `/home3`: the homepage for the completed Rust migration. Same canonical as
+ * `/` and kept out of search until it takes its place.
+ */
+export function getRustHomePageHead() {
+  const head = getHomePageHead()
+  return {
+    ...head,
+    meta: [...head.meta, NOINDEX_FOLLOW_ROBOTS_META],
+  }
+}

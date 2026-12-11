@@ -1826,6 +1826,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'Rust homepage',
+                'Show the homepage variant for the completed Rust migration (/home3): the launch hero, lit in rust, and its benchmark against Supabase. Off until launch.',
+                'rustHome',
+                profileId,
+                features.rustHome,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Usage alerts',
                 'Show usage monitors and alerts (Usage sidebar pages, quick actions, budget monitors in billing, alert webhook events).',
                 'alerts',
@@ -2196,6 +2204,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.analytics,
     features.zero,
     features.beep,
+    features.rustHome,
     features.alerts,
     features.sandboxes,
     features.appwritePush,

@@ -60,6 +60,7 @@ import { Route as MarketingEnterpriseRouteImport } from './routes/_marketing/ent
 import { Route as MarketingForAgentsRouteImport } from './routes/_marketing/for-agents'
 import { Route as MarketingHomeRouteImport } from './routes/_marketing/home'
 import { Route as MarketingHome1RouteImport } from './routes/_marketing/home1'
+import { Route as MarketingHome3RouteImport } from './routes/_marketing/home3'
 import { Route as MarketingInnovationTeamsRouteImport } from './routes/_marketing/innovation-teams'
 import { Route as MarketingPartnersRouteImport } from './routes/_marketing/partners'
 import { Route as MarketingPricingRouteImport } from './routes/_marketing/pricing'
@@ -814,6 +815,11 @@ const MarketingHomeRoute = MarketingHomeRouteImport.update({
 const MarketingHome1Route = MarketingHome1RouteImport.update({
   id: '/home1',
   path: '/home1',
+  getParentRoute: () => MarketingRoute,
+} as any)
+const MarketingHome3Route = MarketingHome3RouteImport.update({
+  id: '/home3',
+  path: '/home3',
   getParentRoute: () => MarketingRoute,
 } as any)
 const MarketingInnovationTeamsRoute =
@@ -4023,6 +4029,7 @@ export interface FileRoutesByFullPath {
   '/for-agents': typeof MarketingForAgentsRoute
   '/home': typeof MarketingHomeRoute
   '/home1': typeof MarketingHome1Route
+  '/home3': typeof MarketingHome3Route
   '/innovation-teams': typeof MarketingInnovationTeamsRoute
   '/partners': typeof MarketingPartnersRoute
   '/pricing': typeof MarketingPricingRoute
@@ -4574,6 +4581,7 @@ export interface FileRoutesByTo {
   '/for-agents': typeof MarketingForAgentsRoute
   '/home': typeof MarketingHomeRoute
   '/home1': typeof MarketingHome1Route
+  '/home3': typeof MarketingHome3Route
   '/innovation-teams': typeof MarketingInnovationTeamsRoute
   '/partners': typeof MarketingPartnersRoute
   '/pricing': typeof MarketingPricingRoute
@@ -5073,6 +5081,7 @@ export interface FileRoutesById {
   '/_marketing/for-agents': typeof MarketingForAgentsRoute
   '/_marketing/home': typeof MarketingHomeRoute
   '/_marketing/home1': typeof MarketingHome1Route
+  '/_marketing/home3': typeof MarketingHome3Route
   '/_marketing/innovation-teams': typeof MarketingInnovationTeamsRoute
   '/_marketing/partners': typeof MarketingPartnersRoute
   '/_marketing/pricing': typeof MarketingPricingRoute
@@ -5629,6 +5638,7 @@ export interface FileRouteTypes {
     | '/for-agents'
     | '/home'
     | '/home1'
+    | '/home3'
     | '/innovation-teams'
     | '/partners'
     | '/pricing'
@@ -6180,6 +6190,7 @@ export interface FileRouteTypes {
     | '/for-agents'
     | '/home'
     | '/home1'
+    | '/home3'
     | '/innovation-teams'
     | '/partners'
     | '/pricing'
@@ -6678,6 +6689,7 @@ export interface FileRouteTypes {
     | '/_marketing/for-agents'
     | '/_marketing/home'
     | '/_marketing/home1'
+    | '/_marketing/home3'
     | '/_marketing/innovation-teams'
     | '/_marketing/partners'
     | '/_marketing/pricing'
@@ -7604,6 +7616,13 @@ declare module '@tanstack/react-router' {
       path: '/home1'
       fullPath: '/home1'
       preLoaderRoute: typeof MarketingHome1RouteImport
+      parentRoute: typeof MarketingRoute
+    }
+    '/_marketing/home3': {
+      id: '/_marketing/home3'
+      path: '/home3'
+      fullPath: '/home3'
+      preLoaderRoute: typeof MarketingHome3RouteImport
       parentRoute: typeof MarketingRoute
     }
     '/_marketing/innovation-teams': {
@@ -11193,6 +11212,7 @@ interface MarketingRouteChildren {
   MarketingForAgentsRoute: typeof MarketingForAgentsRoute
   MarketingHomeRoute: typeof MarketingHomeRoute
   MarketingHome1Route: typeof MarketingHome1Route
+  MarketingHome3Route: typeof MarketingHome3Route
   MarketingInnovationTeamsRoute: typeof MarketingInnovationTeamsRoute
   MarketingPartnersRoute: typeof MarketingPartnersRoute
   MarketingPricingRoute: typeof MarketingPricingRoute
@@ -11233,6 +11253,7 @@ const MarketingRouteChildren: MarketingRouteChildren = {
   MarketingForAgentsRoute: MarketingForAgentsRoute,
   MarketingHomeRoute: MarketingHomeRoute,
   MarketingHome1Route: MarketingHome1Route,
+  MarketingHome3Route: MarketingHome3Route,
   MarketingInnovationTeamsRoute: MarketingInnovationTeamsRoute,
   MarketingPartnersRoute: MarketingPartnersRoute,
   MarketingPricingRoute: MarketingPricingRoute,

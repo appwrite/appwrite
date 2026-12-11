@@ -91,6 +91,8 @@ export const ANALYTICS_ACTIONS = {
   'home-mcp-connect': 'Home MCP Connect Clicked',
   'home-console-open': 'Home Console Open Clicked',
   'home-factory-station': 'Home Factory Station Clicked',
+  'home-benchmark-scenario': 'Home Benchmark Scenario Clicked',
+  'home-benchmark-replay': 'Home Benchmark Replay Clicked',
   'home-start-building': 'Home Start Building Clicked',
   'home-view-pricing': 'Home View Pricing Clicked',
   'home-join-init': 'Home Join Init Clicked',

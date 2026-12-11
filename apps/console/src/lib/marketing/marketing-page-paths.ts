@@ -10,6 +10,8 @@ export const MARKETING_PAGE_PATHS = [
   '/home',
   /** Factory hero variant of the homepage (noindex). */
   '/home1',
+  /** Rust variant of the homepage (noindex, behind the `rustHome` flag). */
+  '/home3',
   '/pricing',
   '/privacy',
   '/terms',
@@ -55,7 +57,7 @@ export const MARKETING_PAGE_PATHS = [
  * flag decides per request, and stay out of prerendering and the sitemap until
  * launch, when they leave this list.
  */
-export const UNLAUNCHED_MARKETING_PATHS: readonly string[] = []
+export const UNLAUNCHED_MARKETING_PATHS: readonly string[] = ['/home3']
 
 export function normalizeMarketingPath(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/'
