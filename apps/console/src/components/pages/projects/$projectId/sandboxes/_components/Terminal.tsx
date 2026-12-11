@@ -150,30 +150,39 @@ export function Terminal({
         void flushInput()
       })
 
+      // Refit only on a real change of size, and tell the shell only when
+      // its grid changed: a reflow redraws the prompt and shifts the output.
+      let cols = 0
+      let rows = 0
+      const resize = () => {
+        if (!terminal || !processId) return
+        if (terminal.cols === cols && terminal.rows === rows) return
+        cols = terminal.cols
+        rows = terminal.rows
+        void sandboxes
+          .updateProcessSize({ sandboxId, processId, cols, rows })
+          .catch(() => undefined)
+      }
       observer = new ResizeObserver(() => {
         clearTimeout(resizeTimer)
         resizeTimer = setTimeout(() => {
           if (disposed || !terminal) return
+          if (container.clientWidth === 0 || container.clientHeight === 0)
+            return
           fit.fit()
-          if (!processId) return
-          void sandboxes
-            .updateProcessSize({
-              sandboxId,
-              processId,
-              cols: terminal.cols,
-              rows: terminal.rows,
-            })
-            .catch(() => undefined)
+          resize()
         }, RESIZE_DELAY)
       })
       observer.observe(container)
 
       try {
+        cols = terminal.cols
+        rows = terminal.rows
         const process = await sandboxes.createProcess({
           sandboxId,
           pty: true,
-          cols: terminal.cols,
-          rows: terminal.rows,
+          cols,
+          rows,
         })
         if (disposed) {
           void sandboxes
@@ -182,6 +191,8 @@ export function Terminal({
           return
         }
         processId = process.$id
+        // The panel may have changed size while the shell started.
+        resize()
         setState({ kind: 'running' })
         terminal.focus()
         void flushInput()
@@ -215,8 +226,7 @@ export function Terminal({
     }
   }, [resolvedTheme])
 
-  // A hidden terminal resizes to nothing; the resize observer fits it again
-  // when it is shown, and here it takes the keyboard back.
+  // A terminal shown again takes the keyboard back.
   useEffect(() => {
     if (active) terminalRef.current?.focus()
   }, [active])
