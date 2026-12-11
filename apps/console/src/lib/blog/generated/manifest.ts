@@ -3,6 +3,22 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-vs-pocketbase",
+    "href": "/blog/post/appwrite-vs-pocketbase",
+    "title": "Appwrite vs PocketBase: key differences",
+    "description": "Appwrite vs PocketBase: see why Appwrite's managed cloud, Postgres, functions, and auth make it the better open-source backend for growing apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs PocketBase: key differences explained",
+    "cover": "/images/blog/appwrite-vs-pocketbase/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-2-8-self-hosted",
     "href": "/blog/post/appwrite-2-8-self-hosted",
     "title": "Appwrite 2.8 is now available for self-hosting",
