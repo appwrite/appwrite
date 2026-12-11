@@ -139,6 +139,29 @@ final class EncryptionTest extends TestCase
         $this->assertSame([$this->root . '/bucket/photo.png'], $this->objects());
     }
 
+    public function testFilesWrappedByAProjectKeyAreLeftAsTheyAre(): void
+    {
+        // A file key wrapped by version 1 of the project's key, as the stored format holds it
+        $this->projectKeys->create($this->project(), 1);
+        $key = \random_bytes(32);
+        $iv = \random_bytes(12);
+        $tag = '';
+        $wrapped = \openssl_encrypt($key, 'aes-256-gcm', $this->projectKeys->get($this->project(), 1), OPENSSL_RAW_DATA, $iv, $tag, 'appwrite/file-key/1|1|3|photo', 16);
+        $envelope = ['key' => \base64_encode($iv . $wrapped . $tag), 'method' => 'aes-256-gcm', 'projectKey' => '1:1'];
+        $this->device->write($this->root . '/bucket/photo.png', new Stream((new Cipher($key))->encrypt('pixels', 0, true)), 'image/png');
+        $database = $this->bucket([
+            'path' => $this->root . '/bucket/photo.png',
+            'openSSLVersion' => null,
+            'openSSLCipher' => Cipher::NAME,
+            'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
+        ]);
+
+        $this->reencrypt($database);
+
+        $this->assertSame([], $database->stored, 'Rotating the server key leaves a key wrapped by a project key as it is');
+        $this->assertSame('pixels', $this->download($database));
+    }
+
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
     {
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
