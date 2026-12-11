@@ -464,9 +464,12 @@ class Install extends Action
             $name = $var['name'];
             $value = $input[$name] ?? '';
             $value = is_string($value) ? $value : '';
-            $input[$name] = $name === '_APP_JOBS_SECRET'
-                ? JobsSecret::resolve($value)
-                : EncryptionKey::resolve($value, $shouldGenerateSecrets);
+            // Upgrades generate a missing signing key too: tokens signed before it keep verifying with the encryption key
+            $input[$name] = match ($name) {
+                '_APP_JOBS_SECRET' => JobsSecret::resolve($value),
+                '_APP_SIGNING_KEY_V1' => EncryptionKey::resolve($value, generate: true),
+                default => EncryptionKey::resolve($value, $shouldGenerateSecrets),
+            };
         }
 
         // The bundled ClickHouse DSNs carry its password, so a fresh install writes the generated or chosen one into them.
