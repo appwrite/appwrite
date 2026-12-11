@@ -1,3 +1,4 @@
+import '@/styles/alternative-to.css'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRight,

@@ -13,7 +13,7 @@ import {
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { toast } from 'sonner'
-import { Query, ID } from '@appwrite.io/console'
+import { ProxyResourceType, Query, ID, StatusCode } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
   buildAttributePrefixSearchQueries,
@@ -1706,9 +1706,6 @@ export function useCreateSiteDomainRule(projectId: string | null | undefined) {
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]

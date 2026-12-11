@@ -270,17 +270,17 @@ describe('formatting', () => {
   })
 
   test('durations use the locale units', () => {
-    expect(formatDowntime(13 * MINUTE, 'he')).toBe('13 דק׳')
-    // ICU builds disagree on Japanese narrow units (`2時間` on macOS, `2h` in
-    // Bun's Linux build), so the expected units come from the runtime's data.
-    const ja = (value: number, unit: string) =>
+    // CLDR 45+ uses Latin narrow units (2h 31m) for ja on Linux ICU while older
+    // macOS ICU uses 2時間 31分; assert against the runtime's own narrow ja units.
+    const jaUnit = (value: number, unit: 'hour' | 'minute') =>
       new Intl.NumberFormat('ja', {
         style: 'unit',
         unit,
         unitDisplay: 'narrow',
       }).format(value)
     expect(formatDowntime(2 * HOUR + 31 * MINUTE, 'ja')).toBe(
-      `${ja(2, 'hour')} ${ja(31, 'minute')}`,
+      `${jaUnit(2, 'hour')} ${jaUnit(31, 'minute')}`,
     )
+    expect(formatDowntime(13 * MINUTE, 'he')).toBe('13 דק׳')
   })
 })

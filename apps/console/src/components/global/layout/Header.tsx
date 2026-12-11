@@ -1653,7 +1653,7 @@ export function ConsoleHeader({
               className={cn(
                 'flex min-w-0 items-center gap-1 @[640px]:gap-2',
                 fadeInAccountCluster &&
-                  'animate-in fade-in-0 duration-700 ease-out motion-reduce:animate-none',
+                  'animate-gpu-fade-in-slow motion-reduce:animate-none',
               )}
             >
           {showGuestHeader ? (

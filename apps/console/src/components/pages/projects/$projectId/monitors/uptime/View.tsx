@@ -65,8 +65,13 @@ const REFRESH_MS = 60_000
 /** The period the tab opens on, which the route loads with the page. */
 const DEFAULT_PRESET = '30d'
 
-/** Days before a certificate expires from which a row warns about it. */
-const CERTIFICATE_WARNING_DAYS = 30
+/**
+ * Days before a certificate expires from which a row warns about it. Cloud
+ * certificates last 30 days and renew from about ten days out, Let's Encrypt
+ * from thirty, so one this close has missed its renewal, as Appwrite's own
+ * renewal checks count it.
+ */
+const CERTIFICATE_WARNING_DAYS = 7
 
 export function defaultUptimeRange(): { from: Date; to: Date } {
   return getUsageDateRangePresetByValue(DEFAULT_PRESET)!.getRange()
@@ -652,7 +657,7 @@ function EndpointRow({
             {certificateDays !== null &&
               certificateDays <= CERTIFICATE_WARNING_DAYS && (
                 <Badge
-                  variant={certificateDays <= 7 ? 'error' : 'warning'}
+                  variant={certificateDays < 0 ? 'error' : 'warning'}
                   className="h-5 shrink-0 px-1.5 text-[11px]"
                 >
                   {certificateDays < 0
