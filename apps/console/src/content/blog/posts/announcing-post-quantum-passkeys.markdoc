@@ -1,0 +1,76 @@
+---
+layout: post
+title: "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth"
+description: Appwrite Auth passkeys now support ML-DSA, NIST's post-quantum digital signature standard. Existing passkey integrations offer ML-DSA automatically during registration, giving your app quantum-resistant passkey sign-in with no code changes.
+date: 2026-12-14
+cover: /images/blog/announcing-post-quantum-passkeys/cover.avif
+timeToRead: 4
+author: chirag-aggarwal
+category: announcements, security
+featured: false
+callToAction: true
+faqs:
+  - question: "Do existing passkey integrations need code or configuration changes?"
+    answer: "No. Appwrite's registration challenge lists the ML-DSA algorithms ahead of ES256 and RS256 automatically, so existing SDK calls and project settings continue to work."
+  - question: "What happens to passkeys users already registered?"
+    answer: "Existing passkeys keep working as before. Appwrite records each passkey's algorithm and verifies every sign-in with the algorithm that created it."
+  - question: "Which authenticators create ML-DSA passkeys today?"
+    answer: "Most authenticators create ES256 passkeys today, while KeePassDX on Android already supports ML-DSA and works end to end with Appwrite. As password managers, browsers, and platforms add ML-DSA support, new passkeys registered with Appwrite adopt it automatically."
+  - question: "Are existing ES256 and RS256 passkeys unsafe today?"
+    answer: "No. No quantum computer capable of breaking classical signatures exists today, so ES256 and RS256 passkeys remain safe. Supporting ML-DSA now prepares long-lived passkeys ahead of NIST's 2030 deprecation and 2035 disallowance timeline."
+  - question: "Is post-quantum passkey support available on self-hosted Appwrite?"
+    answer: "ML-DSA passkeys are live on Appwrite Cloud across every region today. They are not included in self-hosted Appwrite 2.8 and will arrive in the next self-hosted release."
+---
+
+Appwrite Auth passkeys now support ML-DSA, the post-quantum digital signature standard published by NIST, across every Appwrite Cloud region. When your app registers a new passkey, Appwrite offers post-quantum algorithms first and falls back to classical signatures automatically, so existing integrations adopt post-quantum passkeys without changes to your code or project settings.
+
+Earlier this month, we shared [how Appwrite is preparing for post-quantum cryptography](/blog/post/ai-advances-post-quantum-encryption) and outlined plans for signing keys ready for the new standards. Connections to Appwrite already use post-quantum key exchange, and passkeys bring post-quantum signatures to the part of sign-in that proves a user's identity.
+
+# Why passkeys need post-quantum signatures
+
+A passkey's core promise, as covered in our [passkeys announcement](/blog/post/announcing-passkeys), is that the server stores only a public key, leaving attackers with nothing usable after a database leak. Classical passkeys rely on elliptic-curve (ES256) or RSA (RS256) signatures, where a large enough quantum computer running Shor's algorithm could derive the private key from a leaked public key and forge sign-ins. ML-DSA instead bases its security on lattice problems that no known quantum algorithm breaks efficiently, preserving that guarantee over the years a user keeps a passkey.
+
+No quantum computer capable of breaking classical signatures exists today, and existing ES256 and RS256 passkeys remain safe. On December 2, 2026, the NSA, CISA, and the Office of the National Cyber Director called for a faster move to post-quantum cryptography, and NIST's transition plan deprecates quantum-vulnerable signatures such as ECDSA and RSA by 2030 and disallows them by 2035. Supporting ML-DSA now ensures newly created passkeys are ready well ahead of those deadlines.
+
+# How algorithm negotiation works
+
+Rolled out across every Appwrite Cloud region on December 9, 2026, Appwrite's passkey registration challenge now lists ML-DSA-87, ML-DSA-65, and ML-DSA-44 ahead of classical ES256 and RS256 in its `pubKeyCredParams` field. WebAuthn labels each signature algorithm with a numeric COSE ID, and the IETF assigned `-48` for ML-DSA-44, `-49` for ML-DSA-65, and `-50` for ML-DSA-87 in RFC 9964 in May 2026.
+
+```json
+[
+  { "type": "public-key", "alg": -50 },
+  { "type": "public-key", "alg": -49 },
+  { "type": "public-key", "alg": -48 },
+  { "type": "public-key", "alg": -7 },
+  { "type": "public-key", "alg": -257 }
+]
+```
+
+During registration, the user's authenticator (the password manager, browser, phone, or security key holding the passkey) picks the first algorithm in that list that it supports. Authenticators with ML-DSA support create a post-quantum passkey, while others keep creating an ES256 passkey exactly as before.
+
+# Parameter sets and key sizes
+
+NIST published ML-DSA as FIPS 204 in August 2024 with three parameter sets spanning security categories 2, 3, and 5, and Appwrite supports all three. Post-quantum keys and signatures are much larger than classical ones: an ES256 signature is 64 bytes, while ML-DSA signatures range from 2,420 to 4,627 bytes.
+
+| Parameter set | COSE ID | NIST category | Public key | Signature |
+| --- | --- | --- | --- | --- |
+| ML-DSA-44 | `-48` | Category 2 | 1,312 bytes | 2,420 bytes |
+| ML-DSA-65 | `-49` | Category 3 | 1,952 bytes | 3,309 bytes |
+| ML-DSA-87 | `-50` | Category 5 | 2,592 bytes | 4,627 bytes |
+
+Appwrite validates each ML-DSA public key during registration before storing the passkey, and handles storing and verifying these larger credentials with no changes on the developer's side.
+
+# Works with your existing integration
+
+Nothing changes in your app's code or project settings. Registration keeps using `account.createPasskey`, `navigator.credentials.create`, and `account.updatePasskeyVerification`, and sign-in keeps using `account.createPasskeyToken`, `account.updatePasskeyToken`, and `account.createSession`. Existing passkeys also continue to work as before: Appwrite now records each passkey's algorithm and verifies sign-ins with whichever algorithm created that passkey.
+
+Authenticator support for ML-DSA is still arriving, so most authenticators create ES256 passkeys today. KeePassDX on Android already creates ML-DSA passkeys, and we tested both ML-DSA-44 and ML-DSA-87 registration and sign-in with it end to end against Appwrite. As password managers, browsers, and platforms add ML-DSA support, new passkeys created with Appwrite become post-quantum automatically, with no update needed in your app.
+
+# Built for long-lived passkeys
+
+Passkeys are meant to stay with your users for years, and the cryptography behind them should hold up for just as long. Supporting ML-DSA in Appwrite Auth means your users' passkeys are ready for the post-quantum transition as authenticators catch up, so the credentials created in your app today can stay reliable for the long run. Questions and feedback are always welcome on the [Appwrite Discord](https://appwrite.io/discord).
+
+- [Passkeys documentation](/docs/products/auth/passkeys)
+- [Announcing passkeys](/blog/post/announcing-passkeys)
+- [What recent AI advances mean for encryption, and how Appwrite is preparing](/blog/post/ai-advances-post-quantum-encryption)
+- [NIST FIPS 204 (ML-DSA)](https://csrc.nist.gov/pubs/fips/204/final)
