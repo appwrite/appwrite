@@ -87,21 +87,19 @@ final class MetricsTest extends TestCase
     }
 
     /**
-     * @return array<string, array{array<mixed>, string}>
+     * @return \Iterator<string, array{array<mixed>, string}>
      */
-    public static function provideMalformedRegistries(): array
+    public static function provideMalformedRegistries(): \Iterator
     {
-        return [
-            'unknown section' => [['gauges' => []], "Unknown usage metric registry section 'gauges'"],
-            'metrics not a map' => [['metrics' => 'files'], "section 'metrics' must be a map"],
-            'metric not a map' => [['metrics' => ['files' => true]], "Usage metric 'files' must be a map"],
-            'unknown field' => [['metrics' => ['files' => ['guage' => true]]], "unknown field 'guage'"],
-            'gauge not a boolean' => [['metrics' => ['files' => ['gauge' => 'yes']]], "invalid 'gauge'"],
-            'negative not a boolean' => [['metrics' => ['files' => ['negative' => 1]]], "invalid 'negative'"],
-            'series empty' => [['metrics' => ['files' => ['series' => '']]], "invalid 'series'"],
-            'services not a map' => [['services' => 'storage'], "section 'services' must be a map"],
-            'service not a string' => [['services' => ['files' => ['storage']]], "segment 'files' has an invalid service"],
-        ];
+        yield 'unknown section' => [['gauges' => []], "Unknown usage metric registry section 'gauges'"];
+        yield 'metrics not a map' => [['metrics' => 'files'], "section 'metrics' must be a map"];
+        yield 'metric not a map' => [['metrics' => ['files' => true]], "Usage metric 'files' must be a map"];
+        yield 'unknown field' => [['metrics' => ['files' => ['guage' => true]]], "unknown field 'guage'"];
+        yield 'gauge not a boolean' => [['metrics' => ['files' => ['gauge' => 'yes']]], "invalid 'gauge'"];
+        yield 'negative not a boolean' => [['metrics' => ['files' => ['negative' => 1]]], "invalid 'negative'"];
+        yield 'series empty' => [['metrics' => ['files' => ['series' => '']]], "invalid 'series'"];
+        yield 'services not a map' => [['services' => 'storage'], "section 'services' must be a map"];
+        yield 'service not a string' => [['services' => ['files' => ['storage']]], "segment 'files' has an invalid service"];
     }
 
     public function testShippedRegistryIsWellFormed(): void
