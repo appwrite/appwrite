@@ -71,7 +71,8 @@ class Encryption extends Action
         $batch = (int) $batch;
         $version = EncryptionKey::version();
 
-        if (EncryptionKey::current() === '') {
+        // Re-wrapping project keys uses only the master keys, so --only=keys runs without a data key
+        if (($documents || $files) && EncryptionKey::current() === '') {
             Console::error('_APP_OPENSSL_KEY_V' . $version . ' is not configured.');
             Console::exit(1);
             return;
