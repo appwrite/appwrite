@@ -34,17 +34,17 @@ final class BuildRedactor
     }
 
     /**
-     * Take in the build's function or site as it is read now.
+     * Take in the build's function or site, and its deployment, as they are read now.
      */
-    public function observe(Document $resource): void
+    public function observe(Document $resource, Document $deployment): void
     {
         if (!$this->read) {
             $this->read = true;
-            $this->hidden = $this->fingerprint !== '' && Redaction::fingerprint($resource) !== $this->fingerprint;
+            $this->hidden = $this->fingerprint !== '' && Redaction::fingerprint($resource, $deployment) !== $this->fingerprint;
         }
 
         if (!$resource->isEmpty()) {
-            $this->values = \array_values(\array_unique([...$this->values, ...Redaction::secrets($resource)]));
+            $this->values = \array_values(\array_unique([...$this->values, ...Redaction::secrets($resource, $deployment)]));
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace Appwrite\Deployment;
 
+use Appwrite\Extend\Exception;
 use Utopia\Database\Document;
 
 /**
@@ -23,18 +24,28 @@ final class Redaction
     public const string HIDDEN = 'Build logs are hidden: a secret variable was changed or deleted after this build started, so its value could not be masked.';
 
     /**
-     * Identifies the secret variables a build receives without carrying their
-     * values: their IDs and when each last changed. The build is submitted with
-     * it, and redaction compares it with the variables it reads later; a
-     * difference means a secret was rotated or deleted in between, and the old
-     * value, which the build may still print, is no longer known.
+     * Identifies the secrets a build receives without carrying their values:
+     * the IDs of its secret variables and when each last changed, and the keys
+     * of its deployment's overrides. The build is submitted with it, and
+     * redaction compares it with what it reads later; a difference means a
+     * secret was rotated, deleted or cleared in between, and the old value,
+     * which the build may still print, is no longer known.
      */
-    public static function fingerprint(Document $resource): string
+    public static function fingerprint(Document $resource, Document $deployment): string
     {
         $secrets = [];
         foreach ([...$resource->getAttribute('varsProject', []), ...$resource->getAttribute('vars', [])] as $variable) {
             if ($variable instanceof Document && $variable->getAttribute('secret', false) === true) {
                 $secrets[] = $variable->getId() . '@' . (string) $variable->getUpdatedAt();
+            }
+        }
+
+        $overrides = self::overrides($deployment);
+        if ($overrides === null) {
+            $secrets[] = 'overrides:unreadable';
+        } else {
+            foreach (\array_keys($overrides) as $key) {
+                $secrets[] = 'override:' . $key;
             }
         }
         \sort($secrets);
@@ -44,11 +55,12 @@ final class Redaction
 
     /**
      * The values of a function's or site's secret variables, its own and the
-     * project's, as the build receives them.
+     * project's, and every override of its deployment, as the build receives
+     * them. Overrides are integration credentials, so all of them are masked.
      *
      * @return list<string>
      */
-    public static function secrets(Document $resource): array
+    public static function secrets(Document $resource, Document $deployment): array
     {
         $secrets = [];
         foreach ([...$resource->getAttribute('varsProject', []), ...$resource->getAttribute('vars', [])] as $variable) {
@@ -56,6 +68,12 @@ final class Redaction
                 continue;
             }
             $value = (string) $variable->getAttribute('value', '');
+            if ($value !== '') {
+                $secrets[] = $value;
+            }
+        }
+
+        foreach (self::overrides($deployment) ?? [] as $value) {
             if ($value !== '') {
                 $secrets[] = $value;
             }
@@ -80,6 +98,18 @@ final class Redaction
         }
 
         return self::redactBuildKeys($logs);
+    }
+
+    /**
+     * @return array<string, string>|null Null when the deployment stores overrides that cannot be read.
+     */
+    private static function overrides(Document $deployment): ?array
+    {
+        try {
+            return Overrides::read($deployment);
+        } catch (Exception) {
+            return null;
+        }
     }
 
     /**

@@ -534,7 +534,7 @@ class Jobs extends Action
 
         $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'redactor' => new BuildRedactor($fingerprint)];
         if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
-            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')));
+            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')), $deployment);
             $entry['refreshed'] = $now;
         }
         $this->secrets[$key] = $entry;

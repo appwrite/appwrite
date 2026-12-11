@@ -26,7 +26,7 @@ final class RedactionTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(['sk_live_project', 'hunter2'], Redaction::secrets($resource));
+        $this->assertSame(['sk_live_project', 'hunter2'], Redaction::secrets($resource, new Document()));
     }
 
     public function testFingerprintChangesWhenASecretIsRotatedOrDeleted(): void
@@ -35,18 +35,54 @@ final class RedactionTest extends TestCase
         $secret = new Document(['$id' => 'stripe', '$updatedAt' => '2026-12-09T10:00:00.000+00:00', 'key' => 'STRIPE_KEY', 'value' => 'sk_live_old', 'secret' => true]);
         $plain = new Document(['$id' => 'url', '$updatedAt' => '2026-12-09T10:00:00.000+00:00', 'key' => 'PUBLIC_URL', 'value' => 'https://example.com', 'secret' => false]);
 
-        $submitted = Redaction::fingerprint($resource([$secret, $plain]));
+        $submitted = Redaction::fingerprint($resource([$secret, $plain]), new Document());
 
-        $this->assertSame($submitted, Redaction::fingerprint($resource([$plain, $secret])), 'Order does not matter');
-        $this->assertSame($submitted, Redaction::fingerprint($resource([$secret, new Document([...$plain->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00'])])), 'A plain variable does not count');
-        $this->assertNotSame($submitted, Redaction::fingerprint($resource([new Document([...$secret->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00', 'value' => 'sk_live_new']), $plain])), 'A rotated secret changes it');
-        $this->assertNotSame($submitted, Redaction::fingerprint($resource([$plain])), 'A deleted secret changes it');
+        $this->assertSame($submitted, Redaction::fingerprint($resource([$plain, $secret]), new Document()), 'Order does not matter');
+        $this->assertSame($submitted, Redaction::fingerprint($resource([$secret, new Document([...$plain->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00'])]), new Document()), 'A plain variable does not count');
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource([new Document([...$secret->getArrayCopy(), '$updatedAt' => '2026-12-09T11:00:00.000+00:00', 'value' => 'sk_live_new']), $plain]), new Document()), 'A rotated secret changes it');
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource([$plain]), new Document()), 'A deleted secret changes it');
         $this->assertStringNotContainsString('sk_live_old', $submitted);
+    }
+
+    public function testSecretsIncludeEveryOverrideOfTheDeployment(): void
+    {
+        $resource = new Document([
+            '$collection' => 'functions',
+            'vars' => [new Document(['key' => 'STRIPE_KEY', 'value' => 'sk_live_function', 'secret' => true])],
+        ]);
+        $deployment = new Document(['overrides' => [
+            'DATABASE_URL' => 'postgres://preview:hunter2@branch.example/app',
+            'APPWRITE_DATABASE_PASSWORD' => 'hunter2',
+            'APPWRITE_DATABASE_PORT' => '5432',
+            'EMPTY' => '',
+        ]]);
+
+        $this->assertSame(
+            ['sk_live_function', 'postgres://preview:hunter2@branch.example/app', 'hunter2', '5432'],
+            Redaction::secrets($resource, $deployment),
+        );
+    }
+
+    public function testUnreadableOverridesAddNoSecrets(): void
+    {
+        $this->assertSame([], Redaction::secrets(new Document(['$collection' => 'functions']), new Document(['overrides' => 'ciphertext'])));
+    }
+
+    public function testFingerprintChangesWhenOverridesAreClearedOrUnreadable(): void
+    {
+        $resource = new Document(['$collection' => 'functions']);
+        $submitted = Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']]));
+
+        $this->assertSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']])));
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => []])), 'Cleared overrides change it');
+        $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => 'ciphertext'])), 'Unreadable overrides change it');
+        $this->assertSame(Redaction::fingerprint($resource, new Document()), Redaction::fingerprint($resource, new Document(['overrides' => []])), 'A deployment without overrides keeps the fingerprint it had before overrides');
+        $this->assertStringNotContainsString('postgres://preview', $submitted);
     }
 
     public function testSecretsOfResourceWithoutVariables(): void
     {
-        $this->assertSame([], Redaction::secrets(new Document(['$collection' => 'functions'])));
+        $this->assertSame([], Redaction::secrets(new Document(['$collection' => 'functions']), new Document()));
     }
 
     public function testRedactsEverySecretOccurrence(): void
