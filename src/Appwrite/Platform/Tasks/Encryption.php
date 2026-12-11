@@ -460,7 +460,14 @@ class Encryption extends Action
                 foreach ($files as $file) {
                     $metadata = $file->getAttribute('metadata', []);
                     $envelope = $metadata['encryption'] ?? null;
-                    if (!\is_array($envelope) || isset($envelope['projectKey'])) {
+                    if (\is_array($envelope) && isset($envelope['projectKey'])) {
+                        continue;
+                    }
+
+                    // A key under a server key is its wrapped bytes and that key's version: anything else cannot be opened
+                    if (!\is_array($envelope) || !\is_string($envelope['key'] ?? null) || (!\is_string($envelope['version'] ?? null) && !\is_int($envelope['version'] ?? null))) {
+                        Console::warning('  ' . $collection . '/' . $file->getId() . ': file key envelope is malformed, skipped');
+                        $failed++;
                         continue;
                     }
 
@@ -509,7 +516,7 @@ class Encryption extends Action
         }
 
         if ($failed > 0) {
-            Console::warning('  file keys: ' . $failed . ' left, the key does not open with its server key version');
+            Console::warning('  file keys: ' . $failed . ' left, the key is malformed or does not open with its server key version');
         }
 
         return $count;
