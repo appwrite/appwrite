@@ -5719,7 +5719,6 @@ dependencies = [
 name = "utopia-storage"
 version = "0.1.0"
 dependencies = [
- "aes-gcm",
  "async-trait",
  "base64 0.22.1",
  "bytes",
