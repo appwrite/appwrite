@@ -6,9 +6,10 @@
 //! `utopia-php/database`, so PHP and Rust services share one dataset.
 //!
 //! PHP: `utopia-php/database` 10.2.5, with the relationship indexes of 10.5.0
-//! and 10.5.1, built on `utopia-php/query` ([`utopia_query`]): a database
-//! [`Query`] is a query of that library, and the SQL adapters compile
-//! statements with its builders.
+//! and 10.5.1 and the 10.5.1 rollback of a failed relationship update, built
+//! on `utopia-php/query` ([`utopia_query`]): a database [`Query`] is a query
+//! of that library, and the SQL adapters compile statements with its
+//! builders.
 //!
 //! # Port status
 //!
