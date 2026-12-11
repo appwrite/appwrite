@@ -26,11 +26,18 @@ struct Identity {
 
 #[async_trait::async_trait]
 impl Filter for Identity {
-    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
-    async fn decode(&self, _: Value, document: &Document, _: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _: Value,
+        document: &Document,
+        _: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         if document.get("name").is_none() {
             self.ahead.fetch_add(1, Ordering::SeqCst);
         }
@@ -175,11 +182,18 @@ struct Finds {
 
 #[async_trait::async_trait]
 impl Filter for Finds {
-    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
 
-    async fn decode(&self, _: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let sequence = document.sequence().map(crate::value::to_text).unwrap_or_default();
         let queries = vec![crate::query::Query::equal("projectInternalId", [sequence.as_str()])];
         let found = database

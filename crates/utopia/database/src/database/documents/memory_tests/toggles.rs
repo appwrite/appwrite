@@ -303,10 +303,10 @@ struct Fill;
 
 #[async_trait::async_trait]
 impl crate::database::filters::Filter for Fill {
-    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+    async fn encode(&self, _: Value, _: &Document, _: &Database, _attribute: &str, _collection: &str) -> Result<Value> {
         Ok(Value::Null)
     }
-    async fn decode(&self, _: Value, _: &Document, _: &Database, _: &str) -> Result<Value> {
+    async fn decode(&self, _: Value, _: &Document, _: &Database, _: &str, _collection: &str) -> Result<Value> {
         Ok(s("filled"))
     }
     fn signature(&self) -> String {
