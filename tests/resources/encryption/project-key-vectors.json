@@ -42,6 +42,15 @@
             "wrappedKey": "FgJLBZuOxAftp3ZURpY25CmoJM639QhAj3kMT0cczi2ITpU2ZaQvrSZjB5vHtI925mpH7K3wmx7rgHXB",
             "wrapper": "env",
             "wrapperVersion": "3"
+        },
+        {
+            "projectInternalId": "0193b5e2-7c1a-7d3e-9f4b-1a2b3c4d5e6f",
+            "version": 1,
+            "key": "00d5e1d197b08e73ab37c97cabeb80d8e3496e9ea3d1534a0f22ec31b5e9afff",
+            "wrapContext": "appwrite/project-key/1|0193b5e2-7c1a-7d3e-9f4b-1a2b3c4d5e6f|1",
+            "wrappedKey": "IH8CZb4+Pa7d0ThQNeb7ycSEXUJyx+p6uuC7wmDz4XTAi6gCmAcFpiM/BE+Q6lGPb+l4fUrX/d0zC+de",
+            "wrapper": "env",
+            "wrapperVersion": "3"
         }
     ],
     "vectors": [
@@ -53,7 +62,7 @@
             "aad": "appwrite/1|42|database_1_collection_2|secret",
             "iv": "434a679a3a564bcde26ea5e9",
             "plaintext": "Hello, world",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:1\"}"
         },
         {
             "name": "empty string",
@@ -63,7 +72,7 @@
             "aad": "appwrite/1|42|database_1_collection_2|secret",
             "iv": "70536525f9968e6aa04d00f8",
             "plaintext": "",
-            "value": "{\"data\":\"\",\"method\":\"aes-256-gcm\",\"iv\":\"70536525f9968e6aa04d00f8\",\"tag\":\"acc750fc0f0b23093d0d1629c8e6378a\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"\",\"iv\":\"70536525f9968e6aa04d00f8\",\"tag\":\"acc750fc0f0b23093d0d1629c8e6378a\",\"key\":\"42:1\"}"
         },
         {
             "name": "multibyte text",
@@ -73,7 +82,7 @@
             "aad": "appwrite/1|42|database_1_collection_2|notes",
             "iv": "ced9d36411e6d0f873a55b19",
             "plaintext": "Grüße, 世界 🔐",
-            "value": "{\"data\":\"1jSVSxoab4ptFL3yw4wPRDK9cYQ=\",\"method\":\"aes-256-gcm\",\"iv\":\"ced9d36411e6d0f873a55b19\",\"tag\":\"d0e41413ca172fffcb4c9fcd863109ba\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"1jSVSxoab4ptFL3yw4wPRDK9cYQ=\",\"iv\":\"ced9d36411e6d0f873a55b19\",\"tag\":\"d0e41413ca172fffcb4c9fcd863109ba\",\"key\":\"42:1\"}"
         },
         {
             "name": "JSON attribute (json filter runs before encrypt)",
@@ -83,7 +92,7 @@
             "aad": "appwrite/1|42|providers|credentials",
             "iv": "83eb6b899026283e9d46f100",
             "plaintext": "{\"apiKey\":\"key-123\",\"domain\":\"example.com\"}",
-            "value": "{\"data\":\"PGqwpReN3KeikF/LWeOeGJoilydoUgi+S1PGyKmR24oOwEFGJykt2ijm7g==\",\"method\":\"aes-256-gcm\",\"iv\":\"83eb6b899026283e9d46f100\",\"tag\":\"79556767db462b459fcfcce701acdb40\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"PGqwpReN3KeikF/LWeOeGJoilydoUgi+S1PGyKmR24oOwEFGJykt2ijm7g==\",\"iv\":\"83eb6b899026283e9d46f100\",\"tag\":\"79556767db462b459fcfcce701acdb40\",\"key\":\"42:1\"}"
         },
         {
             "name": "second key version",
@@ -93,7 +102,7 @@
             "aad": "appwrite/1|42|database_1_collection_2|secret",
             "iv": "48b8df94d97849d246b145de",
             "plaintext": "rotated value",
-            "value": "{\"data\":\"rjsYPo1jaCuGZX459w==\",\"method\":\"aes-256-gcm\",\"iv\":\"48b8df94d97849d246b145de\",\"tag\":\"d929f51503ced75bfc4e484d33d98bf3\",\"version\":\"3\",\"key\":\"42:2\"}"
+            "value": "{\"data\":\"rjsYPo1jaCuGZX459w==\",\"iv\":\"48b8df94d97849d246b145de\",\"tag\":\"d929f51503ced75bfc4e484d33d98bf3\",\"key\":\"42:2\"}"
         },
         {
             "name": "platform row of a project",
@@ -103,7 +112,7 @@
             "aad": "appwrite/1|42|webhooks|httpPass",
             "iv": "0b8a76fc2365799bc28b4609",
             "plaintext": "webhook-password",
-            "value": "{\"data\":\"7MUd9t+ZMxgLqXeGwWJlzw==\",\"method\":\"aes-256-gcm\",\"iv\":\"0b8a76fc2365799bc28b4609\",\"tag\":\"674543bf35ef9e2a451a594ad4436b34\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"7MUd9t+ZMxgLqXeGwWJlzw==\",\"iv\":\"0b8a76fc2365799bc28b4609\",\"tag\":\"674543bf35ef9e2a451a594ad4436b34\",\"key\":\"42:1\"}"
         },
         {
             "name": "console user",
@@ -113,7 +122,7 @@
             "aad": "appwrite/1|console|users|password",
             "iv": "34d98c27750b685fb93b40cd",
             "plaintext": "$argon2id$v=19$m=7168,t=5,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo",
-            "value": "{\"data\":\"09aehXL3GK/Xbl/ZR98GLFvz6EhTMN4/S+bCrPvUI8y+Ot0p9a1eZm+e25mLU1DwdrJwNlObJUOUYw==\",\"method\":\"aes-256-gcm\",\"iv\":\"34d98c27750b685fb93b40cd\",\"tag\":\"ed0180d195c86d9d56fada853a0ef141\",\"version\":\"3\",\"key\":\"console:1\"}"
+            "value": "{\"data\":\"09aehXL3GK/Xbl/ZR98GLFvz6EhTMN4/S+bCrPvUI8y+Ot0p9a1eZm+e25mLU1DwdrJwNlObJUOUYw==\",\"iv\":\"34d98c27750b685fb93b40cd\",\"tag\":\"ed0180d195c86d9d56fada853a0ef141\",\"key\":\"console:1\"}"
         },
         {
             "name": "API key secret, longest platform secret",
@@ -123,7 +132,17 @@
             "aad": "appwrite/1|42|keys|secret",
             "iv": "37e0be1ed8b689c6eac624c2",
             "plaintext": "standard_87b8d6a0f00d7d7d8f4399b1b681feb40042e3b6eb7fd97cb70aaf37301c92900a031bfc5d93a1cda7f46fe00d2f985a1d74cfa6232c109d7b611b98e44d17e2",
-            "value": "{\"data\":\"31pxoBoIERFIucbRugs0iJEekTNRjMgQRjURfoHFyVnY3AoqvqaKVq55uCfwvaDC2zwMF69oUFKvGbm4M+vtQjQlTftMXbLSvg2sHCYYACQ2Vemrzx26VimVDVkXgK9168ZZ3lwUHpSX5T0vtIr3IlhDVQFXfhv4uj4FqINTKEWLY7PKIUmSahw=\",\"method\":\"aes-256-gcm\",\"iv\":\"37e0be1ed8b689c6eac624c2\",\"tag\":\"50babd8a338d94dbd9410dc9ebbf0787\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"31pxoBoIERFIucbRugs0iJEekTNRjMgQRjURfoHFyVnY3AoqvqaKVq55uCfwvaDC2zwMF69oUFKvGbm4M+vtQjQlTftMXbLSvg2sHCYYACQ2Vemrzx26VimVDVkXgK9168ZZ3lwUHpSX5T0vtIr3IlhDVQFXfhv4uj4FqINTKEWLY7PKIUmSahw=\",\"iv\":\"37e0be1ed8b689c6eac624c2\",\"tag\":\"50babd8a338d94dbd9410dc9ebbf0787\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "API key secret of a project with a 36-character internal id",
+            "projectInternalId": "0193b5e2-7c1a-7d3e-9f4b-1a2b3c4d5e6f",
+            "collection": "keys",
+            "attribute": "secret",
+            "aad": "appwrite/1|0193b5e2-7c1a-7d3e-9f4b-1a2b3c4d5e6f|keys|secret",
+            "iv": "96971642aef60a9461dc59a6",
+            "plaintext": "standard_0b80e6850d35c07d2c7b1150c5775d99bcac8596114d9c2e37c41ca29c521060591ef655df96b4a2122e3f9869b9b039907724da5c6c54484be610bcd90065d6feb970dc667720419769e014b81830a2fa64524c2c90e7d962781e4d22a3d8f7567fcd61e227ccd44c508313cfd1fb4eb635f585565fdb278972ada1fd10b0d7",
+            "value": "{\"data\":\"cqZVjMWCI2EA9L7WFt8RjjwGvJkbG31vfU//bnWfIVS1b+Dgi+wsOS3j61e4V5YvS/+3guDyfblnzMyKuD0PtCRLbUs3GuiU2pfxt1Q5ia6s5lN1cOy21gWQqTbYHyIqRhnMgHc4rqnMDzokP8835TRDKo4eA7apl8KQh/O5OZyOWC1ZrlOFhWVtPxqiy2KW+iyZGJ2hrtDUxuGA30FxL38gMHOI9PdsDMLxirCexGa5dvkAuywoUej5apkNlIfPMkLy20um6eFvM6AudnMpDtUsCgSggqWazerK9d3MvmcXz8QoDbuQW90dR2uX8/X/CdigXgZpUr2YxHRw6VqwCx90Ay3G84fIDg==\",\"iv\":\"96971642aef60a9461dc59a6\",\"tag\":\"9a564bc6d338068dfd678cddc3e83012\",\"key\":\"0193b5e2-7c1a-7d3e-9f4b-1a2b3c4d5e6f:1\"}"
         }
     ],
     "rejects": [
@@ -132,56 +151,63 @@
             "projectInternalId": "43",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:1\"}"
         },
         {
             "name": "stored in another collection",
             "projectInternalId": "42",
             "collection": "database_1_collection_3",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:1\"}"
         },
         {
             "name": "stored in another attribute",
             "projectInternalId": "42",
             "collection": "database_1_collection_2",
             "attribute": "notes",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:1\"}"
         },
         {
             "name": "names another key version",
             "projectInternalId": "42",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:2\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:2\"}"
         },
         {
             "name": "names a key version that does not exist",
             "projectInternalId": "42",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:9\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"42:9\"}"
         },
         {
             "name": "names the key of the project it was copied to",
             "projectInternalId": "43",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"43:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"key\":\"43:1\"}"
         },
         {
             "name": "tampered tag",
             "projectInternalId": "42",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a100\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a100\",\"key\":\"42:1\"}"
         },
         {
             "name": "truncated tag",
             "projectInternalId": "42",
             "collection": "database_1_collection_2",
             "attribute": "secret",
-            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3\",\"version\":\"3\",\"key\":\"42:1\"}"
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3\",\"key\":\"42:1\"}"
+        },
+        {
+            "name": "carries a method and a version",
+            "projectInternalId": "42",
+            "collection": "database_1_collection_2",
+            "attribute": "secret",
+            "value": "{\"data\":\"W2U3uuxEoydQ7fYM\",\"method\":\"aes-256-gcm\",\"iv\":\"434a679a3a564bcde26ea5e9\",\"tag\":\"8e1aa17c41f2bdc71190e6b3a305a134\",\"version\":\"3\",\"key\":\"42:1\"}"
         }
     ],
     "legacy": {
