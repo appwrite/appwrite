@@ -117,6 +117,52 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->read($file, $bucket, $project));
     }
 
+    public function testRewrapMovesTheSameFileKeyToTheProjectKey(): void
+    {
+        $project = $this->project('7');
+        $bucket = $this->bucket('3');
+        $cipher = Cipher::generate();
+        $file = $this->store($this->file('photo', ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1']), $cipher, 'pixels');
+        $stored = (string) $this->device->read($file->getAttribute('path'));
+
+        $envelope = Encryption::rewrap($file->getAttribute('metadata')['encryption'], $this->projectKeys, $project, $bucket, 'photo');
+
+        $this->assertSame(['key', 'method', 'projectKey'], \array_keys($envelope));
+        $this->assertSame('7:1', $envelope['projectKey']);
+        \putenv('_APP_OPENSSL_KEY_V1');
+        // The stored bytes are unchanged and now open with the project key alone
+        $this->assertSame($stored, (string) $this->device->read($file->getAttribute('path')));
+        $this->assertSame('pixels', $this->read($file->setAttribute('metadata', ['encryption' => $envelope]), $bucket, $project));
+        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
+    }
+
+    public function testRewrapLeavesAProjectKeyEnvelopeAndTheConsoleAsTheyAre(): void
+    {
+        $project = $this->project('7');
+        $envelope = Encryption::create($this->projectKeys, $project, $this->bucket('3'), 'photo');
+
+        $this->assertSame($envelope, Encryption::rewrap($envelope, $this->projectKeys, $project, $this->bucket('3'), 'photo'));
+
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $legacy = ['key' => \base64_encode(Cipher::generate()->wrap('first-key')), 'version' => '1'];
+        $this->assertSame($legacy, Encryption::rewrap($legacy, $this->projectKeys, $console, $this->bucket('1'), 'photo'));
+        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+    }
+
+    public function testRewrapRefusesAKeyThatDoesNotOpenWithItsServerKey(): void
+    {
+        $project = $this->project('7');
+        $envelope = ['key' => \base64_encode(Cipher::generate()->wrap('another-key')), 'version' => '1'];
+
+        try {
+            Encryption::rewrap($envelope, $this->projectKeys, $project, $this->bucket('3'), 'photo');
+            $this->fail('A key that does not open was rewrapped');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+        }
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'Nothing was written for a key that does not open');
+    }
+
     public function testTheConsoleKeepsTheServerKey(): void
     {
         $console = new Document(['$id' => 'console', '$sequence' => 'console']);

@@ -64,6 +64,47 @@ final readonly class Encryption
             ];
         }
 
+        return self::wrap(\random_bytes(self::KEY_LENGTH), $projectKeys, $project, $bucket, $fileId);
+    }
+
+    /**
+     * The same file key, moved from `_APP_OPENSSL_KEY_V*` to the project's current key, as stored in file
+     * metadata. The file's bytes stay as they are. An envelope already wrapped by a project key, and any
+     * envelope of the console, which has no project key, is returned as it is.
+     *
+     * @param array{key: string, version?: string, method?: string, projectKey?: string} $envelope
+     * @return array{key: string, version?: string, method?: string, projectKey?: string}
+     */
+    public static function rewrap(array $envelope, ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): array
+    {
+        if (isset($envelope['projectKey']) || $project->getId() === 'console') {
+            return $envelope;
+        }
+
+        $wrapped = \base64_decode($envelope['key'], true);
+        $master = EncryptionKey::get($envelope['version'] ?? '');
+        // As Cipher::wrap() seals it: nonce | key | tag, under the SHA-256 of the master key, authenticated with the cipher's name
+        $key = $wrapped === false || $master === '' || \strlen($wrapped) !== self::IV_LENGTH + self::KEY_LENGTH + self::TAG_LENGTH ? false : \openssl_decrypt(
+            \substr($wrapped, self::IV_LENGTH, self::KEY_LENGTH),
+            self::METHOD,
+            \hash('sha256', $master, true),
+            OPENSSL_RAW_DATA,
+            \substr($wrapped, 0, self::IV_LENGTH),
+            \substr($wrapped, -self::TAG_LENGTH),
+            Cipher::NAME,
+        );
+        if ($key === false) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to unwrap the key of file ' . $fileId . '. Please check _APP_OPENSSL_KEY_V' . ($envelope['version'] ?? '') . ' in .env file.');
+        }
+
+        return self::wrap($key, $projectKeys, $project, $bucket, $fileId);
+    }
+
+    /**
+     * @return array{key: string, method: string, projectKey: string}
+     */
+    private static function wrap(#[\SensitiveParameter] string $key, ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): array
+    {
         try {
             $version = $projectKeys->current($project);
             $projectKey = $projectKeys->get($project, $version);
@@ -73,7 +114,7 @@ final readonly class Encryption
 
         $iv = \random_bytes(self::IV_LENGTH);
         $tag = '';
-        $wrapped = \openssl_encrypt(\random_bytes(self::KEY_LENGTH), self::METHOD, $projectKey, OPENSSL_RAW_DATA, $iv, $tag, self::context($project, $bucket, $fileId), self::TAG_LENGTH);
+        $wrapped = \openssl_encrypt($key, self::METHOD, $projectKey, OPENSSL_RAW_DATA, $iv, $tag, self::context($project, $bucket, $fileId), self::TAG_LENGTH);
         if ($wrapped === false) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to wrap the file key.');
         }
