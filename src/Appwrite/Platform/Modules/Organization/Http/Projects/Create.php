@@ -3,6 +3,8 @@
 namespace Appwrite\Platform\Modules\Organization\Http\Projects;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\SDK\AuthType;
@@ -165,7 +167,8 @@ class Create extends Action
         }
 
         try {
-            $project = $dbForPlatform->createDocument('projects', new Document([
+            // Stored with its first project key, so its encrypted attributes are written with it
+            $project = (new ProjectKeys($dbForPlatform, new EnvWrapper()))->createProject(new Document([
                 '$id' => $projectId,
                 '$permissions' => $this->getPermissions($team->getId(), $projectId),
                 'name' => $name,
