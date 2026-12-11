@@ -567,8 +567,12 @@ function manifest(dir: string) {
 // Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
 const docs = new Map<string, Rustdoc>()
 const crates = []
+// Every crate, published or not: an unpublished one still owns its PHP namespace (the extension can serve
+// `Utopia\Geo\…` before utopia-geo is on crates.io).
+const every = []
 for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/utopia/${d}`).filter((d) => exists(`${d}/Cargo.toml`)).sort()) {
   const c = manifest(dir)
+  every.push(c)
   const doc = await rustdoc(c.name, c.version)
   if (!doc) {
     console.warn(`${c.name}: not on docs.rs yet, left off the site`)
@@ -623,7 +627,7 @@ for (const installed of [...lock.packages, ...lock['packages-dev']]) {
 const namespaces: [string, string][] = []
 for (const [slug, { composer }] of packages) for (const prefix of Object.keys(composer.autoload?.['psr-4'] ?? {})) namespaces.push([prefix, slug])
 // A library whose PHP package is gone keeps its namespace: `Utopia\DSN\` is `dsn`.
-for (const { slug } of crates) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
+for (const { slug } of every) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
 namespaces.sort((a, b) => b[0].length - a[0].length)
 const libraryOf = (name: string) => namespaces.find(([prefix]) => `${name}\\`.toLowerCase().startsWith(prefix.toLowerCase()))?.[1] ?? null
 
