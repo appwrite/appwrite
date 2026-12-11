@@ -8,6 +8,7 @@ use Appwrite\Docker\Compose;
 use Appwrite\Docker\Compose\Files;
 use Appwrite\Docker\Compose\Generator;
 use Appwrite\Docker\Env;
+use Appwrite\Encryption\Wrapper\Env as WrapperEnv;
 use Appwrite\Installer\Report;
 use Appwrite\Installer\Secret;
 use Appwrite\Migration\Infrastructure\Migration as InfrastructureMigration;
@@ -471,6 +472,9 @@ class Install extends Action
                 default => EncryptionKey::resolve($value, $shouldGenerateSecrets),
             };
         }
+
+        // Wraps project keys only. Generated on install and on the first upgrade without it; an existing value is kept.
+        $input['_APP_OPENSSL_KEY_V3'] = WrapperEnv::resolve((string) ($input['_APP_OPENSSL_KEY_V3'] ?? ''));
 
         // The bundled ClickHouse DSNs carry its password, so a fresh install writes the generated or chosen one into them.
         $usagePassword = (string) ($input[self::USAGE_PASSWORD_VAR] ?? '');

@@ -1,0 +1,202 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Encryption\Project;
+
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Encryption\Fakes\RecordingMemory;
+use Utopia\Cache\Adapter\Memory as MemoryCache;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
+use Utopia\Database\Collection;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate;
+use Utopia\Database\Validator\Authorization;
+
+final class KeysTest extends TestCase
+{
+    private const string VARIABLE = '_APP_OPENSSL_KEY_V3';
+
+    private string|false $environment = false;
+
+    private RecordingMemory $storage;
+
+    private Database $dbForPlatform;
+
+    private Keys $projectKeys;
+
+    protected function setUp(): void
+    {
+        $this->environment = \getenv(self::VARIABLE);
+        \putenv(self::VARIABLE . '=' . \base64_encode(\random_bytes(32)));
+
+        // Platform reads and writes in production run with authorization on, so the store must skip it itself
+        $authorization = new Authorization();
+
+        $this->storage = new RecordingMemory();
+        $this->dbForPlatform = (new Database($this->storage, new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization($authorization);
+        $this->dbForPlatform->create();
+
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $this->dbForPlatform->createCollection(Collection::create(
+            id: 'projectKeys',
+            attributes: $schema['attributes'],
+            indexes: $schema['indexes'],
+        ));
+
+        $this->projectKeys = new Keys($this->dbForPlatform, new Env());
+    }
+
+    protected function tearDown(): void
+    {
+        \putenv($this->environment === false ? self::VARIABLE : self::VARIABLE . '=' . $this->environment);
+    }
+
+    public function testCreateStoresOnlyTheWrappedKey(): void
+    {
+        $project = $this->project('7');
+
+        $this->projectKeys->create($project, 1);
+
+        $row = $this->row('7-1');
+        $key = $this->projectKeys->get($project, 1);
+
+        $this->assertSame(32, \strlen($key));
+        $this->assertSame('7', $row->getAttribute('projectInternalId'));
+        $this->assertSame('project7', $row->getAttribute('projectId'));
+        $this->assertSame(1, $row->getAttribute('version'));
+        $this->assertSame('env', $row->getAttribute('wrapper'));
+        $this->assertSame('3', $row->getAttribute('wrapperVersion'));
+        $this->assertSame('aes-256-gcm', $row->getAttribute('algorithm'));
+        $this->assertSame('active', $row->getAttribute('status'));
+        $this->assertNull($row->getAttribute('retiredAt'));
+
+        foreach ($row->getArrayCopy() as $attribute => $value) {
+            $this->assertStringNotContainsString($key, \is_scalar($value) ? (string) $value : (string) \json_encode($value), "{$attribute} holds the plain key");
+        }
+        $this->assertStringNotContainsString($key, (string) \base64_decode($row->getAttribute('wrappedKey'), true));
+    }
+
+    public function testEachProjectAndVersionGetsItsOwnRandomKey(): void
+    {
+        $first = $this->project('7');
+        $second = $this->project('8');
+
+        $this->projectKeys->create($first, 1);
+        $this->projectKeys->create($first, 2);
+        $this->projectKeys->create($second, 1);
+
+        $keys = [
+            $this->projectKeys->get($first, 1),
+            $this->projectKeys->get($first, 2),
+            $this->projectKeys->get($second, 1),
+        ];
+
+        $this->assertCount(3, \array_unique($keys));
+    }
+
+    public function testGetReadsTheRowByItsIdOnceThenFromTheCache(): void
+    {
+        $project = $this->project('7');
+        $this->projectKeys->create($project, 1);
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', '7-1');
+        $this->storage->reads = [];
+
+        $first = $this->projectKeys->get($project, 1);
+        $second = $this->projectKeys->get($project, 1);
+
+        $this->assertSame($first, $second);
+        $this->assertSame(['projectKeys/7-1'], \array_values(\array_filter(
+            $this->storage->reads,
+            fn (string $read) => \str_starts_with($read, 'projectKeys/'),
+        )));
+    }
+
+    public function testCreateRefusesWithoutMasterKey(): void
+    {
+        \putenv(self::VARIABLE);
+        $project = $this->project('7');
+
+        try {
+            $this->projectKeys->create($project, 1);
+            $this->fail('A key was created without a master key');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('_APP_OPENSSL_KEY_V3 must be 32 random bytes in base64.', $error->getMessage());
+        }
+
+        $this->assertTrue($this->row('7-1')->isEmpty(), 'No row is stored');
+    }
+
+    public function testCreateRefusesVersionZero(): void
+    {
+        $project = $this->project('7');
+
+        try {
+            $this->projectKeys->create($project, 0);
+            $this->fail('Version 0 was created, which projects.encryptionKeyVersion reserves for no key');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertSame('Project key versions start at 1.', $error->getMessage());
+        }
+
+        $this->assertTrue($this->row('7-0')->isEmpty(), 'No row is stored');
+    }
+
+    public function testAnExistingVersionIsNeverReplaced(): void
+    {
+        $project = $this->project('7');
+        $this->projectKeys->create($project, 1);
+        $key = $this->projectKeys->get($project, 1);
+
+        try {
+            $this->projectKeys->create($project, 1);
+            $this->fail('An existing version was created again');
+        } catch (Duplicate) {
+        }
+
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', '7-1');
+        $this->assertSame($key, $this->projectKeys->get($project, 1));
+    }
+
+    public function testRowCopiedToAnotherProjectDoesNotUnwrap(): void
+    {
+        $this->projectKeys->create($this->project('7'), 1);
+        $copy = $this->row('7-1')->getArrayCopy();
+        $copy['$id'] = '8-1';
+        $copy['projectInternalId'] = '8';
+        $copy['projectId'] = 'project8';
+        unset($copy['$sequence']);
+        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projectKeys', new Document($copy)));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Wrapped key does not open with master key version 3.');
+
+        $this->projectKeys->get($this->project('8'), 1);
+    }
+
+    public function testMissingVersionIsAnError(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Project key 7-1 not found.');
+
+        $this->projectKeys->get($this->project('7'), 1);
+    }
+
+    private function project(string $sequence): Document
+    {
+        return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence]);
+    }
+
+    private function row(string $id): Document
+    {
+        $this->dbForPlatform->purgeCachedDocument('projectKeys', $id);
+
+        return $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $id));
+    }
+}
