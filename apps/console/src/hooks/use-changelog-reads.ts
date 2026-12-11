@@ -4,7 +4,7 @@ import { queueReceipts, syncReceipts } from '@/lib/appwrite/receipts'
 
 export function useChangelogReads(accountId?: string) {
   const client = useQueryClient()
-  const key = ['changelog-seen', accountId]
+  const key = ['receipts', 'changelog', accountId]
   const {
     data: seen,
     isError,
@@ -25,7 +25,7 @@ export function useChangelogReads(accountId?: string) {
   const mark = useCallback(
     (slugs: string[]) => {
       if (!accountId) return
-      const key = ['changelog-seen', accountId]
+      const key = ['receipts', 'changelog', accountId]
       const previous = client.getQueryData<string[]>(key) ?? []
       const added = slugs.filter((slug) => !previous.includes(slug))
       if (!added.length) return
