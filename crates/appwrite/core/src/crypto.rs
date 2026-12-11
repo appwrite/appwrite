@@ -117,7 +117,7 @@ pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result
     let mut key = Zeroizing::new(sealed.to_vec());
     Aes256Gcm::new_from_slice(&master)
         .map_err(|_| "Master key is not 32 bytes.".to_owned())?
-        .decrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut *key, Tag::from_slice(tag))
+        .decrypt_in_place_detached(Nonce::from_slice(iv), context.as_bytes(), &mut key, Tag::from_slice(tag))
         .map_err(|_| format!("Wrapped key does not open with master key version {version}."))?;
     Ok(key)
 }

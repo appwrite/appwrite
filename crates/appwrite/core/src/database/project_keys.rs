@@ -88,8 +88,8 @@ pub async fn decrypt(
         return Err(format!("Encrypted value of {name} is not {METHOD}."));
     }
     let data = fields.get("data").and_then(Value::as_str);
-    let iv = fields.get("iv").and_then(|iv| bytes::<12>(iv));
-    let tag = fields.get("tag").and_then(|tag| bytes::<16>(tag));
+    let iv = fields.get("iv").and_then(bytes::<12>);
+    let tag = fields.get("tag").and_then(bytes::<16>);
     let (Some(data), Some(iv), Some(tag)) = (data, iv, tag) else {
         return Err(format!("Encrypted value of {name} is malformed."));
     };
