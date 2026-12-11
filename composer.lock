@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0c060c19aa3be33fa82eda65e2201af7",
+    "content-hash": "35a24110d19026af4359b2af600c3ed5",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4473,16 +4473,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.4.1",
+            "version": "dev-feat-filter-attribute-context",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "d128211956cda8d75b6d91cce562b023730937d4"
+                "reference": "c86586ed00b49c02137ad5cd9447be9196510e76"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/d128211956cda8d75b6d91cce562b023730937d4",
-                "reference": "d128211956cda8d75b6d91cce562b023730937d4",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/c86586ed00b49c02137ad5cd9447be9196510e76",
+                "reference": "c86586ed00b49c02137ad5cd9447be9196510e76",
                 "shasum": ""
             },
             "require": {
@@ -4540,9 +4540,9 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.4.1"
+                "source": "https://github.com/utopia-php/database/tree/feat-filter-attribute-context"
             },
-            "time": "2026-12-07T12:51:54+00:00",
+            "time": "2026-12-11T10:11:53+00:00",
             "published-time": "2026-12-07T12:54:45+00:00"
         },
         {
@@ -7880,9 +7880,18 @@
             "time": "2026-11-24T12:48:40+00:00"
         }
     ],
-    "aliases": [],
+    "aliases": [
+        {
+            "package": "utopia-php/database",
+            "version": "dev-feat-filter-attribute-context",
+            "alias": "10.5.1",
+            "alias_normalized": "10.5.1.0"
+        }
+    ],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": {
+        "utopia-php/database": 20
+    },
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {

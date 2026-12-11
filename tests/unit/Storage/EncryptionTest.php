@@ -260,6 +260,7 @@ final class EncryptionTest extends TestCase
     {
         $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
             '$id' => 'project' . $sequence,
+            '$sequence' => $sequence,
             'encryptionKeyVersion' => 0,
         ])));
 

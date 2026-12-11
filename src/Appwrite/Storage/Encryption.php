@@ -4,6 +4,7 @@ namespace Appwrite\Storage;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Slot;
 use Appwrite\Extend\Exception;
 use Appwrite\OpenSSL\OpenSSL;
 use Utopia\Compression\Compression;
@@ -106,7 +107,8 @@ final readonly class Encryption
     private static function wrap(#[\SensitiveParameter] string $key, ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): array
     {
         try {
-            $version = $projectKeys->current($project);
+            // The project's key for new data, created on its first write as for every other encrypted value
+            $version = $projectKeys->current(new Slot($project->getSequence(), 'bucket_' . $bucket->getSequence(), 'metadata'), $project);
             $projectKey = $projectKeys->get($project, $version);
         } catch (\RuntimeException $error) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());

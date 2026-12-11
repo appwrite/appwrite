@@ -1,0 +1,334 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Encryption;
+
+use Appwrite\Database\Factory;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectCipher;
+use Appwrite\Encryption\ProjectKeys;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
+use Utopia\Cache\Adapter\Memory as MemoryCache;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
+use Utopia\Database\Adapter;
+use Utopia\Database\Attribute;
+use Utopia\Database\Collection;
+use Utopia\Database\Database;
+use Utopia\Database\DateTime;
+use Utopia\Database\Document;
+use Utopia\Database\Validator\Authorization;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Group;
+use Utopia\Pools\Pool;
+use Utopia\Registry\Registry;
+
+/**
+ * Writes values through the `encrypt` filter of databases built by the real
+ * factory, the way a request writes them, and checks what the column holds.
+ */
+final class EncryptWriteTest extends TestCase
+{
+    private const string HOST = 'database_db_main';
+
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT'];
+
+    private const string LEGACY_KEY = 'legacy-server-key';
+
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
+    private mixed $register = null;
+
+    private Factory $factory;
+
+    private Database $dbForPlatform;
+
+    private ProjectKeys $projectKeys;
+
+    /** @var array<string, Database> */
+    private array $databases = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::VARIABLES as $name) {
+            $this->environment[$name] = \getenv($name);
+        }
+        \putenv('_APP_OPENSSL_KEY_CURRENT=1');
+        \putenv('_APP_OPENSSL_KEY_V1=' . self::LEGACY_KEY);
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+
+        $pools = new Group();
+        foreach (['console', self::HOST] as $name) {
+            $connection = new ConnectedMemory();
+            // More than one handle: the filter opens its own platform handle while a write may hold one
+            $pools->add(new Pool(new Stack(), $name, 4, static fn (): Adapter => $connection, 1.0));
+        }
+        $cache = new Cache(new MemoryCache());
+
+        $register = new Registry();
+        $register->set('pools', fn () => $pools);
+        $register->set('cache', fn () => $cache);
+        $register->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): Factory => new Factory($pools, $cache, $authorization));
+        $this->register = $GLOBALS['register'] ?? null;
+        $GLOBALS['register'] = $register;
+
+        $this->factory = new Factory($pools, $cache, new Authorization());
+        $this->dbForPlatform = $this->factory->platform();
+        $this->dbForPlatform->create();
+
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        $this->dbForPlatform->createCollection(Collection::create(id: 'projects', attributes: [
+            Attribute::string(key: 'name', size: 128),
+            Attribute::string(key: 'smtp', size: 16384, default: [], filters: ['json', 'encrypt']),
+            Attribute::string(key: 'oAuthProviders', size: 16384, default: [], filters: ['json', 'encrypt']),
+            Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
+        ]));
+        $this->dbForPlatform->createCollection(Collection::create(id: 'users', attributes: [
+            Attribute::string(key: 'password', size: 16384, filters: ['encrypt']),
+        ]));
+
+        $this->projectKeys = new ProjectKeys($this->dbForPlatform, new EnvWrapper());
+    }
+
+    protected function tearDown(): void
+    {
+        $GLOBALS['register'] = $this->register;
+
+        foreach ($this->environment as $name => $value) {
+            \putenv($value === false ? $name : $name . '=' . $value);
+        }
+    }
+
+    public function testANewProjectIsStoredWithKeyVersionOne(): void
+    {
+        $project = $this->skip(fn () => $this->projectKeys->createProject(new Document(['$id' => 'alpha', 'name' => 'Alpha'])));
+        $sequence = $project->getSequence();
+
+        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
+        $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
+
+        foreach (['smtp', 'oAuthProviders'] as $attribute) {
+            $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', $attribute)['key']);
+            $this->assertSame([], $project->getAttribute($attribute));
+        }
+    }
+
+    public function testAValueIsWrittenWithItsProjectKeyAndReadsBack(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $database = $this->projectDatabase($sequence);
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+
+        $stored = $this->stored($database, 'secrets', 'one', 'secret');
+        $this->assertSame($sequence . ':1', $stored['key']);
+        $this->assertSame(ProjectCipher::METHOD, $stored['method']);
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
+    public function testAValueWrittenInOneProjectDoesNotReadInAnother(): void
+    {
+        $alpha = $this->projectDatabase($this->newProject('alpha'));
+        $beta = $this->projectDatabase($this->newProject('beta'));
+
+        $this->skip(fn () => $alpha->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+        $raw = $this->skip(fn () => $alpha->skipFilters(fn () => $alpha->getDocument('secrets', 'one'), ['encrypt']))->getAttribute('secret');
+        $this->storeRaw($beta, 'secrets', ['$id' => 'one', 'secret' => $raw]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->read($beta, 'secrets', 'one', 'secret');
+    }
+
+    public function testAProjectWithoutAKeyGetsVersionOneOnItsFirstWrite(): void
+    {
+        $sequence = $this->keylessProject('alpha');
+        $database = $this->projectDatabase($sequence);
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+
+        $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
+        $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
+        $this->assertSame(1, $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'))->getAttribute('encryptionKeyVersion'));
+        $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', 'one', 'secret')['key']);
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
+    public function testAKeyAConcurrentFirstWriteCreatedIsUsed(): void
+    {
+        $sequence = $this->keylessProject('alpha');
+        $database = $this->projectDatabase($sequence);
+        // Another write created version 1 first, and has not yet recorded it on the project
+        $this->projectKeys->create(new Document(['$sequence' => $sequence]), 1);
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+
+        $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
+    }
+
+    public function testAProjectRowWithoutAKeyRecordsItInTheSameWrite(): void
+    {
+        $sequence = $this->keylessProject('alpha');
+
+        $this->skip(fn () => $this->dbForPlatform->updateDocument('projects', 'alpha', new Document(['smtp' => ['enabled' => true]])));
+
+        $this->dbForPlatform->purgeCachedDocument('projects', 'alpha');
+        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', 'alpha'));
+        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
+        $this->assertSame(['enabled' => true], $project->getAttribute('smtp'));
+        $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', 'smtp')['key']);
+    }
+
+    public function testABulkUpdateWritesEveryRowWithItsProjectKey(): void
+    {
+        $sequence = $this->newProject('alpha');
+        $database = $this->projectDatabase($sequence);
+        foreach (['one', 'two'] as $id) {
+            $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => $id, 'secret' => 'before'])));
+        }
+
+        $this->skip(fn () => $database->updateDocuments('secrets', new Document(['secret' => ''])));
+
+        foreach (['one', 'two'] as $id) {
+            $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', $id, 'secret')['key']);
+            $this->assertSame('', $this->read($database, 'secrets', $id, 'secret'));
+        }
+    }
+
+    public function testConsoleValuesUseTheConsoleKey(): void
+    {
+        $this->skip(fn () => $this->dbForPlatform->createDocument('users', new Document(['$id' => 'admin', 'password' => 'hash'])));
+
+        $this->assertSame('console:1', $this->stored($this->dbForPlatform, 'users', 'admin', 'password')['key']);
+        $this->assertSame('hash', $this->read($this->dbForPlatform, 'users', 'admin', 'password'));
+    }
+
+    public function testAValueWithoutAnOwningProjectIsNeverWritten(): void
+    {
+        $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('')
+            ->setAuthorization($this->dbForPlatform->getAuthorization());
+        $database->create();
+        $this->secrets($database);
+
+        $this->assertWriteRefused($database);
+    }
+
+    public function testAValueOfAProjectThatDoesNotExistIsNeverWritten(): void
+    {
+        $this->assertWriteRefused($this->projectDatabase('999'));
+    }
+
+    private function assertWriteRefused(Database $database): void
+    {
+        try {
+            $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
+            $this->fail('A value was written without a project key.');
+        } catch (\Throwable $error) {
+            $this->assertStringNotContainsString('plain text', $error->getMessage());
+        }
+
+        $this->assertSame(0, $this->skip(fn () => $database->count('secrets')));
+    }
+
+    private function newProject(string $id): string
+    {
+        return $this->skip(fn () => $this->projectKeys->createProject(new Document(['$id' => $id, 'name' => $id])))->getSequence();
+    }
+
+    /**
+     * A project made before project keys: version 0, its encrypted attributes under the server key.
+     */
+    private function keylessProject(string $id): string
+    {
+        $legacy = function (string $plain): string {
+            $iv = \random_bytes(12);
+            $tag = '';
+            $data = \openssl_encrypt($plain, 'aes-128-gcm', self::LEGACY_KEY, 0, $iv, $tag);
+
+            return \json_encode(['data' => $data, 'method' => 'aes-128-gcm', 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'version' => '1'], JSON_UNESCAPED_SLASHES);
+        };
+
+        $this->storeRaw($this->dbForPlatform, 'projects', [
+            '$id' => $id,
+            'name' => $id,
+            'smtp' => $legacy('[]'),
+            'oAuthProviders' => $legacy('[]'),
+            'encryptionKeyVersion' => 0,
+        ]);
+        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', $id));
+        // Read once through the filter: a seed encrypted a second time would read back as its own JSON
+        $this->assertSame([], $project->getAttribute('smtp'));
+
+        return $project->getSequence();
+    }
+
+    /**
+     * Store a row through the adapter: encode filters run even when skipped, and the column must hold exactly what is given.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function storeRaw(Database $database, string $collection, array $row): void
+    {
+        $now = DateTime::now();
+        $database->getAdapter()->createDocument($database->getCollection($collection), new Document([
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            ...$row,
+        ]));
+        $database->purgeCachedDocument($collection, $row['$id']);
+    }
+
+    private function projectDatabase(string $sequence): Database
+    {
+        if (!isset($this->databases[$sequence])) {
+            $database = $this->factory->project(new Document([
+                '$id' => 'project' . $sequence,
+                '$sequence' => $sequence,
+                'database' => 'mysql://' . self::HOST,
+            ]));
+            $database->create();
+            $this->secrets($database);
+            $this->databases[$sequence] = $database;
+        }
+
+        return $this->databases[$sequence];
+    }
+
+    private function secrets(Database $database): void
+    {
+        $database->createCollection(Collection::create(id: 'secrets', attributes: [
+            Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
+        ]));
+    }
+
+    /**
+     * The stored JSON of an encrypted attribute, as the column holds it.
+     *
+     * @return array<string, mixed>
+     */
+    private function stored(Database $database, string $collection, string $id, string $attribute): array
+    {
+        $database->purgeCachedDocument($collection, $id);
+        $raw = $this->skip(fn () => $database->skipFilters(fn () => $database->getDocument($collection, $id), ['encrypt']))->getAttribute($attribute);
+
+        return \json_decode(\is_string($raw) ? $raw : \json_encode($raw), true);
+    }
+
+    private function read(Database $database, string $collection, string $id, string $attribute): mixed
+    {
+        $database->purgeCachedDocument($collection, $id);
+
+        return $this->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
+    }
+
+    private function skip(callable $callback): mixed
+    {
+        return $this->dbForPlatform->getAuthorization()->skip($callback);
+    }
+}

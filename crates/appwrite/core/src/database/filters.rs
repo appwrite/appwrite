@@ -130,26 +130,26 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
         sub("subQueryVariables", SubQuery::Variables, 294, 297),
-        ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 357, 360),
-        search("userSearch", Search::User, 371, 387),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 394, 397),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 408, 411),
-        search("providerSearch", Search::Provider, 436, 448),
-        search("topicSearch", Search::Topic, 455, 466),
-        search("messageSearch", Search::Message, 473, 502),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 510, 513),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 525, 528),
-        sub("subQueryRenditions", SubQuery::Renditions, 540, 543),
-        sub("subQueryCaptions", SubQuery::Captions, 565, 568),
+        ("encrypt", Arc::new(Encrypt(signature(path, 318, 327)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 350, 353),
+        search("userSearch", Search::User, 364, 380),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 387, 390),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 401, 404),
+        search("providerSearch", Search::Provider, 429, 441),
+        search("topicSearch", Search::Topic, 448, 459),
+        search("messageSearch", Search::Message, 466, 495),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 503, 506),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 518, 521),
+        sub("subQueryRenditions", SubQuery::Renditions, 533, 536),
+        sub("subQueryCaptions", SubQuery::Captions, 558, 561),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            583,
-            586,
+            576,
+            579,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 597, 600),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 611, 614),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 590, 593),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 604, 607),
     ]
 }
 
@@ -214,7 +214,8 @@ impl Filter for Passthrough {
 }
 
 /// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]); its signature.
+/// ([`crypto`]), and reading values encrypted with a project key
+/// ([`super::project_keys`]); its signature.
 struct Encrypt(String);
 
 #[async_trait]
@@ -225,18 +226,20 @@ impl Filter for Encrypt {
             .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
     }
 
-    async fn decode(
-        &self,
-        value: Value,
-        _document: &Document,
-        _database: &Database,
-        _attribute: &str,
-    ) -> Result<Value> {
+    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
+        let fields = crypto::fields(&to_text(&value));
+        // A value naming a project key decrypts with that key alone, or fails.
+        if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
+            return super::project_keys::decrypt(fields, database, document, attribute)
+                .await
+                .map(|plain| Value::from(plain.as_str()))
+                .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
+        }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
-        Ok(match crypto::decrypt_env(&to_text(&value)) {
+        Ok(match fields.and_then(|fields| crypto::decrypt_fields(fields, crypto::env_key)) {
             Some(plain) => Value::from(plain.as_str()),
             None => Value::Bool(false),
         })
