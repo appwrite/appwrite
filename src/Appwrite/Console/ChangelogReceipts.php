@@ -5,7 +5,7 @@ namespace Appwrite\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 
-final class ChangelogReads
+final class ChangelogReceipts
 {
     public const string KEY = 'console.changelog.seen';
 

@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Console\Http\Changelog\Receipts;
 
-use Appwrite\Console\ChangelogReads;
+use Appwrite\Console\ChangelogReceipts;
 use Appwrite\Extend\Exception;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
@@ -46,7 +46,7 @@ class Update extends Action
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }
 
-        $updated = ChangelogReads::record($dbForPlatform, $user->getId(), $slugs);
-        $response->json(['slugs' => ChangelogReads::seen($updated)]);
+        $updated = ChangelogReceipts::record($dbForPlatform, $user->getId(), $slugs);
+        $response->json(['slugs' => ChangelogReceipts::seen($updated)]);
     }
 }

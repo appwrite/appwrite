@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Users\Http\Users\Prefs;
 
-use Appwrite\Console\ChangelogReads;
+use Appwrite\Console\ChangelogReceipts;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -65,7 +65,7 @@ class Update extends Action
         }
 
         $user = $project->getId() === 'console'
-            ? ChangelogReads::replacePrefs($dbForProject, $userId, $prefs)
+            ? ChangelogReceipts::replacePrefs($dbForProject, $userId, $prefs)
             : $dbForProject->updateDocument('users', $userId, new Document(['prefs' => $prefs]));
 
         $queueForEvents
