@@ -1,0 +1,240 @@
+---
+layout: post
+title: "Appwrite vs PocketBase: which is best?"
+metaTitle: "Appwrite vs PocketBase: which backend is better?"
+description: "Appwrite vs PocketBase compared: databases, auth, functions, scaling, hosting, and pricing, plus when each open-source backend is the right pick."
+date: 2026-12-11
+cover: /images/blog/appwrite-vs-pocketbase/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "What is the main difference between Appwrite and PocketBase?"
+    answer: "PocketBase is a single Go executable with an embedded SQLite database that you self-host on one server. Appwrite is a full open-source backend platform with Auth, Databases (TablesDB, DocumentsDB, VectorsDB, and managed PostgreSQL and MySQL), Storage, Functions, Realtime, Messaging, and Sites, available as a managed cloud or self-hosted with Docker."
+  - question: "Is PocketBase production ready?"
+    answer: "Many teams run PocketBase in production for small and midsize apps. Keep in mind that it is still pre-1.0, its README says full backward compatibility is not guaranteed before v1.0.0, and its FAQ describes it as a personal open-source project with no paid team or support behind it."
+  - question: "Does PocketBase scale horizontally?"
+    answer: "No. The PocketBase FAQ says it scales only on a single server (vertically). Appwrite runs as a managed cloud that scales for you, and managed PostgreSQL databases on Appwrite support high-availability replicas, connection pooling, and point-in-time recovery."
+  - question: "Does PocketBase have a managed cloud like Appwrite Cloud?"
+    answer: "No. PocketBase is self-hosted only, so you run and maintain the server yourself. Appwrite offers Appwrite Cloud with a free plan, plus the option to self-host the same open-source platform."
+  - question: "Can I run serverless functions in PocketBase?"
+    answer: "Not as cloud functions. PocketBase is extended with Go code or JavaScript hooks that run inside the same process. Appwrite Functions run in isolated runtimes for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, and more, triggered by HTTP, events, or schedules."
+  - question: "How do I migrate from PocketBase to Appwrite?"
+    answer: "Export each PocketBase collection from its SQLite file to CSV and import it into an Appwrite TablesDB table with CSV imports. Move users with the Appwrite Users API, which can create users from existing bcrypt password hashes, the same hashing PocketBase uses. Then move files into Appwrite Storage buckets and recreate your API rules as Appwrite permissions."
+---
+
+**Appwrite vs PocketBase** comes down to scope. PocketBase is a lightweight backend in a single Go file with an embedded SQLite database, built for apps that run on one server. Appwrite is a complete open-source backend platform with managed PostgreSQL, serverless functions, messaging, and web hosting, which you can use as a managed cloud or self-host.
+
+Pick PocketBase for small apps, prototypes, and internal tools where one server is enough. Pick Appwrite when you need a backend that grows with your product without moving to a new platform later.
+
+This guide compares Appwrite and PocketBase feature by feature, so you can decide which open-source backend fits your project.
+
+# Appwrite vs PocketBase at a glance
+
+| Feature | Appwrite | PocketBase |
+| --- | --- | --- |
+| What it is | Full backend platform | Backend in a single executable |
+| License | Open source (BSD 3-Clause) | Open source (MIT) |
+| Written in | PHP, moving to Rust | Go |
+| Database | TablesDB, DocumentsDB, VectorsDB, managed PostgreSQL and MySQL | Embedded SQLite only |
+| Hosting options | Appwrite Cloud or self-hosted with Docker | Self-hosted only |
+| Scaling | Managed cloud, HA replicas for PostgreSQL | Single server (vertical) only |
+| Auth | Email, magic URL, email and phone OTP, passkeys, 40+ OAuth2 providers, MFA, Teams | Password, OTP, 15+ OAuth2 providers, MFA |
+| Server-side code | Functions in 10+ language runtimes | Go or JavaScript hooks in the same process |
+| Realtime | WebSocket subscriptions | Server-Sent Events (SSE) |
+| File storage | Buckets with permissions, image transformations, encryption | Local disk or S3-compatible, image thumbnails |
+| Messaging | Email, SMS, and push notifications | Email (SMTP) only |
+| Frontend hosting | Appwrite Sites (static and SSR) | Not included |
+| Official SDKs | Web, Flutter, Apple, Android, React Native, and server SDKs | JavaScript and Dart |
+| Version status | Stable | Pre-1.0 |
+
+# What is PocketBase?
+
+[PocketBase](https://pocketbase.io) is an open-source backend written in Go and shipped as a single executable. You download one file, run `./pocketbase serve`, and get:
+
+- An embedded **SQLite** database (in WAL mode) with realtime subscriptions
+- Built-in **user and file management**
+- An **admin dashboard** for managing collections and records
+- A **REST-style API** with JavaScript and Dart SDKs
+
+PocketBase can also be used as a Go framework, so you can add custom logic and still ship one portable binary.
+
+The [PocketBase FAQ](https://pocketbase.io/faq/) is clear about its scope. It describes PocketBase as "a personal open source project with intentionally limited scope," built by volunteers, with no company or paid team behind it. The [README](https://github.com/pocketbase/pocketbase) also notes that full backward compatibility is not guaranteed before v1.0.0.
+
+# What is Appwrite?
+
+[Appwrite](/) is an open-source backend platform that gives you every core backend service in one project:
+
+- [Auth](/docs/products/auth) for users, sessions, Teams, and MFA
+- [Databases](/docs/products/databases), including TablesDB, DocumentsDB, VectorsDB, and managed [PostgreSQL](/products/postgres) and MySQL
+- [Storage](/docs/products/storage) for files and images
+- [Functions](/docs/products/functions) for server-side code
+- [Realtime](/docs/apis/realtime) for live updates
+- [Messaging](/docs/products/messaging) for email, SMS, and push
+- [Sites](/docs/products/sites) for hosting your frontend
+
+You can run Appwrite on [Appwrite Cloud](/pricing) or [self-host it](/docs/advanced/self-hosting) with Docker. The APIs and SDKs are the same either way.
+
+# Appwrite vs PocketBase: database
+
+The database is the biggest difference between Appwrite and PocketBase.
+
+**PocketBase** uses an embedded SQLite database, and the FAQ says there are no plans to support other databases. SQLite in WAL mode is fast, especially for reads, and keeping everything in one file makes PocketBase simple to run. You organize data into collections (base, view, and auth types) and control access with API rules.
+
+**Appwrite** gives you several database models in one project:
+
+| Appwrite database | Best for |
+| --- | --- |
+| [TablesDB](/docs/products/databases/tablesdb) | Relational app data with tables, rows, relationships, [joins](/docs/products/databases/tablesdb/joins), and transactions, with no SQL required |
+| [DocumentsDB](/docs/products/databases/documentsdb) | Flexible document data |
+| [VectorsDB](/docs/products/databases/vectorsdb) | Embeddings and vector search for AI features |
+| [Managed PostgreSQL](/docs/products/databases/postgresql) | Raw SQL with extensions, HA replicas, connection pooling, and point-in-time recovery |
+| Managed MySQL | Teams already standardized on MySQL |
+
+Self-hosted Appwrite also [runs on PostgreSQL by default](/blog/post/appwrite-2-0-postgres-by-default).
+
+**The takeaway:** PocketBase's single SQLite file is great for simplicity. Appwrite is the better fit when you need PostgreSQL, vector search, replicas, or more than one data model.
+
+# Appwrite vs PocketBase: authentication
+
+Both platforms ship with built-in auth, but Appwrite covers more methods and more team features.
+
+| Auth feature | Appwrite | PocketBase |
+| --- | --- | --- |
+| Email and password | Yes | Yes |
+| Email OTP | Yes | Yes |
+| Magic URL | Yes | Possible by adding a link to the OTP email |
+| Phone (SMS) OTP | Yes | Not built in |
+| [Passkeys](/docs/products/auth/passkeys) | Yes | Not built in |
+| OAuth2 providers | 40+ | 15+ |
+| [MFA](/docs/products/auth/mfa) | Yes | Yes |
+| [Teams](/docs/products/auth/teams) and roles | Built in | Built with auth collections and API rules |
+| Anonymous sessions | Yes | Not built in |
+
+PocketBase handles roles through custom fields and API rules on auth collections, which is flexible but manual. Appwrite has [Teams](/docs/products/auth/teams) built in, so you can share data with groups of users through [permissions](/docs/products/storage/permissions) without designing the role system yourself.
+
+# Appwrite vs PocketBase: storage and file handling
+
+**PocketBase** stores files on local disk by default, or in S3-compatible storage such as AWS S3 or MinIO. Files are attached to record fields, and PocketBase can generate image thumbnails on the fly. The [PocketBase docs](https://pocketbase.io/docs/files-handling/) note that serving large files can affect app performance, since everything runs in one process.
+
+**Appwrite Storage** organizes files into buckets with:
+
+- File and bucket level [permissions](/docs/products/storage/permissions)
+- [Image transformations](/docs/products/storage/images) for resizing, cropping, and format conversion
+- Encryption for files of every size
+
+Appwrite Storage is also the foundation for Appwrite Videos, so you can stream video from the same buckets.
+
+# Appwrite vs PocketBase: backend logic and functions
+
+The PocketBase FAQ states that it does not support cloud functions. Instead, you extend PocketBase in one of two ways:
+
+- **JavaScript hooks** that run inside PocketBase's embedded JS engine
+- **Go code**, by using PocketBase as a Go framework and compiling your own binary
+
+This keeps everything in one process, which is simple, but custom code shares resources with the database and API.
+
+**Appwrite Functions** run in isolated [runtimes](/docs/products/functions/runtimes) for Node.js, Python, Go, PHP, Ruby, Dart, Bun, Deno, .NET, Java, Kotlin, Swift, Rust, and more. You can trigger functions with:
+
+- HTTP requests
+- Events, such as a new user or a new row
+- Schedules (CRON)
+
+Each function deploys independently, so you can update backend logic without redeploying the whole backend.
+
+# Appwrite vs PocketBase: realtime
+
+Both platforms support realtime updates, using different transports:
+
+- **PocketBase** uses [Server-Sent Events (SSE)](https://pocketbase.io/docs/api-realtime/). Clients subscribe to a collection or a single record.
+- **Appwrite** uses [WebSockets](/docs/apis/realtime). Clients subscribe to channels for database rows, files, auth events, and function executions.
+
+The PocketBase FAQ says it can serve 10,000+ persistent realtime connections on a small VPS, which is plenty for many apps. Appwrite Realtime covers more event types and runs on managed infrastructure on Appwrite Cloud.
+
+# Appwrite vs PocketBase: scaling and production
+
+This is where the two backends differ most.
+
+**PocketBase scaling:**
+
+- Scales **only vertically**, on a single server, according to its FAQ
+- Backups mean copying the `pb_data` directory or using a tool like [Litestream](https://litestream.io) for replication
+- No built-in data import or export helpers
+- You set up TLS, SMTP, rate limiting, and server monitoring yourself, following the [going to production guide](https://pocketbase.io/docs/going-to-production/)
+
+**Appwrite scaling:**
+
+- **Appwrite Cloud** scales the platform for you
+- Managed PostgreSQL supports [high availability](/docs/products/databases/postgresql/high-availability), [connection pooling](/docs/products/databases/postgresql/connection-pooling), and [backups](/docs/products/databases/postgresql/backups)
+- TablesDB supports [backups](/docs/products/databases/tablesdb/backups), [CSV imports](/docs/products/databases/tablesdb/csv-imports), and [CSV exports](/docs/products/databases/tablesdb/csv-exports)
+- [Migrations](/docs/advanced/migrations) move projects between self-hosted Appwrite and Appwrite Cloud
+
+If your app outgrows one server, PocketBase has no horizontal scaling path. With Appwrite, you keep the same APIs as you grow.
+
+# Appwrite vs PocketBase: hosting, pricing, and maintenance
+
+| | Appwrite | PocketBase |
+| --- | --- | --- |
+| Managed hosting | Appwrite Cloud | None (self-hosted only) |
+| Free option | Free plan on Appwrite Cloud, or free to self-host | Free to self-host |
+| Paid plans | Pro from $25 per month | No paid plans; you pay for your own server |
+| Who maintains the server | Appwrite (on Cloud) or you (self-hosted) | You |
+| Who builds it | The Appwrite team | A volunteer project with no paid team or support |
+
+The Appwrite Free plan includes 75,000 monthly active users, 2 GB of storage, and unlimited hosted sites. Free projects pause after one week of inactivity, while Pro projects don't pause. See [Appwrite pricing](/pricing) for the full plan details.
+
+PocketBase software costs nothing, but you pay for the VPS and spend your own time on updates, backups, security patches, and uptime.
+
+# When to choose PocketBase
+
+PocketBase is a strong pick when:
+
+- You are building a **prototype, side project, or internal tool**
+- Your app will comfortably run on **one server**
+- You want the **smallest possible setup**: one binary, one data folder
+- You are comfortable **running and maintaining your own server**
+- You want to write backend logic in **Go** and ship it as a single binary
+
+# When to choose Appwrite
+
+Appwrite is the better pick when:
+
+- You want a **managed cloud** so you don't run servers, with the option to self-host later
+- You need **PostgreSQL, vector search, or multiple data models**
+- Your app needs **functions in languages beyond Go and JavaScript**
+- You want **email, SMS, and push messaging** without extra services
+- You want to **host your frontend** with [Sites](/docs/products/sites) next to your backend
+- You expect your app to **outgrow a single server**
+- Your team needs **Teams, permissions, passkeys, and phone auth** out of the box
+
+Radar, a book discovery app, is one example. Its team found that [early prototypes with PocketBase proved unsustainable](/blog/post/customer-story-radar) and moved its backend entirely to Appwrite.
+
+# How to migrate from PocketBase to Appwrite
+
+There is no one-click PocketBase migration, but the move is straightforward:
+
+1. **Create an Appwrite project** on [Appwrite Cloud](https://cloud.appwrite.io) or a [self-hosted instance](/docs/advanced/self-hosting/installation).
+2. **Recreate your collections as TablesDB tables**, with matching columns and relationships.
+3. **Export data from SQLite to CSV** and load it with [TablesDB CSV imports](/docs/products/databases/tablesdb/csv-imports).
+4. **Move your users** with the [Users API](/docs/references/cloud/server-nodejs/users). PocketBase stores bcrypt password hashes, and Appwrite can create users from bcrypt hashes, so users keep their passwords.
+5. **Copy files** into [Storage buckets](/docs/products/storage).
+6. **Translate API rules into permissions** on tables, rows, and buckets.
+7. **Move JavaScript or Go hooks into [Functions](/docs/products/functions)**, triggered by the matching events.
+
+# Appwrite vs PocketBase: the verdict
+
+| Choose | If you need |
+| --- | --- |
+| **PocketBase** | A minimal, single-server backend for small apps, prototypes, and internal tools |
+| **Appwrite** | A complete, managed or self-hosted backend that scales with your product |
+
+PocketBase is one of the simplest ways to get a backend running, and it does that job well. Appwrite covers more of what a growing app needs: managed PostgreSQL, isolated functions, messaging, frontend hosting, and a managed cloud, all under one open-source platform.
+
+[Start building on Appwrite Cloud](https://cloud.appwrite.io) for free, or compare more options:
+
+- [Appwrite vs Firebase: an open source alternative](/blog/post/open-source-firebase-alternative)
+- [Appwrite vs Supabase: a comparison of backend platforms](/blog/post/appwrite-compared-to-supabase)
+- [Best backend as a service platforms](/blog/post/best-backend-as-a-service-platforms)
+- [Appwrite documentation](/docs)
