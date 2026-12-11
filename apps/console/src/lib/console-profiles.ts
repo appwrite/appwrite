@@ -81,6 +81,8 @@ export type ConsoleProfileFeatures = {
    * Cloud-only `sandboxes` service.
    */
   sandboxes: boolean
+  /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
+  functionFrameworks: boolean
   /**
    * Organization settings → Single sign-on (Cloud only, owners). Owners verify
    * domains with a DNS record and connect identity providers, so people on
@@ -176,6 +178,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   gitInstallationReuse: 'Git installation reuse',
   alertCtas: 'Alert CTAs',
   sandboxes: 'Sandboxes',
+  functionFrameworks: 'Function frameworks',
   sso: 'Single sign-on',
   alerts: 'Alerts',
   multiRegion: 'Multi-region',
@@ -236,6 +239,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       gitInstallationReuse: false,
       alertCtas: false,
       sandboxes: false,
+      functionFrameworks: false,
       sso: true,
       alerts: true,
       multiRegion: true,
@@ -285,6 +289,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       gitInstallationReuse: false,
       alertCtas: false,
       sandboxes: false,
+      functionFrameworks: false,
       sso: false,
       alerts: true,
       multiRegion: false,

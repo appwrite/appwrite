@@ -34,6 +34,7 @@ import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExampl
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import {
   buildConnectSdkPrompt,
+  getClientFileIndex,
   getCodeFiles,
   getInstallInstructions,
 } from '@/components/pages/projects/$projectId/shared/connect-snippets'
@@ -174,7 +175,9 @@ export function ConnectProject({
     setConnectTab(initialConnectTab)
   }, [open, initialConnectTab])
 
-  const [selectedFileIndex, setSelectedFileIndex] = useState(0)
+  // Each sample opens on the file that creates the Appwrite client.
+  const clientFileIndex = getClientFileIndex(codeFiles)
+  const [selectedFileIndex, setSelectedFileIndex] = useState(clientFileIndex)
   const [copiedSkillsPrompt, setCopiedSkillsPrompt] = useState<string | null>(
     null,
   )
@@ -183,8 +186,8 @@ export function ConnectProject({
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   useEffect(() => {
-    setSelectedFileIndex(0)
-  }, [sdkId, frameworkId, usingId, runtime])
+    setSelectedFileIndex(clientFileIndex)
+  }, [open, sdkId, frameworkId, usingId, runtime, clientFileIndex])
   const selectedFile = codeFiles[selectedFileIndex] ?? codeFiles[0]
   const codeFileTabs = useMemo(
     () =>

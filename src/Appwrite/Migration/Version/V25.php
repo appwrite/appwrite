@@ -238,6 +238,11 @@ class V25 extends Migration
                     } catch (Throwable $th) {
                         Console::warning("Failed to create attribute \"passkey\" in collection {$id}: {$th->getMessage()}");
                     }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'qr');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"qr\" in collection {$id}: {$th->getMessage()}");
+                    }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 

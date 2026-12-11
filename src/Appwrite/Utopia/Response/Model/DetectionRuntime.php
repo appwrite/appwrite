@@ -32,6 +32,12 @@ class DetectionRuntime extends Detection
                 'description' => 'Function install and build commands',
                 'default' => '',
                 'example' => 'npm install && npm run build',
+            ])
+            ->addRule('framework', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Web framework the function code is an app of, such as `express`. Empty when none is detected.',
+                'default' => '',
+                'example' => 'express',
             ]);
     }
 

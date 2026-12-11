@@ -641,6 +641,11 @@ function advanceIntervalCursor(date: Date, interval: UsageChartInterval): Date {
 
 export interface FetchUsageOverviewOptions {
   includeBreakdown?: boolean
+  /**
+   * Fetch the chart series. Set false to fetch only the top-N breakdown, so a
+   * slow breakdown (e.g. by path over a large window) never holds the chart.
+   */
+  includeChart?: boolean
   queries?: string[]
   /** Scope event/gauge metrics to a single resource (e.g. database id). */
   resourceId?: string
@@ -1169,6 +1174,7 @@ export async function fetchProjectUsageMetricsOverview(
   }
 
   const includeBreakdown = options?.includeBreakdown !== false
+  const includeChart = options?.includeChart !== false
   const queries = options?.queries
   const resourceId = options?.resourceId
   const resourceType = options?.resourceType
@@ -1181,16 +1187,23 @@ export async function fetchProjectUsageMetricsOverview(
   )
 
   const [chartSeriesByMetric, breakdownByMetric] = await Promise.all([
-    fetchUsageMetricsChartSeriesByMetric(
-      projectId,
-      metrics,
-      dateRange,
-      interval,
-      queries,
-      logRetentionHours,
-      resourceId,
-      resourceType,
-    ),
+    includeChart
+      ? fetchUsageMetricsChartSeriesByMetric(
+          projectId,
+          metrics,
+          dateRange,
+          interval,
+          queries,
+          logRetentionHours,
+          resourceId,
+          resourceType,
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            Pick<UsageMetricSeriesResult, 'chartPoints' | 'previousChartPoints'>
+          >(),
+        ),
     includeBreakdown && dimensions.length > 0
       ? fetchUsageMetricsBreakdownByMetric(
           projectId,
