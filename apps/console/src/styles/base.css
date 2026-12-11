@@ -1,0 +1,888 @@
+@import 'tw-animate-css';
+
+@import '../fonts-aeonik-pro.css';
+
+@import '../fonts-inter-latin.css';
+
+@import '../fonts-noto-sans-hebrew.css';
+
+@import "./theme-tokens.css";
+
+body {
+  @apply m-0;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
+    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+code {
+  font-family:
+    source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
+
+/*
+ * The trailing "_" on brand headings. It is drawn by CSS, so crawlers, screen
+ * readers and copied text read the heading without it.
+ */
+.heading-cursor::after {
+  content: '_';
+  color: var(--brand-cta);
+}
+
+/* LTR-only UI enclaves (code, loader logo) when the page is RTL. */
+.force-ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Keyboard shortcut labels keep modifier-before-key order in RTL pages. */
+html[dir='rtl'] kbd {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Code examples and monospace blocks stay LTR when the page is RTL. */
+html[dir='rtl'] [data-code-example],
+html[dir='rtl'] pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir='rtl'] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir='rtl'] .monaco-editor,
+html[dir='rtl'] .monaco-editor-background {
+  direction: ltr;
+}
+
+html[dir='rtl'] textarea.font-mono {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/*
+ * RTL: mirror horizontal Lucide icons (chevrons, arrows, panels, etc.).
+ * Uses the `scale` property so `translate` / `rotate` utilities on the same node still compose.
+ * Skips bidirectional icons and LTR-only enclaves (.force-ltr, [dir='ltr']).
+ * Opt out a specific icon: .icon-no-rtl-flip
+ */
+html[dir='rtl']
+  svg.lucide[class*='lucide-'][class*='-left']:not([class*='lucide-arrow-left-right']):not(
+    [class*='lucide-arrow-right-left']
+  ):not([class*='lucide-arrows-left-right']):not(.icon-no-rtl-flip),
+html[dir='rtl']
+  svg.lucide[class*='lucide-'][class*='-right']:not([class*='lucide-arrow-left-right']):not(
+    [class*='lucide-arrow-right-left']
+  ):not([class*='lucide-arrows-left-right']):not(.icon-no-rtl-flip) {
+  scale: -1 1;
+}
+
+html[dir='rtl'] :is(.force-ltr, [dir='ltr'])
+  svg.lucide[class*='lucide-'][class*='-left']:not(.icon-no-rtl-flip),
+html[dir='rtl'] :is(.force-ltr, [dir='ltr'])
+  svg.lucide[class*='lucide-'][class*='-right']:not(.icon-no-rtl-flip) {
+  scale: 1;
+}
+
+/* Sonner uses physical offsets; anchor our toaster stack to inline end. */
+html .toaster-at-inline-end[data-sonner-toaster] {
+  right: auto !important;
+  left: auto !important;
+  inset-inline-end: 1rem !important;
+  inset-inline-start: auto !important;
+}
+
+html .toaster-at-inline-end[data-sonner-toaster] [data-sonner-toast] {
+  right: auto !important;
+  left: auto !important;
+  inset-inline-end: 0 !important;
+  inset-inline-start: auto !important;
+}
+
+::selection {
+  color: hsl(0 0% 0%);
+  -webkit-text-fill-color: hsl(0 0% 0%);
+  background-color: var(--selection-background);
+  background-clip: revert;
+  -webkit-background-clip: revert;
+}
+
+:root {
+  /* Code syntax palette. Server HTML cannot know the theme, so CodeBlock emits
+     these variables instead of hex and the active theme class supplies values. */
+  --code-plain: #000000;
+  --code-module-keyword: #7b6aee;
+  --code-function: #4a8fe8;
+  --code-keyword: #e85d8a;
+  --code-escape: #4a8fe8;
+  --code-comment: #6e6e71;
+  --code-property: #4a8fe8;
+  --code-string: #2db88a;
+
+  /* Text ::selection highlight */
+  --selection-background: hsl(178 54% 69%);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.21 0.006 285.885);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.577 0.245 27.325);
+  --border: oklch(0.93 0.0035 286.32);
+  --input: oklch(0.93 0.0035 286.32);
+  --ring: oklch(0.898 0.004 286.286);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --chart-brand: oklch(0.55 0.24 358);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.141 0.005 285.823);
+  --sidebar-primary: oklch(0.21 0.006 285.885);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.967 0.001 286.375);
+  --sidebar-accent-foreground: oklch(0.21 0.006 285.885);
+  --sidebar-border: oklch(0.93 0.0035 286.32);
+  --sidebar-ring: oklch(0.898 0.004 286.286);
+  /* Cloud profile - matches appwrite/website; files in src/assets/fonts/aeonik-pro */
+  --font-aeonik-pro:
+    'Aeonik Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+  /* Long-form content body copy - matches appwrite/website (--web-font-family-inter) */
+  --font-inter: 'Inter', arial, sans-serif;
+  /* Self-hosted / non-cloud project overview title */
+  --font-inter-overview: var(--font-inter);
+}
+
+/*
+ * Aeonik Pro is Latin-only. For Hebrew, keep Aeonik for Latin glyphs and fall back to
+ * Noto Sans Hebrew for Hebrew script. Other non-English UI uses Inter.
+ */
+html[lang='he'] {
+  --font-aeonik-pro:
+    'Aeonik Pro', 'Noto Sans Hebrew', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'Roboto', sans-serif;
+}
+
+html:not([lang='en']):not([lang='he']) {
+  --font-aeonik-pro: var(--font-inter);
+}
+
+/* Dark chrome themes share the dark code palette. */
+.dark,
+.crazy,
+.stealth,
+.premium,
+.high-contrast {
+  --code-plain: #9cdcfe;
+  --code-module-keyword: #9685fe;
+  --code-function: #67a3fe;
+  --code-keyword: #fe86a8;
+  --code-escape: #67a3fe;
+  --code-comment: #6e6e71;
+  --code-property: #67a3fe;
+  --code-string: #4ad4ab;
+}
+
+.dark {
+  /* NEW VERSION - Softer dark grey (GitHub-style) */
+  /* --background: oklch(0.18 0.01 250);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.22 0.01 250);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.22 0.01 250);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.985 0 0);
+  --primary-foreground: oklch(0.21 0.006 285.885);
+  --secondary: oklch(0.28 0.01 250);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.28 0.01 250);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.28 0.01 250);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.396 0.141 25.723);
+  --destructive-foreground: oklch(0.637 0.237 25.331);
+  --border: oklch(0.30 0.01 250);
+  --input: oklch(0.28 0.01 250);
+  --ring: oklch(0.442 0.017 285.786);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.20 0.01 250);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.28 0.01 250);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(0.30 0.01 250);
+  --sidebar-ring: oklch(0.442 0.017 285.786); */
+
+  /* OLD VERSION - Strong black (original) - Uncomment to revert */
+
+  --background: #19191c;
+  /* Monaco editor background aligned with the dark palette */
+  --editor-bg: #141416;
+  --foreground: oklch(0.985 0 0);
+  --card: #1d1d21;
+  --card-foreground: oklch(0.985 0 0);
+  --popover: #1d1d21;
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.985 0 0);
+  --primary-foreground: oklch(0.21 0.006 285.885);
+  --secondary: #2d2d31;
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: #2d2d31;
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: #2d2d31;
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.396 0.141 25.723);
+  --destructive-foreground: oklch(0.637 0.237 25.331);
+  --border: oklch(0.252 0.005 286.32);
+  --input: #2d2d31;
+  --ring: oklch(0.448 0.015 285.786);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --chart-brand: oklch(0.6 0.26 358);
+  --sidebar: #141416;
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: #2d2d31;
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(0.252 0.005 286.32);
+  --sidebar-ring: oklch(0.448 0.015 285.786);
+}
+
+
+@layer utilities {
+  .font-aeonik-pro {
+    font-family: var(--font-aeonik-pro);
+  }
+
+  .font-inter {
+    font-family: var(--font-inter);
+  }
+
+  .font-inter-overview {
+    font-family: var(--font-inter-overview);
+  }
+
+  /* Homepage hero headline gradient - tints from --brand-cta (theme primary on debug palettes). */
+  .text-gradient-brand {
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in oklch, var(--brand-cta) 45%, var(--background)) 0%,
+      color-mix(in oklch, var(--brand-cta) 72%, var(--foreground)) 18%,
+      var(--foreground) 46%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    padding-inline-end: 0.075em;
+    padding-block-end: 0.08em;
+    color: transparent;
+  }
+
+  html:is(.dark, .crazy, .stealth, .premium, .high-contrast) .text-gradient-brand {
+    background-image: linear-gradient(
+      145deg,
+      color-mix(in oklch, var(--brand-cta) 55%, var(--foreground)) 0%,
+      color-mix(in oklch, var(--brand-cta) 88%, var(--foreground)) 28%,
+      var(--foreground) 62%
+    );
+  }
+
+  .scale-area-curve {
+    opacity: 0.8;
+  }
+
+  html:is(.dark, .crazy, .stealth, .premium, .high-contrast) .scale-area-curve {
+    opacity: 0.95;
+  }
+}
+
+@layer base {
+  /*
+   * Main product CTAs: Appwrite brand pink on light & dark (and system).
+   * Debug themes (crazy, stealth, premium, high-contrast, barbie, nineties) map to theme --primary instead.
+   */
+  html {
+    --brand-cta: #fd366e;
+    --brand-cta-foreground: #ffffff;
+    /* Network globe segment accents (purple edges, orange regions). */
+    --network-globe-edge: #7c67fe;
+    --network-globe-region: #fe9567;
+  }
+
+  html.dark {
+    --network-globe-edge: #9b8aff;
+    --network-globe-region: #ffb088;
+  }
+
+  html:is(.crazy, .stealth, .premium, .high-contrast, .barbie, .nineties, .legacy) {
+    --brand-cta: var(--primary);
+    --brand-cta-foreground: var(--primary-foreground);
+  }
+
+  html:is(.crazy, .stealth, .premium, .high-contrast) {
+    --network-globe-edge: #9b8aff;
+    --network-globe-region: #ffb088;
+  }
+
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* Embed player paints black before the themed shell. See THEME_SCRIPT. */
+  html.embed-player,
+  html.embed-player body {
+    background: #000 !important;
+    color-scheme: dark;
+  }
+
+
+  /* Base document setup. We deliberately keep html/body at `height: 100%` and
+     do NOT set them to 100dvh - on iOS Safari, sizing body via dvh + overflow:
+     hidden produces a body that's slightly shorter than the visual viewport
+     (a known WebKit quirk), which leaves an empty band at the bottom of the
+     screen. Instead, the root container below uses `position: fixed; inset: 0`
+     to pin directly to the visual viewport, bypassing the html/body chain. */
+  html {
+    height: 100%;
+    overscroll-behavior: none;
+  }
+
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  /* Smooth touch scrolling on iOS; no elastic bounce */
+  [class*='overflow-auto'],
+  [class*='overflow-y-auto'] {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: none;
+  }
+
+  /* Root container is pinned to the visual viewport via `position: fixed`.
+     This is the most reliable way to fill the actually visible area on iOS
+     Safari/iPadOS regardless of URL-bar state, address-bar collapse, or the
+     html/body height chain. On every other platform `position: fixed` with
+     `inset: 0` resolves to the viewport too, so this works universally. */
+  .root-container {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+  }
+
+  /*
+    Marketing/docs scroll the document so Plausible can measure scroll depth.
+    The console shell is otherwise position:fixed with overflow on #main-content,
+    which makes document height === viewport and reports 100% depth on every visit.
+    API reference explorer keeps the nested scroller (class is not applied).
+  */
+  html.marketing-document-scroll {
+    height: auto;
+    overscroll-behavior: none;
+  }
+
+  html.marketing-document-scroll body {
+    height: auto;
+    overflow: auto;
+    overscroll-behavior: none;
+  }
+
+  html.marketing-document-scroll .root-container {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible !important;
+  }
+
+  html.marketing-document-scroll .root-container > .flex,
+  html.marketing-document-scroll .root-scroll-container,
+  html.marketing-document-scroll .org-layout-container,
+  html.marketing-document-scroll .project-layout-container {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 100dvh;
+    overflow: visible !important;
+  }
+
+  /* The sidebar/content row clips overflow-y for the console's left nav. In
+     document-scroll mode that clip would make the row the scrollport for
+     sticky in-page TOCs, so it has to flow with the document as well. */
+  html.marketing-document-scroll .console-layout-row {
+    overflow: visible !important;
+  }
+
+  html.marketing-document-scroll #main-content {
+    overflow: visible !important;
+    max-height: none !important;
+    flex: 1 0 auto;
+  }
+
+  /* Mobile/tablet flex constraints. The root chain already sizes to 100dvh, so
+     these rules only need to ensure inner flex containers stay bounded and
+     scroll regions claim remaining space. */
+  @media (max-width: 1024px) {
+    .root-scroll-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-height: 100%;
+    }
+
+    main[class*='overflow-y-auto'] {
+      flex: 1 1 0%;
+      min-height: 0;
+      max-height: 100%;
+    }
+
+    .project-layout-container > div[class*='flex'][class*='flex-1'],
+    .org-layout-container > div[class*='flex'][class*='flex-1'],
+    .account-layout-container > div[class*='flex'][class*='flex-1'],
+    .domain-detail-layout-container > div[class*='flex'][class*='flex-1'] {
+      min-height: 0;
+      max-height: 100%;
+      overflow: hidden;
+    }
+
+    .project-layout-container,
+    .org-layout-container,
+    .account-layout-container,
+    .domain-detail-layout-container {
+      height: 100%;
+      max-height: 100%;
+      overflow: hidden;
+    }
+  }
+}
+
+/* Smoother loader spin: longer duration + will-change for compositor */
+@keyframes spin-smooth {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-smooth {
+  animation: spin-smooth 1.2s linear infinite;
+  will-change: transform;
+}
+
+/* Video play/pause feedback: pops in, then drifts larger while fading out */
+@keyframes video-toggle-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes video-toggle-flash-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.animate-video-toggle-flash {
+  animation: video-toggle-flash 650ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* Player shell on mount. The picture fades separately, once the first frame is ready. */
+@keyframes player-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-player-fade-in {
+  animation: player-fade-in 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-video-toggle-flash {
+    animation-name: video-toggle-flash-fade;
+  }
+
+  .animate-player-fade-in {
+    animation: none;
+  }
+}
+
+/* Native WebVTT cues on the stream / embed player */
+.video-stream-player {
+  --video-subtitle-bottom-offset: 0.75rem;
+  --video-subtitle-font-size: 1em;
+}
+
+.video-stream-player::cue {
+  font-size: var(--video-subtitle-font-size);
+  line-height: 1.35;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background-color: rgb(0 0 0 / 0.72);
+  color: #fff;
+}
+
+/* Cues ride above the controls and settle toward the edge when they hide. */
+.video-stream-player::-webkit-media-text-track-container {
+  transform: translateY(calc(-1 * var(--video-subtitle-bottom-offset)));
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .video-stream-player::-webkit-media-text-track-container {
+    transition: none;
+  }
+}
+
+.video-stream-player::-webkit-media-text-track-display {
+  overflow: visible !important;
+}
+
+/* GPU-composited entrance animations (avoid tw-animate-css blur/filter keyframes on marketing UI). */
+@keyframes gpu-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gpu-fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-gpu-fade-in {
+  animation: gpu-fade-in 500ms ease-out both;
+}
+
+.animate-gpu-fade-in-slow {
+  animation: gpu-fade-in 700ms ease-out both;
+}
+
+.animate-gpu-fade-in-up {
+  animation: gpu-fade-in-up 500ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-gpu-fade-in,
+  .animate-gpu-fade-in-slow,
+  .animate-gpu-fade-in-up {
+    animation: none;
+  }
+}
+
+/* CodeBlock (prism-react-renderer): no fill - page/dialog background shows through */
+pre.prism-code,
+pre.prism-code code,
+pre.prism-code .token-line,
+pre.prism-code .token-line > span {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Blog code fences: Prism tokens rendered at build/server time. Same palette
+   as CodeBlock (prismSyntaxHighlightStyles) via the --code-* theme variables. */
+.blog-code .token.comment,
+.blog-code .token.prolog,
+.blog-code .token.doctype,
+.blog-code .token.cdata {
+  color: var(--code-comment);
+}
+.blog-code .token.namespace,
+.blog-code .token.class-name,
+.blog-code .language-markup .token.doctype {
+  color: var(--code-module-keyword);
+}
+.blog-code .token.keyword,
+.blog-code .token.builtin,
+.blog-code .token.changed,
+.blog-code .token.interpolation-punctuation,
+.blog-code .token.boolean,
+.blog-code .token.selector,
+.blog-code .language-markup .token.tag {
+  color: var(--code-keyword);
+}
+.blog-code .token.function {
+  color: var(--code-function);
+}
+.blog-code .token.attr-name,
+.blog-code .token.variable,
+.blog-code .token.property {
+  color: var(--code-property);
+}
+.blog-code .token.tag,
+.blog-code .token.deleted,
+.blog-code .token.string,
+.blog-code .token.attr-value,
+.blog-code .token.template-punctuation,
+.blog-code .token.char,
+.blog-code .token.regexp,
+.blog-code .token.number,
+.blog-code .token.inserted,
+.blog-code .token.constant {
+  color: var(--code-string);
+}
+.blog-code .token.punctuation,
+.blog-code .token.operator {
+  color: inherit;
+}
+
+/* Overlay scrollbar - hidden until hover/focus; thin rounded thumb on Windows/Linux */
+.overlay-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.overlay-scrollbar::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.overlay-scrollbar:hover,
+.overlay-scrollbar:focus-within {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.overlay-scrollbar:hover::-webkit-scrollbar,
+.overlay-scrollbar:focus-within::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.overlay-scrollbar:hover::-webkit-scrollbar-track,
+.overlay-scrollbar:focus-within::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.overlay-scrollbar:hover::-webkit-scrollbar-thumb,
+.overlay-scrollbar:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 9999px;
+}
+
+.overlay-scrollbar:hover::-webkit-scrollbar-thumb:hover,
+.overlay-scrollbar:focus-within::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted-foreground);
+}
+
+@layer components {
+  /* Neutral inline links - dotted underline, no brand pink. */
+  .link-neutral,
+  :is(.docs-prose, .policy-prose, .prose-links-neutral) a[href]:not(.link-unstyled) {
+    cursor: pointer;
+    font-weight: 500;
+    color: color-mix(in oklch, var(--foreground) 85%, transparent);
+    text-decoration-line: underline;
+    text-decoration-style: dotted;
+    text-decoration-color: color-mix(in oklch, var(--muted-foreground) 38%, transparent);
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+    transition: text-decoration-color 150ms, color 150ms;
+  }
+
+  .link-neutral:hover,
+  :is(.docs-prose, .policy-prose, .prose-links-neutral) a[href]:not(.link-unstyled):hover {
+    color: var(--foreground);
+    text-decoration-color: color-mix(in oklch, var(--muted-foreground) 58%, transparent);
+  }
+
+  /* Card / block UI inside prose - wrapper links, not inline text links. */
+  :is(.docs-prose, .policy-prose, .prose-links-neutral) .not-prose a[href]:not(.link-neutral) {
+    font-weight: inherit;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  :is(.docs-prose, .policy-prose, .prose-links-neutral) .not-prose a[href]:not(.link-neutral):hover {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Nav chrome, cards, and buttons - no default dashed underline. */
+  .link-unstyled,
+  .link-unstyled a[href] {
+    font-weight: inherit;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .link-unstyled a[href]:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+/* Product marketing pages: per-product brand tone (see src/lib/products/theme.ts). */
+[data-product-tone='pink'] {
+  --tone-rgb: 253 54 110;
+  --tone-ink: var(--brand-cta);
+}
+
+[data-product-tone='purple'] {
+  --tone-rgb: 124 103 254;
+  --tone-ink: #6a55f0;
+}
+
+[data-product-tone='mint'] {
+  --tone-rgb: 133 219 216;
+  --tone-ink: #1c8f8a;
+}
+
+[data-product-tone='orange'] {
+  --tone-rgb: 254 149 103;
+  --tone-ink: #d9622c;
+}
+
+:is(.dark, .crazy, .stealth, .premium, .high-contrast) [data-product-tone='purple'] {
+  --tone-ink: #a396ff;
+}
+
+:is(.dark, .crazy, .stealth, .premium, .high-contrast) [data-product-tone='mint'] {
+  --tone-ink: #85dbd8;
+}
+
+:is(.dark, .crazy, .stealth, .premium, .high-contrast) [data-product-tone='orange'] {
+  --tone-ink: #fe9567;
+}
+
+[data-product-tone2='pink'] {
+  --tone2-rgb: 253 54 110;
+}
+
+[data-product-tone2='purple'] {
+  --tone2-rgb: 124 103 254;
+}
+
+[data-product-tone2='mint'] {
+  --tone2-rgb: 133 219 216;
+}
+
+[data-product-tone2='orange'] {
+  --tone2-rgb: 254 149 103;
+}
+
+.product-tone-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(var(--tone-rgb) / 0.22) 0%,
+    rgb(var(--tone-rgb) / 0.08) 38%,
+    transparent 72%
+  );
+}
+
+.product-tone2-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(var(--tone2-rgb) / 0.18) 0%,
+    rgb(var(--tone2-rgb) / 0.06) 40%,
+    transparent 74%
+  );
+}
+
+:is(.dark, .crazy, .stealth, .premium, .high-contrast) .product-tone-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(var(--tone-rgb) / 0.13) 0%,
+    rgb(var(--tone-rgb) / 0.045) 38%,
+    transparent 72%
+  );
+}
+
+:is(.dark, .crazy, .stealth, .premium, .high-contrast) .product-tone2-glow {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(var(--tone2-rgb) / 0.11) 0%,
+    rgb(var(--tone2-rgb) / 0.04) 40%,
+    transparent 74%
+  );
+}
+
+.product-dot-grid {
+  background-image: radial-gradient(circle, var(--border) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.product-dot-grid-fade {
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 45%, #000 20%, transparent 100%);
+}
+
+.product-tone-hairline {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--tone-rgb) / 0.7) 30%,
+    rgb(var(--tone2-rgb) / 0.7) 70%,
+    transparent
+  );
+}
+
+.product-tone-shadow {
+  box-shadow:
+    0 1px 0 0 rgb(255 255 255 / 0.04) inset,
+    0 30px 70px -36px rgb(var(--tone-rgb) / 0.32),
+    0 12px 28px -18px rgb(0 0 0 / 0.25);
+}

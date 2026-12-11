@@ -747,7 +747,6 @@
   "src/components/pages/projects/$projectId/sites/create/RepositoryConfigView.tsx": {
     "TS18046: 'error' is of type 'unknown'.": 1,
     "TS2339: Property 'buildCommand' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
-    "TS2339: Property 'framework' does not exist on type 'DetectionFramework | DetectionRuntime'.": 1,
     "TS2339: Property 'installCommand' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
     "TS2339: Property 'outputDirectory' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
     "TS2339: Property 'url' does not exist on type 'ProviderRepository'.": 2

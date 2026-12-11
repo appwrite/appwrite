@@ -1,0 +1,24 @@
+/* Standalone stylesheet for authenticated Console, auth, and app routes.
+ * Loaded exclusively on non-marketing routes (never alongside marketing.css)
+ * so Tailwind v4 emits a single ordered @layer utilities with zero cascade conflicts. */
+@import 'tailwindcss' source("..");
+
+@source not "../../e2e";
+@source not "../../tests";
+@source not "../../scripts";
+@source not "../../public";
+@source not "../../docs";
+@source not "../../AGENTS.md";
+@source not "../../README.md";
+@source not "../../types-baseline.json";
+@source not "../../postgresql-mysql-service-methods.md";
+@source not "../content";
+@source not "../lib/i18n/dictionaries";
+@source not "../lib/docs/references/generated";
+
+@import './base.css';
+@import './console.css';
+
+[data-appwrite-css="console"] {
+  --appwrite-style-shell: console;
+}
