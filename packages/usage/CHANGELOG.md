@@ -8,14 +8,21 @@
   each for one team with the window floored to the hour by arrival
   (`toStartOfHour(insertedAt, 'UTC')`):
   `getMeterEventTotals()` (Q1, event totals with a `late` flag),
-  `getMeterLatestTotals()` (Q2, the latest total before the window's end) and
-  `getMeterLastNonZeroTotals()` (Q3, the last non-zero total inside it), with
-  environments folded into their parent through `parentInternalId`. They read
+  `getMeterLatestTotals()` (Q2, the latest reading before the window's end) and
+  `getMeterLastNonZeroTotals()` (Q3, the last non-zero reading inside it) for
+  project-level series, asked for as `(metric, resourceType)` pairs and keyed by
+  `(tenant, metric, resourceType)` as the billing aggregation reads them, with
+  environments folded into the parent their latest reading names. They read
   the `p_meter_events` and `p_meter_readings` projections with
   `force_optimize_projection = 1`, so a table without them makes the read
-  fail instead of scanning. `getMeterResourceLatest()` (Q4) and
-  `getMeterResourceSums()` (Q5) read per resource from the base table's sort
-  key with an event-time lookback. All need shared tables.
+  fail instead of scanning. `getMeterPerResourceLatest()` and
+  `getMeterPerResourceLastNonZero()` read a metric written once per resource,
+  such as `storage`, from the base table's sort key with an event-time
+  lookback, summed per tenant and resource type, the latest dropping a
+  resource silent for `staleAfterHours` before its tenant's newest reading.
+  `getMeterResourceLatest()` (Q4) and `getMeterResourceSums()` (Q5) read per
+  resource from the base table's sort key with an event-time lookback. All need
+  shared tables.
   **Create both projections in every deployment before shipping a release
   that calls these reads.** The library doesn't create them.
 - Gauges carry `parentInternalId`: the parent project's internal id when the

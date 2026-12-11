@@ -1976,7 +1976,7 @@ class ClickHouse extends SQL
             return [];
         }
 
-        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'metrics' => self::stringArray(array_values(array_unique(array_column($series, 0)))), 'toHour' => self::hour($to)];
+        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'toHour' => self::hour($to)];
         $lower = '';
         if ($from !== null) {
             $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
@@ -1984,14 +1984,14 @@ class ClickHouse extends SQL
         }
 
         $rows = $this->decodeRows($this->query(
-            "SELECT if(parentInternalId != '', parentInternalId, tenant) AS project, metric, any(rt) AS resourceType, sum(reading) AS total FROM ("
-            . "SELECT tenant, parentInternalId, metric, any(resourceType) AS rt, {$aggregate} AS reading "
+            "SELECT if(parent != '', parent, tenant) AS project, metric, resourceType, sum(reading) AS total FROM ("
+            . "SELECT tenant, metric, resourceType, argMax(ifNull(parentInternalId, ''), insertedAt) AS parent, {$aggregate} AS reading "
             . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
-            . 'WHERE teamInternalId = {team:String} AND metric IN {metrics:Array(String)} '
+            . 'WHERE teamInternalId = {team:String} AND (metric, resourceType) IN {series:Array(Tuple(String, String))} '
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
-            . 'GROUP BY tenant, parentInternalId, metric'
-            . ') GROUP BY project, metric '
+            . 'GROUP BY tenant, metric, resourceType'
+            . ') GROUP BY project, metric, resourceType '
             . 'SETTINGS force_optimize_projection = 1 FORMAT JSON',
             $params,
         ));
@@ -2048,15 +2048,15 @@ class ClickHouse extends SQL
         $rows = $this->decodeRows($this->query(
             'SELECT tenant, resourceType, sum(reading) AS total FROM ('
             . 'SELECT tenant, resourceType, reading, last, max(last) OVER (PARTITION BY tenant) AS newest FROM ('
-            . "SELECT tenant, resourceType, {$aggregate} AS reading, max(insertedAt) AS last "
+            . "SELECT tenant, resourceType, resourceId, {$aggregate} AS reading, max(insertedAt) AS last "
             . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
             . 'WHERE tenant IN {tenants:Array(String)} AND metric = {metric:String} AND resourceType IN {types:Array(String)} '
             . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} "
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
-            . 'GROUP BY tenant, resourceType'
+            . 'GROUP BY tenant, resourceType, resourceId'
             . ')) '
-            . ($fresh === '' ? '' : '')
+            . $fresh
             . 'GROUP BY tenant, resourceType FORMAT JSON',
             $params,
         ));
