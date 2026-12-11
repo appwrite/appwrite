@@ -3,6 +3,7 @@
 namespace Appwrite\Auth\OAuth2;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\OpenSSL\OpenSSL;
 
 /**
@@ -143,7 +144,7 @@ trait PKCE
             return '';
         }
 
-        foreach (EncryptionKey::accepted() as $key) {
+        foreach (SigningKey::accepted() as $key) {
             $verifier = OpenSSL::decrypt($decodedData, OpenSSL::CIPHER_AES_128_GCM, $key, OPENSSL_RAW_DATA, $decodedIv, $decodedTag);
             if (\is_string($verifier) && $verifier !== '') {
                 return $verifier;
@@ -160,7 +161,7 @@ trait PKCE
 
     private function getPKCEStateKey(): string
     {
-        $key = EncryptionKey::current();
+        $key = SigningKey::current();
 
         if ($key === '') {
             throw new \Exception($this->getName() . ' OAuth2 requires _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' to encrypt PKCE state.');
