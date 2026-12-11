@@ -2,7 +2,7 @@ import { Link, createFileRoute, getRouteApi } from '@tanstack/react-router'
 import { ArrowUpRight } from 'lucide-react'
 import { Figure, Multiplier, Plate, Range, Spread, advantage, rangeScale, tick } from '@/components/Bench'
 import { PageHeader, Section } from '@/components/Page'
-import { formatCount, times, type LibrarySummary } from '@/lib/docs'
+import { times, type LibrarySummary } from '@/lib/docs'
 import { share } from '@/lib/share'
 import { day } from '@/lib/time'
 
@@ -37,7 +37,7 @@ function Benchmarks() {
 
       <div>
         <Plate>
-          <Figure label="Faster than PHP" note={`Geometric mean of ${all.benchmarks} benchmarks`}>
+          <Figure label="Faster than PHP" note={`Geometric mean of ${all.benchmarks} benchmarks in ${all.libraries} libraries`}>
             <Multiplier x={all.speedup} />
           </Figure>
           <Figure label="Rust wins" note={`${all.benchmarks - all.faster} at or near parity`}>
@@ -46,8 +46,8 @@ function Benchmarks() {
               <span className="text-[0.55em] text-muted-foreground"> / {all.benchmarks}</span>
             </span>
           </Figure>
-          <Figure label="Libraries" note="Each against its PHP package">
-            <span className="title tabular-nums">{formatCount(all.libraries)}</span>
+          <Figure label="At peak" note={`${all.peak.title}: ${all.peak.description.charAt(0).toLowerCase()}${all.peak.description.slice(1)}`}>
+            <Multiplier x={all.peak.speedup} />
           </Figure>
           <Figure label="Recorded" note="The latest run, on one machine">
             <span className="title text-[0.62em] leading-[1.6]">{dates.length ? day(dates[dates.length - 1]) : '—'}</span>

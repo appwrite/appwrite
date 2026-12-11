@@ -92,15 +92,15 @@ function Metrics({ index }: { index: Index }) {
   const documented = published.reduce((n, l) => n + l.counts.documented, 0)
   const b = index.bench
   return (
-    <div className="relative mx-auto grid w-full max-w-[1100px] border-y border-foreground bg-background sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1fr_1fr] [&>*]:border-border max-sm:[&>*+*]:border-t sm:max-lg:[&>*:nth-child(n+3)]:border-t sm:[&>*:nth-child(even)]:border-l lg:[&>*+*]:border-l">
+    <div className="relative mx-auto grid w-full max-w-[1100px] border-y border-foreground bg-background sm:grid-cols-2 lg:grid-cols-4 [&>*]:border-border max-sm:[&>*+*]:border-t sm:max-lg:[&>*:nth-child(n+3)]:border-t sm:[&>*:nth-child(even)]:border-l lg:[&>*+*]:border-l">
       {b ? (
         <Metric
           n={1}
-          label="Speed"
+          label="Peak speed"
           to="/benchmarks"
           figure={
             <>
-              {times(b.speedup).slice(0, -1)}
+              {times(b.peak.speedup).slice(0, -1)}
               <span className="text-[0.56em] text-muted-foreground">×</span>
             </>
           }
@@ -111,10 +111,13 @@ function Metrics({ index }: { index: Index }) {
               than PHP
             </>
           }
-          drawing={<Spread values={b.speedups} mean={b.speedup} cap={100} />}
+          drawing={<Spread values={b.speedups} mean={b.speedup} peak />}
           note={
             <>
-              Geometric mean of {b.benchmarks} benchmarks across {b.libraries} crates. Rust wins {b.faster}.
+              <span title={b.peak.description}>
+                {b.peak.title}, <span className="font-mono text-[11.5px] text-ink-soft">{b.peak.name}</span>.
+              </span>{' '}
+              Across all {b.benchmarks} benchmarks: {times(b.speedup)} typical, and Rust wins {b.faster}.
             </>
           }
         />
@@ -229,7 +232,7 @@ export function Hero({ index, factory }: { index: Index; factory: Plan | null })
               <span className="marker" aria-hidden />
               <span className="truncate">Benchmarks against PHP</span>
               <span className="h-3.5 w-px bg-border" aria-hidden />
-              <span className="text-foreground tabular-nums">{times(index.bench.speedup)} faster</span>
+              <span className="text-foreground tabular-nums">Up to {times(index.bench.peak.speedup)} faster</span>
               <ArrowRight className="size-3 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-highlight" />
             </Link>
           ) : null}

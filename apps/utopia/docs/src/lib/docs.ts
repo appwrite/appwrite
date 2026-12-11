@@ -125,7 +125,15 @@ export interface Index {
    * Every gated benchmark of the libraries on the site, pooled: how many, how many Rust wins, their geometric
    * mean speedup, and each one's speedup (for the spread). Null when none has a run.
    */
-  bench: { libraries: number; benchmarks: number; faster: number; speedup: number; speedups: number[] } | null
+  bench: {
+    libraries: number
+    benchmarks: number
+    faster: number
+    speedup: number
+    speedups: number[]
+    /** The fastest benchmark against PHP. */
+    peak: { slug: string; title: string; name: string; description: string; speedup: number }
+  } | null
 }
 
 export interface Code {

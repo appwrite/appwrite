@@ -813,6 +813,10 @@ const index: Index = {
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
 const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
+// The fastest of them against PHP: the headline, read beside the geometric mean.
+const [peak] = summaries
+  .flatMap((l) => (l.bench ? benchmarks(l.slug)!.results.filter((r) => !r.compat).map((r) => ({ slug: l.slug, title: l.title, name: r.name, description: r.description ?? r.name, speedup: r.php.ns / r.rust.ns })) : []))
+  .sort((a, b) => b.speedup - a.speedup)
 if (pooled.length)
   index.bench = {
     libraries: summaries.filter((l) => l.bench).length,
@@ -820,6 +824,7 @@ if (pooled.length)
     faster: pooled.filter((x) => x > 1).length,
     speedup: geomean(pooled),
     speedups: pooled.map((x) => Math.round(x * 1000) / 1000),
+    peak,
   }
 write('index.json', index)
 
