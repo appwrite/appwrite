@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Workers;
 
 use Appwrite\Deployment\Retention;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
@@ -599,7 +599,7 @@ final class DeletesTest extends TestCase
         $this->assertSame(32, \strlen($projectKeys->get($kept, 1)));
     }
 
-    private function projectKeys(): ProjectKeys
+    private function projectKeys(): Keys
     {
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->database->createCollection(Collection::create(
@@ -608,7 +608,7 @@ final class DeletesTest extends TestCase
             indexes: $schema['indexes'],
         ));
 
-        return new ProjectKeys($this->database, new EnvWrapper());
+        return new Keys($this->database, new Env());
     }
 
     /**
