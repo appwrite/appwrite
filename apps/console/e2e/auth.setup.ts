@@ -72,25 +72,34 @@ async function signIn(page: Page, email: string, password: string) {
 }
 
 async function reuseSession(page: Page, fallbackCookies: string) {
-  await page.context().addInitScript((value) => {
+  // Seed the preview origin before loading the console, just as a returning
+  // browser would. Navigations must retain any session update made by the SDK.
+  await page.goto('/robots.txt')
+  await page.evaluate((value) => {
     window.localStorage.setItem('cookieFallback', value)
   }, fallbackCookies)
 
-  const accountPromise = page.waitForResponse(
-    (response) =>
-      response.request().resourceType() === 'fetch' &&
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname.endsWith('/account'),
-    { timeout: 30_000 },
-  )
+  let accountStatus: number | undefined
+  const accountUrl = `${env.VITE_APPWRITE_ENDPOINT.replace(/\/+$/, '')}/account`
+  page.on('response', (response) => {
+    if (response.request().method() === 'GET' && response.url() === accountUrl) {
+      accountStatus = response.status()
+    }
+  })
 
   await page.goto('/account', { waitUntil: 'domcontentloaded' })
   await acceptCookieBannerIfPresent(page)
 
-  const response = await accountPromise
-  if (!response.ok()) {
+  // The account can come from the console cache. The card appears only when
+  // the authenticated user has loaded, regardless of which request supplied it.
+  try {
+    await expect(page.locator('[data-card-id="account-id"]')).toBeVisible({
+      timeout: 30_000,
+    })
+  } catch (cause) {
     throw new Error(
-      `Shared session rejected: ${response.status()} ${await response.text()}`,
+      `Shared session did not reach the account page (route ${new URL(page.url()).pathname}, account response ${accountStatus ?? 'unobserved'})`,
+      { cause },
     )
   }
 }
