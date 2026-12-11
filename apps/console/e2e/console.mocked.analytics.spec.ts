@@ -201,6 +201,24 @@ const PUSH_MESSAGES = [
     opened: 1,
     sentHoursAgo: 1,
   },
+  // Data-only pushes, named as Messaging lists them: by the title their data
+  // carries for the app, else by their data keys.
+  {
+    id: 'msg-shipped',
+    data: { title: 'Order shipped', orderId: 'A-42' },
+    delivered: 6,
+    received: 3,
+    opened: 1,
+    sentHoursAgo: 168,
+  },
+  {
+    id: 'msg-sync',
+    data: { type: 'sync', scope: 'feed', version: '3', region: 'eu' },
+    delivered: 6,
+    received: 2,
+    opened: 1,
+    sentHoursAgo: 200,
+  },
 ]
 
 /** `user-a` is a project user; `user-b` was sent by a server and has none. */
@@ -583,7 +601,9 @@ async function mockAppwriteApi(
               deliveredAt: new Date(
                 Date.now() - message.sentHoursAgo * 3_600_000,
               ).toISOString(),
-              data: { title: message.title, body: '' },
+              data: message.title
+                ? { title: message.title, body: '' }
+                : { title: '', body: '', data: message.data },
             }),
           )
         : ids?.includes('msg-sale')
@@ -1614,19 +1634,30 @@ test.describe('analytics property (mocked API)', () => {
       'Weekly digest',
       'Spring launch',
       'Security update',
+      'Order shipped',
+      'type, scope, version, +1',
     ])
-    await expect(dialog).toContainText('4 messages')
+    await expect(dialog).toContainText('6 messages')
+    // Data-only pushes read as their data, never their ID, and say so.
+    await expect(rows.nth(4)).toContainText('Data only')
+    await expect(rows.nth(5)).toContainText('Data only')
+    await expect(rows.first()).not.toContainText('Data only')
+    await expect(dialog).not.toContainText('msg-shipped')
+    await expect(dialog).not.toContainText('msg-sync')
+    await attachScreenshot(page, 'property-mobile-push-dialog')
 
     // The card's sort, from inside the dialog.
     await dialog.getByRole('radio', { name: 'Most opened' }).click()
     await expect(rows.first()).toContainText('Spring launch')
-    await expect(rows.last()).toContainText('Price drop')
+    await expect(rows.last()).toContainText('type, scope, version, +1')
 
-    // Filter by title.
-    await dialog.getByPlaceholder('Filter messages...').fill('digest')
+    // Filter by title, and by the title a data-only push carries.
+    const filter = dialog.getByPlaceholder('Filter messages...')
+    await filter.fill('digest')
     await expect(rows.locator('span[title]')).toHaveText(['Weekly digest'])
     await expect(dialog).toContainText('1 message')
-    await attachScreenshot(page, 'property-mobile-push-dialog')
+    await filter.fill('shipped')
+    await expect(rows.locator('span[title]')).toHaveText(['Order shipped'])
   })
 
   test('asks for the tracking SDK before the first install', async ({
