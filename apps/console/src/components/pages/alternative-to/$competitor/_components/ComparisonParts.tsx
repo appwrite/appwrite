@@ -13,7 +13,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { MarketingFaqSection } from '@/components/pages/marketing/MarketingFaqSection'
 import { ProductToneBackdrop } from '@/components/pages/products/_components/ProductTone'
-import { useRevealOnScroll } from '@/components/pages/products/_components/useRevealOnScroll'
+import { useRevealOnScrollRef } from '@/components/pages/products/_components/useRevealOnScroll'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isAlternativeReleased } from '@/lib/alternatives/availability'
@@ -149,12 +149,11 @@ export function ComparisonSection({
   backdrop?: ReactNode
   bordered?: boolean
 }) {
-  const { ref, reveal } = useRevealOnScroll<HTMLElement>()
+  const ref = useRevealOnScrollRef<HTMLElement>()
   return (
     <section
       ref={ref}
       id={id}
-      data-reveal={reveal}
       className={cn(
         'relative isolate overflow-x-clip py-12 sm:py-20 lg:py-24',
         bordered && 'border-b border-border',

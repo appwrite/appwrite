@@ -9,7 +9,9 @@
  *   `Library` descriptors say what Rust serves (always, or `switchable: true` when switched on), and
  *   `tests/libraries.expected`, the PHP classes it registers;
  * - what is still PHP: `packages/<library>/src` and the `utopia-php/*` packages in `composer.lock`;
- * - which parts of Appwrite use which library: the `use Utopia\...` imports under `app/` and `src/`.
+ * - which parts of Appwrite use which library: the `use Utopia\...` imports under `app/` and `src/`;
+ * - benchmarks against PHP: `tests/compat/<library>/bench.json` where compat still records them here, else the
+ *   run recorded in `content/benchmarks/<library>.json`.
  *
  * See src/lib/docs.ts for the shapes.
  */
@@ -18,6 +20,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { dirname, join, relative } from 'node:path'
 import type {
   AppwriteComponent,
+  Bench,
+  BenchSummary,
   Category,
   Code,
   Dependencies,
@@ -567,8 +571,12 @@ function manifest(dir: string) {
 // Published crates only: a crate's page is its docs.rs reference, so one not yet on crates.io waits for its release.
 const docs = new Map<string, Rustdoc>()
 const crates = []
+// Every crate, published or not: an unpublished one still owns its PHP namespace (the extension can serve
+// `Utopia\Geo\…` before utopia-geo is on crates.io).
+const every = []
 for (const dir of readdirSync(join(root, 'crates/utopia')).map((d) => `crates/utopia/${d}`).filter((d) => exists(`${d}/Cargo.toml`)).sort()) {
   const c = manifest(dir)
+  every.push(c)
   const doc = await rustdoc(c.name, c.version)
   if (!doc) {
     console.warn(`${c.name}: not on docs.rs yet, left off the site`)
@@ -623,7 +631,7 @@ for (const installed of [...lock.packages, ...lock['packages-dev']]) {
 const namespaces: [string, string][] = []
 for (const [slug, { composer }] of packages) for (const prefix of Object.keys(composer.autoload?.['psr-4'] ?? {})) namespaces.push([prefix, slug])
 // A library whose PHP package is gone keeps its namespace: `Utopia\DSN\` is `dsn`.
-for (const { slug } of crates) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
+for (const { slug } of every) if (!packages.has(slug)) namespaces.push([`Utopia\\${slug.split('-').join('')}\\`.toLowerCase(), slug])
 namespaces.sort((a, b) => b[0].length - a[0].length)
 const libraryOf = (name: string) => namespaces.find(([prefix]) => `${name}\\`.toLowerCase().startsWith(prefix.toLowerCase()))?.[1] ?? null
 
@@ -654,6 +662,37 @@ for (const file of [...files('app', '.php'), ...files('src/Appwrite', '.php')]) 
 rmSync(out, { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 const write = (name: string, data: unknown) => writeFileSync(join(out, name), JSON.stringify(data))
+
+/**
+ * A library's recorded benchmarks against PHP (`bin/compat bench <lib> --write`): the file compat writes when the
+ * library's compat suite still lives in this repository, else the run kept in content/benchmarks.
+ */
+function benchmarks(slug: string): Bench | null {
+  if (exists(`tests/compat/${slug}/bench.json`)) return json<Bench>(`tests/compat/${slug}/bench.json`)
+  const kept = join(app, 'content/benchmarks', `${slug}.json`)
+  return existsSync(kept) ? (JSON.parse(readFileSync(kept, 'utf8')) as Bench) : null
+}
+
+const geomean = (xs: number[]) => Math.exp(xs.reduce((a, x) => a + Math.log(x), 0) / xs.length)
+
+/** Its gated benchmarks' speedups: `compat` ones time a PHP-compatibility codec and are never gated. */
+const gated = (bench: Bench) => bench.results.filter((r) => !r.compat).map((r) => r.php.ns / r.rust.ns)
+
+function benchSummary(bench: Bench): BenchSummary | null {
+  const speedups = gated(bench)
+  if (!speedups.length) return null
+  const cpu = bench.results.filter((r) => !r.compat && r.php.cpu && r.rust.cpu).map((r) => r.php.cpu! / r.rust.cpu!)
+  const rss = (side: 'php' | 'rust') => Math.max(0, ...bench.results.map((r) => r[side].rss ?? 0))
+  return {
+    speedup: geomean(speedups),
+    cpu: cpu.length ? geomean(cpu) : null,
+    memory: rss('php') && rss('rust') ? rss('php') / rss('rust') : null,
+    benchmarks: speedups.length,
+    faster: speedups.filter((x) => x > 1).length,
+    range: [Math.min(...speedups), Math.max(...speedups)],
+    date: bench.environment.date,
+  }
+}
 
 const dependents = new Map<string, Dependencies['used_by']>()
 for (const c of crates)
@@ -693,6 +732,7 @@ for (const c of crates) {
     }
   })
   const of = (kind: RustDependency['kind']) => dependencies.filter((d) => d.kind === kind)
+  const bench = benchmarks(c.slug)
   const summary: LibrarySummary = {
     slug: c.slug,
     title: title(c.slug),
@@ -714,6 +754,7 @@ for (const c of crates) {
     },
     size: { rust: count(files(`${c.dir}/src`, '.rs')), php: php?.dir ? count(sources(php.dir)) : null },
     released: await released(c.name, doc.crate_version),
+    bench: bench ? benchSummary(bench) : null,
   }
   summaries.push(summary)
   const library: Library = {
@@ -733,6 +774,7 @@ for (const c of crates) {
     modules,
     items,
     reexports,
+    bench,
   }
   write(`${c.slug}.json`, library)
 }
@@ -744,7 +786,8 @@ for (const [slug, { composer, dir, version }] of packages) {
     slug,
     title: title(slug),
     category: taxonomy.libraries[slug] ?? 'utilities',
-    description: composer.description ?? '',
+    // Composer descriptions are plain text, but some carry Markdown emphasis (`**easy to use**`).
+    description: (composer.description ?? '').replace(/\*\*(.+?)\*\*/g, '$1'),
     status: 'planned',
     php: { package: composer.name, dir, version },
     rust: null,
@@ -752,6 +795,7 @@ for (const [slug, { composer, dir, version }] of packages) {
     counts: { items: 0, documented: 0, examples: 0, guide: false, dependencies: { rust: 0, dev: 0, build: 0, used_by: 0 }, appwrite: usage.get(slug) ?? 0 },
     size: { rust: null, php: dir ? count(sources(dir)) : null },
     released: null,
+    bench: null,
   })
 }
 summaries.sort((a, b) => a.slug.localeCompare(b.slug))
@@ -765,7 +809,26 @@ const index: Index = {
   commit_date: (await git('log', '-1', '--format=%cI')) || null,
   size: { rust: sum(summaries.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(summaries.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
   classes: { rust: summaries.reduce((n, l) => n + l.classes.rust, 0), php: summaries.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
+  bench: null,
 }
+// Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
+const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))
+// Each library's own mean, slowest first, and their median: the typical crate against its PHP package, which
+// neither one outlying benchmark nor a library with many benchmarks can sway. An even count takes the geometric
+// mean of the middle two, as ratios average.
+const means = summaries.flatMap((l) => (l.bench ? [{ slug: l.slug, title: l.title, speedup: l.bench.speedup }] : [])).sort((a, b) => a.speedup - b.speedup)
+const middle = Math.floor(means.length / 2)
+const typical = means.length % 2 ? means[middle]?.speedup : Math.sqrt((means[middle - 1]?.speedup ?? 0) * (means[middle]?.speedup ?? 0))
+if (pooled.length)
+  index.bench = {
+    libraries: summaries.filter((l) => l.bench).length,
+    benchmarks: pooled.length,
+    faster: pooled.filter((x) => x > 1).length,
+    speedup: geomean(pooled),
+    speedups: pooled.map((x) => Math.round(x * 1000) / 1000),
+    crates: means,
+    typical,
+  }
 write('index.json', index)
 
 const kinds = (composer: Composer, name: string) => [...(composer.require?.[name] ? ['normal' as const] : []), ...(composer['require-dev']?.[name] ? ['dev' as const] : [])]

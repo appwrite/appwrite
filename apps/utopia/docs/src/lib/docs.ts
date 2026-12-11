@@ -46,6 +46,61 @@ export interface LibrarySummary {
   size: Size
   /** The day crates.io published the crate version shown; null without a crate. */
   released: string | null
+  /** Its recorded benchmarks against PHP in a few numbers; null without a run. */
+  bench: BenchSummary | null
+}
+
+/**
+ * One runtime's timing of a benchmark (`compat bench`): wall nanoseconds per call (median, fastest and slowest
+ * sample). Runs recorded since the drivers measure CPU and memory add `cpu` (process CPU ns per call), `peak` (most
+ * heap held above the start of the samples, bytes), `retained` (heap growth per call, bytes) and `rss` (the
+ * driver's peak resident memory so far, bytes). Rust also counts heap `allocations` and `bytes` allocated per call.
+ */
+export interface Timing {
+  ns: number
+  min: number
+  max: number
+  samples: number
+  calls: number
+  cpu?: number
+  peak?: number
+  retained?: number
+  rss?: number
+  allocations?: number
+  bytes?: number
+}
+
+/** A recorded run of a library's benchmarks: the same work timed in PHP and in Rust, in-process. */
+export interface Bench {
+  lib: string
+  environment: {
+    date: string
+    commit: string
+    machine: { os: string; arch: string; cpu: string }
+    php: { version: string; opcache: boolean; jit: string; runs: string; image?: string | null; os?: string; kernel?: string }
+    rust: { version: string; profile: string; runs?: string; image?: string | null; os?: string; kernel?: string }
+  }
+  /**
+   * `speedup`: PHP's time over Rust's. `bound`: why the benchmark waits on work both runtimes share (the goal is
+   * parity, not a win). `compat`: why it times a PHP-compatibility codec no Rust hot path uses (never gated, left
+   * out of the means).
+   */
+  results: { name: string; description: string | null; php: Timing; rust: Timing; speedup: number; bound?: string | null; compat?: string | null }[]
+}
+
+/**
+ * A run in a few numbers, over its gated benchmarks (`compat` ones left out): `speedup` and `cpu` are geometric
+ * means of PHP's time and CPU over Rust's; `memory` is PHP's peak resident memory over Rust's (runtime baseline
+ * included); `faster` counts the benchmarks Rust wins; `range` is the slowest and fastest speedup.
+ */
+export interface BenchSummary {
+  speedup: number
+  cpu: number | null
+  memory: number | null
+  benchmarks: number
+  faster: number
+  range: [number, number]
+  date: string
 }
 
 export interface Category {
@@ -66,6 +121,21 @@ export interface Index {
   size: { rust: Lines; php: Lines }
   /** PHP classes served from Rust, and classes still written in PHP, across the libraries in this repository. */
   classes: { rust: number; php: number }
+  /**
+   * Every gated benchmark of the libraries on the site, pooled: how many, how many Rust wins, their geometric
+   * mean speedup, and each one's speedup (for the spread). Null when none has a run.
+   */
+  bench: {
+    libraries: number
+    benchmarks: number
+    faster: number
+    speedup: number
+    speedups: number[]
+    /** Each library's geometric mean, slowest first. */
+    crates: { slug: string; title: string; speedup: number }[]
+    /** Their median: the typical crate against its PHP package. */
+    typical: number
+  } | null
 }
 
 export interface Code {
@@ -191,6 +261,8 @@ export interface Library {
   modules: Module[]
   items: Item[]
   reexports: { name: string; source: string }[]
+  /** The library's recorded benchmarks against PHP, null without a run. */
+  bench: Bench | null
 }
 
 const indexModule = import.meta.glob<Index>('../../data/index.json', { import: 'default' })
@@ -316,6 +388,23 @@ export function resolve(lib: { items: Pick<Item, 'name' | 'module' | 'owner' | '
 
 /** `12345` → `12,345`. */
 export const formatCount = (n: number) => n.toLocaleString('en-US')
+
+/** `1234.5` ns → `1.23 µs`: three significant digits in the largest unit that fits. */
+export function duration(ns: number) {
+  const [v, u] = ns >= 1e9 ? [ns / 1e9, 's'] : ns >= 1e6 ? [ns / 1e6, 'ms'] : ns >= 1e3 ? [ns / 1e3, 'µs'] : [ns, 'ns']
+  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : u === 'ns' && v >= 1 ? 1 : 2)} ${u}`
+}
+
+/** `1536` → `1.50 KiB`. */
+export function bytes(n: number) {
+  const [v, u] = n >= 2 ** 30 ? [n / 2 ** 30, 'GiB'] : n >= 2 ** 20 ? [n / 2 ** 20, 'MiB'] : n >= 2 ** 10 ? [n / 2 ** 10, 'KiB'] : [n, 'B']
+  return `${u === 'B' ? Math.round(v) : v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${u}`
+}
+
+/** A ratio as a multiplier: `2.7×`, `18×`, `8,580×`. */
+export function times(x: number) {
+  return `${x >= 100 ? formatCount(Math.round(x)) : x >= 10 ? x.toFixed(0) : x.toFixed(1)}×`
+}
 
 /** The library without doc text: enough for navigation and link resolution. */
 export function navigation(lib: Library) {

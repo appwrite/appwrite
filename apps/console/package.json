@@ -2,6 +2,19 @@
   "name": "vibes",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "**/*.css",
+    "./src/styles/marketing-shell.ts",
+    "./src/styles/console-shell.ts",
+    "./src/components/pages/home/factory/early.ts",
+    "./src/lib/page-translation.ts",
+    "./src/lib/docs/docs-content-hmr-runtime.ts",
+    "./src/lib/command-center/entries/**",
+    "./src/lib/cover-generator/code-snippet/prism-setup.ts",
+    "./src/lib/appwrite/sdk.ts",
+    "./src/lib/sentry/init-client.ts",
+    "./src/lib/sentry/init-server.ts"
+  ],
   "scripts": {
     "build": "bun run scripts/build.ts",
     "build:node": "FOR_SITES=true bun run scripts/build.ts",

@@ -5,7 +5,12 @@ import {
   isMarketingDocumentScroll,
   setMarketingDocumentScroll,
 } from '@/lib/layout/marketing-document-scroll'
-import { shouldUseMarketingDocumentScroll } from '@/lib/marketing/marketing-route-shell'
+import {
+  shouldUseMarketingDocumentScroll,
+  shouldUseMarketingSiteLayout,
+} from '@/lib/marketing/marketing-route-shell'
+import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
+import { isInitialLoaderSkippedRoute } from '@/hooks/use-initial-loader'
 import { MARKETING_PAGE_ROUTE_STATIC_DATA } from '@/lib/marketing/route-static-data'
 import { ROOT_HOME_ROUTE_ID } from '@/lib/root-guest-redirect'
 
@@ -144,6 +149,50 @@ describe('shouldUseMarketingDocumentScroll', () => {
         matches: [{ routeId: '/_auth/sign-in' }],
       }),
     ).toBe(false)
+  })
+
+  test('disables marketing shell and arms loader while signed-in / redirects to console', () => {
+    for (const pathname of [
+      '/organizations/org-1',
+      '/projects/demo',
+      '/account',
+    ]) {
+      expect(
+        shouldUseMarketingSiteLayout({
+          marketingEnabled: true,
+          pathname,
+          matches: signedInRootHopMatch,
+        }),
+      ).toBe(false)
+
+      expect(
+        shouldUseMarketingDocumentScroll({
+          marketingEnabled: true,
+          pathname,
+          matches: signedInRootHopMatch,
+        }),
+      ).toBe(false)
+
+      expect(
+        isMarketingPage({
+          pathname,
+          matches: signedInRootHopMatch,
+        }),
+      ).toBe(false)
+
+      expect(isInitialLoaderSkippedRoute(pathname, signedInRootHopMatch)).toBe(
+        false,
+      )
+    }
+
+    expect(
+      isMarketingPage({ pathname: '/', matches: signedInRootHopMatch }),
+    ).toBe(false)
+    expect(isInitialLoaderSkippedRoute('/', signedInRootHopMatch)).toBe(false)
+    expect(
+      isMarketingPage({ pathname: '/', matches: guestRootHomeMatch }),
+    ).toBe(true)
+    expect(isInitialLoaderSkippedRoute('/', guestRootHomeMatch)).toBe(true)
   })
 
   test('disables document scroll when marketing is disabled and route has no marketing staticData', () => {

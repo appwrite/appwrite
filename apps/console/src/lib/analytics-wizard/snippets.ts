@@ -36,16 +36,12 @@
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
 
-export const ANALYTICS_PLATFORMS = [
-  'web',
-  'flutter',
-  'react-native',
-  'apple',
-  'android',
-  'rest',
-] as const
+import {
+  ANALYTICS_PLATFORMS,
+  type AnalyticsPlatform,
+} from './platforms'
 
-export type AnalyticsPlatform = (typeof ANALYTICS_PLATFORMS)[number]
+export { ANALYTICS_PLATFORMS, type AnalyticsPlatform }
 
 export type AnalyticsPlatformMeta = {
   id: AnalyticsPlatform
