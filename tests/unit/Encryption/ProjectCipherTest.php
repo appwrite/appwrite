@@ -177,12 +177,9 @@ final class ProjectCipherTest extends TestCase
         $vector = self::fixture()['vectors'][0];
         $database = $this->ownerlessDatabase();
 
-        try {
-            $read = $this->readFrom($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
-            $this->fail('A project key value was read where no project owns the row: ' . \var_export($read, true));
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('No owning project', $error->getMessage());
-        }
+        $error = $this->readError($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
+
+        $this->assertStringContainsString('No owning project', $error->getMessage());
     }
 
     /**
@@ -280,13 +277,27 @@ final class ProjectCipherTest extends TestCase
     {
         [$database, $row] = $this->slotRow($projectInternalId, $collection);
 
+        $error = $this->readError($database, $collection, $attribute, $stored, $row);
+
+        // The error never carries the stored value
+        $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $error->getMessage());
+    }
+
+    /**
+     * The error a read throws. PHPUnit's own failures are RuntimeExceptions too, so the
+     * read is the only call inside the try.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function readError(Database $database, string $collection, string $attribute, string $stored, array $row): \RuntimeException
+    {
         try {
             $read = $this->readFrom($database, $collection, $attribute, $stored, $row);
-            $this->fail("A value was read from {$projectInternalId}/{$collection}.{$attribute}: " . \var_export($read, true));
         } catch (\RuntimeException $error) {
-            // The error never carries the stored value
-            $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $error->getMessage());
+            return $error;
         }
+
+        $this->fail("A value was read from {$collection}.{$attribute}: " . \var_export($read, true));
     }
 
     /**
