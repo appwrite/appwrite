@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Workers;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Message\ProjectContext;
 use Appwrite\Usage\Connection;
+use Appwrite\Usage\Metrics;
 use Swoole\Timer;
 use Utopia\Console\Console;
 use Utopia\Platform\Action;
@@ -15,12 +16,6 @@ use Utopia\UserAgent\UserAgent;
 
 class StatsUsage extends Action
 {
-    protected const SITE_NETWORK_METRICS = [
-        METRIC_SITES_INBOUND => METRIC_NETWORK_INBOUND,
-        METRIC_SITES_OUTBOUND => METRIC_NETWORK_OUTBOUND,
-        METRIC_SITES_REQUESTS => METRIC_NETWORK_REQUESTS,
-    ];
-
     /**
      * Messages fold into one batch, written this long after the batch opens.
      * Each ClickHouse insert is a new part sorted into every projection and
@@ -72,10 +67,11 @@ class StatsUsage extends Action
             ->inject('message')
             ->inject('projectContext')
             ->inject('usageConnection')
+            ->inject('usageMetrics')
             ->callback($this->action(...));
     }
 
-    public function action(Message $message, ProjectContext $projectContext, Connection $usageConnection): void
+    public function action(Message $message, ProjectContext $projectContext, Connection $usageConnection, Metrics $usageMetrics): void
     {
         if (!$usageConnection->isEnabled()) {
             return;
@@ -121,8 +117,8 @@ class StatsUsage extends Action
                 if (
                     $key === ''
                     || $value === 0
-                    || ($value < 0 && $key !== METRIC_REALTIME_CONNECTIONS)
-                    || $this->shouldSkipMetric($key)
+                    || ($value < 0 && !$usageMetrics->isNegative($key))
+                    || $usageMetrics->isGauge($key)
                 ) {
                     continue;
                 }
@@ -130,9 +126,9 @@ class StatsUsage extends Action
                 $resourceType = (string) ($metric['resourceType'] ?? '');
                 $resourceId = (string) ($metric['resourceId'] ?? '');
                 $resourceInternalId = (string) ($metric['resourceInternalId'] ?? '');
-                $storedKey = self::SITE_NETWORK_METRICS[$key] ?? $key;
+                $series = $usageMetrics->getSeries($key);
 
-                if (isset(self::SITE_NETWORK_METRICS[$key]) && ($resourceType === '' || $resourceType === 'project')) {
+                if ($series !== null && ($resourceType === '' || $resourceType === 'project')) {
                     $resourceType = 'site';
                     $resourceId = '';
                     $resourceInternalId = '';
@@ -144,7 +140,7 @@ class StatsUsage extends Action
                     'path' => $metric['path'] ?? '',
                     'method' => $metric['method'] ?? '',
                     'status' => !empty($metric['status']) ? (string) $metric['status'] : '',
-                    'service' => $metric['service'] ?? $this->inferServiceFromMetric($key),
+                    'service' => $metric['service'] ?? $usageMetrics->getService($key),
                     'resourceType' => $resourceType === '' ? 'project' : $resourceType,
                     'resourceId' => $resourceId !== '' ? $resourceId : ($projectScoped ? $projectId : ''),
                     'resourceInternalId' => $resourceInternalId !== '' ? $resourceInternalId : ($projectScoped ? $tenant : ''),
@@ -165,12 +161,12 @@ class StatsUsage extends Action
 
                 $accumulator->collect(
                     $tenant,
-                    $storedKey,
+                    $series ?? $key,
                     $value,
                     Usage::TYPE_EVENT,
                     $tags,
                     $timestamp,
-                    allowNegative: $key === METRIC_REALTIME_CONNECTIONS,
+                    allowNegative: $usageMetrics->isNegative($key),
                 );
             }
         } catch (\Throwable $th) {
@@ -220,42 +216,6 @@ class StatsUsage extends Action
         }
     }
 
-    protected function shouldSkipMetric(string $metric): bool
-    {
-        return in_array($metric, [
-            METRIC_DATABASES,
-            METRIC_BUCKETS,
-            METRIC_USERS,
-            METRIC_FUNCTIONS,
-            METRIC_TEAMS,
-            METRIC_MESSAGES,
-            METRIC_MAU,
-            METRIC_DAU,
-            METRIC_WAU,
-            METRIC_TEAMS_MAU,
-            METRIC_TEAMS_WAU,
-            METRIC_TEAMS_DAU,
-            METRIC_WEBHOOKS,
-            METRIC_PLATFORMS,
-            METRIC_PROVIDERS,
-            METRIC_TOPICS,
-            METRIC_KEYS,
-            METRIC_DOMAINS,
-            METRIC_SITES,
-            METRIC_TARGETS,
-            METRIC_FILES,
-            METRIC_FILES_STORAGE,
-            METRIC_DEPLOYMENTS_STORAGE,
-            METRIC_BUILDS_STORAGE,
-            METRIC_VIDEOS_STORAGE,
-            METRIC_DEPLOYMENTS,
-            METRIC_BUILDS,
-            METRIC_COLLECTIONS,
-            METRIC_DOCUMENTS,
-            METRIC_DATABASES_STORAGE,
-        ], true);
-    }
-
     /** @return array<string, string> */
     protected function resolveUserAgentTags(string $userAgent): array
     {
@@ -276,23 +236,6 @@ class StatsUsage extends Action
         } catch (\Throwable) {
             return [];
         }
-    }
-
-    protected function inferServiceFromMetric(string $metric): string
-    {
-        return match (explode('.', $metric)[0]) {
-            'files', 'buckets' => 'storage',
-            'databases', 'collections', 'documents', 'documentsdb', 'vectorsdb' => 'databases',
-            'functions', 'deployments', 'builds', 'executions' => 'functions',
-            'sites' => 'sites',
-            'renditions' => 'videos',
-            'users', 'sessions', 'auth', 'mau', 'dau', 'wau', 'teams' => 'users',
-            'messages', 'targets', 'topics', 'providers' => 'messaging',
-            'webhooks' => 'webhooks',
-            'network' => 'network',
-            'domains', 'platforms', 'keys' => 'project',
-            default => '',
-        };
     }
 
     /** @param array<string, mixed> $payload */

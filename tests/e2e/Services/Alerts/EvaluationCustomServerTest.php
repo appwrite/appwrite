@@ -1995,6 +1995,7 @@ final class EvaluationCustomServerTest extends Scope
                 new Message(['pid' => \uniqid(), 'queue' => 'stats-usage', 'timestamp' => \time(), 'payload' => ['timestamp' => \gmdate('Y-m-d H:i:s', $at->getTimestamp())] + (new UsageMessage($project, $usage->getMetrics()))->toArray()]),
                 ProjectContext::fromDocument($project),
                 $container->get('usageConnection'),
+                $container->get('usageMetrics'),
             );
             // StatsUsage writes its batch on a timer.
             Coroutine::sleep(7);
