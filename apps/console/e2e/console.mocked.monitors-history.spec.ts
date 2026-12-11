@@ -130,7 +130,8 @@ function checks({ checkoutDown = false } = {}) {
       method: 'GET',
       latency: 142,
       code: 200,
-      certificateExpiresAt: ago(-64 * DAY),
+      // A 30-day Cloud certificate partway through, before its renewal: no warning.
+      certificateExpiresAt: ago(-12 * DAY - HOUR),
     }),
     check(
       'monitor00000000000000002',
@@ -141,8 +142,8 @@ function checks({ checkoutDown = false } = {}) {
         method: 'GET',
         latency: 88,
         code: 200,
-        // Within the warning window, so its row says so.
-        certificateExpiresAt: ago(-12 * DAY - HOUR),
+        // Past when any renewal would have replaced it, so its row says so.
+        certificateExpiresAt: ago(-5 * DAY - HOUR),
       },
       checkoutDown
         ? {
@@ -524,10 +525,14 @@ test.describe('monitors uptime (mocked API)', () => {
 
     const rows = page.locator('ul li a[href*="/monitors/monitor"]')
     await expect(rows).toHaveCount(6)
-    // Clean endpoints read 100%; the warned certificate shows in its row.
+    // Clean endpoints read 100%. Only a certificate that missed its renewal
+    // warns; one partway through a 30-day life does not.
     await expect(rows.filter({ hasText: 'Auth' })).toContainText('100%')
     const checkout = rows.filter({ hasText: 'Checkout API' })
-    await expect(checkout).toContainText('Certificate expires in 12 days')
+    await expect(checkout).toContainText('Certificate expires in 5 days')
+    await expect(rows.filter({ hasText: 'Storefront' })).not.toContainText(
+      'Certificate',
+    )
     // The address drops the usual GET and https://; hovering gives it in full.
     await expect(
       checkout.getByText('api.acme.dev/v1/health', { exact: true }),
