@@ -214,7 +214,8 @@ impl Filter for Passthrough {
 }
 
 /// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
-/// ([`crypto`]); its signature.
+/// ([`crypto`]), and reading values encrypted with a project key
+/// ([`super::project_keys`]); its signature.
 struct Encrypt(String);
 
 #[async_trait]
@@ -225,18 +226,20 @@ impl Filter for Encrypt {
             .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
     }
 
-    async fn decode(
-        &self,
-        value: Value,
-        _document: &Document,
-        _database: &Database,
-        _attribute: &str,
-    ) -> Result<Value> {
+    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
+        let fields = crypto::fields(&to_text(&value));
+        // A value naming a project key decrypts with that key alone, or fails.
+        if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
+            return super::project_keys::decrypt(fields, database, document, attribute)
+                .await
+                .map(|plain| Value::from(plain.as_str()))
+                .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message));
+        }
         // `OpenSSL::decrypt` returns `false` when the value does not decrypt.
-        Ok(match crypto::decrypt_env(&to_text(&value)) {
+        Ok(match fields.and_then(|fields| crypto::decrypt_fields(fields, crypto::env_key)) {
             Some(plain) => Value::from(plain.as_str()),
             None => Value::Bool(false),
         })
