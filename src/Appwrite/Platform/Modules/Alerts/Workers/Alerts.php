@@ -17,7 +17,7 @@ use Appwrite\Alert\Severity;
 use Appwrite\Alert\State;
 use Appwrite\Alert\Status;
 use Appwrite\Alert\Unsubscribe;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Alert as AlertMessage;
 use Appwrite\Event\Message\Notification as NotificationMessage;
@@ -509,7 +509,7 @@ class Alerts extends Action
         $regionName = (string) (Config::getParam('regions', [])[$region]['name'] ?? '');
         $consoleUrl = (string) ($platform['consoleUrl'] ?? '');
         $endpoint = (System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'disabled' ? 'http' : 'https') . '://' . ($platform['apiHostname'] ?? System::getEnv('_APP_DOMAIN', 'localhost')) . '/v1';
-        $unsubscribe = new Unsubscribe([EncryptionKey::current()]);
+        $unsubscribe = new Unsubscribe([SigningKey::current()]);
         $type = (string) $monitor->getAttribute('type');
         $typeConfig = Config::getParam('alerts', [])['types'][$type] ?? [];
         // Every email of a type is stopped at once only where the type allows it.
