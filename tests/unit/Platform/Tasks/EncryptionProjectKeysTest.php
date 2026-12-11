@@ -9,6 +9,7 @@ use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\EnvWrapper;
 use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Platform\Tasks\Encryption;
+use Appwrite\Storage\Encryption as FileEncryption;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -26,6 +27,7 @@ use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Group;
 use Utopia\Pools\Pool;
 use Utopia\Registry\Registry;
+use Utopia\Storage\Cipher;
 
 /**
  * `bin/encryption --to=project-keys`: values without a project `key` move onto their project's key.
@@ -48,6 +50,8 @@ final class EncryptionProjectKeysTest extends TestCase
     private Database $dbForProject;
 
     private Document $project;
+
+    private Document $bucket;
 
     /** @var list<int> */
     private array $pauses = [];
@@ -83,7 +87,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->collection($this->dbForPlatform, 'projects', [
             Attribute::string(key: 'region', size: 128),
             Attribute::integer(key: 'encryptionKeyVersion', default: 0, signed: false),
-            Attribute::string(key: 'smtp', size: 16384, filters: ['encrypt']),
+            Attribute::string(key: 'smtp', size: 16384, filters: ['json', 'encrypt']),
         ]);
         $this->collection($this->dbForPlatform, 'webhooks', [
             Attribute::string(key: 'projectInternalId', size: 128),
@@ -106,6 +110,13 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->collection($this->dbForProject, 'tokens', [
             Attribute::string(key: 'secret', size: 512, filters: ['encrypt']),
             Attribute::datetime(key: 'expire'),
+        ]);
+        $this->collection($this->dbForProject, 'buckets', [Attribute::string(key: 'name', size: 128)]);
+        $this->bucket = $this->dbForProject->createDocument('buckets', new Document(['$id' => 'photos', 'name' => 'photos']));
+        $this->collection($this->dbForProject, 'bucket_' . $this->bucket->getSequence(), [
+            Attribute::string(key: 'openSSLCipher', size: 64),
+            Attribute::string(key: 'openSSLVersion', size: 64),
+            Attribute::string(key: 'metadata', size: 16384, filters: ['json']),
         ]);
     }
 
@@ -265,13 +276,83 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame('two', $this->dbForProject->getDocument('variables', 'second')->getAttribute('value'));
     }
 
-    private function move(bool $commit, int $batch = 100, int $pause = 0): int
+    public function testFileKeysMoveOntoTheProjectKeyAndStillOpenTheFile(): void
+    {
+        $cipher = Cipher::generate();
+        $stored = $cipher->encrypt('pixels', 0, true);
+        $this->file('photo', $cipher);
+
+        $moved = $this->move(commit: true, only: 'files');
+
+        $file = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo');
+        $envelope = $file->getAttribute('metadata')['encryption'];
+        $this->assertSame(1, $moved);
+        $this->assertSame($this->project->getSequence() . ':1', $envelope['projectKey'] ?? null);
+        $this->assertNull($file->getAttribute('openSSLVersion'));
+        $this->assertSame('2020-01-01T00:00:00.000+00:00', $file->getUpdatedAt());
+        // The stored bytes are not rewritten: the same file key opens them, now unwrapped by the project key
+        $this->assertSame('pixels', FileEncryption::cipher($envelope, new ProjectKeys($this->dbForPlatform, new EnvWrapper()), $this->project, $this->bucket, 'photo')->decrypt($stored, 0, true));
+    }
+
+    public function testASecondRunHasNoFileKeyLeftToMove(): void
+    {
+        $this->file('photo', Cipher::generate());
+        $this->move(commit: true, only: 'files');
+        $after = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getArrayCopy();
+
+        $this->assertSame(0, $this->move(commit: false, only: 'files'));
+        $this->assertSame(0, $this->move(commit: true, only: 'files'));
+        $this->dbForProject->purgeCachedDocument('bucket_' . $this->bucket->getSequence(), 'photo');
+        $this->assertSame($after, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getArrayCopy());
+    }
+
+    public function testAFileKeyThatDoesNotOpenIsLeftAndNotCounted(): void
+    {
+        // Wrapped by a server key version this server does not have
+        $this->file('photo', Cipher::generate(), version: '9');
+        $before = $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata');
+
+        $moved = $this->move(commit: true, only: 'files');
+
+        $this->assertSame(0, $moved);
+        $this->assertSame($before, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata'));
+    }
+
+    public function testPausesOnceAfterEachBatchOfFileKeys(): void
+    {
+        foreach (['a', 'b', 'c'] as $id) {
+            $this->file($id, Cipher::generate());
+        }
+
+        $this->move(commit: true, batch: 2, pause: 250, only: 'files');
+
+        $this->assertSame([250, 250], $this->pauses);
+    }
+
+    public function testAnEmptyDefaultStoredBeforeTheProjectHadAKeyIsNotALegacyValue(): void
+    {
+        // A new project's empty default, stored as it is until the row has an internal id
+        $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
+            ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
+            'smtp' => '[]',
+        ]), true);
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project');
+
+        $this->assertSame(0, $this->move(commit: false));
+        $this->assertSame(0, $this->move(commit: true));
+
+        // Recording the project's key version writes the row, and the filter then stores the default under that key
+        $this->assertSame($this->project->getSequence() . ':1', \json_decode((string) $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), true)['key'] ?? null);
+        $this->assertSame([], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
+    }
+
+    private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
     {
         return new Encryption()->action(
             $commit ? 'true' : 'false',
             '',
             $batch,
-            'documents',
+            $only,
             Encryption::TO_PROJECT_KEYS,
             $pause,
             $this->dbForPlatform,
@@ -282,6 +363,28 @@ final class EncryptionProjectKeysTest extends TestCase
                 $this->pauses[] = $milliseconds;
             },
         );
+    }
+
+    /**
+     * A segmented file whose key is wrapped by a server key version, as uploads stored it before project keys.
+     */
+    private function file(string $id, Cipher $cipher, string $version = '2'): void
+    {
+        $master = (string) \getenv('_APP_OPENSSL_KEY_V' . $version);
+        $this->dbForProject->withPreserveDates(true, fn () => $this->dbForProject->createDocument('bucket_' . $this->bucket->getSequence(), new Document([
+            '$id' => $id,
+            '$updatedAt' => '2020-01-01T00:00:00.000+00:00',
+            'openSSLCipher' => Cipher::NAME,
+            'openSSLVersion' => $version,
+            'metadata' => ['encryption' => ['key' => \base64_encode($cipher->wrap($master === '' ? 'not-this-servers-key' : $master)), 'version' => $version]],
+        ])));
+    }
+
+    private function envelopeRaw(Database $database, string $collection, string $id, string $attribute): mixed
+    {
+        $database->purgeCachedDocument($collection, $id);
+
+        return $database->getAdapter()->getDocument($database->getCollection($collection), $id)->getAttribute($attribute);
     }
 
     /**
