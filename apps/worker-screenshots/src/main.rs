@@ -899,6 +899,7 @@ mod tests {
         OpenSslKeys {
             versions: HashMap::from([("1".to_owned(), "test-secret-key".to_owned())]),
             current: "1".to_owned(),
+            signing: String::new(),
         }
     }
 

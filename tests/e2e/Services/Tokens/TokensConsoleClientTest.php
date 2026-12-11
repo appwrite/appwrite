@@ -6,6 +6,7 @@ namespace Tests\E2E\Services\Tokens;
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
+use Appwrite\Auth\SigningKey;
 use CURLFile;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
@@ -15,7 +16,6 @@ use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
-use Utopia\System\System;
 
 final class TokensConsoleClientTest extends Scope
 {
@@ -146,7 +146,7 @@ final class TokensConsoleClientTest extends Scope
             $this->assertNotEmpty($token['body']['secret']);
 
             // Verify the generated token JWT contains correct resource information
-            $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
+            $jwt = new JWT(SigningKey::current(), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
             try {
                 $payload = $jwt->decode($token['body']['secret']);
                 $this->assertArrayHasKey('tokenId', $payload, 'JWT payload should contain tokenId');
@@ -202,7 +202,7 @@ final class TokensConsoleClientTest extends Scope
         // Verify JWT contains correct expiration using native JWT decode
         $this->assertNotEmpty($token['body']['secret']);
 
-        $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
+        $jwt = new JWT(SigningKey::current(), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
         try {
             $payload = $jwt->decode($token['body']['secret']);
             $this->assertArrayHasKey('exp', $payload, 'JWT payload should contain exp field');
@@ -251,7 +251,7 @@ final class TokensConsoleClientTest extends Scope
         $this->assertGreaterThan(0, count($res['body']['tokens']), 'Should have at least one token');
 
         // Verify each token in the list
-        $jwt = new JWT(System::getEnv('_APP_OPENSSL_KEY_V1'), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
+        $jwt = new JWT(SigningKey::current(), 'HS256', 86400 * 365 * 10, 10); // 10 years maxAge
         foreach ($res['body']['tokens'] as $token) {
             $this->assertArrayHasKey('$id', $token, 'Token should have an ID');
             $this->assertArrayHasKey('secret', $token, 'Token should have a secret');
