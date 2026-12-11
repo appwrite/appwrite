@@ -5,7 +5,7 @@ namespace Appwrite\Platform\Tasks;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\Project\Keys as ProjectKeys;
-use Appwrite\Encryption\Wrapper\Adapter\Env;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
