@@ -240,7 +240,7 @@ async fn platform_with(
     configure(&mut config);
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {

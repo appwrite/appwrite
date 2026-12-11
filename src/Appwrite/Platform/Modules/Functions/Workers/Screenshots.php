@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Functions\Workers;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Screenshot;
 use Appwrite\Event\Realtime;
 use Appwrite\Screenshots\Access;
@@ -283,7 +283,7 @@ class Screenshots extends Action
      */
     protected function getHeaders(Document $project, Document $rule): array
     {
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', 900, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', 900, 0);
         $apiKey = $jwt->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),

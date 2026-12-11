@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\JWTs;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Abuse\Limit;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -92,7 +92,7 @@ class Create extends Action
             throw new Exception(Exception::USER_SESSION_NOT_FOUND);
         }
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $duration, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', $duration, 0);
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)

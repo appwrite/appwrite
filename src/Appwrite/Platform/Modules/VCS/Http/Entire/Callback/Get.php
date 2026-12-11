@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Entire\Callback;
 
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\VCS\Http\Callback\Ownership;
 use Appwrite\Platform\Permission as AppwritePermission;
@@ -227,7 +227,7 @@ class Get extends Action
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Missing state parameter. Please restart the installation from the Appwrite Console.');
         }
 
-        $verified = State::verify($state, ...EncryptionKey::accepted());
+        $verified = State::verify($state, ...SigningKey::accepted());
 
         if ($verified === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');
