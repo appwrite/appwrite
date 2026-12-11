@@ -136,6 +136,8 @@ export interface Index {
     /** Their median: the typical crate against its PHP package. */
     typical: number
   } | null
+  /** Public repositories in the utopia-rs organization when the site was built; null when GitHub did not answer. */
+  repos: number | null
 }
 
 export interface Code {

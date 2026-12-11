@@ -192,7 +192,6 @@
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
         "src/Appwrite/Platform/Modules/VCS/",
-        "src/Appwrite/Platform/Workers/Functions.php",
         "apps/worker-executions/",
         "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
@@ -211,7 +210,6 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Functions/",
         "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Workers/Functions.php",
         "apps/worker-functions/",
         "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
         "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
@@ -336,7 +334,6 @@
         "src/Appwrite/Platform/Modules/Storage/",
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Users/",
-        "src/Appwrite/Platform/Workers/Functions.php",
         "apps/worker-functions/",
         "src/Appwrite/Messaging/Adapter/Realtime.php",
         "src/Appwrite/Databases/",
