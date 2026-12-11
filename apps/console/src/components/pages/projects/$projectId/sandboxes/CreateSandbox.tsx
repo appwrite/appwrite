@@ -17,11 +17,16 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
-import type { SandboxImage } from '@/lib/appwrite/sandboxes'
 import { useT } from '@/lib/i18n/translate'
 
-/** Images Cloud offers (`app/config/sandboxes.php`); names are product names, not copy. */
-export const SANDBOX_IMAGES: { id: SandboxImage; name: string }[] = [
+/**
+ * Names of the images Cloud runs (`app/config/sandboxes.php`), to label
+ * sandboxes; names are product names, not copy. Every new sandbox runs
+ * `universal`, so there is no choice to make. The others are retired images
+ * older sandboxes keep.
+ */
+export const SANDBOX_IMAGES: { id: string; name: string }[] = [
+  { id: 'universal', name: 'Universal' },
   { id: 'node-22', name: 'Node.js 22' },
   { id: 'python-3.12', name: 'Python 3.12' },
   { id: 'ubuntu-24.04', name: 'Ubuntu 24.04' },
@@ -38,7 +43,6 @@ const VARIABLES_MAX = 100
 
 export type CreateSandboxData = {
   sandboxId?: string
-  image: SandboxImage
   specification: string
   variables: Record<string, string>
 }
@@ -83,7 +87,6 @@ export function CreateSandbox({
 }: CreateSandboxProps) {
   const t = useT()
   const [sandboxId, setSandboxId] = useState<string | undefined>(undefined)
-  const [image, setImage] = useState<SandboxImage>('node-22')
   const [specification, setSpecification] = useState(
     SANDBOX_SPECIFICATIONS[0].id,
   )
@@ -93,7 +96,6 @@ export function CreateSandbox({
 
   const resetForm = () => {
     setSandboxId(undefined)
-    setImage('node-22')
     setSpecification(SANDBOX_SPECIFICATIONS[0].id)
     setVariablesText('')
     setAdvancedOpen(false)
@@ -124,7 +126,7 @@ export function CreateSandbox({
       setError(t('A sandbox takes at most 100 variables.'))
       return
     }
-    onCreate({ sandboxId, image, specification, variables: parsed.variables })
+    onCreate({ sandboxId, specification, variables: parsed.variables })
   }
 
   return (
@@ -142,43 +144,27 @@ export function CreateSandbox({
 
         <form onSubmit={handleSubmit}>
           <div className="px-6 py-4 space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="sandbox-image">{t('Image')}</Label>
-                <SearchableSelect
-                  id="sandbox-image"
-                  value={image}
-                  onValueChange={(value) => setImage(value as SandboxImage)}
-                  items={SANDBOX_IMAGES.map((option) => ({
-                    value: option.id,
-                    label: option.name,
-                    description: option.id,
-                    searchText: `${option.name} ${option.id}`,
-                  }))}
-                  searchPlaceholder={t('Search images')}
-                  emptyMessage={t('No images found')}
-                  disabled={isLoading}
-                  triggerClassName="w-full"
-                  listClassName="min-h-0"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="sandbox-size">{t('Size')}</Label>
-                <SearchableSelect
-                  id="sandbox-size"
-                  value={specification}
-                  onValueChange={setSpecification}
-                  items={SANDBOX_SPECIFICATIONS.map((option) => ({
-                    value: option.id,
-                    label: option.label,
-                  }))}
-                  searchPlaceholder={t('Search sizes')}
-                  emptyMessage={t('No sizes found')}
-                  disabled={isLoading}
-                  triggerClassName="w-full"
-                  listClassName="min-h-0"
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="sandbox-size">{t('Size')}</Label>
+              <SearchableSelect
+                id="sandbox-size"
+                value={specification}
+                onValueChange={setSpecification}
+                items={SANDBOX_SPECIFICATIONS.map((option) => ({
+                  value: option.id,
+                  label: option.label,
+                }))}
+                searchPlaceholder={t('Search sizes')}
+                emptyMessage={t('No sizes found')}
+                disabled={isLoading}
+                triggerClassName="w-full"
+                listClassName="min-h-0"
+              />
+              <p className="text-[12px] text-muted-foreground">
+                {t(
+                  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.',
+                )}
+              </p>
             </div>
 
             <Collapsible

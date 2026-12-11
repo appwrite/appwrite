@@ -136,7 +136,6 @@ export function View() {
     try {
       const sandbox = await createMutation.mutateAsync({
         sandboxId: data.sandboxId || ID.unique(),
-        image: data.image,
         specification: data.specification,
         variables:
           Object.keys(data.variables).length > 0 ? data.variables : undefined,

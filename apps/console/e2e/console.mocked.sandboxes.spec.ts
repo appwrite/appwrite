@@ -175,7 +175,12 @@ async function mockAppwriteApi(
     if (apiPath === '/sandboxes' && request.method() === 'POST') {
       const body = request.postDataJSON()
       created.push(body)
-      const item = sandbox(body.sandboxId ?? 'new-sandbox', body.image, 'ready')
+      // Cloud gives every new sandbox the one universal image.
+      const item = sandbox(
+        body.sandboxId ?? 'new-sandbox',
+        'universal',
+        'ready',
+      )
       sandboxes.push(item)
       return json(201, item)
     }
@@ -313,7 +318,7 @@ test.describe('sandboxes', () => {
     await page.getByRole('button', { name: 'Start sandbox' }).click()
     await expect(page.getByRole('tab', { name: 'Terminal 1' })).toBeVisible()
   })
-  test('creates a sandbox from the image and size pickers', async ({
+  test('creates a sandbox from the size picker, with no image to choose', async ({
     page,
   }) => {
     const created: Record<string, unknown>[] = []
@@ -325,17 +330,14 @@ test.describe('sandboxes', () => {
 
     await page.getByRole('button', { name: 'Create sandbox' }).first().click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('Image').click()
-    await page.getByPlaceholder('Search images').fill('python')
-    await page.getByRole('option', { name: /Python 3\.12/ }).click()
+    await expect(dialog.getByLabel('Image')).toHaveCount(0)
+    await expect(dialog.getByText(/Comes with Node\.js/)).toBeVisible()
     await dialog.getByLabel('Size').click()
     await page.getByRole('option', { name: '1 vCPU, 1 GB' }).click()
     await dialog.getByRole('button', { name: 'Create', exact: true }).click()
 
     await expect.poll(() => created.length).toBe(1)
-    expect(created[0]).toMatchObject({
-      image: 'python-3.12',
-      specification: 's-1vcpu-1gb',
-    })
+    expect(created[0]).toMatchObject({ specification: 's-1vcpu-1gb' })
+    expect(created[0]).not.toHaveProperty('image')
   })
 })
