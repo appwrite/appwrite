@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import type { Ref } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,8 +25,11 @@ import type {
 } from '@stripe/stripe-js'
 import { cn } from '@/lib/utils'
 import {
+  getStripeErrorCode,
   getStripeInstance,
   getStripeAppearanceFromTheme,
+  getStripeEmbeddedAppearance,
+  StripePaymentError,
 } from '@/lib/utils/stripe'
 import { useTheme } from 'next-themes'
 import {
@@ -50,8 +54,25 @@ export interface PaymentMethodFormProps {
   isBackup?: boolean
   onSuccess?: () => void
   onCancel?: () => void
-  /** Adjusts button sizing and footer layout for the two call sites. */
-  variant?: 'dialog' | 'inline'
+  /** A card could not be added or the form could not load (for analytics). */
+  onError?: (error: unknown) => void
+  /**
+   * Button sizing and footer layout for the dialog and inline call sites.
+   * `embedded` renders the fields only: no buttons and no success toast, and
+   * a US visitor picks their state up front. The surrounding form submits
+   * through `handleRef`.
+   */
+  variant?: 'dialog' | 'inline' | 'embedded'
+  /** With `embedded`: lets the surrounding form save the card. */
+  handleRef?: Ref<PaymentMethodFormHandle>
+}
+
+export type PaymentMethodFormHandle = {
+  /**
+   * Save the card. Resolves the new payment method's id, or `null` when the
+   * form shows an error or still needs input.
+   */
+  submit: () => Promise<string | null>
 }
 
 const US_STATES = [
@@ -120,9 +141,19 @@ export function PaymentMethodForm({
   isBackup = false,
   onSuccess,
   onCancel,
+  onError,
   variant = 'dialog',
+  handleRef,
 }: PaymentMethodFormProps) {
   const t = useT()
+  const embedded = variant === 'embedded'
+  // Embedded, the loading state holds the loaded card fields' height (compact
+  // appearance, one row each for number, expiry and country), so the page
+  // around it does not move when Stripe arrives.
+  const stripeMinHeight = embedded ? 'min-h-[276px]' : 'min-h-[200px]'
+  // A ref, so a new callback each render does not re-run Stripe init.
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
   const { data: localeData } = useLocale()
   const isUsLocale =
     localeData?.countryCode?.trim().toUpperCase() === 'US'
@@ -297,7 +328,9 @@ export function PaymentMethodForm({
 
         const elements = stripe.elements({
           clientSecret: secret,
-          appearance: getStripeAppearanceFromTheme(theme),
+          appearance: embedded
+            ? getStripeEmbeddedAppearance(theme)
+            : getStripeAppearanceFromTheme(theme),
         })
         elementsRef.current = elements
 
@@ -322,6 +355,12 @@ export function PaymentMethodForm({
             setError(t('Failed to mount payment form. Please try again.'))
             setIsStripeLoading(false)
             console.error('Stripe mount error:', mountError)
+            onErrorRef.current?.(
+              new StripePaymentError(
+                'Failed to mount payment form',
+                'form_mount_failed',
+              ),
+            )
           }
         }
       } catch (err) {
@@ -333,6 +372,7 @@ export function PaymentMethodForm({
           )
           setIsStripeLoading(false)
           console.error('Stripe initialization error:', err)
+          onErrorRef.current?.(err)
         }
       }
     }
@@ -400,20 +440,26 @@ export function PaymentMethodForm({
     }
   }, [])
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  // Embedded, a US visitor picks their state with the card, so one submit
+  // finishes it instead of stopping at a confirm step.
+  const stateUpfront = embedded && isUsLocale
 
+  /** Saves the card; the payment method's id, or null when it did not. */
+  const saveCard = async (): Promise<string | null> => {
     if (!cardholderName.trim()) {
       setError(t('Please enter a cardholder name'))
-      return
+      return null
     }
-    if (showConfirmStep && requiresState && !selectedState) {
+    if (
+      ((showConfirmStep && requiresState) || stateUpfront) &&
+      !selectedState
+    ) {
       setError(t('Please select a state'))
-      return
+      return null
     }
     if (!paymentMethodId) {
       setError(t('Payment form not ready. Please try again.'))
-      return
+      return null
     }
 
     submitAbortRef.current?.abort()
@@ -433,7 +479,7 @@ export function PaymentMethodForm({
       if (!resolvedProviderMethodId) {
         if (!stripeRef.current || !elementsRef.current || !clientSecret) {
           setError(t('Payment form not ready. Please try again.'))
-          return
+          return null
         }
 
         // Calling confirmSetup on an already-succeeded intent returns
@@ -441,7 +487,7 @@ export function PaymentMethodForm({
         // the PM if Stripe already has it.
         const { setupIntent: existingIntent } =
           await stripeRef.current.retrieveSetupIntent(clientSecret)
-        if (aborted()) return
+        if (aborted()) return null
 
         let finalIntent = existingIntent ?? null
         // Card object captured from the pre-action SetupIntent. handleNextAction
@@ -451,8 +497,13 @@ export function PaymentMethodForm({
 
         if (finalIntent?.status !== 'succeeded') {
           const { error: submitError } = await elementsRef.current.submit()
-          if (aborted()) return
-          if (submitError) throw new Error(submitError.message)
+          if (aborted()) return null
+          if (submitError) {
+            throw new StripePaymentError(
+              submitError.message ?? t('Failed to add payment method'),
+              getStripeErrorCode(submitError),
+            )
+          }
 
           const { setupIntent, error: stripeError } =
             await stripeRef.current.confirmSetup({
@@ -470,7 +521,7 @@ export function PaymentMethodForm({
               },
               redirect: 'if_required',
             })
-          if (aborted()) return
+          if (aborted()) return null
 
           if (stripeError) {
             if (stripeError.type !== 'card_error') {
@@ -482,7 +533,10 @@ export function PaymentMethodForm({
                 stripeType: stripeError.type,
               })
             }
-            throw new Error(stripeError.message)
+            throw new StripePaymentError(
+              stripeError.message ?? t('Failed to add payment method'),
+              getStripeErrorCode(stripeError),
+            )
           }
 
           // confirmSetup honours `expand: ['payment_method']`, so the initial
@@ -503,20 +557,26 @@ export function PaymentMethodForm({
           if (finalIntent?.status === 'requires_action') {
             const { setupIntent: next, error: actionError } =
               await stripeRef.current.handleNextAction({ clientSecret })
-            if (aborted()) return
+            if (aborted()) return null
             if (actionError) {
-              throw new Error(actionError.message ?? t('Authentication failed'))
+              throw new StripePaymentError(
+                actionError.message ?? t('Authentication failed'),
+                getStripeErrorCode(actionError),
+              )
             }
             finalIntent = next ?? finalIntent
           }
         }
 
         if (!finalIntent || finalIntent.status !== 'succeeded') {
-          throw new Error(
+          throw new StripePaymentError(
             finalIntent?.last_setup_error?.message ??
               (finalIntent?.status === 'requires_payment_method'
                 ? t('The card was declined or authentication was cancelled. Please try again or use a different card.')
                 : `${t('Payment setup did not complete')} (status: ${finalIntent?.status ?? 'unknown'}).`),
+            finalIntent?.last_setup_error
+              ? getStripeErrorCode(finalIntent.last_setup_error)
+              : `setup_${finalIntent?.status ?? 'unknown'}`,
           )
         }
 
@@ -550,11 +610,11 @@ export function PaymentMethodForm({
 
         // Only collect US state when locale.get() countryCode is US.
         // Non-US IPs skip this step even if Stripe reports a US-issued card.
-        if (isUsLocaleRef.current && !showConfirmStep) {
+        if (isUsLocaleRef.current && !showConfirmStep && !stateUpfront) {
           setProviderMethodId(resolvedProviderMethodId)
           setRequiresState(true)
           setShowConfirmStep(true)
-          return
+          return null
         }
       }
 
@@ -564,7 +624,7 @@ export function PaymentMethodForm({
         name: cardholderName.trim(),
         state: selectedState || undefined,
       })
-      if (aborted()) return
+      if (aborted()) return null
 
       if (organizationId) {
         if (isBackup) {
@@ -578,20 +638,25 @@ export function PaymentMethodForm({
             paymentMethodId,
           })
         }
-        if (aborted()) return
+        if (aborted()) return null
       }
 
-      toast.success(
-        organizationId
-          ? t('Payment method has been added to your organization')
-          : t('A new payment method has been added to your account'),
-      )
+      if (!embedded) {
+        toast.success(
+          organizationId
+            ? t('Payment method has been added to your organization')
+            : t('A new payment method has been added to your account'),
+        )
+      }
       onSuccess?.()
+      return paymentMethodId
     } catch (err) {
-      if (aborted()) return
+      if (aborted()) return null
       setError(
         err instanceof Error ? err.message : t('Failed to add payment method'),
       )
+      onErrorRef.current?.(err)
+      return null
     } finally {
       if (submitAbortRef.current === controller) {
         submitAbortRef.current = null
@@ -599,12 +664,46 @@ export function PaymentMethodForm({
     }
   }
 
+  useImperativeHandle(handleRef, () => ({ submit: saveCard }))
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    // Embedded, the surrounding form's own button saves the card.
+    if (embedded) return
+    await saveCard()
+  }
+
+
   const isLoading =
     isStripeLoading ||
     createPaymentMethodMutation.isPending ||
     setPaymentMethodProviderMutation.isPending ||
     setDefaultPaymentMethodMutation.isPending ||
     setBackupPaymentMethodMutation.isPending
+
+  const stateSelect = (
+    <div className="space-y-2">
+      <Label htmlFor="state" className="text-[13px]">
+        {t('State')} <span className="text-destructive">*</span>
+      </Label>
+      <Select
+        value={selectedState}
+        onValueChange={setSelectedState}
+        disabled={isLoading}
+      >
+        <SelectTrigger id="state" className="h-9 text-[13px]">
+          <SelectValue placeholder={t('Select a state')} />
+        </SelectTrigger>
+        <SelectContent className={embedded ? 'z-[9999]' : undefined}>
+          {US_STATES.map((state) => (
+            <SelectItem key={state.value} value={state.value}>
+              {state.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
 
   if (!hasStripePublicKey) {
     return (
@@ -670,11 +769,16 @@ export function PaymentMethodForm({
 
           <div
             key={open ? `stripe-${paymentMethodId || 'new'}` : 'stripe-closed'}
-            className="min-h-[200px] relative"
+            className={cn('relative', stripeMinHeight)}
           >
-            <div ref={stripeContainerRef} className="min-h-[200px]" />
+            <div ref={stripeContainerRef} className={stripeMinHeight} />
             {isStripeLoading && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/80">
+              <div
+                className={cn(
+                  'absolute inset-0 flex flex-col items-center justify-center gap-2',
+                  embedded ? 'bg-card' : 'bg-background/80',
+                )}
+              >
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 <p className="text-[12px] text-muted-foreground">
                   {t('Loading payment form...')}
@@ -682,6 +786,8 @@ export function PaymentMethodForm({
               </div>
             )}
           </div>
+
+          {stateUpfront && stateSelect}
         </>
       ) : (
         <div className="space-y-4">
@@ -769,29 +875,7 @@ export function PaymentMethodForm({
             </div>
           )}
 
-          {requiresState && (
-            <div className="space-y-2">
-              <Label htmlFor="state" className="text-[13px]">
-                {t('State')} <span className="text-destructive">*</span>
-              </Label>
-              <Select
-                value={selectedState}
-                onValueChange={setSelectedState}
-                disabled={isLoading}
-              >
-                <SelectTrigger id="state" className="h-9 text-[13px]">
-                  <SelectValue placeholder={t('Select a state')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {US_STATES.map((state) => (
-                    <SelectItem key={state.value} value={state.value}>
-                      {state.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+          {requiresState && stateSelect}
         </div>
       )}
 
@@ -811,6 +895,7 @@ export function PaymentMethodForm({
           'flex items-center justify-end gap-2',
           variant === 'dialog' &&
             '-mx-6 -mb-4 px-6 py-4 border-t border-border bg-muted/30 flex-col-reverse sm:flex-row sm:justify-end',
+          embedded && 'hidden',
         )}
       >
         {onCancel && (

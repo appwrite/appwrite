@@ -11,6 +11,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type CreditsProps = {
   projectId: string
@@ -129,7 +130,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
                         'Reviews stop when the included credits are used, so you are never billed for extra credits.',
                       )
                     : t(
-                        'A normal review costs 50 credits. Answers to comments are free.',
+                        'A normal review costs 50 credits, and an answer to a question costs 1.',
                       )}
           </p>
         </div>
@@ -148,6 +149,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
           <Link
             to="/upgrade"
             search={{ orgId }}
+            {...analyticsAttrs('reviews-credits-upgrade')}
             className={cn(
               'inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium',
               blocked

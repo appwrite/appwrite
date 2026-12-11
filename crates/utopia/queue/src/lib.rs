@@ -1,63 +1,167 @@
-//! Queue workers that share their queues with [utopia-php/queue].
+//! Queue workers and publishers that share their queues with [utopia-php/queue].
 //!
-//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, so a
-//! Rust worker and PHP workers can take messages from the same queue at the same time:
+//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
+//! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
+//! messages from the same queue at the same time. [`Publisher`] enqueues onto those queues what
+//! the PHP brokers enqueue, so a PHP worker cannot tell a Rust producer from a PHP one.
 //!
-//! - It joins the `worker` durable consumer on the `Q_<NAME>` stream that `Broker\Nats`
-//!   provisions. It provisions nothing itself: publishers create the stream on their first
-//!   publish, and a worker started before that waits for it.
+//! On NATS JetStream:
+//!
+//! - It provisions the queue as `Broker\Nats` does on a worker's first receive: the `Q_<NAME>`
+//!   work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the
+//!   same DSN query ([`Provision`]), so a Rust worker writes what a PHP worker would.
 //! - Messages are the JSON envelope `Broker\Nats` writes: `pid`, `queue`, `timestamp` and
 //!   `payload`.
-//! - The redelivery budget and the backoff are read from the consumer, which carries the values
-//!   the queue's DSN gave it, so this worker retries exactly as the PHP ones do.
 //! - What `Broker\Nats` dead-letters, this dead-letters to the same subjects with the same
 //!   headers, so `retry()` in PHP requeues it.
+//! - What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`.
+//!   Both only matter for a message whose every delivery died unacknowledged, which
+//!   [`Worker::receive`] dead-letters itself on its spare delivery.
 //!
-//! What stays with the PHP workers sharing the queue: provisioning, the max-deliveries advisory
-//! and `reap()`. Both of the last two only matter for a message whose every delivery died
-//! unacknowledged, which [`Worker::receive`] dead-letters itself on its spare delivery.
+//! On Redis, it runs `Broker\Redis`'s own Lua scripts on its lists and keys, so a message is
+//! reserved, claimed, heartbeated and settled exactly as a PHP worker would. Messages are the
+//! JSON envelope `Broker\Redis` writes with its default codec. A rejected message waits on the
+//! failed list for PHP's `retry()`, as it does from a PHP worker, and once a minute one worker
+//! on the queue recovers what crashed workers stranded, as `Broker\Redis::maintain()` does.
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
-use std::time::Duration;
+mod adaptive;
+mod batch;
+mod consume;
+mod id;
+mod metrics;
+mod nats;
+mod provision;
+mod publish;
+mod redis;
 
-use async_nats::HeaderMap;
-use async_nats::jetstream::consumer::PullConsumer;
-use async_nats::jetstream::context::{GetStreamErrorKind, PublishErrorKind};
-use async_nats::jetstream::message::{AckKind, PublishMessage};
-use async_nats::jetstream::{self, Context, ErrorCode};
-use bytes::Bytes;
-use futures_util::StreamExt;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
+
+use async_nats::jetstream::{self, Context};
+use futures_util::FutureExt;
+use futures_util::future::{Fuse, FusedFuture};
+use futures_util::stream::BoxStream;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
 
-/// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
-const CONSUMER: &str = "worker";
-/// Consumer metadata `Broker\Nats` sets when it provisions one delivery past its budget.
-const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
-const CONTENT_TYPE: &str = "Content-Type";
-const WORK_SEQUENCE: &str = "Utopia-Queue-Work-Sequence";
-const WORK_TIME: &str = "Utopia-Queue-Work-Time";
-/// How long a receive waits for more once it has a message (`Broker\Nats::pull()`'s top-up).
-const TOP_UP: Duration = Duration::from_millis(250);
-/// How long a worker waits for a stream no publisher has created yet before asking again.
-const PROVISION_POLL: Duration = Duration::from_secs(5);
+/// How long [`Worker::run`] and [`Worker::run_batch`] pause after a broker pull fails before
+/// retrying. The client reconnects by itself; this keeps a dead server from spinning.
+pub(crate) const RETRY_WAIT: Duration = Duration::from_secs(1);
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("invalid queue DSN: {0}")]
-    Dsn(String),
-    #[error("NATS: {0}")]
-    Nats(async_nats::Error),
+/// Runs `step` repeatedly until `stop` completes, reporting each `Err` to `on_error` and pausing
+/// `wait` between failures (exiting immediately if `stop` completes during a failed run or the
+/// pause).
+pub(crate) async fn retry_until<S: Future>(
+    stop: S,
+    wait: Duration,
+    mut on_error: impl FnMut(Error),
+    mut step: impl AsyncFnMut(Pin<&mut Fuse<S>>) -> Result<()>,
+) {
+    let mut stop = std::pin::pin!(stop.fuse());
+    while !stop.is_terminated() {
+        match step(stop.as_mut()).await {
+            Ok(()) => break,
+            Err(error) => {
+                on_error(error);
+                if stop.is_terminated() {
+                    break;
+                }
+                tokio::select! {
+                    _ = stop.as_mut() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+        }
+    }
 }
 
-fn nats(error: impl Into<async_nats::Error>) -> Error {
-    Error::Nats(error.into())
+/// Installs the process shutdown signal handlers (`SIGTERM` on Unix and `SIGINT` / Ctrl-C) and
+/// returns a future that completes when either signal arrives.
+///
+/// Must be called inside a Tokio runtime. The `SIGTERM` handler is registered before this function
+/// returns so a signal sent right after startup is not missed; awaiting the returned future waits
+/// for the signal.
+#[cfg(feature = "signal")]
+pub fn shutdown() -> std::io::Result<impl Future<Output = ()>> {
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    Ok(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
+
+pub use crate::adaptive::{Concurrency, Prefetch};
+pub use crate::batch::{Batch, Batches, Flushed};
+pub use crate::consume::{Consume, Failure};
+use crate::metrics::Metrics;
+pub use crate::provision::Provision;
+pub use crate::publish::{Publisher, encode};
+
+#[derive(Debug)]
+pub enum Error {
+    Dsn(String),
+    Nats(async_nats::Error),
+    Redis(::redis::RedisError),
+    /// A message that cannot be enqueued: no queue name, or a payload that is not an array.
+    Payload(String),
+    /// The delivery is no longer this worker's: its claim was recovered while it ran.
+    Lost,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
+            Error::Nats(error) => write!(f, "NATS: {error}"),
+            Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Payload(message) => f.write_str(message),
+            Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            // Display already prints the wrapped error, so skip its immediate message and any
+            // source that repeats it (e.g. redis::RedisError's IO wrapper), returning the first
+            // deeper cause that adds new context.
+            Error::Nats(error) => distinct_source(&**error),
+            Error::Redis(error) => distinct_source(error),
+            Error::Dsn(_) | Error::Payload(_) | Error::Lost => None,
+        }
+    }
+}
+
+fn distinct_source<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a (dyn std::error::Error + 'static)> {
+    let message = error.to_string();
+    let mut source = error.source();
+    while let Some(inner) = source {
+        if inner.to_string() != message {
+            return Some(inner);
+        }
+        source = inner.source();
+    }
+    None
+}
+
+impl From<::redis::RedisError> for Error {
+    fn from(error: ::redis::RedisError) -> Self {
+        Error::Redis(error)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// A message as `Broker\Nats` enqueues it.
+/// A message as `Broker\Nats` and `Broker\Redis` enqueue it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Envelope {
     pub pid: String,
@@ -69,148 +173,220 @@ pub struct Envelope {
 
 /// A message taken from the queue, held until it is committed or rejected.
 ///
-/// Dropping one without either leaves it to come back once the queue's ack wait passes.
+/// Dropping one without either leaves it to come back once the queue's ack wait passes on NATS,
+/// or once its claim lapses and a sweep recovers it on Redis.
 pub struct Delivery {
     pub envelope: Envelope,
     /// Deliveries before this one, as `Utopia\Queue\Message::getAttempts()` counts them.
     pub attempts: u64,
-    message: jetstream::Message,
+    /// Whether rejecting this delivery sends it to the dead stream (NATS `delivered >= maxDeliver`,
+    /// always `false` on Redis), as `Utopia\Queue\Message::isLastAttempt()` reports it.
+    pub is_last_attempt: bool,
+    /// The message's size as it arrived.
+    size: usize,
+    receipt: Receipt,
+    received: Instant,
 }
 
+/// What settles a delivery with the broker it came from.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a delivery held a JetStream message before Redis; boxing it would allocate once per message"
+)]
+enum Receipt {
+    Nats(jetstream::Message),
+    /// The token `Broker\Redis` claims a message under.
+    Redis(String),
+    #[cfg(test)]
+    Memory(usize),
+}
+
+#[expect(clippy::large_enum_variant, reason = "one per worker")]
+enum Broker {
+    Nats(nats::Nats),
+    Redis(redis::Redis),
+    #[cfg(test)]
+    Memory(tests::MemoryBroker),
+}
+
+/// Messages from one request, handed over as they arrive (`Ok(None)` marks a broker delivery
+/// that was parked as unreadable or on its spare delivery, still counting against the pull).
+pub(crate) type Pull<'a> = BoxStream<'a, Result<Option<Delivery>>>;
+
 pub struct Worker {
-    js: Context,
-    consumer: PullConsumer,
-    dead_subject: String,
-    /// The delivery a rejection dead-letters on (`Broker\Nats`'s `maxDeliver`).
-    max_deliver: u64,
-    /// The extra delivery a message reaches only when every attempt before it died
-    /// unacknowledged. It is dead-lettered on arrival.
-    spare: Option<u64>,
-    backoff: Vec<Duration>,
-    ack_wait: Duration,
+    broker: Broker,
+    metrics: Metrics,
 }
 
 impl Worker {
-    /// Connect with the `nats://[user:password@]host[:port]` DSN `Broker\Nats` takes (its query
-    /// configures provisioning and is not read here) and join `queue`.
+    /// Connect with the queue's DSN and join `queue`.
+    ///
+    /// - `nats://[user:password@]host[:port]?param=value`, as `Broker\Nats` takes it: `queue` is
+    ///   provisioned from the query ([`Provision`]).
+    /// - `redis://[user:password@]host[:port]`, the server `Broker\Redis` connects to: lists need
+    ///   no provisioning.
     pub async fn connect(dsn: &str, queue: &str) -> Result<Self> {
-        let dsn = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
-        if dsn.scheme() != "nats" {
-            return Err(Error::Dsn(format!("expected the nats scheme, got {}", dsn.scheme())));
+        let parsed = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
+        match parsed.scheme() {
+            "nats" => {
+                let (js, provision) = nats::Nats::connect(&parsed).await?;
+                Self::join(js, queue, &provision).await
+            }
+            "redis" => Ok(Self::new(Broker::Redis(redis::Redis::connect(dsn, queue).await?), queue)),
+            scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
         }
-        let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
-        let password = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
-        // As Broker\Nats::connectionOptions(): a user alone is a token.
-        let options = match (user.is_empty(), password.is_empty()) {
-            (false, false) => async_nats::ConnectOptions::with_user_and_password(user, password),
-            (false, true) => async_nats::ConnectOptions::with_token(user),
-            _ => async_nats::ConnectOptions::new(),
-        };
-        let server = format!("nats://{}:{}", dsn.host(), dsn.port().unwrap_or(4222));
-        let client = options.connect(server).await.map_err(nats)?;
-
-        Self::join(jetstream::new(client), queue).await
     }
 
-    /// Join `queue` on an existing JetStream context.
-    pub async fn join(js: Context, queue: &str) -> Result<Self> {
-        let stream = format!("Q_{}", token(queue).to_uppercase());
-        let mut consumer: PullConsumer = loop {
-            match js.get_stream(&stream).await {
-                Ok(stream) => break stream.get_consumer(CONSUMER).await.map_err(nats)?,
-                Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
-                {
-                    tokio::time::sleep(PROVISION_POLL).await;
-                }
-                Err(error) => return Err(nats(error)),
-            }
-        };
+    /// Provision `queue` as `provision` describes it and join it, on an existing JetStream
+    /// context.
+    pub async fn join(js: Context, queue: &str, provision: &Provision) -> Result<Self> {
+        Ok(Self::new(Broker::Nats(nats::Nats::join(js, queue, provision).await?), queue))
+    }
 
-        let config = &consumer.info().await.map_err(nats)?.config;
-        let spare = config.metadata.get(SPARE_DELIVERY).is_some_and(|value| value == "1");
-        let (max_deliver, spare) = match u64::try_from(config.max_deliver) {
-            Ok(n) if spare && n > 1 => (n - 1, Some(n)),
-            Ok(n) if n > 0 => (n, None),
-            _ => (u64::MAX, None),
-        };
-        let backoff = config.backoff.clone();
-        let ack_wait = config.ack_wait.max(Duration::from_secs(1));
-        let dead_subject = format!("q.{}.dead", token(queue).to_lowercase());
-
-        Ok(Self { js, consumer, dead_subject, max_deliver, spare, backoff, ack_wait })
+    fn new(broker: Broker, queue: &str) -> Self {
+        // The global provider as it is now: one installed after a worker joins is not picked up.
+        Self { broker, metrics: Metrics::new(&opentelemetry::global::meter("utopia-queue"), queue) }
     }
 
     /// Up to `max` messages, waiting at most `expires` for the first.
     ///
-    /// The rest are only what arrives within a short top-up, as in `Broker\Nats::pull()`: a
-    /// batch the consumer's maxAckPending will not let fill would otherwise hold the first
-    /// messages, unextended, for all of `expires`.
+    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up and
+    /// `Broker\Redis::receive()`: a receive never waits for a batch to fill.
     ///
-    /// A message no worker could read, or one on its spare delivery, is dead-lettered here and
-    /// not returned, as `Broker\Nats` parks it.
+    /// A message no worker could read is set aside here and not returned, as the PHP brokers
+    /// park it: on NATS to the dead stream, as is one on its spare delivery, and on Redis to the
+    /// poison list.
     pub async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
-        let mut deliveries = Vec::new();
-        self.fetch(1, expires, &mut deliveries).await?;
-        if max > 1 && !deliveries.is_empty() {
-            self.fetch(max - 1, TOP_UP, &mut deliveries).await?;
+        let mut deliveries = match &self.broker {
+            Broker::Nats(nats) => nats.receive(max, expires).await?,
+            Broker::Redis(redis) => redis.receive(max, expires).await?,
+            #[cfg(test)]
+            Broker::Memory(_) => unimplemented!("memory broker is used via consume"),
+        };
+        // The work starts when the caller has the batch, as PHP's starts when its job callback
+        // runs.
+        let now = Instant::now();
+        for delivery in &mut deliveries {
+            delivery.received = now;
+            self.metrics.received(delivery.envelope.timestamp, delivery.size);
         }
         Ok(deliveries)
     }
 
-    async fn fetch(&self, max: usize, expires: Duration, deliveries: &mut Vec<Delivery>) -> Result<()> {
-        let mut batch = self.consumer.fetch().max_messages(max).expires(expires).messages().await.map_err(nats)?;
-        while let Some(message) = batch.next().await {
-            let message = message.map_err(nats)?;
-            let delivered = delivered(&message)?;
-
-            if self.spare.is_some_and(|spare| delivered >= spare) {
-                self.park(&message).await?;
-                continue;
-            }
-
-            match serde_json::from_slice::<Envelope>(&message.payload) {
-                Ok(envelope) => deliveries.push(Delivery { envelope, attempts: delivered - 1, message }),
-                Err(_) => self.park(&message).await?,
-            }
+    /// One request for up to `room` messages, open for at most `consume::WAIT`.
+    pub(crate) async fn pull(&self, room: usize) -> Result<Pull<'_>> {
+        match &self.broker {
+            Broker::Nats(nats) => nats.pull(room).await,
+            Broker::Redis(redis) => Ok(redis.pull(room)),
+            #[cfg(test)]
+            Broker::Memory(memory) => Ok(memory.pull(room)),
         }
-        Ok(())
+    }
+
+    /// How often a held message is extended: a third of the time it is held for without one, so
+    /// two beats can be missed.
+    pub(crate) fn beat(&self) -> Duration {
+        match &self.broker {
+            Broker::Nats(nats) => nats.ack_wait / 3,
+            Broker::Redis(_) => redis::CLAIM_TTL / 3,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.beat,
+        }
     }
 
     /// The message is done with.
     pub async fn commit(&self, delivery: Delivery) -> Result<()> {
-        delivery.message.double_ack().await.map_err(nats)
-    }
-
-    /// The message failed. It comes back after the queue's backoff or, on its last attempt or
-    /// when `terminal`, goes to the dead stream, where PHP's `retry()` can requeue it.
-    pub async fn reject(&self, delivery: Delivery, terminal: bool) -> Result<()> {
-        let message = &delivery.message;
-        let delivered = delivered(message)?;
-
-        if !terminal && delivered < self.max_deliver {
-            // Broker\Nats::backoffFor(): the step for this delivery, the last one past the end.
-            let step = delivered.min(self.backoff.len() as u64).saturating_sub(1) as usize;
-            return message.ack_with(AckKind::Nak(self.backoff.get(step).copied())).await.map_err(nats);
+        self.metrics.settled(delivery.received);
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.commit(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Commit).await
+            }
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.commit(id);
+                Ok(())
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
         }
-
-        let info = message.info().map_err(nats)?;
-        let sequence = info.stream_sequence;
-        let time = info.published.unix_timestamp_nanos().to_string();
-        let id = format!("{}.dead.{sequence}", delivery.envelope.pid);
-        self.dead_letter(&id, sequence, &time, &message.payload).await?;
-        message.ack_with(AckKind::Term).await.map_err(nats)
     }
 
-    /// Keep a message that is still being worked on from coming back for another ack wait.
+    /// The message failed.
+    ///
+    /// On NATS it comes back after the queue's backoff or, on its last attempt or when
+    /// `terminal`, goes to the dead stream, where PHP's `retry()` can requeue it. On Redis it
+    /// goes to the failed list, `terminal` or not, as `Broker\Redis` puts it there, and nothing
+    /// runs it again until PHP's `retry()` sweeps that list.
+    pub async fn reject(&self, delivery: Delivery, terminal: bool) -> Result<()> {
+        self.metrics.settled(delivery.received);
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => {
+                nats.reject(&delivery.envelope.pid, message, terminal).await
+            }
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Reject).await
+            }
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.reject(id, terminal);
+                Ok(())
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
+        }
+    }
+
+    /// Keep a message that is still being worked on from going back to another worker.
     pub async fn extend(&self, delivery: &Delivery) -> Result<()> {
-        delivery.message.ack_with(AckKind::Progress).await.map_err(nats)
+        match (&self.broker, &delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.extend(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => redis.extend(&delivery.envelope.pid, token).await,
+            #[cfg(test)]
+            (Broker::Memory(memory), Receipt::Memory(id)) => {
+                memory.extend(*id);
+                Ok(())
+            }
+            _ => unreachable!("a delivery is extended by the worker that received it"),
+        }
     }
 
-    /// Run `work` while holding `deliveries`: each is extended every third of the ack wait
-    /// (`Broker\Nats::extendInterval()`), so none is redelivered to another worker while this
+    /// Maximum messages one broker pull can return, so `consume` does not ask for more than the
+    /// broker can deliver (preventing `received < requested` false-quiet signals on Redis).
+    pub(crate) fn max_pull_room(&self) -> usize {
+        match &self.broker {
+            Broker::Redis(_) => redis::REAP_LIMIT,
+            Broker::Nats(_) => usize::MAX,
+            #[cfg(test)]
+            Broker::Memory(_) => usize::MAX,
+        }
+    }
+
+    /// Best-effort read of the queue's adaptive warm-start hint (each broker enforces
+    /// `HINT_IO_TIMEOUT` internally so timeouts update backoff state cleanly).
+    pub(crate) async fn load_hint(&self) -> Option<crate::adaptive::Hint> {
+        match &self.broker {
+            Broker::Nats(nats) => nats.load_hint().await,
+            Broker::Redis(redis) => redis.load_hint().await,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.load_hint(),
+        }
+    }
+
+    /// Best-effort write of the queue's adaptive warm-start hint (each broker enforces
+    /// `HINT_IO_TIMEOUT` internally so timeouts update backoff state cleanly).
+    pub(crate) async fn save_hint(&self, hint: crate::adaptive::Hint) {
+        match &self.broker {
+            Broker::Nats(nats) => nats.save_hint(hint).await,
+            Broker::Redis(redis) => redis.save_hint(hint).await,
+            #[cfg(test)]
+            Broker::Memory(memory) => memory.save_hint(hint),
+        }
+    }
+
+    /// Run `work` while holding `deliveries`: each is extended every third of the time it is held for
+    /// (`extendInterval()` of the PHP brokers), so none goes back to another worker while this
     /// one is still on it.
     pub async fn hold<F: Future>(&self, deliveries: &[&Delivery], work: F) -> F::Output {
-        let mut beat = tokio::time::interval(self.ack_wait / 3);
+        let mut beat = tokio::time::interval(self.beat());
         beat.tick().await;
         tokio::pin!(work);
         loop {
@@ -225,53 +401,6 @@ impl Worker {
             }
         }
     }
-
-    /// `Broker\Nats::park()`: the bytes as they arrived, on the shared dead subject.
-    async fn park(&self, message: &jetstream::Message) -> Result<()> {
-        let mut headers = HeaderMap::new();
-        if let Some(content_type) = message.headers.as_ref().and_then(|headers| headers.get(CONTENT_TYPE)) {
-            headers.insert(CONTENT_TYPE, content_type.as_str());
-        }
-        let publish = PublishMessage::build().payload(message.payload.clone()).headers(headers);
-        self.js.send_publish(self.dead_subject.clone(), publish).await.map_err(nats)?.await.map_err(nats)?;
-        message.ack_with(AckKind::Term).await.map_err(nats)
-    }
-
-    /// `Broker\Nats::deadLetter()`: one subject per dead letter, written once, so two workers
-    /// dead-lettering the same delivery store one copy.
-    async fn dead_letter(&self, id: &str, sequence: u64, time: &str, data: &Bytes) -> Result<()> {
-        let mut key = Vec::with_capacity(id.len() + 1 + data.len());
-        key.extend_from_slice(id.as_bytes());
-        key.push(b'\n');
-        key.extend_from_slice(data);
-        let subject = format!("{}.{:032x}", self.dead_subject, xxhash_rust::xxh3::xxh3_128(&key));
-
-        let mut headers = HeaderMap::new();
-        headers.insert(WORK_SEQUENCE, sequence.to_string().as_str());
-        headers.insert(WORK_TIME, time);
-        let publish = PublishMessage::build()
-            .payload(data.clone())
-            .headers(headers)
-            .message_id(id)
-            .expected_last_subject_sequence(0);
-
-        match self.js.send_publish(subject, publish).await.map_err(nats)?.await {
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == PublishErrorKind::WrongLastSequence => Ok(()),
-            Err(error) => Err(nats(error)),
-        }
-    }
-}
-
-/// Which delivery this is, counting from 1.
-fn delivered(message: &jetstream::Message) -> Result<u64> {
-    Ok(message.info().map_err(nats)?.delivered.max(1).unsigned_abs())
-}
-
-/// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
-/// becomes `_` (`Broker\Nats::streamToken()` and `subjectToken()`, before their case change).
-fn token(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
@@ -281,11 +410,271 @@ pub struct GettingStarted;
 
 #[cfg(test)]
 mod tests {
-    use super::token;
+    use std::collections::VecDeque;
+    use std::error::Error as _;
+    use std::fmt;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use futures_util::StreamExt;
+    use futures_util::stream;
+    use tokio::sync::Notify;
+
+    use super::{Broker, Delivery, Envelope, Error, Pull, Receipt, Worker};
+
+    /// In-process broker for testing `Worker::consume` end to end without NATS or Redis.
+    pub(crate) struct MemoryBroker {
+        pub(crate) beat: Duration,
+        pull_delay: Duration,
+        state: Arc<Mutex<MemoryState>>,
+        available: Arc<Notify>,
+    }
+
+    #[derive(Default)]
+    pub(crate) struct MemoryState {
+        pending: VecDeque<usize>,
+        next_id: usize,
+        pub(crate) committed: Vec<usize>,
+        pub(crate) rejected: Vec<(usize, bool)>,
+        pub(crate) extended: Vec<usize>,
+        pub(crate) pulls: Vec<usize>,
+        pub(crate) hint: Option<crate::adaptive::Hint>,
+    }
+
+    impl MemoryBroker {
+        pub(crate) fn worker(count: usize, beat: Duration) -> (Worker, Arc<Mutex<MemoryState>>, Arc<Notify>) {
+            Self::worker_with_pull_delay(count, beat, Duration::ZERO)
+        }
+
+        pub(crate) fn worker_with_pull_delay(
+            count: usize,
+            beat: Duration,
+            pull_delay: Duration,
+        ) -> (Worker, Arc<Mutex<MemoryState>>, Arc<Notify>) {
+            let state = Arc::new(Mutex::new(MemoryState {
+                pending: (0..count).collect(),
+                next_id: count,
+                ..Default::default()
+            }));
+            let available = Arc::new(Notify::new());
+            let worker = Self::attach(Arc::clone(&state), Arc::clone(&available), beat, pull_delay);
+            (worker, state, available)
+        }
+
+        /// Attach another worker (e.g. a newly rolled-out pod) to the same in-memory broker state.
+        pub(crate) fn attach(
+            state: Arc<Mutex<MemoryState>>,
+            available: Arc<Notify>,
+            beat: Duration,
+            pull_delay: Duration,
+        ) -> Worker {
+            let broker = Self { beat, pull_delay, state, available };
+            Worker::new(Broker::Memory(broker), "memory-test")
+        }
+
+        pub(crate) fn push(state: &Arc<Mutex<MemoryState>>, available: &Arc<Notify>, count: usize) {
+            let mut guard = state.lock().unwrap();
+            for _ in 0..count {
+                let id = guard.next_id;
+                guard.next_id += 1;
+                guard.pending.push_back(id);
+            }
+            drop(guard);
+            available.notify_waiters();
+        }
+
+        pub(crate) fn pull(&self, room: usize) -> Pull<'_> {
+            self.state.lock().unwrap().pulls.push(room);
+            let state = Arc::clone(&self.state);
+            let available = Arc::clone(&self.available);
+            let pull_delay = self.pull_delay;
+            stream::unfold((state, available, room, pull_delay), |(state, available, left, delay)| async move {
+                if left == 0 {
+                    return None;
+                }
+                if !delay.is_zero() {
+                    tokio::time::sleep(delay).await;
+                }
+                loop {
+                    let next = state.lock().unwrap().pending.pop_front();
+                    if let Some(id) = next {
+                        let delivery = Delivery {
+                            envelope: Envelope {
+                                pid: id.to_string(),
+                                queue: "memory-test".to_owned(),
+                                timestamp: 0,
+                                payload: serde_json::json!({ "n": id }),
+                            },
+                            attempts: 0,
+                            is_last_attempt: false,
+                            size: 16,
+                            receipt: Receipt::Memory(id),
+                            received: Instant::now(),
+                        };
+                        return Some((Ok(Some(delivery)), (state, available, left - 1, Duration::ZERO)));
+                    }
+                    // Wait briefly for new messages, then close the pull as a broker WAIT expiry.
+                    if tokio::time::timeout(Duration::from_millis(20), available.notified()).await.is_err() {
+                        return None;
+                    }
+                }
+            })
+            .boxed()
+        }
+
+        pub(crate) fn commit(&self, id: usize) {
+            self.state.lock().unwrap().committed.push(id);
+        }
+
+        pub(crate) fn reject(&self, id: usize, terminal: bool) {
+            self.state.lock().unwrap().rejected.push((id, terminal));
+        }
+
+        pub(crate) fn extend(&self, id: usize) {
+            self.state.lock().unwrap().extended.push(id);
+        }
+
+        pub(crate) fn load_hint(&self) -> Option<crate::adaptive::Hint> {
+            self.state.lock().unwrap().hint.filter(crate::adaptive::Hint::is_valid)
+        }
+
+        pub(crate) fn save_hint(&self, hint: crate::adaptive::Hint) {
+            self.state.lock().unwrap().hint = Some(hint);
+        }
+    }
+
+    #[derive(Debug)]
+    struct Wrapped {
+        message: &'static str,
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    }
+
+    impl fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
 
     #[test]
-    fn names_the_stream_and_subject_as_broker_nats_does() {
-        assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
-        assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
+    fn nats_error_exposes_underlying_source_without_duplicating_outer_message() {
+        let root = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
+        let outer = Wrapped { message: "failed to connect", source: Some(Box::new(root)) };
+        let error = Error::Nats(Box::new(outer));
+
+        assert_eq!(error.to_string(), "NATS: failed to connect");
+        let source = error.source().expect("inner source should be exposed");
+        assert_eq!(source.to_string(), "connection refused");
+        assert!(source.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_does_not_repeat_its_message_as_source() {
+        let root = std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out");
+        let error = Error::from(::redis::RedisError::from(root));
+
+        assert_eq!(error.to_string(), "Redis: timed out");
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_preserves_deeper_distinct_source() {
+        let leaf = Wrapped { message: "cert expired", source: None };
+        let outer = Wrapped { message: "tls failed", source: Some(Box::new(leaf)) };
+        let io = std::io::Error::other(outer);
+        let error = Error::from(::redis::RedisError::from(io));
+
+        assert_eq!(error.to_string(), "Redis: tls failed");
+        let source = error.source().expect("deeper distinct cause should be exposed");
+        assert_eq!(source.to_string(), "cert expired");
+        assert!(source.source().is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_until_retries_errors_until_step_finishes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        super::retry_until(
+            std::future::pending::<()>(),
+            std::time::Duration::from_millis(5),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                if attempt < 2 { Err(Error::Dsn(format!("boom {attempt}"))) } else { Ok(()) }
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(errors, ["invalid queue DSN: boom 0", "invalid queue DSN: boom 1"]);
+    }
+
+    #[tokio::test]
+    async fn retry_until_stops_immediately_during_backoff_pause() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let _ = tx.send(());
+        });
+
+        super::retry_until(
+            async move {
+                let _ = rx.await;
+            },
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn retry_until_does_not_sleep_when_stop_fired_during_failed_step() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+
+        super::retry_until(
+            std::future::ready(()),
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                stop.await;
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[cfg(feature = "signal")]
+    #[tokio::test]
+    async fn shutdown_installs_signal_handlers_inside_runtime() {
+        let _stop = super::shutdown().expect("shutdown signal handlers should install");
     }
 }

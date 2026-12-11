@@ -19,4 +19,9 @@ final class ProjectTest extends TestCase
     {
         $this->assertSame('appwrite-callback-my-app', (new Project(['$id' => 'my-app']))->getCallbackScheme());
     }
+
+    public function testOAuth2CallbackPathIsNamedByTheProject(): void
+    {
+        $this->assertSame('/v1/account/sessions/oauth2/callback/github/my-app', (new Project(['$id' => 'my-app']))->getOAuth2CallbackPath('github'));
+    }
 }

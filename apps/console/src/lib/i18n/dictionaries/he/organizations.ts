@@ -53,6 +53,15 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'פעולות ברמת החשבון, אימות CLI, סשנים. פרטי גישה אישיים לכל משתמש.',
   Abandoned: 'ננטש',
   'Action required': 'נדרשת פעולה',
+  'About processing payments': 'מידע על תשלומים בעיבוד',
+  Cancelled: 'בוטל',
+  Disputed: 'במחלוקת',
+  Due: 'לתשלום',
+  Overdue: 'באיחור',
+  Paid: 'שולם',
+  Refunded: 'הוחזר',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    'הבנק שלכם עדיין מעבד את התשלום. בדרך כלל זה מסתיים תוך יום. אם התשלום ייכשל, תוכלו לנסות שוב כאן.',
   'Activating plan': 'מפעיל תוכנית',
   Active: 'פעיל',
   Add: 'הוספה',
@@ -367,6 +376,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits expire': 'הקרדיטים פגים בתאריך',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'תוקף הקרדיטים פג בתאריך המוצג לכל קוד. קרדיטים שלא נוצלו אינם נצברים לאחר תאריך זה.',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'הקרדיטים האלה ינוצלו כשתשדרגו לתוכנית בתשלום. כל אחד מהם בתוקף עד התאריך המוצג.',
   Current: 'נוכחי',
   'Current Plan': 'תוכנית נוכחית',
   'Current billing cycle': 'מחזור חיוב נוכחי',
@@ -1331,6 +1342,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'תאבדו גישה לתכונות פרימיום, וחברי ארגון מעבר למגבלה החינמית יוסרו.',
   "You'll pay": 'תשלמו',
+  'Start another app or a separate environment.':
+    'התחילו אפליקציה נוספת או סביבה נפרדת.',
+  'Need more projects?':
+    'צריכים עוד פרויקטים?',
+  "You've used all the projects your plan includes.":
+    'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
     'הגעתם למגבלת הפרויקטים בתוכנית שלכם',
   "You've reached the limit of": 'הגעתם למגבלה של',
@@ -1843,4 +1860,96 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
   'Verify & claim': 'אימות והעברה',
+  'Review what is deleted before you continue.':
+    'בדקו מה יימחק לפני שתמשיכו.',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
+  'Confirm deletion':
+    'אישור מחיקה',
+  'Step {current} of {total}':
+    'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?':
+    'למה אתם מוחקים את הארגון הזה?',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
+  'Downgrade instead?':
+    'רוצים לשנמך במקום זאת?',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
+  '+{count} more':
+    '+{count} נוספים',
+  'All {count} members, including you, lose access.':
+    'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
+  'You lose access to this organization.':
+    'תאבדו את הגישה לארגון הזה.',
+  'The {plan} plan ends and billing for this organization stops.':
+    'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
+  'What could we have done better?':
+    'מה יכולנו לעשות טוב יותר?',
+  'Checking projects...':
+    'בודקים את הפרויקטים...',
+  "Couldn't load this organization's projects":
+    'לא הצלחנו לטעון את הפרויקטים של הארגון',
+  'Check which projects are deleted before you continue.':
+    'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
+  '{amount} in credits expire today.':
+    'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.':
+    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire in {days} days.':
+    'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
+  'View credits': 'צפייה בקרדיטים',
+  'Plan usage': 'שימוש בתוכנית',
+  'Resets {date}': 'מתאפס {date}',
+  'Near limit': 'קרוב למגבלה',
+  'Limit reached': 'הגעת למגבלה',
+  'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
+  // Upgrade checkout
+  'Buying for a business': 'רכישה עבור עסק',
+  'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
+  'VAT, GST, EIN or ABN number': 'מספר מע"מ, GST, EIN או ABN',
+  '{plan} plan': 'תוכנית {plan}',
+  'Credits and taxes are applied when your card is added.': 'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
+  'Due today': 'לתשלום היום',
+  'Then {amount} / month, plus usage beyond your plan': 'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
+  'Renews monthly. Change or cancel your plan any time.': 'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
+  'Usage beyond the included amounts is billed at the end of each cycle.': 'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
+  'Payment method not eligible': 'אמצעי התשלום אינו מתאים',
+  'Estimate unavailable': 'הסכום המשוער אינו זמין',
+  'Select a different payment method, or choose another plan.': 'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
+  'Add coupon code': 'הוספת קוד קופון',
+  'Stop usage charges past a monthly limit.': 'עצירת חיובי שימוש מעבר למגבלה חודשית.',
+  'Monthly budget cap': 'תקרת תקציב חודשית',
+  'Saved cards': 'כרטיסים שמורים',
+  'New card': 'כרטיס חדש',
+  'Compare all features': 'השוואת כל התכונות',
+  'Downgrade to {plan}': 'שנמוך ל-{plan}',
+  'Back to plans': 'חזרה לתוכניות',
+  'Continue with {plan}': 'המשך עם {plan}',
+  'Create free organization': 'יצירת ארגון חינמי',
+  'No longer available.': 'כבר לא זמין.',
+  'Enter an organization name.': 'הזינו שם לארגון.',
+  'Pick a card, or add a new one.': 'בחרו כרטיס, או הוסיפו כרטיס חדש.',
+  'Payment authentication is required but the server did not return a client secret.': 'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
+  'Create organization · Pay {amount}': 'יצירת ארגון · תשלום {amount}',
+  'Upgrade to {plan} · Pay {amount}': 'שדרוג ל-{plan} · תשלום {amount}',
+  'Saving card...': 'שומר את הכרטיס...',
+  'Creating organization...': 'יוצר ארגון...',
+  'Upgrading...': 'משדרג...',
+  'Confirming payment...': 'מאשר את התשלום...',
+  'Activating {plan}...': 'מפעיל את {plan}...',
+  'Finishing up...': 'מסיים...',
+  'Upgrade complete': 'השדרוג הושלם',
+  'Organization created': 'הארגון נוצר',
+  '{organization} is on {plan}': '{organization} בתוכנית {plan}',
+  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
+  'Now included': 'כלול בתוכנית',
+  'Go to organization': 'מעבר לארגון',
 }

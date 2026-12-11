@@ -130,6 +130,12 @@ final class MeterTest extends TestCase
         $zero = $this->meter(new RecordingTenant([METRIC_NETWORK_REQUESTS => 0]))->measure($this->rule(METRIC_NETWORK_REQUESTS, 'project'), new \DateTimeImmutable());
         $this->assertNotNull($zero, 'A row totalling 0 is a reading of 0');
         $this->assertEqualsWithDelta(0.0, $zero, PHP_FLOAT_EPSILON);
+        // A counter recorded before, but not in the window, counted nothing there: 0, so a firing monitor resolves.
+        $idle = $this->meter(new RecordingTenant([], [METRIC_NETWORK_REQUESTS]))->measure($this->rule(METRIC_NETWORK_REQUESTS, 'project'), new \DateTimeImmutable());
+        $this->assertNotNull($idle, 'An idle counter is a reading of 0');
+        $this->assertEqualsWithDelta(0.0, $idle, PHP_FLOAT_EPSILON);
+        // A gauge with only older samples has no current value.
+        $this->assertNull($this->meter(new RecordingTenant([], [METRIC_MAU]))->measure($this->rule(METRIC_MAU, 'project'), new \DateTimeImmutable()));
         // One engine with rows is a reading, though the others have none.
         $this->assertEqualsWithDelta(2.0, $this->meter(new RecordingTenant([METRIC_DATABASES_OPERATIONS_READS_DOCUMENTSDB => 2]))->measure($this->rule(METRIC_DATABASES_OPERATIONS_READS, 'project'), new \DateTimeImmutable()), PHP_FLOAT_EPSILON);
     }

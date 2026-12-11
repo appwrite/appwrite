@@ -22,7 +22,6 @@ import {
   computePostgresRowsTableWidthPx,
   getPostgresRowsDataColumnColStyle,
   getPostgresRowsDataColumnHeaderStyle,
-  POSTGRES_BODY_CELL_BORDER_CLASS,
   POSTGRES_DATA_COLUMN_RESIZE_RAIL_HANDLE_CLASS,
   POSTGRES_HEADER_CELL_BORDER_CLASS,
   POSTGRES_ROWS_TABLE_EDGE_COL_PX,

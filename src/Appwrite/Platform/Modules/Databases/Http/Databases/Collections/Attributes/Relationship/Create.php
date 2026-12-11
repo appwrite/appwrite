@@ -138,10 +138,14 @@ class Create extends Action
                 \strtolower($attribute->getAttribute('options')['twoWayKey']) === \strtolower($twoWayKey) &&
                 $attribute->getAttribute('options')['relatedCollection'] === $relatedCollection->getId()
             ) {
-                // If user explicitly provided twoWayKey, report that.
-                // Otherwise report the key that they're trying to create.
-                $conflictingKey = $twoWayKeyWasProvided ? $twoWayKey : $key;
-                throw new Exception($this->getDuplicateException(), params: [$conflictingKey]);
+                if ($twoWayKeyWasProvided) {
+                    throw new Exception($this->getDuplicateException(), params: [$twoWayKey]);
+                }
+
+                // The clash is on the defaulted twoWayKey (this collection's ID), not on the key the caller sent.
+                // One-way relationships reserve it too, so name the relationship, not a reverse attribute.
+                $parentType = $this->isCollectionsAPI() ? 'collection' : 'table';
+                throw new Exception($this->getDuplicateException(), "Another relationship to the same related $parentType already uses the two-way key '$twoWayKey', which twoWayKey defaults to when not provided. Pass a unique twoWayKey and try again.");
             }
 
             if (

@@ -4,14 +4,12 @@ import {
   useParams,
   useLocation,
   useNavigate,
-  Link,
 } from '@tanstack/react-router'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
 import { formatPrefValue, formatPrefsForEditor } from '@/lib/prefs-value'
 import {
-  ArrowLeft,
   CheckCircle2,
   X,
   Trash2,
@@ -35,6 +33,7 @@ import {
   Check,
   ShieldAlert,
   Network,
+  QrCode,
 } from 'lucide-react'
 import type { Models } from '@appwrite.io/console'
 import { AuthenticatorType, MessagingProviderType } from '@appwrite.io/console'
@@ -109,7 +108,6 @@ import {
   useUpdateUserPhoneVerification,
   useUpdateUserMFA,
   useDeleteUserMFAAuthenticator,
-  useDeleteUserMembership,
   useCreateUserTarget,
   useDeleteUserSession,
   useDeleteAllUserSessions,
@@ -3228,6 +3226,7 @@ function SessionsTab({
       twitch: 'Twitch',
       spotify: 'Spotify',
       ldap: 'LDAP',
+      qr: 'QR code',
     }
     return nameMap[provider.toLowerCase()] || provider
   }
@@ -3365,6 +3364,8 @@ function SessionsTab({
                                 />
                               ) : session.provider === 'ldap' ? (
                                 <Network className="h-3 w-3 text-muted-foreground/60" />
+                              ) : session.provider === 'qr' ? (
+                                <QrCode className="h-3 w-3 text-muted-foreground/60" />
                               ) : (
                                 <Key className="h-3 w-3 text-muted-foreground/60" />
                               )}

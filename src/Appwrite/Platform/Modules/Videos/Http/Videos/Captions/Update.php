@@ -13,6 +13,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Config\Config;
@@ -73,6 +74,7 @@ class Update extends Base
             ->param('name', '', new Text(128, allowList: [...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER, ...Text::NUMBERS, ' ', '-', '.', ',', '(', ')', '_', '\'']), 'Caption display name. Allowed characters: a-z, A-Z, 0-9, space, and - . , ( ) _ \'', true)
             ->param('language', '', new WhiteList(\array_column(Config::getParam('locale-languages'), 'code2')), 'Caption ISO 639-2 three-letter language code (for example `heb` for Hebrew).', true)
             ->param('default', null, new Nullable(new Boolean()), 'Make this the default caption track for the video. Omit to leave unchanged.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('project')
@@ -93,6 +95,7 @@ class Update extends Base
         string $name,
         string $language,
         ?bool $default,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Document $project,
@@ -106,7 +109,10 @@ class Update extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
@@ -121,7 +127,7 @@ class Update extends Base
         $sourceChanged = false;
 
         if ($replaceSource) {
-            $file = $this->assertFileAccess($dbForProject, $authorization, $user, $bucketId, $fileId);
+            $file = $this->assertFileAccess($dbForProject, $authorization, $user, $request->getScopes(), $bucketId, $fileId);
 
             if (!\in_array($file->getAttribute('mimeType', ''), self::CAPTION_MIME_TYPES, true)) {
                 throw new Exception(Exception::VIDEO_CAPTION_NOT_VALID);
@@ -190,7 +196,11 @@ class Update extends Base
             $updates['path'] = null;
         }
 
-        $caption = $authorization->skip(fn () => $dbForProject->updateDocument('videosCaptions', $caption->getId(), new Document($updates)));
+        // updateDocument re-reads the row forUpdate; keep the caption filters off.
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument('videosCaptions', $caption->getId(), new Document($updates)),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         // After the update, so a failed write cannot cost the video its
         // default track.
@@ -198,12 +208,15 @@ class Update extends Base
             $this->clearDefault($dbForProject, $authorization, $user, $video, $caption->getId());
         }
 
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
+
         if ($sourceChanged) {
             // The old segment row still serves the previous VTT, and this write
             // does not change its URL. Drop the row before the job and the purge:
             // a refetch would store those bytes again, and the worker replaces
             // this row, so a later delete would remove the new segment.
-            $authorization->skip(fn () => $dbForProject->deleteDocuments('videosCaptionsSegments', [
+            $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosCaptionsSegments', [
                 Query::equal('captionInternalId', [$caption->getSequence()]),
             ]));
 
@@ -241,7 +254,8 @@ class Update extends Base
         // lock through document ACL. API keys and privileged users are not on
         // the document's permission list, so they skip it. Caption rows have no
         // permissions; their writes stay skipped after the parent was authorized.
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
+        // None of these reads uses a nested list, so the video filters are off.
+        $dbForProject->skipFilters(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
             if ($isAPIKey || $isPrivilegedUser) {
                 $locked = $authorization->skip(fn () => $dbForProject->getDocument('videos', $video->getId(), forUpdate: true));
             } else {
@@ -273,6 +287,6 @@ class Update extends Base
                     $dbForProject->updateDocument('videosCaptions', $captionId, new Document(['default' => true]));
                 }
             });
-        });
+        }), APP_VIDEOS_SUBQUERIES);
     }
 }

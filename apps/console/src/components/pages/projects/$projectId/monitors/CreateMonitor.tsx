@@ -45,6 +45,8 @@ import {
   monitorInputFromForm,
   type RuleForm,
 } from './RuleFields'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 
 interface CreateAlertProps {
   open: boolean
@@ -54,6 +56,8 @@ interface CreateAlertProps {
   initial?: Partial<RuleForm>
   /** What the new monitor checks when the form opens; usage by default. */
   initialType?: 'usage' | ProbeType
+  /** Fields a shortcut fills in when the form opens on a synthetic check. */
+  initialProbe?: Partial<ProbeForm>
 }
 
 export function CreateMonitor({
@@ -62,10 +66,12 @@ export function CreateMonitor({
   projectId,
   initial,
   initialType = 'usage',
+  initialProbe,
 }: CreateAlertProps) {
   const t = useT()
   const { isCloud } = useConsoleProfile()
   const navigate = useNavigate()
+  const { track } = useAnalytics()
   const { project } = useProject(projectId)
   const createMutation = useCreateMonitor(projectId)
   const organizationId = project?.teamId
@@ -95,10 +101,14 @@ export function CreateMonitor({
         : initialType
     setType(start)
     setForm({ ...emptyRuleForm(), ...initial })
-    setProbe(emptyProbeForm(start === 'usage' ? 'http' : start))
+    setProbe(
+      start === 'usage'
+        ? emptyProbeForm('http')
+        : { ...emptyProbeForm(start), ...initialProbe },
+    )
     // Only when the form opens; the cap may load later without resetting typed fields.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial, initialType])
+  }, [open, initial, initialType, initialProbe])
 
   useEffect(() => {
     // A plan that loads after the form opened can still take synthetic checks away.
@@ -177,9 +187,13 @@ export function CreateMonitor({
         ? monitorInputFromForm(form, t)
         : probeInputFromForm(probe)
     createMutation.mutate(input, {
-      onSuccess: () => {
+      onSuccess: (monitor) => {
         toast.success(t('Monitor has been created'))
         onOpenChange(false)
+        void navigate({
+          to: '/projects/$projectId/monitors/$monitorId',
+          params: { projectId, monitorId: monitor.$id },
+        })
       },
       onError: (err: Error) => {
         const message = getErrorMessage(err, t('Failed to create monitor'))
@@ -188,8 +202,12 @@ export function CreateMonitor({
           toast.error(message, {
             action: {
               label: t('Upgrade'),
-              onClick: () =>
-                void navigate({ to: '/upgrade', search: { orgId } }),
+              onClick: () => {
+                track(ANALYTICS_ACTIONS['monitor-limit-toast-upgrade'], {
+                  action: 'monitor-limit-toast-upgrade',
+                })
+                void navigate({ to: '/upgrade', search: { orgId } })
+              },
             },
           })
           return

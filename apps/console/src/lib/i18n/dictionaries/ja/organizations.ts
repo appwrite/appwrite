@@ -28,6 +28,15 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Account settings': 'アカウント設定',
   Abandoned: '未完了',
   'Action required': '対応が必要です',
+  'About processing payments': '処理中の支払いについて',
+  Cancelled: 'キャンセル済み',
+  Disputed: '異議申し立て中',
+  Due: '支払い予定',
+  Overdue: '期限超過',
+  Paid: '支払い済み',
+  Refunded: '返金済み',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    '銀行でこの支払いを処理しています。通常は 1 日以内に完了します。失敗した場合は、ここから再試行できます。',
   'Activating plan': 'プランを有効化中',
   'Add Domain': 'ドメインを追加',
   'Add a new billing address': '新しい請求先住所を追加',
@@ -912,6 +921,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初のプロジェクトを作成してください',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'クレジットは各コードに表示された日付に失効します。未使用のクレジットはその日付以降繰り越されません。',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'これらのクレジットは有料プランにアップグレードすると適用されます。各クレジットは表示された日付まで有効です。',
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.':
     '個別交渉した上限、コンプライアンス、プレミアムサポート、カスタム請求が必要なチーム向けのカスタムプラン。',
   'Databases, storage, users, functions. One project per key.':
@@ -1229,6 +1240,12 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'プランの上限を超える組織メンバーごとに料金が請求されます。',
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'プレミアム機能へのアクセスを失い、無料プランの上限を超える組織メンバーは削除されます。',
+  'Start another app or a separate environment.':
+    '新しいアプリや別の環境を作成できます。',
+  'Need more projects?':
+    'さらにプロジェクトが必要ですか？',
+  "You've used all the projects your plan includes.":
+    'プランに含まれるプロジェクトをすべて使用しています。',
   "You've reached the limit for projects on your plan":
     'プランのプロジェクト上限に達しました',
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
@@ -1866,4 +1883,96 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'DNSの変更が反映されるまで時間がかかる場合があります。',
   'Verify & claim': '検証して申請',
+  'Review what is deleted before you continue.':
+    '続行する前に、削除される内容を確認してください。',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    '削除の理由をお聞かせください。いただいた回答はすべて Appwrite チームが確認します。',
+  'Confirm deletion':
+    '削除の確認',
+  'Step {current} of {total}':
+    'ステップ {current} / {total}',
+  'Why are you deleting this organization?':
+    'この組織を削除する理由は何ですか？',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    '組織とその中のすべてが完全に削除されます。この操作は元に戻せません。',
+  'Downgrade instead?':
+    '代わりにダウングレードしますか？',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'Free プランに切り替えると、プロジェクトを残したまま支払いを停止できます。Free プランの上限を超えている場合は、ダウングレードの手順で削除が必要なものをご案内します。',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    '1 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともに削除されます。',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともにすべて削除されます。',
+  '+{count} more':
+    '他 {count} 件',
+  'All {count} members, including you, lose access.':
+    'あなたを含む {count} 人のメンバー全員がアクセスできなくなります。',
+  'You lose access to this organization.':
+    'この組織にアクセスできなくなります。',
+  'The {plan} plan ends and billing for this organization stops.':
+    '{plan} プランが終了し、この組織への請求が停止します。',
+  'What could we have done better?':
+    '改善できた点があれば教えてください。',
+  'Checking projects...':
+    'プロジェクトを確認しています...',
+  "Couldn't load this organization's projects":
+    'この組織のプロジェクトを読み込めませんでした',
+  'Check which projects are deleted before you continue.':
+    '続行する前に、削除されるプロジェクトを確認してください。',
+  '{amount} in credits expire today.':
+    '{amount} 分のクレジットが本日失効します。',
+  '{amount} in credits expire tomorrow.':
+    '{amount} 分のクレジットが明日失効します。',
+  '{amount} in credits expire in {days} days.':
+    '{amount} 分のクレジットが {days} 日後に失効します。',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
+  'View credits': 'クレジットを表示',
+  'Plan usage': 'プランの使用量',
+  'Resets {date}': '{date}にリセット',
+  'Near limit': '上限間近',
+  'Limit reached': '上限に到達',
+  'Usage could not be loaded.': '使用量を読み込めませんでした。',
+  // Upgrade checkout
+  'Buying for a business': '法人として購入',
+  'Add your tax ID to every invoice for this organization.': 'この組織のすべての請求書に税務 ID を記載します。',
+  'VAT, GST, EIN or ABN number': 'VAT、GST、EIN、ABN の番号',
+  '{plan} plan': '{plan} プラン',
+  'Credits and taxes are applied when your card is added.': 'クレジットと税金は、カードを追加すると適用されます。',
+  'Due today': '本日のお支払い',
+  'Then {amount} / month, plus usage beyond your plan': '以降は月額 {amount}、プランを超えた使用量は別途',
+  'Renews monthly. Change or cancel your plan any time.': '毎月更新されます。プランはいつでも変更・キャンセルできます。',
+  'Usage beyond the included amounts is billed at the end of each cycle.': '含まれる量を超えた使用量は、各請求サイクルの終わりに請求されます。',
+  'Payment method not eligible': 'この支払い方法は利用できません',
+  'Estimate unavailable': '見積もりを表示できません',
+  'Select a different payment method, or choose another plan.': '別の支払い方法を選択するか、別のプランを選んでください。',
+  'Add coupon code': 'クーポンコードを追加',
+  'Stop usage charges past a monthly limit.': '月間の上限を超える使用料金を止めます。',
+  'Monthly budget cap': '月間予算上限',
+  'Saved cards': '保存済みのカード',
+  'New card': '新しいカード',
+  'Compare all features': 'すべての機能を比較',
+  'Downgrade to {plan}': '{plan} にダウングレード',
+  'Back to plans': 'プラン一覧に戻る',
+  'Continue with {plan}': '{plan} で続ける',
+  'Create free organization': '無料の組織を作成',
+  'No longer available.': '現在は利用できません。',
+  'Enter an organization name.': '組織名を入力してください。',
+  'Pick a card, or add a new one.': 'カードを選択するか、新しいカードを追加してください。',
+  'Payment authentication is required but the server did not return a client secret.': '支払いの認証が必要ですが、サーバーから client secret が返されませんでした。',
+  'Create organization · Pay {amount}': '組織を作成 · {amount} を支払う',
+  'Upgrade to {plan} · Pay {amount}': '{plan} にアップグレード · {amount} を支払う',
+  'Saving card...': 'カードを保存中...',
+  'Creating organization...': '組織を作成中...',
+  'Upgrading...': 'アップグレード中...',
+  'Confirming payment...': '支払いを確認中...',
+  'Activating {plan}...': '{plan} を有効化中...',
+  'Finishing up...': '最終処理中...',
+  'Upgrade complete': 'アップグレード完了',
+  'Organization created': '組織を作成しました',
+  '{organization} is on {plan}': '{organization} は {plan} プランになりました',
+  'Billed to {card}. Invoices are in billing.': '{card} に請求されます。請求書は「請求」で確認できます。',
+  'Invoices are in billing.': '請求書は「請求」で確認できます。',
+  'Now included': 'プランに含まれるもの',
+  'Go to organization': '組織へ移動',
 }

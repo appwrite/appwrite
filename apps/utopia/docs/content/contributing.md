@@ -36,10 +36,10 @@ cargo clippy -p utopia-dsn --all-targets -- -D warnings
 
 Appwrite runs the crates through its PHP extension, `crates/extension`: each crate is registered as the PHP classes it replaces, and those classes' PHP source is removed from `packages/<name>`. The package's own PHP tests then run against Rust, so they are the parity test.
 
-A library goes through two gates in `crates/extension/src/lib.rs`:
+Each library's binding module declares a `Library` (`crates/extension/src/libraries.rs` lists them), which goes through two stages:
 
-- `enabled("<name>")`: the crate serves the classes only when the library is switched on, through `utopia.libraries` in the ini or `_APP_EXTENSION_LIBRARIES`. The PHP source stays to fall back to.
-- `stable("<name>")`: the crate always serves the classes, and their PHP source is deleted.
+- `switchable: true`: the crate serves the classes only when the library is switched on, through `utopia.libraries` in the ini or `_APP_EXTENSION_LIBRARIES`. The PHP source stays to fall back to.
+- stable (the default): the crate always serves the classes, and their PHP source is deleted.
 
 `crates/extension/tests/libraries.expected` lists every class the extension registers by default. The Appwrite image builds and loads the extension; run its tests there:
 
@@ -62,7 +62,7 @@ bun run generate
 bun run dev
 ```
 
-The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) reads the workspace with `cargo metadata`, downloads each crate's rustdoc JSON from docs.rs, and scans the extension, the PHP packages and the Appwrite server. Run it again after a merge.
+The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate.ts`) reads each crate's `Cargo.toml`, downloads each crate's rustdoc JSON from docs.rs, and scans the extension, the PHP packages and the Appwrite server. Run it again after a merge; the live site rebuilds itself on each merge to `main`.
 
 To change what a page says, change its source, not the app:
 
@@ -71,7 +71,7 @@ To change what a page says, change its source, not the app:
 | A library's overview | the crate's `//!` docs in `src/lib.rs`, as published to docs.rs |
 | Getting started | `guide.md` next to the crate's `Cargo.toml`: one `## ` section per task, each with a Rust example and its PHP twin |
 | Modules and items | the module and item doc comments, as published to docs.rs |
-| Status | the library's gate in `crates/extension/src/lib.rs`, and whether its package still has PHP classes |
+| Status | the library's `Library` in `crates/extension/src`, and whether its package still has PHP classes |
 | Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, titles in `apps/utopia/docs/content/categories.json` |
 | Changelog | one Markdown file per entry in `apps/utopia/docs/content/changelog/`, with `title`, `date`, an optional `tag` and comma-separated `packages` in its frontmatter |
 | This page | `apps/utopia/docs/content/contributing.md`, one section per `## ` heading |

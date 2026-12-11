@@ -21,6 +21,8 @@ import {
   buildAvatarsUsageCategoryMetrics,
   MESSAGING_USAGE_CATEGORY,
   buildMessagingUsageCategoryMetrics,
+  APPS_USAGE_CATEGORY,
+  buildAppsUsageCategoryMetrics,
   WEBHOOKS_USAGE_CATEGORY,
   buildWebhooksUsageCategoryMetrics,
   STORAGE_USAGE_CATEGORY,
@@ -29,46 +31,30 @@ import {
   buildRequestsUsageCategoryMetrics,
   VIDEOS_USAGE_CATEGORY,
   buildVideosUsageCategoryMetrics,
+  AI_USAGE_CATEGORY,
+  buildAIUsageCategoryMetrics,
 } from './usage-live-categories'
 
-export const DEFAULT_USAGE_CATEGORY_ID = 'requests'
-
-export type UsageNavGroupId = 'resources' | 'products'
-
-export type UsageNavGroupConfig = {
-  id: UsageNavGroupId
-  label: string
-  categoryIds: readonly string[]
+import {
+  DEFAULT_USAGE_CATEGORY_ID,
+  USAGE_NAV_GROUPS,
+  type UsageNavGroupConfig,
+  type UsageNavGroupId,
+  getDefaultUsageCategoryId,
+  getUsageCategoryIdFromPathname,
+  isValidUsageCategoryId,
+  planSupportsAI,
+} from './usage-nav-config'
+export {
+  DEFAULT_USAGE_CATEGORY_ID,
+  USAGE_NAV_GROUPS,
+  type UsageNavGroupConfig,
+  type UsageNavGroupId,
+  getDefaultUsageCategoryId,
+  getUsageCategoryIdFromPathname,
+  isValidUsageCategoryId,
+  planSupportsAI,
 }
-
-/** Sidebar grouping for usage categories. */
-export const USAGE_NAV_GROUPS: readonly UsageNavGroupConfig[] = [
-  {
-    id: 'resources',
-    label: 'Resources',
-    categoryIds: [
-      'requests',
-      'bandwidth',
-      'compute',
-      'realtime',
-      'webhooks',
-    ],
-  },
-  {
-    id: 'products',
-    label: 'Products',
-    categoryIds: [
-      'auth',
-      'databases',
-      'storage',
-      'functions',
-      'messaging',
-      'sites',
-      'videos',
-      'avatars',
-    ],
-  },
-]
 
 export type UsageNavGroup = UsageNavGroupConfig & {
   categories: UsageCategory[]
@@ -77,6 +63,8 @@ export type UsageNavGroup = UsageNavGroupConfig & {
 export type UsageNavOptions = {
   /** Videos is a flagged product; its category shows only while enabled. */
   videos?: boolean
+  /** AI shows only on plans with the AI service; see `planSupportsAI`. */
+  ai?: boolean
 }
 
 export function getUsageNavGroups(
@@ -84,7 +72,9 @@ export function getUsageNavGroups(
   options: UsageNavOptions = {},
 ): UsageNavGroup[] {
   const categories = getUsageCategories(plan).filter(
-    (category) => category.id !== 'videos' || options.videos === true,
+    (category) =>
+      (category.id !== 'videos' || options.videos === true) &&
+      (category.id !== 'ai' || options.ai === true),
   )
   const categoryById = new Map(categories.map((category) => [category.id, category]))
 
@@ -289,6 +279,20 @@ export function insertStorageCategory(
   )
 }
 
+export function insertAppsCategory(
+  categories: UsageCategory[],
+): UsageCategory[] {
+  const appsCategory: UsageCategory = {
+    ...APPS_USAGE_CATEGORY,
+    metrics: buildAppsUsageCategoryMetrics(),
+  }
+
+  return [
+    ...categories.filter((category) => category.id !== 'apps'),
+    appsCategory,
+  ]
+}
+
 export function insertVideosCategory(
   categories: UsageCategory[],
 ): UsageCategory[] {
@@ -303,22 +307,33 @@ export function insertVideosCategory(
   ]
 }
 
+export function insertAICategory(categories: UsageCategory[]): UsageCategory[] {
+  const aiCategory: UsageCategory = {
+    ...AI_USAGE_CATEGORY,
+    metrics: buildAIUsageCategoryMetrics(),
+  }
+
+  return [...categories.filter((category) => category.id !== 'ai'), aiCategory]
+}
+
 export function getUsageCategories(
   plan: 'free' | 'pro' | 'custom' = 'pro',
 ): UsageCategory[] {
   const usageData = generateMockUsageData(plan)
-  return insertVideosCategory(
-    insertStorageCategory(
-      insertWebhooksCategory(
-        insertMessagingCategory(
-          insertAvatarsCategory(
-            insertAuthCategory(
-              insertSitesCategory(
-                insertFunctionsCategory(
-                  insertComputeCategory(
-                    insertRealtimeCategory(
-                      insertDatabasesCategory(
-                        insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+  const categories = insertAppsCategory(
+    insertVideosCategory(
+      insertStorageCategory(
+        insertWebhooksCategory(
+          insertMessagingCategory(
+            insertAvatarsCategory(
+              insertAuthCategory(
+                insertSitesCategory(
+                  insertFunctionsCategory(
+                    insertComputeCategory(
+                      insertRealtimeCategory(
+                        insertDatabasesCategory(
+                          insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+                        ),
                       ),
                     ),
                   ),
@@ -330,6 +345,7 @@ export function getUsageCategories(
       ),
     ),
   )
+  return insertAICategory(categories)
 }
 
 export function findUsageCategory(
@@ -346,10 +362,6 @@ export function isValidUsageCategory(
   return findUsageCategory(getUsageCategories(plan), categoryId) != null
 }
 
-export function getDefaultUsageCategoryId(): string {
-  return DEFAULT_USAGE_CATEGORY_ID
-}
-
 export function resolveUsageCategoryId(
   categoryId: string | undefined,
   plan: 'free' | 'pro' | 'custom' = 'pro',
@@ -359,12 +371,4 @@ export function resolveUsageCategoryId(
   }
 
   return DEFAULT_USAGE_CATEGORY_ID
-}
-
-/** Read category id from a usage URL (layout route does not include $categoryId in params). */
-export function getUsageCategoryIdFromPathname(pathname: string): string | undefined {
-  const parts = pathname.split('/').filter(Boolean)
-  const usageIndex = parts.findIndex((part) => part === 'usage')
-  if (usageIndex < 0) return undefined
-  return parts[usageIndex + 1] ?? undefined
 }

@@ -30,7 +30,8 @@
         "test": "phpunit"
     },
     "require": {
-        "php": ">=8.0.0"
+        "php": ">=8.5",
+        "ext-utopia": "*"
     },
     "autoload-dev": {
         "psr-4": {

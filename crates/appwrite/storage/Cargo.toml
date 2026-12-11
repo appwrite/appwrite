@@ -1,0 +1,38 @@
+[package]
+name = "appwrite-storage"
+description = "Appwrite Storage service (/v1/storage) for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+hex.workspace = true
+http.workspace = true
+libc.workspace = true
+php-std.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+utopia-async.workspace = true
+utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-dsn.workspace = true
+utopia-http.workspace = true
+utopia-storage = { workspace = true, features = ["s3"] }
+utopia-system.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-pools.workspace = true

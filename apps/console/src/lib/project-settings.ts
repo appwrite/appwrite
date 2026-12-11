@@ -9,6 +9,7 @@ import {
 import { queryOptions } from '@tanstack/react-query'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk, setProjectRegion } from '@/lib/appwrite/sdk'
+import { registerProjectStatus } from '@/lib/usage/paused-projects'
 import {
   DEFAULT_PASSWORD_STRENGTH_POLICY,
   type PasswordStrengthPolicy,
@@ -349,6 +350,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   } catch (error) {
     const { fetchOrganizations } = await import(
@@ -385,6 +387,7 @@ export async function fetchProjectById(
     if (response?.region) {
       setProjectRegion(projectId, response.region)
     }
+    registerProjectStatus(response)
     return response
   }
 }
@@ -404,6 +407,8 @@ export function authMethodsRecordFromProject(
     [ProjectAuthMethodId.Passkey]: false,
     // Response formats before 2.8.0 omit ldap from authMethods; ldapEnabled carries its flag
     [ProjectAuthMethodId.Ldap]: Boolean(project?.ldapEnabled),
+    // Servers before 2.9.0 have no QR code sign-in
+    [ProjectAuthMethodId.Qr]: false,
   }
   if (!project?.authMethods?.length) {
     return defaults

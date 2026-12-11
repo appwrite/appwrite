@@ -427,11 +427,6 @@ return [
         'description' => 'OAuth2 provider returned some error.',
         'code' => 424,
     ],
-    Exception::USER_LDAP_DIRECTORY_ERROR => [
-        'name' => Exception::USER_LDAP_DIRECTORY_ERROR,
-        'description' => 'The LDAP directory could not be reached or refused the service account.',
-        'code' => 424,
-    ],
     Exception::USER_OAUTH2_PROVIDER_FAILURE => [
         'name' => Exception::USER_OAUTH2_PROVIDER_FAILURE,
         'description' => '%s couldn\'t complete sign-in (%s). Please try again.',
@@ -1246,6 +1241,11 @@ return [
         'description' => 'The resource already belongs to this recipient.',
         'code' => 400,
     ],
+    Exception::TRANSFER_ALREADY_ACCEPTED => [
+        'name' => Exception::TRANSFER_ALREADY_ACCEPTED,
+        'description' => 'This transfer has already been accepted and cannot be used again.',
+        'code' => 409,
+    ],
     Exception::PROJECT_ALREADY_EXISTS => [
         'name' => Exception::PROJECT_ALREADY_EXISTS,
         'description' => 'Project with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',
@@ -1311,6 +1311,11 @@ return [
         'description' => 'Domain is already used. Please try again with a different domain.',
         'code' => 409,
     ],
+    Exception::RULE_CLAIM_REQUIRED => [
+        'name' => Exception::RULE_CLAIM_REQUIRED,
+        'description' => 'Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.',
+        'code' => 409,
+    ],
     Exception::RULE_VERIFICATION_FAILED => [
         'name' => Exception::RULE_VERIFICATION_FAILED,
         'description' => 'Domain verification failed. Please check if your DNS records are correct and try again.',
@@ -1319,11 +1324,6 @@ return [
     Exception::PROJECT_SMTP_CONFIG_INVALID => [
         'name' => Exception::PROJECT_SMTP_CONFIG_INVALID,
         'description' => 'Provided SMTP config is invalid. Please check the configured values and try again.',
-        'code' => 400,
-    ],
-    Exception::PROJECT_LDAP_CONFIG_INVALID => [
-        'name' => Exception::PROJECT_LDAP_CONFIG_INVALID,
-        'description' => 'Provided LDAP config is invalid. Please check the configured values and try again.',
         'code' => 400,
     ],
     Exception::PROJECT_TEMPLATE_DEFAULT_DELETION => [
@@ -1534,6 +1534,11 @@ return [
     Exception::REALTIME_TOO_MANY_MESSAGES => [
         'name' => Exception::REALTIME_TOO_MANY_MESSAGES,
         'description' => 'Too many messages.',
+        'code' => 1013,
+    ],
+    Exception::REALTIME_TOO_MANY_CONNECTIONS => [
+        'name' => Exception::REALTIME_TOO_MANY_CONNECTIONS,
+        'description' => 'Too many open connections. Close an existing connection and try again.',
         'code' => 1013,
     ],
     Exception::MIGRATION_PROVIDER_ERROR => [

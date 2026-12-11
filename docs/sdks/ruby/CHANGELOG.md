@@ -1,5 +1,25 @@
 # Change Log
 
+## 31.0.0
+
+* Breaking: Replaced `userId` with `tokenId` on `createSession` and `updateRecoveryOTP`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`
+* Migrate: pass `token.$id` as `tokenId`; magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
+## 30.8.0
+
+* Removed: `ProjectKeyScopes::VIDEOS_PLAY`; video playback is covered by the `videos.read` scope
+* Added: `renditions` to the `Video` model, listing the video's ready renditions
+* Updated: `videos` method docs to describe guest playback under `videos.read`
+
+## 30.7.0
+
+* Added: `analytics` service to create, list, get, update and delete analytics properties
+* Added: `analytics.createEvent` to send events from a server, with `userId`, `ip` and `userAgent` overrides for API keys with the `analytics.write` scope
+* Added: `analytics.listMetrics` to query visitors, sessions, views and events over time or broken down by a dimension
+* Added: `analytics.listAnnotations`, `createAnnotation`, `getAnnotation`, `updateAnnotation` and `deleteAnnotation`
+* Added: `AnalyticsProperty`, `AnalyticsAnnotation` and `AnalyticsMetric` models, their list models, and the `AnalyticsDimension`, `AnalyticsInterval` and `AnalyticsPropertyType` enums
+
 ## 30.6.0
 
 * Added: `videos` service to create, list, get, update and delete videos from files in Storage

@@ -1,5 +1,26 @@
 # Change Log
 
+## 29.0.0
+
+* Breaking: Replaced `--user-id` with `--token-id` on `account create-session` and `account update-recovery-otp`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`
+* Migrate: pass the token's `$id` as `--token-id`; magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
+## 28.19.1
+
+* Fixed: `pull functions` and `pull sites` keep the directories they create inside the project
+* Fixed: `pull functions` and `pull sites` resolve a path saved in `appwrite.json` the same way `push` does
+
+## 28.19.0
+
+* Added: `zero --name` names the new project; without it the project is called "Zero project"
+
+## 28.18.1
+
+* Fixed: a request that cannot connect no longer prints its query, so `zero status` keeps the claim code private
+* Fixed: `zero` in a region without Appwrite Zero suggests `--region` and lists the regions to try
+* Updated: `analytics` `--date-range` help lists the `h`, `d`, `w`, `m`, `mo` and `all` shorthands
+
 ## 28.18.0
 
 * Added: `videos` commands to create, list, get, update and delete videos, renditions and captions, and to get manifests, thumbnails and timelines

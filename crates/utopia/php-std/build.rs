@@ -4,6 +4,7 @@
 //! 8 and the same `config.h` settings. `php_std::pcre` calls it as PHP's
 //! `ext/pcre` does.
 
+#[cfg(feature = "pcre")]
 const SOURCES: &[&str] = &[
     "pcre2_auto_possess.c",
     "pcre2_chartables.c",
@@ -37,6 +38,12 @@ const SOURCES: &[&str] = &[
 ];
 
 fn main() {
+    #[cfg(feature = "pcre")]
+    pcre();
+}
+
+#[cfg(feature = "pcre")]
+fn pcre() {
     let dir = std::path::Path::new("pcre2");
     println!("cargo::rerun-if-changed=pcre2");
     let mut build = cc::Build::new();
@@ -52,4 +59,11 @@ fn main() {
         build.file(dir.join(file));
     }
     build.compile("pcre2-8");
+    // The JIT flushes the instruction cache with `__clear_cache`, which on aarch64 is libgcc's. A
+    // static musl binary links with `-nodefaultlibs`, so libgcc is left out unless named here. On
+    // x86_64 the flush compiles to nothing.
+    let target = |key| std::env::var(key).unwrap_or_default();
+    if target("CARGO_CFG_TARGET_ARCH") == "aarch64" && target("CARGO_CFG_TARGET_ENV") == "musl" {
+        println!("cargo::rustc-link-lib=gcc");
+    }
 }

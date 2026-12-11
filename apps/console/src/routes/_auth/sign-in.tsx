@@ -271,7 +271,7 @@ function SignInPage() {
       // A passkey session already satisfies MFA, so finishSignIn's account
       // refresh is the only account.get needed.
       await sdk.forConsole.account.createSession({
-        userId: token.userId,
+        tokenId: token.$id,
         secret: token.secret,
       })
     },

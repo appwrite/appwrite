@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   ArrowLeftRight,
   BarChart2,
+  BellRing,
   BookOpen,
   BotMessageSquare,
   Boxes,
@@ -22,6 +23,7 @@ import {
   FileText,
   Folder,
   GitBranch,
+  GitPullRequest,
   Globe,
   Home,
   Key,
@@ -71,8 +73,10 @@ import {
 } from '@/lib/docs/nav-styles'
 import { isAgentDocsPathname } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsPathname } from '@/lib/docs/analytics-docs-feature'
+import { isMonitorsDocsPathname } from '@/lib/docs/monitors-docs-feature'
 import { isPartnersDocsPathname } from '@/lib/docs/partners-docs-feature'
 import { isVideosDocsPathname } from '@/lib/docs/videos-docs-feature'
+import { isBeepDocsPathname } from '@/lib/docs/beep-docs-feature'
 import { isZeroDocsPathname } from '@/lib/docs/zero-docs-feature'
 import { isDocsProductNavNew } from '@/lib/products/new-badge'
 import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
@@ -160,7 +164,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   platform: Layers,
   refresh: RefreshCw,
   environments: GitBranch,
+  'git-pull-request': GitPullRequest,
   radio: Radio,
+  bell: BellRing,
 }
 
 type DocsCustomNavIconProps = {
@@ -580,12 +586,22 @@ export function DocsGlobalSidebar({
       navigate({ to: '/docs', replace: true })
       return
     }
+    if (!features.alerts && isMonitorsDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
+    if (!features.beep && isBeepDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
     if (!features.zero && isZeroDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
     }
   }, [
     features.agent,
+    features.alerts,
     features.analytics,
+    features.beep,
     features.partnersDocs,
     features.videos,
     features.zero,

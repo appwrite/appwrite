@@ -79,6 +79,45 @@ export async function submitFeedback(
   })
 }
 
+/** What someone deletes when the Console asks them why. */
+export type DeletionSubject = 'account' | 'organization'
+
+export const MAX_DELETION_FEEDBACK_LENGTH = 2000
+
+export interface SubmitDeletionFeedbackParams {
+  subject: DeletionSubject
+  message: string
+  /** The account email; the server reads it from the session when there is one. */
+  email: string
+  name?: string
+  organizationId?: string
+  /** Page the feedback was sent from (route template, no IDs). */
+  route: string
+}
+
+/**
+ * Files deletion feedback with the Appwrite team. Call it before deleting:
+ * once the account is gone there is no session to identify the sender.
+ *
+ * @throws GrowthError when the server rejects the request.
+ */
+export async function submitDeletionFeedback(
+  params: SubmitDeletionFeedbackParams,
+): Promise<void> {
+  await createConversation({
+    type: ConversationType.Feedback,
+    email: params.email,
+    name: params.name,
+    subject: `feedback-${params.subject}-deletion`,
+    message: params.message.trim(),
+    organizationId: params.organizationId,
+    attributes: {
+      route: params.route,
+      source: `${params.subject}-deletion`,
+    },
+  })
+}
+
 export type DocsFeedbackType = 'positive' | 'negative'
 
 export interface SubmitDocsFeedbackParams {

@@ -34,11 +34,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -90,6 +85,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -99,7 +98,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -133,6 +132,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -230,13 +236,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -1059,11 +1069,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -1115,6 +1120,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -1124,7 +1133,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -1159,6 +1168,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -1252,13 +1268,17 @@
             "bundleId",
             "environment"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -2201,7 +2221,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2302,6 +2323,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -2348,7 +2373,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -3176,7 +3202,8 @@
         ],
         "organization.updateProjectTransferStatus": [
             "transferId",
-            "secret"
+            "secret",
+            "name"
         ],
         "ping.get": [],
         "presences.delete": [
@@ -3226,10 +3253,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
         ],
         "project.createLinuxPlatform": [
             "platformId",
@@ -3392,24 +3415,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -5691,11 +5696,6 @@
             "accessTokenExpiry",
             "name"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -5740,6 +5740,10 @@
             "phone"
         ],
         "account.createPhoneVerification": [],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -5749,7 +5753,7 @@
             "phrase"
         ],
         "account.createSession": [
-            "userId",
+            "tokenId",
             "secret"
         ],
         "account.createVerification": [
@@ -5780,6 +5784,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -5871,13 +5882,17 @@
         "account.updatePrefs": [
             "prefs"
         ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
+        ],
         "account.updateRecovery": [
             "userId",
             "secret",
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
+            "tokenId",
             "secret",
             "password"
         ],
@@ -6806,7 +6821,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -6904,6 +6920,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -6943,7 +6963,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -7780,10 +7801,6 @@
             "scopes",
             "duration"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -7945,24 +7962,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"

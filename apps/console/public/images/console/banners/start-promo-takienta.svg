@@ -1,0 +1,35 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="takientaGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="takientaBack">
+<path d="M112 296V272Q136 266 160 262V296Z"/>
+<path d="M370 296V272Q346 266 322 262V296Z"/>
+<path d="M222 240V202H260V240Z"/>
+<path d="M202 202L238 126L241 116L244 126L280 202Q241 210 202 202Z"/>
+</g>
+<g id="takienta">
+<path d="M160 296L165 206H207L212 296Z"/>
+<path d="M148 206L183 142L186 132L189 142L224 206Q186 214 148 206Z"/>
+<path d="M270 296L275 206H317L322 296Z"/>
+<path d="M258 206L293 142L296 132L299 142L334 206Q296 214 258 206Z"/>
+<path d="M212 296L209 240Q241 232 273 240L270 296Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#takientaBack" fill="#19191C"/>
+<use href="#takientaBack" fill="url(#takientaGrad)"/>
+<use href="#takientaBack" stroke="#FD366E" stroke-width="1.36239"/>
+<use href="#takienta" fill="#19191C"/>
+<use href="#takienta" fill="url(#takientaGrad)"/>
+<use href="#takienta" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M232 296V274Q241 264 250 274V296Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M241 126L229 192"/><path d="M241 126V205"/><path d="M241 126L253 192"/><path d="M222 160Q241 164 260 160"/><path d="M213 182Q241 188 269 182"/><path d="M223 222Q241 226 259 222"/><path d="M186 142L167 208"/><path d="M186 142V209"/><path d="M186 142L205 208"/><path d="M170 166Q186 170 202 166"/><path d="M159 186Q186 192 213 186"/><path d="M164 232Q186 237 208 232"/><path d="M162 266Q186 271 210 266"/><path d="M296 142L277 208"/><path d="M296 142V209"/><path d="M296 142L315 208"/><path d="M280 166Q296 170 312 166"/><path d="M269 186Q296 192 323 186"/><path d="M274 232Q296 237 318 232"/><path d="M272 266Q296 271 320 266"/><path d="M211 260Q241 252 271 260"/></g>
+</svg>

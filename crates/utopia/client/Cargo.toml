@@ -1,0 +1,38 @@
+[package]
+name = "utopia-client"
+description = "An async HTTP client over hyper and utopia-async with SSRF destination enforcement, TLS configuration, redirects, streaming, retries and W3C trace propagation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository = "https://github.com/utopia-rs/client"
+publish.workspace = true
+
+[features]
+default = ["span"]
+# Propagate the active utopia-span trace as a W3C traceparent header.
+span = ["dep:utopia-span"]
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+getrandom.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client", "http1"] }
+hyper-rustls.workspace = true
+hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
+rustls.workspace = true
+thiserror.workspace = true
+tower-service.workspace = true
+utopia-async = { workspace = true, features = ["hyper"] }
+utopia-span = { workspace = true, default-features = false, optional = true }
+webpki-roots.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[package.metadata.utopia]
+category = "transport"
+php-sync = "4aea3b8b9968e9fcbe3801405716a41d7a6f5abd"

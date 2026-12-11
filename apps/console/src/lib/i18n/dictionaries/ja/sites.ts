@@ -301,14 +301,15 @@ export const jaSitesDictionary: Record<string, string> = {
   'Clone template': 'テンプレートのクローン',
   'Upload your website manually': 'Web サイトを手動でアップロード',
   // Create wizard: manual upload
-  'Only .tar.gz files are supported': '.tar.gz ファイルのみサポートしています',
+  'Only .tar and .tar.gz files are supported':
+    '.tar と .tar.gz ファイルのみサポートしています',
   'Please enter a valid domain': '有効なドメインを入力してください',
   'Failed to create site': 'サイトの作成に失敗しました',
   'Other options': 'その他のオプション',
   'Import from Git': 'Git からインポート',
   'Browse templates': 'テンプレートを閲覧',
   'Upload file': 'ファイルのアップロード',
-  'Only .tar.gz files up to': '.tar.gz ファイルのみ、最大',
+  'Only .tar and .tar.gz files up to': '.tar と .tar.gz ファイルのみ、最大',
   'File is too large. Maximum size:': 'ファイルが大きすぎます。最大サイズ:',
   'Site name': 'サイト名',
   'Site ID': 'サイト ID',
@@ -459,8 +460,8 @@ export const jaSitesDictionary: Record<string, string> = {
     'リポジトリ接続やテンプレートを使わずにデプロイしますか?',
   'Please fill in all required fields and upload a file':
     '必須項目をすべて入力し、ファイルをアップロードしてください',
-  'Upload a .tar.gz file containing your site source code':
-    'サイトのソースコードを含む .tar.gz ファイルをアップロード',
+  'Upload a .tar or .tar.gz file containing your site source code':
+    'サイトのソースコードを含む .tar または .tar.gz ファイルをアップロード',
   'Drop your file here or click to browse':
     'ファイルをここにドロップするか、クリックして参照',
   'Your site will be accessible at this URL':
@@ -658,12 +659,17 @@ export const jaSitesDictionary: Record<string, string> = {
   'Checked from {n} regions': '{n} リージョンから確認',
   'Tracked pageviews and events are billed as analytics usage, which adds up quickly on a high-traffic site.':
     '計測されたページビューとイベントはアナリティクスの使用量として課金されます。トラフィックの多いサイトでは料金がすぐに増えます。',
-  'If your site sets a Content-Security-Policy, in a header or a <meta> tag, add these sources. Otherwise the browser blocks the tracker and no data is recorded.':
-    'サイトでヘッダーまたは <meta> タグによって Content-Security-Policy を設定している場合は、以下のソースを追加してください。追加しないとブラウザーがトラッカーをブロックし、データは記録されません。',
   'Enable analytics': 'アナリティクスを有効化',
   'Production domains only. Preview deployments are not tracked.':
     '本番ドメインのみが対象です。プレビューデプロイは計測されません。',
   'Failed to enable analytics': 'アナリティクスを有効化できませんでした',
+  'Creates a property for this site and adds the tracker to its production pages.':
+    'このサイト用のプロパティを作成し、本番ドメインのページにトラッカーを追加します。',
+  'Pageviews and events are billed as analytics usage.':
+    'ページビューとイベントはアナリティクスの使用量として課金されます。',
+  "You don't have permission to enable analytics on this site.":
+    'このサイトでアナリティクスを有効化する権限がありません。',
+  'Analytics enabled': 'アナリティクスを有効化しました',
 
   // Preview domain settings card (sites and functions)
   'Preview domain': 'プレビュードメイン',

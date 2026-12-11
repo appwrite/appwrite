@@ -16,11 +16,9 @@ import {
   GRID_DEFAULT_PAGE_SIZE,
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
-import {
-  listSearchSchema,
-  omitDatabaseTypeFilters,
-  parseListSearch,
-} from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
+import { parseListSearch } from '@/lib/table-filters/url'
+import { omitDatabaseTypeFilters } from '@/lib/table-filters'
 import { pageTitle } from '@/lib/utils/page-title'
 
 const DEFAULT_PAGE = 1

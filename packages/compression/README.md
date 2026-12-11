@@ -20,7 +20,7 @@ composer require utopia-php/compression
 
 ## System requirements
 
-Utopia Compression requires PHP 8.4 or later and the `utopia` extension (`ext-utopia`, built from
+Utopia Compression requires PHP 8.5 or later and the `utopia` extension (`ext-utopia`, built from
 [`crates/extension`](https://github.com/appwrite/appwrite/tree/main/crates/extension) in
 appwrite/appwrite). Every class of `Utopia\Compression` comes from the extension, which links the
 codecs itself, so no PECL extension is needed except `xz` for the XZ algorithm. This package holds

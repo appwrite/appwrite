@@ -6,6 +6,10 @@ import {
   ImagePreviewGalleryDialog,
   type ImagePreviewGalleryItem,
 } from '@/components/global/shared/ImagePreviewGallery'
+import {
+  VideoPlayerDialog,
+  type PublicVideo,
+} from '@/components/global/shared/VideoPlayerDialog'
 import { YoutubePlayerDialog } from '@/components/global/shared/YoutubePlayerDialog'
 import { copyToClipboard } from '@/lib/utils/context-menu'
 import { cn } from '@/lib/utils'
@@ -120,6 +124,8 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
     null,
   )
   const [youtubeOpen, setYoutubeOpen] = useState(false)
+  const [video, setVideo] = useState<PublicVideo | null>(null)
+  const [videoOpen, setVideoOpen] = useState(false)
   // React rewrites innerHTML whenever this object changes identity, which
   // would detach the portal targets below on every state update.
   const innerHtml = useMemo(() => ({ __html: html }), [html])
@@ -205,6 +211,23 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
           })
           setYoutubeOpen(true)
         })
+        return
+      }
+
+      const videoButton = target.closest<HTMLElement>('[data-blog-video-id]')
+      if (videoButton) {
+        event.preventDefault()
+        const projectId = videoButton.getAttribute('data-blog-video-project')
+        const videoId = videoButton.getAttribute('data-blog-video-id')
+        if (!projectId || !videoId) return
+        startTransition(() => {
+          setVideo({
+            projectId,
+            videoId,
+            title: videoButton.getAttribute('data-blog-video-title') ?? 'Video',
+          })
+          setVideoOpen(true)
+        })
       }
     }
 
@@ -274,6 +297,11 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
         onOpenChange={setYoutubeOpen}
         embed={youtube?.embed ?? null}
         title={youtube?.title}
+      />
+      <VideoPlayerDialog
+        open={videoOpen}
+        onOpenChange={setVideoOpen}
+        video={video}
       />
     </>
   )

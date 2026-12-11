@@ -785,6 +785,13 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   '(Blocked)': '(ブロック済み)',
   'Resuming…': '再開中…',
   'Restore project': 'プロジェクトを復元',
+  'Restoring project': 'プロジェクトを復元しています',
+  'Project restored': 'プロジェクトを復元しました',
+  'Opening your project.': 'プロジェクトを開いています。',
+  'Verifying access': 'アクセスを確認中',
+  'Lifting the pause': '一時停止を解除中',
+  'Reopening API access': 'API アクセスを再開中',
+  'Loading project data': 'プロジェクトデータを読み込み中',
   'Budget limit reached': '予算上限に達しました',
   'Back to organization': '組織に戻る',
   'Back to console': 'コンソールに戻る',
@@ -959,6 +966,10 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
   'Select a method to inspect and send a request.':
     '確認してリクエストを送信するメソッドを選択してください。',
   'Select a service': 'サービスを選択',
+  'The {service} API is not available in client SDKs.':
+    '{service} API はクライアント SDK では利用できません。',
+  'Use a server SDK instead.': '代わりにサーバー SDK を使用してください。',
+  'View server reference': 'サーバーのリファレンスを表示',
   'Select a user to act as, or choose Guest.':
     '操作するユーザーを選択するか、Guest を選んでください。',
   'Select at least one scope for the ephemeral key.':
@@ -1500,4 +1511,34 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'ID プロバイダーから返されたメールアドレスは、組織が検証したドメインのものではありません。勤務先のメールアカウントでサインインしてください。',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ID プロバイダーからメールアドレスが共有されませんでした。メールアドレスを Appwrite に提供するよう管理者に依頼してください。',
+  'Why are you deleting your account?':
+    'アカウントを削除する理由は何ですか？',
+  'This permanently deletes your account. It cannot be undone.':
+    'アカウントが完全に削除されます。この操作は元に戻せません。',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'プロフィール、セッション、サインイン方法が削除されます。',
+  'You lose access to your organization.':
+    '組織にアクセスできなくなります。',
+  'You lose access to {count} organizations.':
+    '{count} 件の組織にアクセスできなくなります。',
+  'Deleted accounts cannot be recovered.':
+    '削除したアカウントは復元できません。',
+  'Checking your organizations...':
+    '組織を確認しています...',
+  'Organizations you\'re the only owner of':
+    'あなたが唯一のオーナーである組織',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'アカウントを削除しても、これらの組織は削除されません。オーナー不在のまま残り、組織や請求を誰も管理できなくなります。先に組織を削除するか、別のメンバーをオーナーにしてください。',
+  'Keeps billing after your account is deleted.':
+    'アカウント削除後も請求が続きます。',
+  'Downgrade':
+    'ダウングレード',
+  'Downgrade or delete paid organizations first':
+    '先に有料の組織をダウングレードまたは削除してください',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
+  "Couldn't check your organizations":
+    '組織を確認できませんでした',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
 }

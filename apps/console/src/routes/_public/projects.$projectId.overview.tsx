@@ -10,7 +10,6 @@ import {
   overviewStorageOverviewQueryOptions,
   projectQueryOptions,
   organizationPlanQueryOptions,
-  accountConsentsQueryOptions,
   overviewDatabasesQueryOptions,
   overviewSitesQueryOptions,
   overviewFunctionsQueryOptions,
@@ -19,8 +18,6 @@ import {
   overviewTopicsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { DEFAULT_STALE_TIME } from '@/lib/react-query/hooks/constants'
-import { loadDebugOverrides } from '@/lib/debug-overrides'
-import { hasAccountMcpAgentConnected } from '@/lib/mcp-adoption'
 import { consoleAccountQueryOptions } from '@/lib/react-query/hooks/auth'
 import { ensureProjectRegion } from '@/lib/project-region'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
@@ -31,6 +28,7 @@ import {
 import { pageTitle } from '@/lib/utils/page-title'
 import { resolveUsageChartFiltersFromPrefs } from '@/lib/usage/usage-chart-filters'
 import { getUsageLogRetentionHoursFromPlan } from '@/lib/usage/usage-log-retention'
+import { canShowBandwidthUsageBreakdown } from '@/lib/usage/aggregate-only-metrics'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import type { UserPrefs } from '@/lib/user-prefs-keys'
 
@@ -40,7 +38,6 @@ const OVERVIEW_CHART_PREFETCH_BY_TAB: Record<
     projectId: string,
     parsedRange: { from: Date; to: Date },
     chartInterval: UsageChartInterval,
-    includeBreakdown: boolean,
     logRetentionHours: number,
   ) => ReturnType<
     | typeof bandwidthOverviewQueryOptions
@@ -50,48 +47,48 @@ const OVERVIEW_CHART_PREFETCH_BY_TAB: Record<
     | typeof overviewStorageOverviewQueryOptions
   >
 > = {
-  bandwidth: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
+  bandwidth: (projectId, parsedRange, chartInterval, logRetentionHours) =>
     bandwidthOverviewQueryOptions(
       projectId,
       parsedRange,
       chartInterval,
-      includeBreakdown,
+      false,
       undefined,
       logRetentionHours,
     ),
-  requests: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
+  requests: (projectId, parsedRange, chartInterval, logRetentionHours) =>
     requestsOverviewQueryOptions(
       projectId,
       parsedRange,
       chartInterval,
-      includeBreakdown,
+      false,
       undefined,
       logRetentionHours,
     ),
-  executions: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
+  executions: (projectId, parsedRange, chartInterval, logRetentionHours) =>
     executionsOverviewQueryOptions(
       projectId,
       parsedRange,
       chartInterval,
-      includeBreakdown,
+      false,
       undefined,
       logRetentionHours,
     ),
-  gbhours: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
+  gbhours: (projectId, parsedRange, chartInterval, logRetentionHours) =>
     gbHoursOverviewQueryOptions(
       projectId,
       parsedRange,
       chartInterval,
-      includeBreakdown,
+      false,
       undefined,
       logRetentionHours,
     ),
-  storage: (projectId, parsedRange, chartInterval, includeBreakdown, logRetentionHours) =>
+  storage: (projectId, parsedRange, chartInterval, logRetentionHours) =>
     overviewStorageOverviewQueryOptions(
       projectId,
       parsedRange,
       chartInterval,
-      includeBreakdown,
+      false,
       undefined,
       logRetentionHours,
     ),
@@ -177,20 +174,30 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
               projectId,
               parsedRange,
               chartInterval,
-              tabId === 'bandwidth',
               logRetentionHours,
             ),
           ),
         )
+        // The default tab's top consumers are their own query: grouping by
+        // path is far slower than the chart and must not hold it.
+        if (canShowBandwidthUsageBreakdown(organizationPlan)) {
+          usagePrefetchTasks.push(
+            queryClient.prefetchQuery(
+              bandwidthOverviewQueryOptions(
+                projectId,
+                parsedRange,
+                chartInterval,
+                true,
+                undefined,
+                logRetentionHours,
+                undefined,
+                false,
+              ),
+            ),
+          )
+        }
 
         void Promise.all(usagePrefetchTasks).catch(() => undefined)
-      }
-
-      if (loadDebugOverrides().showProjectAgents) {
-        const consents = await queryClient
-          .ensureQueryData(accountConsentsQueryOptions())
-          .catch(() => null)
-        return hasAccountMcpAgentConnected(consents)
       }
     } catch (error) {
       console.warn('Failed to fetch overview data in loader:', error)
@@ -202,6 +209,5 @@ export const Route = createFileRoute('/_public/projects/$projectId/overview')({
 
 function ProjectOverviewPage() {
   const { projectId } = Route.useParams()
-  const mcpAgentConnected = Route.useLoaderData()
-  return <View projectId={projectId} mcpAgentConnected={mcpAgentConnected} />
+  return <View projectId={projectId} />
 }

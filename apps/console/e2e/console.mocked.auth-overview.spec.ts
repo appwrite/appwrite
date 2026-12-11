@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Page, Request, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
@@ -103,6 +103,26 @@ const USERS = [
   accessedAt: index === 0 ? NOW : '',
 }))
 
+const QR_SESSION = {
+  $id: 'session0000000000001',
+  $createdAt: NOW,
+  $updatedAt: NOW,
+  userId: USERS[0].$id,
+  expire: new Date(Date.parse(NOW) + 365 * 86_400_000).toISOString(),
+  provider: 'qr',
+  providerUid: '',
+  factors: ['token'],
+  ip: '203.0.113.10',
+  osName: 'Windows',
+  osVersion: '11',
+  clientType: 'browser',
+  clientCode: 'CH',
+  clientName: 'Chrome',
+  countryCode: 'de',
+  countryName: 'Germany',
+  current: false,
+}
+
 const TEAMS = ['Admins', 'Editors', 'Readers'].map((name, index) => ({
   $id: `team${String(index + 1).padStart(18, '0')}`,
   $createdAt: NOW,
@@ -165,12 +185,33 @@ type MockOptions = {
   users?: typeof USERS
   /** Puts the organization on the Free plan. */
   free?: boolean
+  /** Whether QR code sign-in starts on; left out by a server without it. */
+  qr?: boolean
 }
 
 async function mockAppwriteApi(
   page: Page,
-  { users = USERS, free = false }: MockOptions = {},
+  { users = USERS, free = false, qr }: MockOptions = {},
 ) {
+  let qrEnabled = qr
+  /** Like the server, lists `qr` only for response formats from 2.9.0. */
+  const project = (request: Request) => {
+    const [major = 0, minor = 0] = (
+      request.headers()['x-appwrite-response-format'] ?? ''
+    )
+      .split('.')
+      .map(Number)
+    const listsQr = major > 2 || (major === 2 && minor >= 9)
+    return qrEnabled === undefined || !listsQr
+      ? PROJECT
+      : {
+          ...PROJECT,
+          authMethods: [
+            ...PROJECT.authMethods,
+            { $id: 'qr', enabled: qrEnabled },
+          ],
+        }
+  }
   const organization = free
     ? { ...ORGANIZATION, billingPlan: FREE_PLAN.$id }
     : ORGANIZATION
@@ -197,6 +238,14 @@ async function mockAppwriteApi(
 
     if (forProject && apiPath === '/users')
       return json(200, { total: users.length, users })
+    if (forProject && apiPath === `/users/${USERS[0].$id}`)
+      return json(200, USERS[0])
+    if (forProject && apiPath === `/users/${USERS[0].$id}/sessions`)
+      return json(200, { total: 1, sessions: [QR_SESSION] })
+    if (forProject && apiPath === `/users/${USERS[0].$id}/mfa/factors`)
+      return json(200, { totp: false, phone: false, email: true })
+    if (apiPath === '/project/auth-methods/qr' && request.method() === 'PATCH')
+      qrEnabled = request.postDataJSON().enabled
     if (forProject && apiPath === '/teams')
       return json(200, { total: TEAMS.length, teams: TEAMS })
     if (apiPath === '/project/policies')
@@ -254,13 +303,14 @@ async function mockAppwriteApi(
     if (apiPath.endsWith('/memberships'))
       return json(200, { total: 0, memberships: [] })
     if (apiPath === '/projects' || apiPath === '/organization/projects')
-      return json(200, { total: 1, projects: [PROJECT] })
+      return json(200, { total: 1, projects: [project(request)] })
     if (
       apiPath === '/project' ||
+      apiPath === '/project/auth-methods/qr' ||
       apiPath === `/projects/${PROJECT_ID}` ||
       apiPath === `/projects/${PROJECT_ID}/console-access`
     )
-      return json(200, PROJECT)
+      return json(200, project(request))
     if (apiPath === '/project/mock-phones')
       return json(200, { total: 0, mockNumbers: [] })
 
@@ -387,5 +437,72 @@ test.describe('auth overview (mocked API)', () => {
     await recent.getByRole('button', { name: 'Create user' }).click()
     // The Create user drawer opens over the overview.
     await expect(page.getByPlaceholder('user@example.com')).toBeVisible()
+  })
+
+  test('counts QR code sign-in on the overview', async ({ page }) => {
+    await mockAppwriteApi(page, { qr: true })
+    await page.goto(`/projects/${PROJECT_ID}/auth`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const methods = card(page, 'Auth methods')
+    await expect(methods.getByText('3 of 10 enabled')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(methods.getByText('QR code', { exact: true })).toBeVisible()
+    // The tile above the card.
+    await expect(page.getByText('3 of 10', { exact: true })).toBeVisible()
+  })
+
+  test('turns QR code sign-in off and on', async ({ page }) => {
+    await mockAppwriteApi(page, { qr: true })
+    await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const toggle = page.getByRole('switch', { name: 'QR code', exact: true })
+    await expect(toggle).toBeChecked({ timeout: 30_000 })
+    for (const enabled of [false, true]) {
+      const update = page.waitForRequest(
+        (request) =>
+          request.method() === 'PATCH' &&
+          request.url().endsWith('/project/auth-methods/qr'),
+      )
+      await toggle.click()
+      expect((await update).postDataJSON()).toEqual({ enabled })
+      await expect(toggle).toBeChecked({ checked: enabled })
+      await expect(toggle).toBeEnabled()
+    }
+    await attachScreenshot(page, 'auth-settings-qr')
+  })
+
+  test('leaves QR code sign-in out on a server without it', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page)
+    await page.goto(`/projects/${PROJECT_ID}/auth/settings`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(
+      page.getByRole('switch', { name: 'Magic URL', exact: true }),
+    ).toBeChecked({ timeout: 30_000 })
+    await expect(
+      page.getByRole('switch', { name: 'QR code', exact: true }),
+    ).toHaveCount(0)
+  })
+
+  test('names sessions created with a QR code', async ({ page }) => {
+    await mockAppwriteApi(page, { qr: true })
+    await page.goto(
+      `/projects/${PROJECT_ID}/auth/users/${USERS[0].$id}/sessions`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const session = page.getByRole('row', { name: /Chrome/ })
+    await expect(session.getByText('QR code', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    })
+    await attachScreenshot(page, 'user-session-qr')
   })
 })

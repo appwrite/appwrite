@@ -1,25 +1,32 @@
 [package]
 name = "utopia-queue"
-description = "Queue consumers that share queues with utopia-php/queue: a JetStream worker that reads, settles and dead-letters the way Broker\\Nats does."
-version.workspace = true
+description = "Queue consumers and publishers that share queues with utopia-php/queue: a JetStream worker that reads, settles and dead-letters the way Broker\\Nats does, and a publisher that writes what it writes."
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Process shutdown signal helper (`utopia_queue::shutdown`): SIGTERM on Unix and Ctrl-C.
+signal = ["tokio/signal"]
+
 [dependencies]
 async-nats.workspace = true
+getrandom.workspace = true
+redis.workspace = true
 bytes.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-tokio = { workspace = true, features = ["macros"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
 xxhash-rust.workspace = true
 futures-util.workspace = true
+opentelemetry.workspace = true
 
 [dev-dependencies]
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [package.metadata.utopia]

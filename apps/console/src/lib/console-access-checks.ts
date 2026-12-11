@@ -48,12 +48,12 @@ export function canShowConnectSection(
   return whenOrgRoles(access, features, access.isOwner || access.isDeveloper)
 }
 
-/** Persistent MCP install CTA: same audience as Connect (owners and developers). */
+/** Persistent MCP install CTA: same audience as Connect (owners and developers), on profiles with the Agents page. */
 export function canShowAgentMcpConnectCta(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
-  return canShowConnectSection(access, features)
+  return Boolean(features.agents) && canShowConnectSection(access, features)
 }
 
 /** Built-in project CLI terminal: owners and developers only. */
@@ -153,6 +153,21 @@ export function canCreateSite(
   return whenOrgRoles(access, features, access.canWriteSites)
 }
 
+/**
+ * Turning on a site's analytics updates the site and creates its property,
+ * so it needs both `sites.write` and what properties follow (see above).
+ */
+export function canEnableSiteAnalytics(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(
+    access,
+    features,
+    access.canWriteSites && access.canWriteProjects,
+  )
+}
+
 /** Create videos, renditions, and captions (`videos.write`). */
 export function canCreateVideo(
   access: ConsoleAccess,
@@ -175,6 +190,14 @@ export function canWriteReviewRepositories(
   features: AccessCheckFeatures,
 ): boolean {
   return whenOrgRoles(access, features, access.canWriteReviews)
+}
+
+/** Create and delete sandboxes, and run commands, files and terminals in them (`sandboxes.write`). */
+export function canWriteSandboxes(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteSandboxes)
 }
 
 export function canShowVideoSettings(
@@ -345,6 +368,8 @@ export function canSeeProjectNavItem(
       return access.canSeeVideos
     case 'reviews':
       return access.canSeeReviews
+    case 'sandboxes':
+      return access.canSeeSandboxes
     case 'usage':
     case 'monitors':
     case 'playground':

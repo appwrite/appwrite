@@ -86,6 +86,28 @@ final class V17Test extends TestCase
                 ]
             ],
         ];
+
+        yield 'read keyed queries in their order' => [
+            [
+                'queries' => [
+                    '3' => 'equal("title", ["x"])',
+                    'a' => 'limit(1)',
+                    '1' => 'orderDesc("title")',
+                ]
+            ],
+            [
+                'queries' => [
+                    '{"method":"equal","attribute":"title","values":["x"]}',
+                    '{"method":"limit","values":[1]}',
+                    '{"method":"orderDesc","attribute":"title"}',
+                ]
+            ],
+        ];
+
+        yield 'leave a scalar for endpoint validation' => [
+            ['queries' => 'limit(1)'],
+            ['queries' => 'limit(1)'],
+        ];
     }
 
     #[DataProvider('createQueryProvider')]

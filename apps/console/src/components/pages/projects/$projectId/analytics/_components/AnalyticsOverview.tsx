@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueries } from '@tanstack/react-query'
+import { format } from 'date-fns'
 import { Link } from '@tanstack/react-router'
 import type { DateRange } from 'react-day-picker'
 import {
@@ -60,6 +61,7 @@ import {
   type AnalyticsChartInterval,
   type AnalyticsCompareMode,
   type AnalyticsRange,
+  type AnalyticsRelease,
 } from '@/lib/react-query/hooks'
 import { compareModeLabel, formatAnalyticsRangeLabel } from './CompareControl'
 import { MetricInfo, type AnalyticsMetricInfoKey } from './MetricInfo'
@@ -72,6 +74,11 @@ import {
   AnnotationCursor,
   AnnotationMarker,
 } from './AnnotationMarker'
+import {
+  RELEASE_LANE_HEIGHT,
+  ReleaseLane,
+  type ChartRelease,
+} from './ReleaseLane'
 import { SaveAnnotation } from './SaveAnnotation'
 import { ANALYTICS_FILTER_UNSUPPORTED_MESSAGE } from '@/lib/analytics/analytics-filters'
 import { useT } from '@/lib/i18n/translate'
@@ -81,6 +88,7 @@ import {
   buildAnalyticsChartPoints,
   buildBucketWindows,
   groupAnnotationsByBucket,
+  groupByApiBucket,
   type AnalyticsBucketWindow,
   type AnalyticsChartPoint,
 } from './chart-series'
@@ -503,6 +511,8 @@ type AnalyticsOverviewProps = {
   type: AnalyticsPropertyType
   /** Add, edit and delete chart notes. */
   canAnnotate: boolean
+  /** App versions, drawn as markers on the day each was first seen. */
+  releases?: readonly AnalyticsRelease[]
 }
 
 /**
@@ -530,6 +540,7 @@ export function AnalyticsOverview({
   showUsers,
   type,
   canAnnotate,
+  releases,
 }: AnalyticsOverviewProps) {
   const t = useT()
   const [hasRevealed, setHasRevealed] = useState(false)
@@ -624,6 +635,41 @@ export function AnalyticsOverview({
   const annotationBuckets = useMemo(
     () => groupAnnotationsByBucket(chartPoints, annotations, interval),
     [chartPoints, annotations, interval],
+  )
+  const releaseBuckets = useMemo(
+    () =>
+      groupByApiBucket(
+        chartPoints,
+        (releases ?? []).map((release) => ({
+          date: release.firstSeen ?? '',
+          version: release.value,
+        })),
+        interval,
+        range.startAt,
+      ),
+    [chartPoints, releases, interval, range.startAt],
+  )
+  const [showReleases, setShowReleases] = useState(true)
+  // When labels collide, the newest release keeps its name, then the most used.
+  const releasePriority = useMemo(() => {
+    const used = new Map(
+      (releases ?? []).map((release) => [release.value, release.visitors]),
+    )
+    const newest = [...(releases ?? [])]
+      .filter((release) => release.firstSeen)
+      .sort(
+        (a, b) =>
+          new Date(b.firstSeen ?? 0).getTime() -
+          new Date(a.firstSeen ?? 0).getTime(),
+      )[0]?.value
+    return (release: ChartRelease) =>
+      release.version === newest
+        ? Number.POSITIVE_INFINITY
+        : (used.get(release.version) ?? 0)
+  }, [releases])
+  const releaseDays = useMemo(
+    () => chartPoints.map((point) => format(point.day, 'yyyy-MM-dd')),
+    [chartPoints],
   )
   const { project } = useProject(projectId)
   const authorIds = useMemo(
@@ -740,6 +786,12 @@ export function AnalyticsOverview({
   const showError = !!loadError && !hasSeries
   const showSkeleton = !showError && !revealed
   const showComparisonLine = isComparing && comparisonReady && !showSkeleton
+  // Version labels sit in a row above the plot. The row stays while they are
+  // hidden, so toggling them never resizes the plot.
+  const chartMargin =
+    releaseBuckets.size > 0
+      ? { ...CHART_MARGIN, top: RELEASE_LANE_HEIGHT }
+      : CHART_MARGIN
 
   // The comparison window is aligned by bucket index, so the dashed line sits
   // under the matching hour / day of the current window. A custom window of a
@@ -968,6 +1020,21 @@ export function AnalyticsOverview({
                 </span>
               </div>
             ) : null}
+            {releaseBuckets.size > 0 ? (
+              <button
+                type="button"
+                aria-pressed={showReleases}
+                title={showReleases ? t('Hide releases') : t('Show releases')}
+                onClick={() => setShowReleases((shown) => !shown)}
+                className={cn(
+                  'flex items-center gap-1.5 rounded-sm text-[12px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  !showReleases && 'line-through opacity-60',
+                )}
+              >
+                <span className="size-2 rounded-[2px] bg-amber-500" />
+                {t('Releases')}
+              </button>
+            ) : null}
             {annotationBuckets.size > 0 ? (
               <div className="flex items-center gap-1.5">
                 <span className="flex size-4 items-center justify-center rounded-full border border-foreground/20 bg-background text-foreground">
@@ -1061,7 +1128,7 @@ export function AnalyticsOverview({
               >
                 <ComposedChart
                   data={chartData}
-                  margin={CHART_MARGIN}
+                  margin={chartMargin}
                   // Recharts defaults its wrapper to `cursor: default`; take the
                   // surface's resize or add-note pointer instead.
                   style={{ cursor: 'inherit' }}
@@ -1147,7 +1214,7 @@ export function AnalyticsOverview({
                     // Below the notes lane, so it never covers a badge or the add chip.
                     position={
                       showNotesLane
-                        ? { y: CHART_MARGIN.top + ANNOTATION_LANE_HEIGHT }
+                        ? { y: chartMargin.top + ANNOTATION_LANE_HEIGHT }
                         : undefined
                     }
                     cursor={
@@ -1174,6 +1241,9 @@ export function AnalyticsOverview({
                         | undefined
                       if (!point) return null
                       const notes = annotationBuckets.get(Number(label)) ?? []
+                      const released = showReleases
+                        ? (releaseBuckets.get(Number(label)) ?? [])
+                        : []
                       return (
                         <div className="min-w-[180px] max-w-[280px] rounded-md border border-border bg-popover px-3 py-2">
                           <p className="mb-1.5 text-[11px] text-muted-foreground">
@@ -1214,6 +1284,19 @@ export function AnalyticsOverview({
                                 />
                               </div>
                             </>
+                          ) : null}
+                          {released.length > 0 ? (
+                            <p className="mt-2 flex gap-1.5 border-t border-border pt-2 text-[12px] text-foreground">
+                              <span className="mt-[5px] size-2 shrink-0 rounded-[2px] bg-amber-500" />
+                              <span className="min-w-0 break-words">
+                                {t('First seen')}:{' '}
+                                <span className="font-mono">
+                                  {released
+                                    .map((release) => release.version)
+                                    .join(', ')}
+                                </span>
+                              </span>
+                            </p>
                           ) : null}
                           {notes.length > 0 ? (
                             <div className="mt-2 space-y-1.5 border-t border-border pt-2">
@@ -1291,6 +1374,14 @@ export function AnalyticsOverview({
                     }
                     {...CHART_ANIMATION_DISABLED}
                   />
+                  {showSkeleton || !showReleases ? null : (
+                    <ReleaseLane
+                      groups={releaseBuckets}
+                      count={chartPoints.length}
+                      priority={releasePriority}
+                      days={releaseDays}
+                    />
+                  )}
                   {showSkeleton
                     ? null
                     : [...annotationBuckets].map(([index, notes]) => (

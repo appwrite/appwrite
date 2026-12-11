@@ -1379,7 +1379,13 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Form Validation Failed`
 - `Resource Created`
 - `Resource Creation Failed`
+- `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
+- `Experiment Exposed`: once per session when an account can see a running A/B test. Props: `action` (`experiment-exposed`), `experiment`, `variant`. Tests live in `AB_TESTS` (`src/lib/ab-tests.ts`); Debug → A/B tests lists them and picks a variant for this browser
+- `Project Activated`: a project the Console saw idle received its first non-Console request in this session (the project activation bar). Props: `via` (`sdk` for a `client.ping()`, `mcp` for Appwrite MCP, `request` for anything else), `cta` (the bar's last button used first: `sdk`, `mcp`, `prompt` for the copied MCP prompt, or `none`)
+- `Project Activation Bar Shown`: the activation bar's waiting state was on screen, once per project per page load. Props: `age` (time since the project was created: `under-1h`, `under-1d`, `under-7d`, `over-7d`), `mcpConnected` (the MCP button read Copy MCP prompt). The bar's buttons use catalog clicks: `Project Activation SDK Connect Clicked`, `Project Activation MCP Connect Clicked`, `Project Activation MCP Prompt Copied`, `Project Activation Snoozed`, `Project Activation Dismissed`
+- `Project Activation MCP Connected`: a coding agent signed in to Appwrite MCP while the activation bar was on screen. Props: `cta` (the bar's last button used: `sdk`, `mcp`, `prompt`, or `none`)
+- `Project Activation Prompt Copy Failed`: the browser refused to put the MCP prompt on the clipboard
 - `Wizard Opened`
 - `Wizard Option Selected`
 - `Overview Quick Start Clicked`, `Overview Resource Create Clicked`, `Overview Resource Opened`, `Overview Resource View All Clicked`: project dashboard cards. Props: `resource` (service id), `placement` (`header`, `filler`, `empty-card`), `action`, `option` (quick start id such as `postgres`, `git-import`, `node`)

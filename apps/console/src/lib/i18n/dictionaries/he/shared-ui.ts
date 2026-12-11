@@ -348,6 +348,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Spread the word': 'הפיצו את הבשורה',
   'Thank you for building with us.': 'תודה שאתם בונים איתנו.',
   'Just now': 'הרגע',
+  today: 'היום',
   'Ago relative time': 'לפני',
   'In relative time': 'בעוד',
   minute: 'דקה',
@@ -1441,6 +1442,13 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Monitors & Appwrite Beep':
     'מציגים את Appwrite Monitors ואת Appwrite Beep',
   'Introducing Appwrite Reviews': 'מציגים את Appwrite Reviews',
+  'One more thing': 'עוד דבר אחד',
+  "What's next for TablesDB": 'מה הלאה ב-TablesDB',
+  'Joins, aggregates and grouping in one query, and faster on every engine.':
+    'Joins, צבירות וקיבוץ בשאילתה אחת, ומהיר יותר בכל מנוע.',
+  'Init has one more thing to show you.': 'ל-Init יש עוד דבר אחד להראות לכם.',
+  'Check back when the countdown ends.': 'חזרו לכאן כשהספירה לאחור תסתיים.',
+  'View launch': 'צפו בהשקה',
   'Ask us anything': 'שאלו אותנו הכול',
   'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
     'הביאו את השאלות שלכם על כל השקה של Init 5. הצוות עונה בשידור חי ב-r/appwrite.',
@@ -1453,6 +1461,8 @@ export const heSharedUiDictionary: Record<string, string> = {
     'מעקב אחרי מבקרים, עמודים וקמפיינים.',
   'Appwrite Videos': 'Appwrite Videos',
   'Transcode, stream, and caption videos.': 'קידוד, הזרמה וכתוביות לסרטונים.',
+  'Appwrite Reviews': 'Appwrite Reviews',
+  'Review pull requests with AI.': 'סקירת Pull requests עם AI.',
   'Repository not available': 'ה-repo לא זמין',
   "This Git installation can no longer reach the repository. If it was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved, connect it again.":
     'התקנת ה-Git הזו כבר לא מגיעה ל-repo. אם הוא הוסר מהרשאות הגישה ל-repos של ההתקנה, הוסיפו אותו חזרה דרך עדכון הגישה ל-repos. אם הוא נמחק או הועבר, חברו אותו מחדש.',
