@@ -81,6 +81,8 @@ export type AnalyticsEventName =
   | 'Search Performed'
   | 'Sort Changed'
   | 'Tab Changed'
+  | 'Terraform Config Copied'
+  | 'Terraform Promo Shown'
   | 'View Mode Changed'
   | 'Wizard Opened'
   | 'Wizard Option Selected'

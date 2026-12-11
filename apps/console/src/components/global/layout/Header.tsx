@@ -149,6 +149,7 @@ import { resolveInitHref } from '@/lib/init/links'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
+import { TerraformPromoPopover } from '@/components/global/shared/TerraformPromoPopover'
 import { AGENT_TOGGLE_SHORTCUT_RAW } from '@/lib/assistant/agent-shortcuts'
 import { useChangelogNavBadge } from '@/hooks/use-changelog-nav-badge'
 import {
@@ -829,7 +830,7 @@ export function ConsoleHeader({
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
-  const showChangelogBadge = useChangelogNavBadge()
+  const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
   const showOrgDomainsLink = Boolean(
     orgId && canShowOrgDomainsTab(access, features),
   )
@@ -1144,15 +1145,23 @@ export function ConsoleHeader({
 
               {/* Connect button - only owners/developers; always visible regardless of project state */}
               {showConnectAndCreate && projectId && (
-                <button
-                  type="button"
-                  {...analyticsAttrs('connect-project')}
-                  className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
-                  onClick={() => projectConnectDialog?.openConnect()}
+                <TerraformPromoPopover
+                  projectId={projectId}
+                  // Same test as `isProjectActivated`, without its imports.
+                  activated={Boolean(project?.firstAccessedAt)}
+                  connectOpen={projectConnectDialog?.isOpen ?? false}
+                  onSetUp={() => projectConnectDialog?.openConnect('terraform')}
                 >
-                  <Plug2 className="h-4 w-4" />
-                  {headerCopy.actions.connect}
-                </button>
+                  <button
+                    type="button"
+                    {...analyticsAttrs('connect-project')}
+                    className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
+                    onClick={() => projectConnectDialog?.openConnect()}
+                  >
+                    <Plug2 className="h-4 w-4" />
+                    {headerCopy.actions.connect}
+                  </button>
+                </TerraformPromoPopover>
               )}
 
               {/* Create Button - only owners and developers */}

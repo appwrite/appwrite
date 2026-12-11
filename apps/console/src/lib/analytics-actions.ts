@@ -20,6 +20,12 @@ export const ANALYTICS_ACTIONS = {
   'database-admin-nav-collapse': 'Database Admin Nav Collapse Clicked',
   'connect-project': 'Connect Project Clicked',
   'copy-connect-sdk-prompt': 'Connect SDK Prompt Copied',
+  'connect-tab-mcp': 'Connect MCP Tab Clicked',
+  'connect-tab-app': 'Connect SDK Tab Clicked',
+  'connect-tab-cli': 'Connect CLI Tab Clicked',
+  'connect-tab-skills': 'Connect Skills Tab Clicked',
+  'connect-tab-terraform': 'Connect Terraform Tab Clicked',
+  'connect-tab-s3': 'Connect S3 Tab Clicked',
   'copy-connect-agent-mcp-prompt': 'Connect Agent MCP Prompt Copied',
   'agents-select-agent': 'Agents Agent Selected',
   'agents-install-link': 'Agents Install Link Clicked',
@@ -420,6 +426,9 @@ export const ANALYTICS_ACTIONS = {
   'start-promo-banner-learn-more': 'Start Promo Banner Learn More Clicked',
   'product-hunt-banner-upvote': 'Product Hunt Banner Upvote Clicked',
   'mcp1-launch-banner-try': 'MCP1 Launch Banner Try Clicked',
+  'terraform-promo-set-up': 'Terraform Promo Set Up Clicked',
+  'terraform-promo-docs': 'Terraform Promo Docs Clicked',
+  'terraform-promo-dismiss': 'Terraform Promo Dismissed',
   'init-recap-promo-banner-view-recap':
     'Init Recap Promo Banner View Recap Clicked',
   'native-oauth-promo-banner-open-settings':

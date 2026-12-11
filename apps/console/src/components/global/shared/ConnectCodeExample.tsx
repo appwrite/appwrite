@@ -90,6 +90,8 @@ type ConnectCodeExampleProps = {
    * controls. Copy still copies `code`.
    */
   children?: ReactNode
+  /** Called after the copy button copies `code`, for analytics. */
+  onCopy?: () => void
 }
 
 /** Toolbar (optional language selector + copy) and code - connect modal SDK code panel. */
@@ -107,6 +109,7 @@ export function ConnectCodeExample({
   headless = false,
   wrapLines = false,
   children,
+  onCopy,
 }: ConnectCodeExampleProps) {
   const t = useT()
   const displayCode = normalizeCodeBlockContent(code)
@@ -221,7 +224,10 @@ export function ConnectCodeExample({
           {actions}
           <CodeSnippetCopyButton
             content={displayCode}
-            onCopied={markActiveTabCopied}
+            onCopied={() => {
+              markActiveTabCopied()
+              onCopy?.()
+            }}
           />
         </div>
       </div>
