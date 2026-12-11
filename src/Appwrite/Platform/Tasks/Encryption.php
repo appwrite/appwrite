@@ -120,7 +120,15 @@ class Encryption extends Action
         $collections = Config::getParam('collections', []);
         $total = 0;
 
-        // The console's own rows are not moved onto project keys here: see the console pass below
+        if ($after === '' && $moving && $documents) {
+            // The console's own users and what signs them in move onto the console's key; the platform
+            // rows of projects are left to each project below
+            foreach (\array_keys($collections['console'] ?? []) as $collection) {
+                $total += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, owner: Slot::CONSOLE);
+            }
+            Console::log('Project console done');
+        }
+
         if ($after === '' && !$moving) {
             if ($documents) {
                 foreach (\array_keys($collections['console'] ?? []) as $collection) {
@@ -271,7 +279,7 @@ class Encryption extends Action
      * moving onto project keys, how many values had no project key.
      *
      * @param list<Query> $owned Narrows the walk to one project's rows of a platform collection
-     * @param string|null $owner The project those rows must belong to; a row that belongs to another is skipped
+     * @param string|null $owner The project the rows must belong to; a row that belongs to another is left to it
      */
     private function collection(Database $database, string $collection, string $version, bool $commit, int $batch, array $owned = [], ?string $owner = null): int
     {
@@ -295,6 +303,7 @@ class Encryption extends Action
 
         $count = 0;
         $skipped = 0;
+        $unowned = 0;
         $cursor = null;
 
         do {
@@ -320,8 +329,14 @@ class Encryption extends Action
                     continue;
                 }
 
-                if ($owner !== null && !$this->belongsTo($database, $collection, $stale, $raw, $owner)) {
-                    continue;
+                if ($owner !== null) {
+                    $belongsTo = $this->owner($database, $collection, $stale, $raw);
+                    if ($belongsTo === null) {
+                        $unowned += \count($stale);
+                    }
+                    if ($belongsTo !== $owner) {
+                        continue;
+                    }
                 }
 
                 if (!$commit) {
@@ -376,32 +391,33 @@ class Encryption extends Action
             Console::log('  ' . $collection . ': ' . $skipped . ' left to expire');
         }
 
+        if ($unowned > 0) {
+            Console::warning('  ' . $collection . ': ' . $unowned . ' left, no owning project');
+        }
+
         return $count;
     }
 
     /**
-     * Whether the project that owns each of the row's values is the one expected. Fails closed: a row whose
-     * owner cannot be told is skipped.
+     * The internal id of the project that owns the row's values, or null when it cannot be told or the
+     * values disagree. Such a row is never written: the encrypt filter could not find its key either.
      *
      * @param list<string> $keys
      */
-    private function belongsTo(Database $database, string $collection, array $keys, Document $raw, string $owner): bool
+    private function owner(Database $database, string $collection, array $keys, Document $raw): ?string
     {
+        $owners = [];
         foreach ($keys as $key) {
             try {
-                $slot = Slot::of($database, $database->getNamespace(), $collection, $key, $raw);
-            } catch (\RuntimeException $error) {
-                Console::warning('  ' . $collection . '/' . $raw->getId() . ': ' . $error->getMessage() . ', skipped');
-                return false;
-            }
-
-            if ($slot->projectInternalId !== $owner) {
-                Console::warning('  ' . $collection . '/' . $raw->getId() . ': belongs to project ' . $slot->projectInternalId . ', not ' . $owner . ', skipped');
-                return false;
+                $owners[] = Slot::of($database, $database->getNamespace(), $collection, $key, $raw)->projectInternalId;
+            } catch (\RuntimeException) {
+                return null;
             }
         }
 
-        return true;
+        $owners = \array_unique($owners);
+
+        return \count($owners) === 1 ? $owners[0] : null;
     }
 
     /**

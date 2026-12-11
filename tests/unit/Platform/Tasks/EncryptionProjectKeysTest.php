@@ -87,6 +87,7 @@ final class EncryptionProjectKeysTest extends TestCase
             Attribute::string(key: 'projectInternalId', size: 128),
             Attribute::string(key: 'httpPass', size: 16384, filters: ['encrypt']),
         ]);
+        $this->collection($this->dbForPlatform, 'users', [Attribute::string(key: 'password', size: 16384, filters: ['encrypt'])]);
         $schema = Config::getParam('collections', [])['console']['projectKeys'];
         $this->dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
 
@@ -145,6 +146,17 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame($this->project->getSequence() . ':1', $this->envelope($this->dbForPlatform, 'webhooks', 'hook', 'httpPass')['key'] ?? null);
         $this->assertSame('one', $this->dbForProject->getDocument('variables', 'first')->getAttribute('value'));
         $this->assertSame('pass', $this->dbForPlatform->getDocument('webhooks', 'hook')->getAttribute('httpPass'));
+    }
+
+    public function testTheConsolesOwnRowsMoveOntoTheConsoleKey(): void
+    {
+        $this->raw($this->dbForPlatform, 'users', ['$id' => 'admin', 'password' => $this->legacy('hash')]);
+
+        $moved = $this->move(commit: true);
+
+        $this->assertSame(1, $moved);
+        $this->assertSame('console:1', $this->envelope($this->dbForPlatform, 'users', 'admin', 'password')['key'] ?? null);
+        $this->assertSame('hash', $this->dbForPlatform->getDocument('users', 'admin')->getAttribute('password'));
     }
 
     public function testValuesThatAlreadyNameAKeyAreNotRewritten(): void
@@ -334,7 +346,7 @@ final class EncryptionProjectKeysTest extends TestCase
     private function stored(): array
     {
         $rows = [];
-        foreach ([[$this->dbForPlatform, 'projects'], [$this->dbForPlatform, 'webhooks'], [$this->dbForProject, 'variables'], [$this->dbForProject, 'tokens']] as [$database, $collection]) {
+        foreach ([[$this->dbForPlatform, 'projects'], [$this->dbForPlatform, 'webhooks'], [$this->dbForPlatform, 'users'], [$this->dbForProject, 'variables'], [$this->dbForProject, 'tokens']] as [$database, $collection]) {
             $rows[$collection] = \array_map(
                 fn (Document $row) => $row->getArrayCopy(),
                 $database->getAuthorization()->skip(fn () => $database->skipFilters(fn () => $database->find($collection))),
