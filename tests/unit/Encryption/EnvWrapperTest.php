@@ -94,6 +94,25 @@ final class EnvWrapperTest extends TestCase
         $this->assertSame($key, $wrapper->unwrap($wrapped, '3', self::CONTEXT));
     }
 
+    public function testResolveGeneratesAMasterKeyTheWrapperAccepts(): void
+    {
+        $master = EnvWrapper::resolve('');
+        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
+        $wrapper = new EnvWrapper();
+        $key = \random_bytes(32);
+
+        $wrapper->verify();
+        $this->assertSame($key, $wrapper->unwrap($wrapper->wrap($key, self::CONTEXT), '3', self::CONTEXT));
+        $this->assertNotSame($master, EnvWrapper::resolve(''), 'Every install gets its own key');
+    }
+
+    public function testResolveKeepsAConfiguredMasterKey(): void
+    {
+        $master = \base64_encode(\random_bytes(32));
+
+        $this->assertSame($master, EnvWrapper::resolve($master));
+    }
+
     /**
      * @return \Iterator<string, array{0: string|null}>
      */
