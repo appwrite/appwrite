@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { CreditCard, FolderX, Loader2, Lock, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { Query, type Models } from '@appwrite.io/console'
+import { AppwriteException, Query, type Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -199,6 +199,12 @@ export function DeleteOrganization({
     },
   })
 
+  const domainBlocksDeletion =
+    !!error &&
+    deleteMutation.error instanceof AppwriteException &&
+    deleteMutation.error.code === 409 &&
+    deleteMutation.error.type === 'domain_already_owned'
+
   const downgrade = () => {
     onOpenChange(false)
     navigate({
@@ -208,8 +214,7 @@ export function DeleteOrganization({
   }
 
   const canContinue =
-    (step === 'impact' && projectsReady) ||
-    step === 'feedback'
+    (step === 'impact' && projectsReady) || step === 'feedback'
   const confirmed = !!name && confirmation === name
   const isLastStep = stepIndex === steps.length - 1
 
@@ -402,7 +407,19 @@ export function DeleteOrganization({
               />
               {error && (
                 <div className="mt-4 rounded-md border border-destructive/20 bg-destructive/10 p-3">
-                  <p className="text-[13px] text-destructive">{error}</p>
+                  <p role="alert" className="text-[13px] text-destructive">
+                    {error}
+                  </p>
+                  {domainBlocksDeletion && (
+                    <Link
+                      to="/organizations/$orgId/domains"
+                      params={{ orgId: organizationId }}
+                      onClick={() => onOpenChange(false)}
+                      className="mt-2 inline-block text-[13px] font-medium underline"
+                    >
+                      {t('View domains')}
+                    </Link>
+                  )}
                 </div>
               )}
             </div>
@@ -426,7 +443,9 @@ export function DeleteOrganization({
               variant="destructive"
               size="sm"
               className="h-9 text-[13px]"
-              disabled={!confirmed || deleteMutation.isPending}
+              disabled={
+                !confirmed || deleteMutation.isPending || domainBlocksDeletion
+              }
               onClick={() => {
                 setError(null)
                 deleteMutation.mutate()
