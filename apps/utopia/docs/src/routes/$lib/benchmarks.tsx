@@ -88,6 +88,33 @@ function BenchmarksPage() {
           <Results bench={bench} />
           <Footnote bench={bench} />
         </Section>
+        {l.slug === 'database' && (
+          <Section id="production" title="Production API latency" description="Time to serve HTTP requests on Appwrite Cloud during the December 2026 rollout.">
+            <div className="space-y-5 text-sm">
+              <div>
+                <h3 className="font-semibold">Read one TablesDB row</h3>
+                <p>On December 11, 2026, from 17:30 to 18:00 UTC, the fleet p95 was <strong>9.66 ms on Rust</strong> (about 198,810 requests)
+                  and <strong>108.98 ms on PHP</strong> (about 14,309 requests). Both served the same GET route. Traffic mixes
+                  differed by project and region. Sydney reported only Rust traffic for this route and Toronto only PHP.</p>
+              </div>
+              <div>
+                <h3 className="font-semibold">List users</h3>
+                <p>Across Frankfurt, New York, San Francisco, Sydney and Toronto, <code>GET /v1/users</code> had a lower p95
+                  and a higher p99 on Rust. Each window ran from 11:52:13 to 12:52:13 UTC. The PHP traffic included Console requests.</p>
+                <table className="mt-2 w-full text-left tabular-nums">
+                  <caption className="sr-only">List users request latency during the December 2026 rollout</caption>
+                  <thead><tr><th scope="col">Backend and date</th><th scope="col">Approx. requests</th><th scope="col">p95</th><th scope="col">p99</th></tr></thead>
+                  <tbody>
+                    <tr><th scope="row">PHP · Dec 5</th><td>9,076</td><td>155 ms</td><td>274 ms</td></tr>
+                    <tr><th scope="row">Rust · Dec 6</th><td>3,229</td><td>73.9 ms</td><td>822 ms</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-muted-foreground">Percentiles use request-duration histogram buckets pooled across reporting regions for each backend.
+                Counts are estimates from request counters. Each backend served a different set of requests.</p>
+            </div>
+          </Section>
+        )}
       </ContentColumn>
     </DocAsideRow>
   )
