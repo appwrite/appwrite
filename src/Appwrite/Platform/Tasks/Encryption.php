@@ -4,6 +4,9 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\KeyWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -28,6 +31,11 @@ use Utopia\Validator\WhiteList;
  * database, every project database in this region, the columns users
  * created with encryption, and encrypted storage files. Each value is read
  * raw to see its version, so a second run only touches what the first missed.
+ *
+ * It also wraps every project key again under the master key version new
+ * wraps use. That changes only the key rows: data encrypted with a project
+ * key stays as it is. Never remove a master key version while a run still
+ * reports project keys on it.
  */
 class Encryption extends Action
 {
@@ -39,11 +47,11 @@ class Encryption extends Action
     public function __construct()
     {
         $this
-            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version')
+            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, and re-wrap project keys with the current master key version. Never remove a master key version while a run still reports project keys on it.')
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
-            ->param('only', '', new WhiteList(['', 'documents', 'files'], true), 'Re-encrypt only stored documents or only storage files.', true)
+            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files, or only re-wrap project keys.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
@@ -54,10 +62,12 @@ class Encryption extends Action
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ?callable $getDeviceForFiles = null): void
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ?callable $getDeviceForFiles = null, ?KeyWrapper $wrapper = null): void
     {
-        $documents = $only !== 'files';
-        $files = $only !== 'documents';
+        $documents = \in_array($only, ['', 'documents'], true);
+        $files = \in_array($only, ['', 'files'], true);
+        $keys = \in_array($only, ['', 'keys'], true);
+        $wrapper ??= new EnvWrapper();
         $getDeviceForFiles ??= fn (Document $project): Device => getDevice(APP_STORAGE_UPLOADS . '/app-' . $project->getId());
         $commit = \strval($commit) === 'true' || $commit === true;
         $batch = (int) $batch;
@@ -70,6 +80,15 @@ class Encryption extends Action
         }
 
         Console::info(($commit ? 'Re-encrypting' : 'Counting (dry run)') . ' values not encrypted with key version ' . $version);
+
+        // Key rows are not per project, so a run resumed with --after still re-wraps what is left of them
+        if ($keys) {
+            $this->projectKeys($dbForPlatform, $wrapper, $commit, $batch);
+        }
+
+        if (!$documents && !$files) {
+            return;
+        }
 
         $collections = Config::getParam('collections', []);
         $total = 0;
@@ -145,6 +164,52 @@ class Encryption extends Action
         }
 
         Console::success(($commit ? 'Re-encrypted ' : 'Found ') . $total . ' documents with values under an older key version');
+    }
+
+    /**
+     * Wrap every project key row still under an older master key version again
+     * with the current one, then report the rows left on each older version.
+     */
+    private function projectKeys(Database $dbForPlatform, KeyWrapper $wrapper, bool $commit, int $batch): void
+    {
+        // Before the migration that creates the collection there are no key rows
+        if ($dbForPlatform->findCollection('projectKeys') === null) {
+            return;
+        }
+
+        $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
+        $version = $wrapper->getVersion();
+
+        if ($commit) {
+            try {
+                $wrapper->verify();
+                $count = 0;
+
+                foreach ($dbForPlatform->cursor('projectKeys', [Query::notEqual('wrapperVersion', $version), Query::orderAsc('$sequence')], batchSize: $batch) as $row) {
+                    // A row whose master key version is gone is left as it is, never dropped: restoring that key recovers it
+                    try {
+                        $projectKeys->rewrap($row);
+                        $count++;
+                    } catch (\RuntimeException $error) {
+                        Console::warning('  projectKeys/' . $row->getId() . ': ' . $error->getMessage() . ', skipped');
+                    }
+                }
+
+                Console::log('Re-wrapped ' . $count . ' project keys with master key version ' . $version);
+            } catch (\RuntimeException $error) {
+                Console::error('Project keys not re-wrapped: ' . $error->getMessage());
+            }
+        }
+
+        $pending = $projectKeys->pendingRewraps($batch);
+
+        foreach ($pending as $old => $rows) {
+            Console::warning('Project keys on master key version ' . $old . ': ' . $rows . '. Keep that version configured until none are left.');
+        }
+
+        if ($pending === []) {
+            Console::log('Every project key is wrapped with master key version ' . $version);
+        }
     }
 
     /**
