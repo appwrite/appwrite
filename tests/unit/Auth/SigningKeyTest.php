@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Auth;
+
+use Ahc\Jwt\JWT;
+use Ahc\Jwt\JWTException;
+use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
+use PHPUnit\Framework\TestCase;
+
+final class SigningKeyTest extends TestCase
+{
+    private const array VARIABLES = [
+        '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST',
+        '_APP_SIGNING_KEY_V1', '_APP_SIGNING_KEY_V2', '_APP_SIGNING_KEY_V3', '_APP_SIGNING_KEY_CURRENT', '_APP_SIGNING_KEY_OLDEST',
+    ];
+
+    /**
+     * @var array<string, string|false>
+     */
+    private array $environment = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::VARIABLES as $name) {
+            $this->environment[$name] = \getenv($name);
+            \putenv($name);
+        }
+        \putenv('_APP_OPENSSL_KEY_V1=first-key');
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->environment as $name => $value) {
+            \putenv($value === false ? $name : $name . '=' . $value);
+        }
+    }
+
+    public function testWithoutSigningKeyTheEncryptionKeySigns(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V2=second-key');
+
+        $this->assertFalse(SigningKey::isConfigured());
+        $this->assertSame('first-key', SigningKey::current());
+        // The next encryption key is still accepted before it is current, as before
+        $this->assertSame(['first-key', 'second-key'], SigningKey::accepted());
+        $this->assertSame('user', SigningKey::decode(self::token('second-key'))['userId']);
+    }
+
+    public function testSignsWithCurrentSigningKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->assertTrue(SigningKey::isConfigured());
+        $this->assertSame('signing-one', SigningKey::current());
+        $this->assertSame('first-key', EncryptionKey::current(), 'Data keeps encrypting with the encryption key');
+        $this->assertSame('user', SigningKey::decode(self::token(SigningKey::current()))['userId']);
+    }
+
+    public function testSigningKeyFollowsConfiguredVersion(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+        \putenv('_APP_SIGNING_KEY_V2=signing-two');
+        \putenv('_APP_SIGNING_KEY_CURRENT=2');
+
+        $this->assertSame('signing-two', SigningKey::current());
+        $this->assertSame(['signing-two', 'signing-one', 'first-key'], SigningKey::accepted());
+    }
+
+    public function testNextSigningKeyIsAcceptedBeforeItIsCurrent(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+        \putenv('_APP_SIGNING_KEY_V2=signing-two');
+
+        // Servers still on version 1 accept tokens from servers already on version 2
+        $this->assertSame('signing-one', SigningKey::current());
+        $this->assertSame('user', SigningKey::decode(self::token('signing-two'))['userId']);
+    }
+
+    public function testRetiredSigningKeyIsRefused(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+        \putenv('_APP_SIGNING_KEY_V2=signing-two');
+        \putenv('_APP_SIGNING_KEY_CURRENT=2');
+        \putenv('_APP_SIGNING_KEY_OLDEST=2');
+
+        $this->assertNotContains('signing-one', SigningKey::accepted());
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWT::ERROR_SIGNATURE_FAILED);
+        SigningKey::decode(self::token('signing-one'));
+    }
+
+    public function testTokensSignedWithEncryptionKeyStillVerify(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V2=second-key');
+        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->assertSame('signing-one', SigningKey::accepted()[0], 'The signing key is tried first');
+        $this->assertSame('user', SigningKey::decode(self::token('first-key'))['userId']);
+        $this->assertSame('user', SigningKey::decode(self::token('second-key'))['userId']);
+    }
+
+    public function testEncryptionKeyAboveCurrentNeverVerifies(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V2=second-key');
+        \putenv('_APP_OPENSSL_KEY_V3=third-key');
+        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        try {
+            SigningKey::decode(self::token('third-key'));
+            $this->fail('A token signed with an encryption key above the current version was accepted');
+        } catch (JWTException $error) {
+            $this->assertSame(JWT::ERROR_SIGNATURE_FAILED, $error->getCode());
+        }
+
+        $this->assertSame(['signing-one', 'second-key', 'first-key'], SigningKey::accepted());
+    }
+
+    public function testRetiredEncryptionKeyIsRefused(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V2=second-key');
+        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+        \putenv('_APP_OPENSSL_KEY_OLDEST=2');
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->assertSame(['signing-one', 'second-key'], SigningKey::accepted());
+
+        $this->expectException(JWTException::class);
+        SigningKey::decode(self::token('first-key'));
+    }
+
+    public function testDecodeReportsExpiryOfEncryptionKeyToken(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=signing-one');
+
+        $this->expectException(JWTException::class);
+        $this->expectExceptionCode(JWT::ERROR_TOKEN_EXPIRED);
+        SigningKey::decode(self::token('first-key', issued: \time() - 7200));
+    }
+
+    private static function token(string $key, ?int $issued = null): string
+    {
+        return (new JWT($key, 'HS256', 3600, 0))->setTestTimestamp($issued)->encode(['userId' => 'user']);
+    }
+}
