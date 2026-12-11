@@ -17,6 +17,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "appwrite-analytics-vs-plausible",
+    "href": "/blog/post/appwrite-analytics-vs-plausible",
+    "title": "Appwrite Analytics vs Plausible: features and pricing",
+    "description": "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Analytics vs Plausible compared",
+    "cover": "/images/blog/appwrite-analytics-vs-plausible/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-2-8-self-hosted",
     "href": "/blog/post/appwrite-2-8-self-hosted",
     "title": "Appwrite 2.8 is now available for self-hosting",
