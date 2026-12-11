@@ -745,8 +745,8 @@ pub async fn platform_configured(
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
-    config.openssl_key = OPENSSL_KEY.to_owned();
-    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    config.signing_key = OPENSSL_KEY.to_owned();
+    config.signing_keys = vec![OPENSSL_KEY.to_owned()];
     configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();

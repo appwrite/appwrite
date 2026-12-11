@@ -2,8 +2,8 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Callback;
 
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Permission as AppwritePermission;
@@ -91,7 +91,7 @@ abstract class Base extends Action
         // Authorize action put in state, anyone with their own valid
         // authorization code could pass an arbitrary projectId here and
         // attach their VCS account as an installation on another project.
-        $state = State::verify($state, ...EncryptionKey::accepted());
+        $state = State::verify($state, ...SigningKey::accepted());
 
         if ($state === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');

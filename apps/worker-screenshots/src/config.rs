@@ -179,6 +179,8 @@ pub struct ShardDsn {
 pub struct OpenSslKeys {
     pub versions: HashMap<String, String>,
     pub current: String,
+    /// `_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`, empty when it is not set.
+    pub signing: String,
 }
 
 impl OpenSslKeys {
@@ -194,12 +196,21 @@ impl OpenSslKeys {
         }
         let current = current_version.trim();
         let current = if current.is_empty() { "1".to_owned() } else { current.to_owned() };
-        Self { versions, current }
+        let signing_version = std::env::var("_APP_SIGNING_KEY_CURRENT")
+            .ok()
+            .filter(|v| !v.is_empty() && v != "0")
+            .unwrap_or_else(|| "1".to_owned());
+        let signing = std::env::var(format!("_APP_SIGNING_KEY_V{signing_version}")).unwrap_or_default();
+        Self { versions, current, signing }
     }
 
-    /// Returns the active signing key (`_APP_OPENSSL_KEY_V{_APP_OPENSSL_KEY_CURRENT}`), matching
-    /// `Appwrite\Auth\EncryptionKey::current()`.
+    /// Returns the active signing key, matching `Appwrite\Auth\SigningKey::current()`: the
+    /// current signing key when one is set, otherwise
+    /// `_APP_OPENSSL_KEY_V{_APP_OPENSSL_KEY_CURRENT}`.
     pub fn current_key(&self) -> Result<&str, String> {
+        if !self.signing.is_empty() {
+            return Ok(&self.signing);
+        }
         self.versions
             .get(&self.current)
             .map(String::as_str)
@@ -521,10 +532,13 @@ mod tests {
 
     #[test]
     fn openssl_keys_picks_current_version() {
-        let mut keys = OpenSslKeys { versions: HashMap::new(), current: "2".to_owned() };
+        let mut keys = OpenSslKeys { versions: HashMap::new(), current: "2".to_owned(), signing: String::new() };
         keys.versions.insert("1".to_owned(), "old-secret".to_owned());
         keys.versions.insert("2".to_owned(), "new-secret".to_owned());
         assert_eq!(keys.current_key().unwrap(), "new-secret");
+
+        keys.signing = "signing-secret".to_owned();
+        assert_eq!(keys.current_key().unwrap(), "signing-secret", "The signing key signs once it is set");
     }
 
     #[test]

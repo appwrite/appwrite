@@ -3,7 +3,7 @@
 namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Push;
 
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Extend\Exception;
 use Appwrite\Storage\Encryption;
@@ -76,7 +76,7 @@ class Get extends Action
         Keys $projectKeys
     ) {
         try {
-            $decoded = EncryptionKey::decode($jwt);
+            $decoded = SigningKey::decode($jwt);
         } catch (JWTException) {
             throw new Exception(Exception::USER_UNAUTHORIZED);
         }

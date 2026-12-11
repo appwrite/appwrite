@@ -56,7 +56,13 @@ import {
   useProject,
   useProjectRuntimes,
   useFunctionSpecifications,
+  useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
 import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
@@ -134,6 +140,7 @@ export function RepositoryConfigView({
   )
   const [functionId, setFunctionId] = useState<string | undefined>()
   const [runtime, setRuntime] = useState(formData.runtime || '')
+  const [framework, setFramework] = useState(NO_FRAMEWORK)
   const [entrypoint, setEntrypoint] = useState('')
   const [commands, setCommands] = useState('')
   // Empty so BranchSelector resolves it from the repository.
@@ -171,7 +178,46 @@ export function RepositoryConfigView({
     projectId,
     SpecificationType.Builds,
   )
-  const runtimes = runtimesData?.runtimes ?? []
+  const { frameworks } = useFunctionFrameworks(projectId)
+  const selectedFramework = frameworks.find((f) => f.key === framework)
+  const allRuntimes = runtimesData?.runtimes ?? []
+  const runtimes = selectedFramework
+    ? allRuntimes.filter((r) =>
+        selectedFramework.runtimes.includes(r.$id || r.key),
+      )
+    : allRuntimes
+
+  // Detection fills these before any framework is picked; they are defaults too.
+  const detectedRef = useRef({ entrypoint: '', commands: '' })
+  const chooseFramework = (key: string) => {
+    setFramework(key)
+    const chosen = frameworks.find((f) => f.key === key)
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint ?? detectedRef.current.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand ?? detectedRef.current.commands,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
+      const allowed = allRuntimes.find((r) =>
+        chosen.runtimes.includes(r.$id || r.key),
+      )
+      setRuntime(allowed ? allowed.$id || allowed.key : '')
+    }
+  }
+  // Detection can finish after a framework was picked: read the current one there.
+  const selectedFrameworkRef = useRef(selectedFramework)
+  useEffect(() => {
+    selectedFrameworkRef.current = selectedFramework
+  }, [selectedFramework])
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -208,7 +254,16 @@ export function RepositoryConfigView({
         entrypoint?: string
         commands?: string
       }
-      if (r.runtime) setRuntime(r.runtime)
+      // A picked framework wins over detection.
+      const chosen = selectedFrameworkRef.current
+      if (r.runtime && (!chosen || chosen.runtimes.includes(r.runtime))) {
+        setRuntime(r.runtime)
+      }
+      if (chosen) return
+      detectedRef.current = {
+        entrypoint: r.entrypoint ?? '',
+        commands: r.commands ?? '',
+      }
       if (r.entrypoint != null) setEntrypoint(r.entrypoint)
       if (r.commands != null) setCommands(r.commands)
     },
@@ -301,6 +356,7 @@ export function RepositoryConfigView({
         providerSilentMode: silentMode,
         providerRootDirectory: rootDirectory || undefined,
         buildSpecification: specification || undefined,
+        framework: selectedFramework?.key,
       })
       created = true
 
@@ -631,6 +687,11 @@ export function RepositoryConfigView({
               placeholder={t('Auto-generated')}
             />
           </div>
+          <FrameworkSelect
+            frameworks={frameworks}
+            value={framework}
+            onChange={chooseFramework}
+          />
           <div className="space-y-2">
             <Label className="text-[13px]">{t('Runtime')}</Label>
             {detectRuntimeMutation.isPending ? (

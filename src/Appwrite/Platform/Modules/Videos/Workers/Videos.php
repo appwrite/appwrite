@@ -3,8 +3,8 @@
 namespace Appwrite\Platform\Modules\Videos\Workers;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Message\Video as VideoMessage;
 use Appwrite\Event\Message\VideoAction;
@@ -2194,7 +2194,7 @@ class Videos extends Action
      */
     private function key(Document $project, int $seconds): string
     {
-        $jwt = new JWT(EncryptionKey::current(), 'HS256', $seconds, 0);
+        $jwt = new JWT(SigningKey::current(), 'HS256', $seconds, 0);
 
         return API_KEY_EPHEMERAL . '_' . $jwt->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,

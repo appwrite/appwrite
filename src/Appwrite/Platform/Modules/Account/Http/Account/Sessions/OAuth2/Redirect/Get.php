@@ -5,10 +5,10 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Sessions\OAuth2\Redirec
 use Ahc\Jwt\JWT;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
@@ -273,7 +273,7 @@ class Get extends Base
         $nonces = \array_filter(\explode(',', $request->getCookie('a_oauth2_' . $project->getId())));
         $stateNonce = \is_string($state['nonce'] ?? null) ? $state['nonce'] : '';
         $stateBinding = \is_string($state['binding'] ?? null) ? $state['binding'] : '';
-        $bound = \array_any(EncryptionKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
+        $bound = \array_any(SigningKey::accepted(), fn (string $key) => \hash_equals(\hash_hmac('sha256', $stateNonce . ':' . $user->getId(), $key), $stateBinding))
             || ($stateBinding === '' && $user->isEmpty());
         if (!\array_any($nonces, fn (string $held) => \hash_equals($held, $stateNonce)) || !$bound) {
             if (empty($state['token'])) {
@@ -920,7 +920,7 @@ class Get extends Base
             ]);
 
             // Wrap secret in a JWT that also carries the provider name and the identity
-            $jwtEncoder = new JWT(EncryptionKey::current(), 'HS256', 60, 0);
+            $jwtEncoder = new JWT(SigningKey::current(), 'HS256', 60, 0);
             $query['secret'] = $jwtEncoder->encode([
                 'secret' => $secret,
                 'provider' => $provider,
