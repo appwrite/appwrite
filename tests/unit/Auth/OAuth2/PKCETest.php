@@ -58,6 +58,7 @@ final class PKCETest extends TestCase
     protected function tearDown(): void
     {
         \putenv('_APP_OPENSSL_KEY_V1');
+        \putenv('_APP_SIGNING_KEY_V1');
     }
 
     /**
@@ -191,6 +192,30 @@ final class PKCETest extends TestCase
             $verifier = $this->exchangeAndCaptureVerifier($provider, $state);
             $this->assertMatchesRegularExpression('/^[A-Za-z0-9\-._~]{43,128}$/', $verifier);
         }
+    }
+
+    public function testStateIsEncryptedWithSigningKey(): void
+    {
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+        $login = $this->queryOf((new Etsy(new Client(new CurlAdapter()), self::APP_ID, self::APP_SECRET, self::CALLBACK))->getLoginURL());
+
+        \putenv('_APP_SIGNING_KEY_V1');
+        $this->assertNotSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')), 'The encryption key alone must not read state made with the signing key');
+
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+        $this->assertSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')));
+    }
+
+    /**
+     * A login started before the signing key was configured still finishes after it is.
+     */
+    public function testStateFromEncryptionKeyCompletesAfterSigningKeyIsConfigured(): void
+    {
+        $login = $this->queryOf((new Etsy(new Client(new CurlAdapter()), self::APP_ID, self::APP_SECRET, self::CALLBACK))->getLoginURL());
+
+        \putenv('_APP_SIGNING_KEY_V1=unit-test-signing-key');
+
+        $this->assertSame($login['code_challenge'] ?? null, $this->s256($this->exchangeAndCaptureVerifier(Etsy::class, $login['state'] ?? '')));
     }
 
     /**
