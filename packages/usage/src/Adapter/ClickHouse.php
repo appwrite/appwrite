@@ -1785,33 +1785,43 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Q2 of the meter: one team's latest reading of each total metric that
-     * arrived before the window's end, with no lower bound, so an idle
-     * project's last total stands. An environment's reading is folded into
-     * its parent project. Served by `p_meter_readings`.
+     * Q2 of the meter: one team's latest reading of each requested gauge
+     * series that arrived before the window's end, summed per project, metric
+     * and resource type as the billing aggregation reads them. A series is
+     * one (tenant, metric, resourceType, resourceId); the same metric name is
+     * written at several resource types in one batch (`databases.storage` at
+     * `project` and `database`), so the resource type is part of what is
+     * asked for, never left to the aggregate. Per-resource series such as
+     * `storage` are summed over their resources. An environment's series is
+     * folded into the parent its latest reading names, so a series that gained
+     * the tag is not counted twice. With no lower bound an idle series' last
+     * reading stands; `staleAfterHours` drops a series whose latest reading
+     * arrived longer before the window's end, for per-resource storage, whose
+     * deleted resources get no zero. Served by `p_meter_readings`.
      *
-     * @param list<string> $metrics
-     * @return list<array{project: string, metric: string, value: int}>
+     * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
      * @throws Exception
      */
-    public function getMeterLatestTotals(string $teamInternalId, array $metrics, DateTime|DateTimeImmutable $to): array
+    public function getMeterLatestTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $to, ?int $staleAfterHours = null): array
     {
-        return $this->readMeterTotals('getMeterLatestTotals()', 'argMax(value, insertedAt)', $teamInternalId, $metrics, null, $to);
+        return $this->readMeterTotals('getMeterLatestTotals()', 'argMax(value, insertedAt)', $teamInternalId, $series, null, $to, $staleAfterHours);
     }
 
     /**
-     * Q3 of the meter: one team's last non-zero reading of each total metric
-     * that arrived inside the window, folded like Q2. A project or
-     * environment deleted during the window is billed from this reading,
-     * never from the zero written at its deletion. Served by `p_meter_readings`.
+     * Q3 of the meter: one team's last non-zero reading of each requested
+     * series that arrived inside the window, summed and folded like Q2. A
+     * project, environment or resource deleted during the window is billed
+     * from this reading, never from the zero written at its deletion. Served
+     * by `p_meter_readings`.
      *
-     * @param list<string> $metrics
-     * @return list<array{project: string, metric: string, value: int}>
+     * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
      * @throws Exception
      */
-    public function getMeterLastNonZeroTotals(string $teamInternalId, array $metrics, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to): array
+    public function getMeterLastNonZeroTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to): array
     {
-        return $this->readMeterTotals('getMeterLastNonZeroTotals()', 'argMaxIf(value, insertedAt, value > 0)', $teamInternalId, $metrics, $from, $to);
+        return $this->readMeterTotals('getMeterLastNonZeroTotals()', 'argMaxIf(value, insertedAt, value > 0)', $teamInternalId, $series, $from, $to, null);
     }
 
     /**
@@ -1911,33 +1921,42 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Q2 and Q3 share their shape: the aggregate per tenant, parent and metric
-     * inside, then each environment folded into its parent project outside.
+     * Q2 and Q3 share their shape: the aggregate per series inside, with the
+     * parent its latest reading names, then summed per project, metric and
+     * resource type outside, each environment folded into its parent project.
      *
-     * @param list<string> $metrics
-     * @return list<array{project: string, metric: string, value: int}>
+     * @param list<array{0: string, 1: string}> $series
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
      * @throws Exception
      */
-    private function readMeterTotals(string $operation, string $aggregate, string $teamInternalId, array $metrics, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to): array
+    private function readMeterTotals(string $operation, string $aggregate, string $teamInternalId, array $series, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to, ?int $staleAfterHours): array
     {
         $this->requireSharedTables($operation);
         $this->setOperationContext($operation);
-        if ($metrics === []) {
+        if ($series === []) {
             return [];
         }
 
-        $params = ['team' => $teamInternalId, 'metrics' => self::stringArray($metrics), 'toHour' => self::hour($to)];
+        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'toHour' => self::hour($to)];
         $lower = '';
         if ($from !== null) {
             $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
             $params['fromHour'] = self::hour($from);
         }
+        $fresh = '';
+        if ($staleAfterHours !== null) {
+            if ($staleAfterHours < 1) {
+                throw new Exception("{$operation} needs staleAfterHours of at least 1");
+            }
+            $fresh = "HAVING toStartOfHour(max(insertedAt), 'UTC') >= {freshHour:DateTime('UTC')} ";
+            $params['freshHour'] = self::utc($to)->modify("-{$staleAfterHours} hours")->format('Y-m-d H:00:00');
+        }
 
         $rows = $this->decodeRows($this->query(
-            "SELECT if(parentInternalId != '', parentInternalId, tenant) AS project, metric, sum(reading) AS total FROM ("
-            . "SELECT tenant, parentInternalId, metric, {$aggregate} AS reading "
+            "SELECT if(parentInternalId != '', parentInternalId, tenant) AS project, metric, any(rt) AS resourceType, sum(reading) AS total FROM ("
+            . "SELECT tenant, parentInternalId, metric, any(resourceType) AS rt, {$aggregate} AS reading "
             . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
-            . 'WHERE teamInternalId = {team:String} AND metric IN {metrics:Array(String)} '
+            . 'WHERE teamInternalId = {team:String} AND (metric, resourceType) IN {series:Array(Tuple(String, String))} '
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
             . 'GROUP BY tenant, parentInternalId, metric'
@@ -1951,6 +1970,7 @@ class ClickHouse extends SQL
             $totals[] = [
                 'project' => self::toStr($row['project'] ?? ''),
                 'metric' => self::toStr($row['metric'] ?? ''),
+                'resourceType' => self::toStr($row['resourceType'] ?? ''),
                 'value' => self::toInt($row['total'] ?? 0),
             ];
         }
@@ -1994,6 +2014,19 @@ class ClickHouse extends SQL
      *
      * @param list<string> $values
      */
+    /**
+     * @param list<array{0: string, 1: string}> $pairs
+     */
+    private static function pairArray(array $pairs): string
+    {
+        $quote = static fn (string $value): string => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
+
+        return '[' . implode(',', array_map(
+            static fn (array $pair): string => '(' . $quote($pair[0]) . ',' . $quote($pair[1]) . ')',
+            $pairs,
+        )) . ']';
+    }
+
     private static function stringArray(array $values): string
     {
         return '[' . implode(',', array_map(

@@ -49,13 +49,72 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->gauge($adapter, $gauges, '7', 'files.storage', 999, '2026-12-01 00:30:00');
         $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-20 10:00:00');
 
-        $totals = $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], new DateTimeImmutable('2026-12-01 00:00:00'));
+        $totals = $adapter->getMeterLatestTotals(self::TEAM, [['files.storage', 'project']], new DateTimeImmutable('2026-12-01 00:00:00'));
         usort($totals, static fn (array $a, array $b): int => strcmp($a['project'], $b['project']));
 
         $this->assertSame([
-            ['project' => '11', 'metric' => 'files.storage', 'value' => 30],
-            ['project' => '7', 'metric' => 'files.storage', 'value' => 150],
+            ['project' => '11', 'metric' => 'files.storage', 'resourceType' => 'project', 'value' => 30],
+            ['project' => '7', 'metric' => 'files.storage', 'resourceType' => 'project', 'value' => 150],
         ], $totals, 'Each tenant\'s latest reading before the end; the environment folded into its parent; an idle project\'s old total stands');
+    }
+
+    public function testLatestTotalsAreReadPerResourceTypeAndSummedOverResources(): void
+    {
+        $adapter = $this->meterAdapter('utopia_usage_meter_types');
+        $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
+
+        $this->gauge($adapter, $gauges, '7', 'databases.storage', 300, '2026-11-20 10:00:00');
+        $this->gauge($adapter, $gauges, '7', 'databases.storage', 100, '2026-11-20 10:00:00', resource: 'db1', type: 'database');
+        $this->gauge($adapter, $gauges, '7', 'databases.storage', 200, '2026-11-20 10:00:00', resource: 'db2', type: 'database');
+        $this->gauge($adapter, $gauges, '7', 'storage', 10, '2026-11-20 09:00:00', resource: 'b1', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 20, '2026-11-20 10:00:00', resource: 'b2', type: 'bucket');
+        $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-20 10:00:00', resource: 'db1', type: 'database');
+
+        $totals = $adapter->getMeterLatestTotals(self::TEAM, [['databases.storage', 'project'], ['storage', 'bucket'], ['storage', 'database']], new DateTimeImmutable('2026-12-01 00:00:00'));
+        usort($totals, static fn (array $a, array $b): int => [$a['metric'], $a['resourceType']] <=> [$b['metric'], $b['resourceType']]);
+
+        $this->assertSame([
+            ['project' => '7', 'metric' => 'databases.storage', 'resourceType' => 'project', 'value' => 300],
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'bucket', 'value' => 30],
+            ['project' => '7', 'metric' => 'storage', 'resourceType' => 'database', 'value' => 5],
+        ], $totals, 'The project row of a metric also written per database, and per-resource storage summed over its resources, by resource type');
+    }
+
+    public function testASeriesThatGainedItsParentTagIsCountedOnce(): void
+    {
+        $adapter = $this->meterAdapter('utopia_usage_meter_retagged');
+        $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
+
+        $this->gauge($adapter, $gauges, '7', 'files.storage', 100, '2026-11-20 10:00:00');
+        $this->gauge($adapter, $gauges, '9', 'files.storage', 40, '2026-11-09 10:00:00');
+        $this->gauge($adapter, $gauges, '9', 'files.storage', 50, '2026-11-10 10:00:00', parent: '7');
+
+        $totals = $adapter->getMeterLatestTotals(self::TEAM, [['files.storage', 'project']], new DateTimeImmutable('2026-12-01 00:00:00'));
+
+        $this->assertSame([
+            ['project' => '7', 'metric' => 'files.storage', 'resourceType' => 'project', 'value' => 150],
+        ], $totals, 'The environment\'s reading from before the parent tag is not a second series');
+    }
+
+    public function testAResourceThatStoppedReportingDropsOutAfterStaleAfterHours(): void
+    {
+        $adapter = $this->meterAdapter('utopia_usage_meter_stale');
+        $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
+
+        $this->gauge($adapter, $gauges, '7', 'storage', 70, '2026-11-29 18:00:00', resource: 'f1', type: 'function');
+        $this->gauge($adapter, $gauges, '7', 'storage', 20, '2026-11-30 22:00:00', resource: 'f2', type: 'function');
+        $to = new DateTimeImmutable('2026-12-01 00:00:00');
+
+        $this->assertSame(
+            [['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 20]],
+            $adapter->getMeterLatestTotals(self::TEAM, [['storage', 'function']], $to, staleAfterHours: 24),
+            'A deleted function gets no zero; its last size stops counting a day after its last reading',
+        );
+        $this->assertSame(
+            [['project' => '7', 'metric' => 'storage', 'resourceType' => 'function', 'value' => 90]],
+            $adapter->getMeterLatestTotals(self::TEAM, [['storage', 'function']], $to),
+            'Without the bound, every resource\'s last reading stands',
+        );
     }
 
     public function testALastNonZeroTotalBillsAResourceDeletedDuringTheWindow(): void
@@ -70,11 +129,11 @@ class ClickHouseMeterTest extends ClickHouseTestCase
 
         $from = new DateTimeImmutable('2026-11-01 00:00:00');
         $to = new DateTimeImmutable('2026-12-01 00:00:00');
-        $latest = $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to);
-        $lastNonZero = $adapter->getMeterLastNonZeroTotals(self::TEAM, ['files.storage'], $from, $to);
+        $latest = $adapter->getMeterLatestTotals(self::TEAM, [['files.storage', 'project']], $to);
+        $lastNonZero = $adapter->getMeterLastNonZeroTotals(self::TEAM, [['files.storage', 'project']], $from, $to);
 
-        $this->assertContains(['project' => '7', 'metric' => 'files.storage', 'value' => 0], $latest, 'The deletion zero is the latest reading');
-        $this->assertSame([['project' => '7', 'metric' => 'files.storage', 'value' => 80]], $lastNonZero, 'Deleted in the window: billed from its last non-zero reading; deleted before it: nothing');
+        $this->assertContains(['project' => '7', 'metric' => 'files.storage', 'resourceType' => 'project', 'value' => 0], $latest, 'The deletion zero is the latest reading');
+        $this->assertSame([['project' => '7', 'metric' => 'files.storage', 'resourceType' => 'project', 'value' => 80]], $lastNonZero, 'Deleted in the window: billed from its last non-zero reading; deleted before it: nothing');
     }
 
     public function testResourceReadsUseTheirLookbackAndFilters(): void
@@ -113,15 +172,15 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->event($adapter, $events, '7', 'network.requests', 5, '2026-11-10 10:15:00', '2026-11-10 10:15:03');
         $this->gauge($adapter, $gauges, '7', 'files.storage', 50, '2026-11-20 10:00:00');
         $this->assertCount(1, $adapter->getMeterEventTotals(self::TEAM, $from, $to));
-        $this->assertCount(1, $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to));
+        $this->assertCount(1, $adapter->getMeterLatestTotals(self::TEAM, [['files.storage', 'project']], $to));
 
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$events}` DROP PROJECTION p_meter_events SETTINGS mutations_sync = 2");
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` DROP PROJECTION p_meter_readings SETTINGS mutations_sync = 2");
 
         foreach ([
             'events' => fn (): array => $adapter->getMeterEventTotals(self::TEAM, $from, $to),
-            'latest' => fn (): array => $adapter->getMeterLatestTotals(self::TEAM, ['files.storage'], $to),
-            'last non-zero' => fn (): array => $adapter->getMeterLastNonZeroTotals(self::TEAM, ['files.storage'], $from, $to),
+            'latest' => fn (): array => $adapter->getMeterLatestTotals(self::TEAM, [['files.storage', 'project']], $to),
+            'last non-zero' => fn (): array => $adapter->getMeterLastNonZeroTotals(self::TEAM, [['files.storage', 'project']], $from, $to),
         ] as $read => $call) {
             try {
                 $call();
@@ -179,8 +238,8 @@ class ClickHouseMeterTest extends ClickHouseTestCase
             GROUP BY teamInternalId, tenant, metric, resourceType, insertedHour, eventHour
         )");
         $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$gauges}` ADD PROJECTION IF NOT EXISTS p_meter_readings (
-            SELECT teamInternalId, tenant, parentInternalId, metric, insertedAt, value
-            ORDER BY teamInternalId, metric, insertedAt
+            SELECT teamInternalId, tenant, parentInternalId, metric, resourceType, resourceId, insertedAt, value
+            ORDER BY teamInternalId, metric, resourceType, insertedAt
         )");
 
         return $adapter;
@@ -196,13 +255,13 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         );
     }
 
-    private function gauge(ClickHouseAdapter $adapter, string $table, string $tenant, string $metric, int $value, string $at, ?string $parent = null, string $resource = '', string $ordinal = ''): void
+    private function gauge(ClickHouseAdapter $adapter, string $table, string $tenant, string $metric, int $value, string $at, ?string $parent = null, string $resource = '', string $ordinal = '', string $type = 'project'): void
     {
         $this->queryRaw(
             $adapter,
-            "INSERT INTO `{$this->databaseName($adapter)}`.`{$table}` (id, tenant, teamInternalId, parentInternalId, metric, value, time, insertedAt, resourceId, ordinal) VALUES "
-            . '({id:String}, {tenant:String}, {team:String}, {parent:Nullable(String)}, {metric:String}, {value:Int64}, {at:DateTime64(3)}, {at:DateTime64(3)}, {resource:String}, {ordinal:String})',
-            ['id' => bin2hex(random_bytes(8)), 'tenant' => $tenant, 'team' => self::TEAM, 'parent' => $parent ?? '\\N', 'metric' => $metric, 'value' => $value, 'at' => $at, 'resource' => $resource, 'ordinal' => $ordinal],
+            "INSERT INTO `{$this->databaseName($adapter)}`.`{$table}` (id, tenant, teamInternalId, parentInternalId, metric, value, time, insertedAt, resourceType, resourceId, ordinal) VALUES "
+            . '({id:String}, {tenant:String}, {team:String}, {parent:Nullable(String)}, {metric:String}, {value:Int64}, {at:DateTime64(3)}, {at:DateTime64(3)}, {type:String}, {resource:String}, {ordinal:String})',
+            ['id' => bin2hex(random_bytes(8)), 'tenant' => $tenant, 'team' => self::TEAM, 'parent' => $parent ?? '\\N', 'metric' => $metric, 'value' => $value, 'at' => $at, 'type' => $type, 'resource' => $resource, 'ordinal' => $ordinal],
         );
     }
 }
