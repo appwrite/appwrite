@@ -4,7 +4,7 @@ namespace Appwrite\Utopia\Response\Filters;
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Filter;
 
@@ -45,7 +45,7 @@ class V24 extends Filter
             return '';
         }
 
-        $jwt = new JWT(EncryptionKey::current(), 'HS256');
+        $jwt = new JWT(SigningKey::current(), 'HS256');
 
         try {
             return $jwt->decode($token, false)['projectId'] ?? '';
