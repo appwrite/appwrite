@@ -4,8 +4,8 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys as ProjectKeys;
+use Appwrite\Encryption\Wrapper\Adapter\Env;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -175,7 +175,7 @@ class Encryption extends Action
             return;
         }
 
-        $wrapper = new EnvWrapper();
+        $wrapper = new Env();
         $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
 
         if ($commit) {

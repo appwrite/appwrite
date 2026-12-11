@@ -203,8 +203,8 @@ final class KeysTest extends TestCase
 
     public function testRewrapAllMovesKeysOffAnOlderMasterKeyVersion(): void
     {
-        $old = new ProjectKeys($this->dbForPlatform, new EnvWrapper('3'));
-        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+        $old = new Keys($this->dbForPlatform, new Env('3'));
+        $current = new Keys($this->dbForPlatform, new Env('4'));
         $old->create($this->project('7'), 1);
         $old->create($this->project('8'), 1);
         $current->create($this->project('7'), 2);
@@ -231,7 +231,7 @@ final class KeysTest extends TestCase
     public function testASecondRewrapAllChangesNoRow(): void
     {
         $this->projectKeys->create($this->project('7'), 1);
-        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+        $current = new Keys($this->dbForPlatform, new Env('4'));
         $current->rewrapAll();
         $first = $this->rows();
 
@@ -245,21 +245,21 @@ final class KeysTest extends TestCase
     {
         $this->projectKeys->create($this->project('7'), 1);
         $this->projectKeys->create($this->project('8'), 1);
-        new ProjectKeys($this->dbForPlatform, new EnvWrapper('5'))->create($this->project('9'), 1);
-        new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'))->create($this->project('9'), 2);
+        new Keys($this->dbForPlatform, new Env('5'))->create($this->project('9'), 1);
+        new Keys($this->dbForPlatform, new Env('4'))->create($this->project('9'), 2);
 
-        $this->assertSame(['3' => 2, '5' => 1], new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'))->pendingRewraps());
+        $this->assertSame(['3' => 2, '5' => 1], new Keys($this->dbForPlatform, new Env('4'))->pendingRewraps());
     }
 
     public function testARowWhoseMasterKeyIsGoneIsLeftAsItIsAndReported(): void
     {
         $this->projectKeys->create($this->project('7'), 1);
-        new ProjectKeys($this->dbForPlatform, new EnvWrapper('5'))->create($this->project('8'), 1);
+        new Keys($this->dbForPlatform, new Env('5'))->create($this->project('8'), 1);
         $key = $this->projectKeys->get($this->project('7'), 1);
         $master = (string) \getenv(self::VARIABLE);
         $before = $this->rows();
         \putenv(self::VARIABLE);
-        $current = new ProjectKeys($this->dbForPlatform, new EnvWrapper('4'));
+        $current = new Keys($this->dbForPlatform, new Env('4'));
 
         $skipped = $current->rewrapAll();
 
