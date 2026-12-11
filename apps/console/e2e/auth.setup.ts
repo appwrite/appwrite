@@ -79,6 +79,13 @@ async function reuseSession(page: Page, fallbackCookies: string) {
     window.localStorage.setItem('cookieFallback', value)
   }, fallbackCookies)
 
+  const issues = new Set<string>()
+  page.on('pageerror', (error) => {
+    issues.add(`browser ${error.name}: ${error.message.slice(0, 180)}`)
+  })
+  page.on('requestfailed', (request) => {
+    issues.add(`${request.resourceType()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText}`)
+  })
   let accountStatus: number | undefined
   const accountUrl = `${env.VITE_APPWRITE_ENDPOINT.replace(/\/+$/, '')}/account`
   page.on('response', (response) => {
@@ -97,8 +104,23 @@ async function reuseSession(page: Page, fallbackCookies: string) {
       timeout: 30_000,
     })
   } catch (cause) {
+    const probe = await page.evaluate(async (url) => {
+      try {
+        const response = await fetch(url, {
+          credentials: 'include',
+          headers: {
+            'X-Appwrite-Project': 'console',
+            'X-Fallback-Cookies': localStorage.getItem('cookieFallback') ?? '',
+          },
+          signal: AbortSignal.timeout(8_000),
+        })
+        return response.status
+      } catch (error) {
+        return error instanceof Error ? error.name : 'fetch failed'
+      }
+    }, accountUrl)
     throw new Error(
-      `Shared session did not reach the account page (route ${new URL(page.url()).pathname}, account response ${accountStatus ?? 'unobserved'})`,
+      `Shared session did not reach the account page (route ${new URL(page.url()).pathname}, account response ${accountStatus ?? 'unobserved'}, browser probe ${probe}, errors ${[...issues].slice(0, 8).join(', ') || 'none'})`,
       { cause },
     )
   }
