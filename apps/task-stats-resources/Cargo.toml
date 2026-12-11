@@ -1,0 +1,43 @@
+[package]
+name = "task-stats-resources"
+description = "Schedules active projects for resource usage counts and samples realtime connection concurrency into ClickHouse."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+# An app, not a library: nothing publishes it to crates.io.
+publish = false
+
+# A workspace of its own, with its own Cargo.lock: the server's image builds the root workspace
+# from crates/ alone (apps/ is outside its build context), so this cannot be a member of it.
+[workspace]
+
+[dependencies]
+appwrite-worker = { path = "../../crates/appwrite/worker" }
+async-nats = "0.53"
+futures-util = "0.3"
+getrandom = "0.3"
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+time = { version = "0.3", features = ["formatting"] }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
+utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
+utopia-config = { path = "../../crates/utopia/config" }
+utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
+utopia-schedule = { path = "../../crates/utopia/schedule" }
+utopia-span = { path = "../../crates/utopia/span" }
+utopia-telemetry = { path = "../../crates/utopia/telemetry", features = ["otlp"] }
+utopia-validators = { path = "../../crates/utopia/validators" }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

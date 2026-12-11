@@ -22,6 +22,7 @@
     ],
     "extension": [
       "crates/",
+      "apps/task-stats-resources/",
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
@@ -87,6 +88,7 @@
     ],
     "checks": [
       "crates/",
+      "apps/task-stats-resources/",
       "apps/worker-executions/",
       "apps/worker-functions/",
       "apps/worker-mails/",
@@ -415,6 +417,7 @@
         "src/Appwrite/Platform/Workers/StatsUsage.php",
         "src/Appwrite/Platform/Tasks/StatsResources.php",
         "src/Appwrite/Platform/Tasks/UsageSetup.php",
+        "apps/task-stats-resources/",
         "apps/worker-executions/",
         "apps/worker-functions/",
         "src/Appwrite/Databases/",
