@@ -132,6 +132,11 @@ async fn seeded(test: &str) -> (std::collections::HashMap<String, appwrite_core:
     put(&db, &dir, public, Fixture { id: "legacyzero", stored, fields, ..Fixture::plain("legacyzero", b"0") }).await;
     let (stored, fields) = segmented(&small);
     put(&db, &dir, public, Fixture { id: "segmented", stored, fields, ..Fixture::plain("segmented", &small) }).await;
+    // Its key wrapped by the project's key, which only PHP unwraps yet.
+    let (stored, mut fields) = segmented(&small);
+    let metadata = serde_json::json!({"encryption": {"key": "a2V5", "method": "aes-256-gcm", "projectKey": "1:1"}});
+    fields[1] = ("metadata", Value::from(metadata.to_string().as_str()));
+    put(&db, &dir, public, Fixture { id: "projectkey", stored, fields, ..Fixture::plain("projectkey", &small) }).await;
     let large = bytes(LARGE, 3);
     let (stored, fields) = segmented(&large);
     put(
@@ -351,6 +356,20 @@ async fn refusals() {
         assert_eq!(refusal(invalid), (400, "general_argument_invalid".to_owned()));
     }
     cleanup("contents-refusals");
+}
+
+/// A file whose key is wrapped by its project's key is left to PHP, with its reason.
+#[utopia_async::test]
+async fn project_key_files_are_left_to_php() {
+    let (platform, _) = serving("contents-project-key").await;
+    for action in ["download", "view"] {
+        let answer = get(&platform, &format!("{FILES}/projectkey/{action}"), &[ADA]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented".to_owned()), "{action}");
+        assert_eq!(answer.header("x-appwrite-unported-reason"), "projectKey", "{action}");
+        // A key wrapped by the master key is still served here.
+        assert_eq!(get(&platform, &format!("{FILES}/segmented/{action}"), &[ADA]).await.status, 200, "{action}");
+    }
+    cleanup("contents-project-key");
 }
 
 /// `Download/Get.php:99-110`: a resource token opens its own file in any bucket, and only it.

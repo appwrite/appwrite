@@ -28,6 +28,7 @@ use utopia_validators::object::Text;
 
 use appwrite_core::database::documents::{Attributes, sequence_text};
 use appwrite_core::platform::Context;
+use appwrite_core::unported::{Reason, refuse};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -79,6 +80,9 @@ pub async fn serve(context: &mut Context, kind: Kind) -> Result<Response> {
 
     let db = context.db()?;
     let file = file(context, &db, &bucket_id, &file_id).await?;
+    if envelope(&file).is_some_and(|envelope| envelope.get("projectKey").is_some()) {
+        return Err(refuse(context, ProjectKey));
+    }
 
     let path = file.string_or_empty("path");
     let device = crate::device::files(&context.project.id).map_err(storage_error)?;
@@ -386,15 +390,35 @@ fn master(context: &Context, version: &str) -> String {
     appwrite_core::crypto::env_key(version).unwrap_or_default()
 }
 
-/// `Encryption::open()`: the file's own key, unwrapped from its metadata
-/// (`metadata.encryption`: `{"key": <base64>, "version": <master key version>}`).
-fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
+/// A file whose key is wrapped by its project's key (`metadata.encryption.projectKey`), which
+/// only PHP unwraps yet: PHP serves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProjectKey;
+
+impl Reason for ProjectKey {
+    fn name(self) -> &'static str {
+        "projectKey"
+    }
+
+    fn message(self) -> &'static str {
+        "Files whose key is wrapped by a project key are not served here yet."
+    }
+}
+
+/// `metadata.encryption`: the file's wrapped key, when it has one.
+fn envelope(file: &Document) -> Option<serde_json::Value> {
     let metadata = match file.json("metadata") {
         Some(serde_json::Value::String(text)) => serde_json::from_str(&text).unwrap_or_default(),
         Some(json) => json,
         None => serde_json::Value::Null,
     };
-    let Some(envelope) = metadata.get("encryption").filter(|envelope| !envelope.is_null()) else {
+    metadata.get("encryption").filter(|envelope| !envelope.is_null()).cloned()
+}
+
+/// `Encryption::open()`: the file's own key, unwrapped from its metadata
+/// (`metadata.encryption`: `{"key": <base64>, "version": <master key version>}`).
+fn file_key(context: &Context, file: &Document) -> Result<Cipher> {
+    let Some(envelope) = envelope(file) else {
         return Err(Error::with_message(
             ErrorType::GeneralServerError,
             format!("File {} has no encryption key", file.id()),
