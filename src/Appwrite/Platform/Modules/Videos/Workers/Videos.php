@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Videos\Workers;
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Event\Message\Video as VideoMessage;
 use Appwrite\Event\Message\VideoAction;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
@@ -180,6 +181,7 @@ class Videos extends Action
             ->inject('usage')
             ->inject('publisherForUsage')
             ->inject('telemetry')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -194,6 +196,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
+        ProjectKeys $projectKeys,
     ): void {
         $payload = $message->getPayload();
 
@@ -250,6 +253,7 @@ class Videos extends Action
                     $deviceForVideos,
                     $queueForRealtime,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
@@ -259,6 +263,7 @@ class Videos extends Action
                     $deviceForVideos,
                     $queueForRealtime,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
@@ -270,6 +275,7 @@ class Videos extends Action
                     $usage,
                     $publisherForUsage,
                     $project,
+                    $projectKeys,
                     $videoMessage,
                     $telemetry
                 ),
@@ -288,6 +294,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
+        ProjectKeys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -343,6 +350,7 @@ class Videos extends Action
                 $workspace,
                 $queueForRealtime,
                 $project,
+                $projectKeys,
                 $telemetry,
                 VideoAction::Timeline->value,
                 $stage
@@ -534,6 +542,7 @@ class Videos extends Action
         Device $deviceForVideos,
         Realtime $queueForRealtime,
         Document $project,
+        ProjectKeys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -608,12 +617,12 @@ class Videos extends Action
 
             $stage = 'download';
             $phaseStart = \microtime(true);
-            $file = $this->resolveFile($dbForProject, $caption);
+            [$bucket, $file] = $this->resolveFile($dbForProject, $caption);
             Span::add('caption.source_name', (string) $file->getAttribute('name', ''));
             Span::add('caption.source_path', (string) $file->getAttribute('path', ''));
             Span::add('caption.source_mime', (string) $file->getAttribute('mimeType', ''));
             Span::add('caption.source_size', (int) $file->getAttribute('sizeOriginal', 0));
-            $downloaded = $this->download($deviceForFiles, $file, $workspace['inDir']);
+            $downloaded = $this->download($deviceForFiles, $file, new Encryption($file, $bucket, $project, $projectKeys), $workspace['inDir']);
             $ext = \strtolower(\pathinfo($downloaded, PATHINFO_EXTENSION));
             Span::add('caption.source_ext', $ext);
             $this->phase($telemetry, VideoAction::Caption->value, 'download', $phaseStart);
@@ -742,6 +751,7 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Document $project,
+        ProjectKeys $projectKeys,
         VideoMessage $videoMessage,
         Telemetry $telemetry
     ): void {
@@ -866,6 +876,7 @@ class Videos extends Action
                 $workspace,
                 $queueForRealtime,
                 $project,
+                $projectKeys,
                 $telemetry,
                 VideoAction::Encode->value,
                 $stage
@@ -1913,6 +1924,7 @@ class Videos extends Action
         array $workspace,
         Realtime $queueForRealtime,
         Document $project,
+        ProjectKeys $projectKeys,
         Telemetry $telemetry,
         string $action,
         string &$stage
@@ -1923,7 +1935,7 @@ class Videos extends Action
 
         $stage = 'download';
         $phaseStart = \microtime(true);
-        $file = $this->resolveFile($dbForProject, $video);
+        [$bucket, $file] = $this->resolveFile($dbForProject, $video);
         Span::add('source.name', (string) $file->getAttribute('name', ''));
         Span::add('source.path', (string) $file->getAttribute('path', ''));
         Span::add('source.mime', (string) $file->getAttribute('mimeType', ''));
@@ -1936,7 +1948,7 @@ class Videos extends Action
             'Reading video ' . $video->getId() . ' of project ' . $project->getId()
             . ' for ' . $action . ' (' . (int) $file->getAttribute('sizeOriginal', 0) . ' bytes)'
         );
-        [$inPath, $headers, $read, $why] = $this->source($deviceForFiles, $file, $project, $workspace['inDir']);
+        [$inPath, $headers, $read, $why] = $this->source($deviceForFiles, $file, $project, new Encryption($file, $bucket, $project, $projectKeys), $workspace['inDir']);
         Span::add('source.read', $read);
         Span::add('source.reason', $why);
         $this->log(
@@ -2049,8 +2061,10 @@ class Videos extends Action
      * checked; anything else is a different file and is treated as missing.
      * Files uploaded before buckets' internal IDs were recorded on them leave
      * the bucket's empty, so only a recorded one is compared.
+     *
+     * @return array{Document, Document} the bucket, and the file read from it
      */
-    private function resolveFile(Database $dbForProject, Document $source): Document
+    private function resolveFile(Database $dbForProject, Document $source): array
     {
         $bucket = $dbForProject->getDocument('buckets', (string) $source->getAttribute('bucketId', ''));
         $bucketInternalId = (string) $source->getAttribute('bucketInternalId', '');
@@ -2065,7 +2079,7 @@ class Videos extends Action
             throw new AppwriteException(AppwriteException::STORAGE_FILE_NOT_FOUND);
         }
 
-        return $file;
+        return [$bucket, $file];
     }
 
     /**
@@ -2083,7 +2097,7 @@ class Videos extends Action
      *
      * @return array{string, array<string, string>, string, string} the path or URL, the headers a URL is requested with, how it is read (appwrite, s3, local or copy), and why
      */
-    private function source(Device $deviceForFiles, Document $file, Document $project, string $inDir): array
+    private function source(Device $deviceForFiles, Document $file, Document $project, Encryption $encryption, string $inDir): array
     {
         $fullPath = (string) $file->getAttribute('path', '');
         $encoded = !empty($file->getAttribute('openSSLCipher'))
@@ -2107,7 +2121,7 @@ class Videos extends Action
             default => 'encrypted whole, not in segments',
         };
 
-        if ((new Encryption($file))->isSegmented()) {
+        if ($encryption->isSegmented()) {
             // The host the API answers on from inside the network; none means
             // the worker has no way to reach it.
             $host = System::getEnv('_APP_MIGRATION_HOST', '');
@@ -2146,11 +2160,11 @@ class Videos extends Action
         }
 
         if ($encoded) {
-            return [$this->download($deviceForFiles, $file, $inDir), [], 'copy', $why];
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', $why];
         }
 
         if (!$device instanceof Local && !$device instanceof S3) {
-            return [$this->download($deviceForFiles, $file, $inDir), [], 'copy', 'its device is neither local nor S3'];
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'its device is neither local nor S3'];
         }
 
         if (!$deviceForFiles->exists($fullPath)) {
@@ -2163,12 +2177,12 @@ class Videos extends Action
         }
 
         if ($cap <= 0) {
-            return [$this->download($deviceForFiles, $file, $inDir), [], 'copy', 'no encode timeout bounds a presigned URL'];
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'no encode timeout bounds a presigned URL'];
         }
 
         // SigV4 will not sign past 7 days.
         if ($expires > S3::MAX_PRESIGN_SECONDS) {
-            return [$this->download($deviceForFiles, $file, $inDir), [], 'copy', 'the encode timeout outlasts a presigned URL'];
+            return [$this->download($deviceForFiles, $file, $encryption, $inDir), [], 'copy', 'the encode timeout outlasts a presigned URL'];
         }
 
         return [$device->getPresignedUrl($fullPath, $expires), [], 's3', 'stored as is on S3'];
@@ -2229,7 +2243,7 @@ class Videos extends Action
      * Download a Storage file into a local temp directory, decrypting and
      * decompressing when needed. Returns the absolute local path.
      */
-    private function download(Device $deviceForFiles, Document $file, string $inDir): string
+    private function download(Device $deviceForFiles, Document $file, Encryption $encryption, string $inDir): string
     {
         $fullPath = $file->getAttribute('path', '');
         $basename = \basename($fullPath);
@@ -2254,7 +2268,6 @@ class Videos extends Action
             return $localPath;
         }
 
-        $encryption = new Encryption($file);
         if ($encryption->isSegmented()) {
             // Decrypted segment by segment straight into the workspace, so a
             // source of any size is never held whole in memory.
