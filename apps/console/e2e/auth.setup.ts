@@ -81,10 +81,14 @@ async function reuseSession(page: Page, fallbackCookies: string) {
 
   const issues = new Set<string>()
   page.on('pageerror', (error) => {
-    issues.add(`browser ${error.name}: ${error.message.slice(0, 180)}`)
+    const frame = error.stack?.match(/\/assets\/[\w.-]+\.js:\d+:\d+/)?.[0]
+    issues.add(`browser ${error.name} at ${frame ?? 'unknown location'}`)
   })
   page.on('requestfailed', (request) => {
-    issues.add(`${request.resourceType()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText}`)
+    const url = new URL(request.url())
+    const file = url.pathname.match(/^\/assets\/[\w.-]+\.(?:js|css)$/)?.[0]
+    const networkCode = request.failure()?.errorText.match(/net::ERR_[A-Z_]+/)?.[0]
+    issues.add(`${file ?? request.resourceType()}: ${networkCode ?? 'failed'}`)
   })
   let accountStatus: number | undefined
   const accountUrl = `${env.VITE_APPWRITE_ENDPOINT.replace(/\/+$/, '')}/account`
