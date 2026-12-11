@@ -102,6 +102,10 @@ export const jaSandboxesDictionary: Record<string, string> = {
     '別のターミナルを開くには、いずれかを閉じてください。',
   'New preview available': '新しいプレビューを利用できます',
   'Stops when idle for': 'アイドル時に停止するまで',
+  'Search images': 'イメージを検索',
+  'No images found': 'イメージが見つかりません',
+  'Search sizes': 'サイズを検索',
+  'No sizes found': 'サイズが見つかりません',
   'Environment variables and ID': '環境変数と ID',
   'No sandboxes match this filter':
     'このフィルターに一致するサンドボックスはありません',

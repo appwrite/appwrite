@@ -101,7 +101,10 @@ function queries(url: URL): Query[] {
     .map(([, query]) => JSON.parse(query) as Query)
 }
 
-async function mockAppwriteApi(page: Page) {
+async function mockAppwriteApi(
+  page: Page,
+  created: Record<string, unknown>[] = [],
+) {
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
   const sandboxes = SANDBOXES.map((item) => ({ ...item }))
 
@@ -169,6 +172,13 @@ async function mockAppwriteApi(page: Page) {
     )
       return json(200, PROJECT)
 
+    if (apiPath === '/sandboxes' && request.method() === 'POST') {
+      const body = request.postDataJSON()
+      created.push(body)
+      const item = sandbox(body.sandboxId ?? 'new-sandbox', body.image, 'ready')
+      sandboxes.push(item)
+      return json(201, item)
+    }
     if (apiPath === '/sandboxes') {
       const status = queries(url).find(
         (q) => q.method === 'equal' && q.attribute === 'status',
@@ -302,5 +312,30 @@ test.describe('sandboxes', () => {
 
     await page.getByRole('button', { name: 'Start sandbox' }).click()
     await expect(page.getByRole('tab', { name: 'Terminal 1' })).toBeVisible()
+  })
+  test('creates a sandbox from the image and size pickers', async ({
+    page,
+  }) => {
+    const created: Record<string, unknown>[] = []
+    await mockAppwriteApi(page, created)
+    await page.goto(`/projects/${PROJECT.$id}/sandboxes`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(row(page, 'agent-run-7f3a')).toBeVisible({ timeout: 30_000 })
+
+    await page.getByRole('button', { name: 'Create sandbox' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Image').click()
+    await page.getByPlaceholder('Search images').fill('python')
+    await page.getByRole('option', { name: /Python 3\.12/ }).click()
+    await dialog.getByLabel('Size').click()
+    await page.getByRole('option', { name: '1 vCPU, 1 GB' }).click()
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect.poll(() => created.length).toBe(1)
+    expect(created[0]).toMatchObject({
+      image: 'python-3.12',
+      specification: 's-1vcpu-1gb',
+    })
   })
 })

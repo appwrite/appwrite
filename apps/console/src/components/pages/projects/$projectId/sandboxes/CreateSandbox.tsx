@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
+import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,7 +19,6 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import type { SandboxImage } from '@/lib/appwrite/sandboxes'
 import { useT } from '@/lib/i18n/translate'
-import { ImageAvatar } from './ImageAvatar'
 
 /** Images Cloud offers (`app/config/sandboxes.php`); names are product names, not copy. */
 export const SANDBOX_IMAGES: { id: SandboxImage; name: string }[] = [
@@ -142,40 +142,44 @@ export function CreateSandbox({
 
         <form onSubmit={handleSubmit}>
           <div className="px-6 py-4 space-y-4">
-            <fieldset className="space-y-2" disabled={isLoading}>
-              <legend className="mb-2 text-sm font-medium">{t('Image')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {SANDBOX_IMAGES.map((option) => (
-                  <OptionCard
-                    key={option.id}
-                    selected={image === option.id}
-                    onSelect={() => setImage(option.id)}
-                  >
-                    <ImageAvatar image={option.id} />
-                    <span className="text-[13px] font-medium text-foreground">
-                      {option.name}
-                    </span>
-                  </OptionCard>
-                ))}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="sandbox-image">{t('Image')}</Label>
+                <SearchableSelect
+                  id="sandbox-image"
+                  value={image}
+                  onValueChange={(value) => setImage(value as SandboxImage)}
+                  items={SANDBOX_IMAGES.map((option) => ({
+                    value: option.id,
+                    label: option.name,
+                    description: option.id,
+                    searchText: `${option.name} ${option.id}`,
+                  }))}
+                  searchPlaceholder={t('Search images')}
+                  emptyMessage={t('No images found')}
+                  disabled={isLoading}
+                  triggerClassName="w-full"
+                  listClassName="min-h-0"
+                />
               </div>
-            </fieldset>
-
-            <fieldset className="space-y-2" disabled={isLoading}>
-              <legend className="mb-2 text-sm font-medium">{t('Size')}</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {SANDBOX_SPECIFICATIONS.map((option) => (
-                  <OptionCard
-                    key={option.id}
-                    selected={specification === option.id}
-                    onSelect={() => setSpecification(option.id)}
-                  >
-                    <span className="text-[13px] font-medium text-foreground">
-                      {option.label}
-                    </span>
-                  </OptionCard>
-                ))}
+              <div className="space-y-2">
+                <Label htmlFor="sandbox-size">{t('Size')}</Label>
+                <SearchableSelect
+                  id="sandbox-size"
+                  value={specification}
+                  onValueChange={setSpecification}
+                  items={SANDBOX_SPECIFICATIONS.map((option) => ({
+                    value: option.id,
+                    label: option.label,
+                  }))}
+                  searchPlaceholder={t('Search sizes')}
+                  emptyMessage={t('No sizes found')}
+                  disabled={isLoading}
+                  triggerClassName="w-full"
+                  listClassName="min-h-0"
+                />
               </div>
-            </fieldset>
+            </div>
 
             <Collapsible
               open={advancedOpen}
@@ -246,29 +250,5 @@ export function CreateSandbox({
         </form>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function OptionCard({
-  selected,
-  onSelect,
-  children,
-}: {
-  selected: boolean
-  onSelect: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onSelect}
-      className={`relative flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-start transition-colors disabled:opacity-50 ${selected ? 'border-foreground bg-muted/50' : 'border-border hover:bg-muted/30'}`}
-    >
-      {children}
-      {selected && (
-        <Check className="ms-auto h-3.5 w-3.5 shrink-0 text-foreground" />
-      )}
-    </button>
   )
 }
