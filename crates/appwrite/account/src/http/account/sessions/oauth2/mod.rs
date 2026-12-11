@@ -105,9 +105,9 @@ pub(crate) fn secret_text(secret: &Json) -> Result<String> {
     }
 }
 
-/// `EncryptionKey::current()`.
+/// `SigningKey::current()`.
 pub(crate) fn current_key(context: &Context) -> &str {
-    &context.state.config.openssl_key
+    &context.state.config.signing_key
 }
 
 /// `\hash_hmac('sha256', $nonce . ':' . $userId, $key)`.

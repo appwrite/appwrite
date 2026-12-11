@@ -2,8 +2,8 @@
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Network\Platform;
 use Appwrite\Network\Validator\Origin;
@@ -256,7 +256,7 @@ return function (Container $container): void {
             }
 
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 throw new Exception(Exception::USER_JWT_INVALID, 'Failed to verify JWT. ' . $error->getMessage());
             }
@@ -345,7 +345,7 @@ return function (Container $container): void {
         $authJWT = $request->getHeaderLine('x-appwrite-jwt', (string)($request->getParam('jwt', '')));
         if (!$sessionId && !empty($authJWT)) {
             try {
-                $payload = EncryptionKey::decode($authJWT);
+                $payload = SigningKey::decode($authJWT);
             } catch (JWTException $error) {
                 // The user resource verified this token, but it can expire before this
                 // second decode. The signature is checked before expiry, so its claims
@@ -353,7 +353,7 @@ return function (Container $container): void {
                 if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
                     return null;
                 }
-                $payload = (new JWT(EncryptionKey::current()))->decode($authJWT, false);
+                $payload = (new JWT(SigningKey::current()))->decode($authJWT, false);
             }
 
             $jwtSessionId = $payload['sessionId'] ?? '';
@@ -385,14 +385,14 @@ return function (Container $container): void {
         }
 
         try {
-            $payload = EncryptionKey::decode($authJWT);
+            $payload = SigningKey::decode($authJWT);
         } catch (JWTException $error) {
             // Expired since the user resource verified it: keep that expiry, which
             // closes the connection at its first send, rather than dropping it.
             if ($error->getCode() !== JWT::ERROR_TOKEN_EXPIRED) {
                 return null;
             }
-            $payload = (new JWT(EncryptionKey::current()))->decode($authJWT, false);
+            $payload = (new JWT(SigningKey::current()))->decode($authJWT, false);
         }
 
         $expire = $payload['exp'] ?? null;
