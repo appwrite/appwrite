@@ -1,6 +1,6 @@
 <?php
 
-namespace Appwrite\Encryption;
+namespace Appwrite\Encryption\Project;
 
 use Utopia\Database\Document;
 
@@ -13,7 +13,7 @@ use Utopia\Database\Document;
  * decrypt. A value that does not decrypt is an error: it is never retried with
  * another key.
  */
-final class ProjectCipher
+final class Cipher
 {
     public const string METHOD = 'aes-256-gcm';
 
@@ -25,7 +25,7 @@ final class ProjectCipher
 
     private const int TAG_LENGTH = 16;
 
-    public function __construct(private readonly ProjectKeys $projectKeys)
+    public function __construct(private readonly Keys $projectKeys)
     {
     }
 
