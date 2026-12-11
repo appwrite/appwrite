@@ -1,0 +1,1530 @@
+@import "./debug-themes.css";
+
+/* Animated luxury border for upgrade button */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%) translateY(-100%) rotate(45deg);
+  }
+  100% {
+    transform: translateX(200%) translateY(200%) rotate(45deg);
+  }
+}
+
+@keyframes border-rotate {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px rgba(37, 99, 235, 0.4),
+      0 0 12px rgba(37, 99, 235, 0.2);
+  }
+  50% {
+    box-shadow:
+      0 0 12px rgba(37, 99, 235, 0.6),
+      0 0 18px rgba(37, 99, 235, 0.3);
+  }
+}
+
+/* Halloween: header cobwebs, sidebar graveyard scene, and terminal caution tape */
+@keyframes halloween-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes halloween-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  12% {
+    opacity: 0.7;
+  }
+  24% {
+    opacity: 0.95;
+  }
+  38% {
+    opacity: 0.65;
+  }
+  55% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.8;
+  }
+}
+
+@keyframes halloween-flap {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.4);
+  }
+}
+
+@keyframes halloween-fly {
+  0% {
+    transform: translate(0, 0);
+  }
+  15% {
+    transform: translate(-70px, -12px);
+  }
+  30% {
+    transform: translate(-140px, 6px);
+  }
+  45% {
+    transform: translate(-210px, -8px);
+  }
+  60%,
+  100% {
+    transform: translate(-290px, 0);
+  }
+}
+
+@keyframes halloween-orbit {
+  0%,
+  100% {
+    transform: translate(34px, 0);
+  }
+  12.5% {
+    transform: translate(24px, -10px);
+  }
+  25% {
+    transform: translate(0, -14px);
+  }
+  37.5% {
+    transform: translate(-24px, -10px);
+  }
+  50% {
+    transform: translate(-34px, 0);
+  }
+  62.5% {
+    transform: translate(-24px, 10px);
+  }
+  75% {
+    transform: translate(0, 14px);
+  }
+  87.5% {
+    transform: translate(24px, 10px);
+  }
+}
+
+@keyframes halloween-float {
+  from {
+    transform: translateY(0) rotate(-3deg);
+    opacity: 0.95;
+  }
+  to {
+    transform: translateY(-8px) rotate(3deg);
+    opacity: 0.6;
+  }
+}
+
+@keyframes halloween-thread {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(1.4);
+  }
+}
+
+@keyframes halloween-spider {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(10px);
+  }
+}
+
+@keyframes halloween-drift {
+  from {
+    transform: translateX(-14px);
+  }
+  to {
+    transform: translateX(14px);
+  }
+}
+
+@keyframes halloween-scene-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes halloween-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.halloween-marquee {
+  animation: halloween-marquee 40s linear infinite;
+}
+
+.halloween-scene-in {
+  animation: halloween-scene-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.halloween-scene-twinkle {
+  animation: halloween-twinkle 3s ease-in-out infinite;
+}
+
+.halloween-scene-flicker {
+  animation: halloween-flicker 2.4s linear infinite;
+}
+
+.halloween-scene-flap {
+  animation: halloween-flap 0.32s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.halloween-scene-fly {
+  animation: halloween-fly 16s linear infinite;
+}
+
+.halloween-scene-fly-late {
+  animation-delay: -7s;
+  animation-duration: 21s;
+}
+
+.halloween-scene-orbit {
+  animation: halloween-orbit 7s linear infinite;
+}
+
+.halloween-scene-ghost {
+  animation: halloween-float 3.6s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.halloween-scene-thread {
+  animation: halloween-thread 5s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: center top;
+}
+
+.halloween-scene-spider {
+  animation: halloween-spider 5s ease-in-out infinite alternate;
+}
+
+.halloween-scene-fog {
+  animation: halloween-drift 10s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*='halloween-'] {
+    animation: none !important;
+  }
+}
+
+/* Holiday sidebar scenes */
+@keyframes holiday-scene-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.holiday-scene-in {
+  animation: holiday-scene-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Christmas: header lights, sidebar forest, terminal garland and bow */
+@keyframes christmas-bulb {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes christmas-halo {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.1;
+  }
+}
+
+@keyframes christmas-twinkle {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+@keyframes christmas-glow {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes christmas-rays {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes christmas-snowfall {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(215px);
+  }
+}
+
+@keyframes christmas-sway {
+  from {
+    transform: translateX(-3px);
+  }
+  to {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes christmas-sleigh {
+  0% {
+    transform: translate(250px, 6px);
+  }
+  55%,
+  100% {
+    transform: translate(-70px, -14px);
+  }
+}
+
+@keyframes christmas-sleigh-bob {
+  from {
+    transform: translateY(-1px);
+  }
+  to {
+    transform: translateY(1px);
+  }
+}
+
+@keyframes christmas-smoke {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(7px, -24px) scale(1.8);
+  }
+}
+
+@keyframes christmas-window {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.82;
+  }
+  60% {
+    opacity: 0.95;
+  }
+}
+
+.christmas-bulb {
+  animation: christmas-bulb 3.6s ease-in-out infinite;
+}
+
+.christmas-halo {
+  animation: christmas-halo 3.6s ease-in-out infinite;
+}
+
+.christmas-twinkle {
+  animation: christmas-twinkle 3s ease-in-out infinite;
+}
+
+.christmas-glow {
+  animation: christmas-glow 3s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.christmas-rays {
+  animation: christmas-rays 24s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.christmas-snowfall {
+  animation: christmas-snowfall 9s linear infinite;
+}
+
+.christmas-sway {
+  animation: christmas-sway 2.6s ease-in-out infinite alternate;
+}
+
+.christmas-sleigh {
+  animation: christmas-sleigh 18s linear 1.5s infinite both;
+}
+
+.christmas-sleigh-bob {
+  animation: christmas-sleigh-bob 0.45s ease-in-out infinite alternate;
+}
+
+.christmas-smoke {
+  animation: christmas-smoke 4.2s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.christmas-window {
+  animation: christmas-window 4s ease-in-out infinite;
+}
+
+/* Hanukkah: header ornaments, sidebar window, terminal band and dreidel */
+@keyframes hanukkah-flame {
+  0%,
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  25% {
+    transform: scale(0.92, 1.08) skewX(3deg);
+  }
+  50% {
+    transform: scale(1.05, 0.94) skewX(-1deg);
+  }
+  75% {
+    transform: scale(0.96, 1.04) skewX(-3deg);
+  }
+}
+
+@keyframes hanukkah-halo {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(0.9);
+  }
+}
+
+@keyframes hanukkah-twinkle {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes hanukkah-window {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 0.9;
+  }
+}
+
+/* One spin: faces race past and slow down so פ ends up in front. */
+@keyframes hanukkah-dreidel-faces {
+  0% {
+    transform: translateX(0);
+    animation-timing-function: cubic-bezier(0.15, 0.55, 0.35, 1);
+  }
+  72%,
+  100% {
+    transform: translateX(-349.5px);
+  }
+}
+
+/* Wobbles on its tip while spinning, totters, then falls on its side. */
+@keyframes hanukkah-dreidel {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  94% {
+    opacity: 1;
+  }
+  0%,
+  6%,
+  12%,
+  18%,
+  24%,
+  30%,
+  36%,
+  42%,
+  48%,
+  54%,
+  60% {
+    transform: rotate(-2deg);
+  }
+  3%,
+  9%,
+  15%,
+  21%,
+  27%,
+  33%,
+  39%,
+  45%,
+  51%,
+  57%,
+  63% {
+    transform: rotate(2deg);
+  }
+  67% {
+    transform: rotate(-7deg);
+  }
+  71% {
+    transform: rotate(9deg);
+  }
+  76% {
+    transform: rotate(-80deg);
+    animation-timing-function: ease-out;
+  }
+  79%,
+  100% {
+    transform: rotate(-75deg);
+  }
+  98%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hanukkah-dreidel-spin {
+  to {
+    transform: translateX(-36px);
+  }
+}
+
+@keyframes hanukkah-turn {
+  0%,
+  100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(-1);
+  }
+}
+
+@keyframes hanukkah-sway {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+.hanukkah-flame {
+  animation: hanukkah-flame 1.6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.hanukkah-halo {
+  animation: hanukkah-halo 2.4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.hanukkah-twinkle {
+  animation: hanukkah-twinkle 3s ease-in-out infinite;
+}
+
+.hanukkah-window {
+  animation: hanukkah-window 5s ease-in-out infinite;
+}
+
+.hanukkah-dreidel {
+  animation: hanukkah-dreidel 8s linear infinite;
+}
+
+.hanukkah-dreidel-faces {
+  animation: hanukkah-dreidel-faces 8s infinite;
+}
+
+.hanukkah-dreidel-spin {
+  animation: hanukkah-dreidel-spin 1.8s linear infinite;
+}
+
+.hanukkah-turn {
+  animation: hanukkah-turn 6s ease-in-out infinite;
+}
+
+.hanukkah-sway {
+  animation: hanukkah-sway 3.4s ease-in-out infinite alternate;
+  transform-origin: top center;
+}
+
+/* Fourth of July: header bunting, sidebar fireworks, terminal ribbon and sparkler */
+@keyframes july-rocket {
+  0% {
+    opacity: 0;
+    transform: translateY(var(--rise));
+  }
+  3%,
+  25% {
+    opacity: 1;
+  }
+  27% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  30%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes july-shell {
+  0%,
+  27% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(0.45);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.95);
+  }
+  75% {
+    opacity: 0.7;
+    transform: translateY(3px) scale(1);
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: translateY(8px) scale(1.03);
+  }
+}
+
+@keyframes july-flash {
+  0%,
+  27% {
+    opacity: 0;
+  }
+  31% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes july-glitter {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes july-beacon {
+  0%,
+  10% {
+    opacity: 1;
+  }
+  14%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes july-ripple {
+  from {
+    transform: translateX(-3px);
+  }
+  to {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes july-billow {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(1.08);
+  }
+}
+
+@keyframes july-crackle {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  34%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes july-flicker {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(0.88);
+  }
+}
+
+@keyframes july-ember {
+  from {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate(2px, 16px);
+  }
+}
+
+.july-rocket {
+  animation: july-rocket 5.2s cubic-bezier(0.3, 0.7, 0.5, 1) infinite;
+}
+
+.july-shell {
+  animation: july-shell 5.2s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.july-flash {
+  animation: july-flash 5.2s ease-out infinite;
+}
+
+.july-glitter {
+  animation: july-glitter 0.3s steps(2) infinite;
+}
+
+.july-beacon {
+  animation: july-beacon 2.2s linear infinite;
+}
+
+.july-ripple {
+  animation: july-ripple 3s ease-in-out infinite alternate;
+}
+
+.july-billow {
+  animation: july-billow 3.6s ease-in-out infinite alternate;
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+
+.july-crackle {
+  animation: july-crackle 0.36s linear infinite;
+}
+
+.july-flicker {
+  animation: july-flicker 0.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.july-ember {
+  animation: july-ember 2s ease-in infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class*='holiday-'],
+  [class*='christmas-'],
+  [class*='hanukkah-'],
+  [class*='july-'] {
+    animation: none !important;
+  }
+
+  .christmas-sleigh,
+  .july-rocket {
+    visibility: hidden;
+  }
+}
+
+.upgrade-button-wrapper {
+  position: relative;
+  padding: 1px;
+  border-radius: 0.375rem;
+  background: var(--brand-cta);
+  overflow: hidden;
+  transition: filter 0.2s ease;
+}
+
+.upgrade-button-wrapper:hover {
+  filter: drop-shadow(
+    0 2px 4px color-mix(in oklch, var(--foreground) 12%, transparent)
+  );
+}
+
+.upgrade-button-wrapper > * {
+  border-radius: calc(0.375rem - 1px);
+}
+
+/* Keep animations attached and paused so hover resumes instead of restarting from 0%. */
+.upgrade-button-wrapper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--muted-foreground) 25%, var(--border)) 0%,
+    var(--border) 15%,
+    color-mix(in oklch, var(--border) 60%, var(--background)) 30%,
+    var(--muted) 45%,
+    color-mix(in oklch, var(--border) 60%, var(--background)) 60%,
+    var(--border) 75%,
+    color-mix(in oklch, var(--muted-foreground) 25%, var(--border)) 90%,
+    color-mix(in oklch, var(--muted-foreground) 25%, var(--border)) 100%
+  );
+  background-size: 300% 100%;
+  animation: border-rotate 4s ease-in-out infinite;
+  animation-play-state: paused;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.upgrade-button-wrapper:hover::after {
+  animation-play-state: running;
+  opacity: 1;
+}
+
+.upgrade-button-wrapper::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  inset-inline-start: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(
+    45deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.6) 50%,
+    transparent 70%
+  );
+  animation: shimmer 3s ease-in-out infinite;
+  animation-play-state: paused;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.upgrade-button-wrapper:hover::before {
+  animation-play-state: running;
+  opacity: 1;
+}
+
+.dark .upgrade-button-wrapper {
+  background: var(--brand-cta);
+}
+
+.dark .upgrade-button-wrapper:hover {
+  filter: drop-shadow(
+    0 2px 6px color-mix(in oklch, var(--foreground) 18%, transparent)
+  );
+}
+
+.dark .upgrade-button-wrapper::before {
+  background: linear-gradient(
+    45deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.7) 50%,
+    transparent 70%
+  );
+}
+
+/* Monaco editor surfaces follow console theme tokens (incl. stealth, premium, etc.). */
+.monaco-editor,
+.monaco-editor .monaco-editor-background,
+.monaco-editor .margin {
+  background-color: var(--editor-bg, var(--background)) !important;
+}
+
+/* Suggest/hover widgets are portaled here so overflow-hidden SQL panes cannot clip them. */
+.monaco-overflow-widgets-root {
+  position: relative;
+  z-index: 10050;
+  pointer-events: none;
+}
+
+.monaco-overflow-widgets-root .overflowingContentWidgets,
+.monaco-overflow-widgets-root .overflowingOverlayWidgets,
+.monaco-overflow-widgets-root .editor-widget,
+.monaco-overflow-widgets-root .suggest-details,
+.monaco-overflow-widgets-root .monaco-hover {
+  pointer-events: auto;
+}
+
+/*
+ * Suggest / hover / parameter-hint overlays: match shadcn popover + command menus.
+ * Colors also come from monaco-app-theme.ts. Layout overrides Monaco's VS Code
+ * defaults (empty file-icon gutter, details only on the focused row, mixed fonts).
+ */
+.monaco-editor .suggest-widget,
+.editor-widget.suggest-widget,
+.monaco-editor .suggest-details,
+.suggest-details,
+.monaco-editor .parameter-hints-widget,
+.editor-widget.parameter-hints-widget,
+.monaco-editor .monaco-hover,
+.monaco-hover {
+  overflow: hidden;
+  border-radius: var(--radius) !important;
+  border: 1px solid var(--border) !important;
+  background: var(--popover) !important;
+  color: var(--popover-foreground) !important;
+  box-shadow:
+    0 4px 6px -1px rgb(0 0 0 / 0.1),
+    0 2px 4px -2px rgb(0 0 0 / 0.1);
+}
+
+/* Extra inset around the list. content-box so Monaco's fixed height still fits every row. */
+.monaco-editor .suggest-widget,
+.editor-widget.suggest-widget,
+.monaco-editor .suggest-details,
+.suggest-details {
+  box-sizing: content-box !important;
+  padding: 4px;
+}
+
+.monaco-editor .suggest-widget,
+.editor-widget.suggest-widget {
+  z-index: 10050;
+}
+
+.monaco-editor .suggest-widget.docs-side,
+.editor-widget.suggest-widget.docs-side {
+  overflow: visible;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row {
+  display: flex;
+  align-items: center;
+  padding: 0 8px !important;
+  border-radius: var(--radius-sm);
+}
+
+/*
+ * Monaco always prepends a file/folder color-swatch `.icon` and sizes it to the
+ * suggest line height (28px). SQL completions use `.suggest-icon` instead, and
+ * the hide rule lives under `.monaco-editor`, so the empty slot was still
+ * taking a full column when the widget is portaled to body.
+ */
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .icon,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .icon {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  padding-left: 0 !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main {
+  display: flex;
+  align-items: center !important;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
+    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif !important;
+  font-size: 13px;
+  letter-spacing: 0 !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .left,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .left {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  gap: 0;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .left > .monaco-icon-label,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .left > .monaco-icon-label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 1 !important;
+}
+
+.monaco-editor .suggest-widget .monaco-icon-label > .monaco-icon-label-container,
+.editor-widget.suggest-widget .monaco-icon-label > .monaco-icon-label-container {
+  display: flex;
+  align-items: center;
+}
+
+/* Monaco always reserves a 16×22 file-icon ::before slot, even when empty. */
+.monaco-editor .suggest-widget .monaco-icon-label::before,
+.editor-widget.suggest-widget .monaco-icon-label::before,
+.monaco-editor .suggest-widget .monaco-icon-label::after,
+.editor-widget.suggest-widget .monaco-icon-label::after {
+  content: none !important;
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .suggest-icon,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row .suggest-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px !important;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted-foreground) !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .suggest-icon::before,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row .suggest-icon::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .details-label,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .details-label {
+  display: inline !important;
+  flex: 0 1 auto;
+  margin-left: 8px !important;
+  overflow: hidden;
+  font-size: 12px !important;
+  line-height: 16px;
+  color: var(--muted-foreground) !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1 !important;
+}
+
+/*
+ * Suggest is portaled to body, so Monaco's `.monaco-editor .suggest-widget`
+ * readMore rules never apply. Keep chevrons in-flow, 16px, right-aligned.
+ * Inline width/height is the suggest line height (28px); override that box.
+ */
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore {
+  display: inline-flex;
+  position: static;
+  top: auto;
+  right: auto;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px !important;
+  height: 16px !important;
+  margin-left: auto;
+  font-size: 14px;
+  line-height: 1;
+  visibility: visible;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore::before,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.monaco-editor .suggest-widget .monaco-icon-description-container,
+.editor-widget.suggest-widget .monaco-icon-description-container,
+.suggest-details .type,
+.suggest-details .docs,
+.parameter-hints-widget .signature,
+.monaco-hover .hover-row .hover-contents .value {
+  color: var(--muted-foreground) !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row.focused {
+  background: var(--accent) !important;
+  color: var(--accent-foreground) !important;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused .details-label,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row.focused .details-label,
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused .suggest-icon,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row.focused .suggest-icon,
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused .codicon,
+.editor-widget.suggest-widget .monaco-list .monaco-list-row.focused .codicon {
+  color: var(--accent-foreground) !important;
+}
+
+.monaco-hover .monaco-hover-content,
+.parameter-hints-widget {
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu',
+    'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-size: 13px;
+}
+
+/* Find in file highlight in Monaco editor */
+.find-in-file-highlight {
+  background-color: rgba(255, 235, 0, 0.35);
+}
+
+.dark .find-in-file-highlight {
+  background-color: rgba(255, 193, 7, 0.35);
+}
+
+/* Start plan badge: keep orange in CSS so it is not dropped by Tailwind scanning. */
+.plan-badge-start {
+  background-color: rgb(249 115 22 / 0.14) !important;
+  color: rgb(234 88 12) !important;
+}
+
+.dark .plan-badge-start {
+  background-color: rgb(249 115 22 / 0.18) !important;
+  color: rgb(251 146 60) !important;
+}
+
+/* Project selector plan pill - “strained” split when billing needs attention */
+@keyframes plan-badge-split-left {
+  0%,
+  38%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-2.5px);
+  }
+  62% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes plan-badge-split-right {
+  0%,
+  38%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(2.5px);
+  }
+  62% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes plan-badge-split-crack {
+  0%,
+  38%,
+  100% {
+    opacity: 0.75;
+    transform: translateX(-50%) scaleY(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scaleY(1.12);
+  }
+  62% {
+    opacity: 0.75;
+    transform: translateX(-50%) scaleY(1);
+  }
+}
+
+.plan-badge-split-left {
+  animation: plan-badge-split-left 2.4s ease-in-out infinite;
+}
+
+.plan-badge-split-right {
+  animation: plan-badge-split-right 2.4s ease-in-out infinite;
+}
+
+.plan-badge-split-crack {
+  animation: plan-badge-split-crack 2.4s ease-in-out infinite;
+}
+
+/* Glass-like shards - one burst after delay; timing vars set on .plan-badge-stress-wrap */
+@keyframes plan-badge-stress-rumble-once {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  4% {
+    transform: translate3d(-0.55px, 0.4px, 0) rotate(-0.55deg);
+  }
+  8% {
+    transform: translate3d(0.45px, -0.5px, 0) rotate(0.45deg);
+  }
+  12% {
+    transform: translate3d(-0.35px, -0.35px, 0) rotate(-0.35deg);
+  }
+  16% {
+    transform: translate3d(0.35px, 0.3px, 0) rotate(0.28deg);
+  }
+  20% {
+    transform: translate3d(-0.2px, 0.15px, 0) rotate(-0.15deg);
+  }
+  26%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+@keyframes plan-badge-shard-orbit {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) rotate(var(--r0, 0deg)) scale(0.12);
+  }
+  11% {
+    opacity: 0.92;
+    transform: translate3d(-50%, -50%, 0) rotate(var(--r0, 0deg)) scale(1);
+  }
+  52% {
+    opacity: 0.42;
+    transform: translate3d(
+        calc(-50% + var(--sx) * 0.52),
+        calc(-50% + var(--sy) * 0.52),
+        0
+      )
+      rotate(var(--r1, 0deg)) scale(0.62);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(
+        calc(-50% + var(--sx)),
+        calc(-50% + var(--sy)),
+        0
+      )
+      rotate(var(--r2, 0deg)) scale(0.08);
+  }
+}
+
+@keyframes plan-badge-stress-crack-once {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(0.35);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) scaleY(1.18);
+  }
+  32% {
+    opacity: 0.88;
+    transform: translateX(-50%) scaleY(1.06);
+  }
+  55% {
+    opacity: 0.35;
+    transform: translateX(-50%) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(0.9);
+  }
+}
+
+@keyframes plan-badge-label-vanish {
+  0% {
+    opacity: 1;
+  }
+  20% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Outer: hinge near top-right; falls after burst so clicks pass through when done */
+@keyframes plan-badge-outer-fall {
+  0% {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  5% {
+    transform: rotate(-10deg) translate3d(0, 0, 0);
+  }
+  11% {
+    transform: rotate(6deg) translate3d(0, 0, 0);
+  }
+  17% {
+    transform: rotate(-8deg) translate3d(0, 0, 0);
+  }
+  23% {
+    transform: rotate(5deg) translate3d(0, 0, 0);
+  }
+  29% {
+    transform: rotate(-6deg) translate3d(0, 0, 0);
+  }
+  35% {
+    transform: rotate(4deg) translate3d(0, 1px, 0);
+  }
+  /* Slip off the “nail”, still tilted */
+  42% {
+    transform: rotate(-11deg) translate3d(0, 4px, 0);
+    opacity: 1;
+  }
+  /* Straighten while dropping - shorter travel, opacity eases out smoothly */
+  50% {
+    transform: rotate(-7deg) translate3d(0, 12px, 0);
+    opacity: 1;
+  }
+  58% {
+    transform: rotate(-3deg) translate3d(0, 22px, 0);
+    opacity: 0.88;
+  }
+  66% {
+    transform: rotate(-1deg) translate3d(0, 30px, 0);
+    opacity: 0.68;
+  }
+  74% {
+    transform: rotate(0deg) translate3d(0, 36px, 0);
+    opacity: 0.48;
+  }
+  82% {
+    transform: rotate(0deg) translate3d(0, 42px, 0);
+    opacity: 0.28;
+  }
+  90% {
+    transform: rotate(0deg) translate3d(0, 46px, 0);
+    opacity: 0.12;
+  }
+  97% {
+    transform: rotate(0deg) translate3d(0, 48px, 0);
+    opacity: 0.03;
+  }
+  99%,
+  100% {
+    transform: rotate(0deg) translate3d(0, 50px, 0);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+.plan-badge-stress-outer {
+  --plan-badge-burst-delay: 3s;
+  --plan-badge-burst-duration: 1.35s;
+  --plan-badge-fall-duration: 1.65s;
+  transform-origin: 88% 0;
+  animation: plan-badge-outer-fall var(--plan-badge-fall-duration)
+    cubic-bezier(0.25, 0.46, 0.45, 0.94)
+    calc(var(--plan-badge-burst-delay) + var(--plan-badge-burst-duration))
+    forwards;
+}
+
+/* Inner pill: rumble only during burst; inherits timing vars for shards / crack / label */
+.plan-badge-stress-inner {
+  animation: plan-badge-stress-rumble-once var(--plan-badge-burst-duration)
+    ease-in-out var(--plan-badge-burst-delay) both;
+}
+
+/* Intact until burst: invisible crack (no line) until animation applies 0%+ */
+.plan-badge-stress-crack {
+  opacity: 0;
+  transform: translateX(-50%) scaleY(0.35);
+  animation: plan-badge-stress-crack-once var(--plan-badge-burst-duration)
+    ease-out var(--plan-badge-burst-delay) both;
+}
+
+.plan-badge-stress-label {
+  animation: plan-badge-label-vanish var(--plan-badge-burst-duration) ease-out
+    var(--plan-badge-burst-delay) both;
+}
+
+/* Intact until burst: shards fully hidden during delay */
+.plan-badge-shard {
+  position: absolute;
+  inset-inline-start: 50%;
+  top: 50%;
+  width: 12px;
+  height: 14px;
+  opacity: 0;
+  transform: translate3d(-50%, -50%, 0);
+  transform-origin: center center;
+  background: color-mix(in oklch, currentColor 44%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, currentColor 22%, transparent),
+    0 0 6px color-mix(in oklch, currentColor 15%, transparent);
+  animation: plan-badge-shard-orbit var(--plan-badge-burst-duration, 1.35s)
+    cubic-bezier(0.22, 0.82, 0.28, 1)
+    calc(var(--plan-badge-burst-delay, 3s) + var(--shard-delay, 0s)) both;
+  will-change: transform, opacity;
+}
+
+/* Browser CLI terminal (xterm.js) */
+.cli-terminal {
+  box-sizing: border-box;
+}
+
+/* xterm adds `.xterm` to the same node as `.cli-terminal` (not a child). */
+.cli-terminal.xterm,
+.cli-terminal .xterm {
+  padding: 0;
+  background-color: transparent !important;
+  cursor: text;
+}
+
+.cli-terminal.xterm.xterm-cursor-pointer,
+.cli-terminal .xterm.xterm-cursor-pointer,
+.cli-terminal.xterm.xterm-cursor-pointer .xterm-screen,
+.cli-terminal.xterm.xterm-cursor-pointer .xterm-viewport,
+.cli-terminal.xterm.xterm-cursor-pointer canvas,
+.cli-terminal .xterm.xterm-cursor-pointer .xterm-screen,
+.cli-terminal .xterm.xterm-cursor-pointer .xterm-viewport,
+.cli-terminal .xterm.xterm-cursor-pointer canvas {
+  cursor: pointer;
+}
+
+.cli-terminal .xterm-viewport {
+  background-color: transparent !important;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.cli-terminal:hover .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.cli-terminal .xterm-screen {
+  outline: none;
+  cursor: text;
+}
+
+.cli-terminal .xterm-viewport canvas {
+  cursor: text;
+}
+
+.cli-terminal .xterm-rows {
+  padding-top: 0;
+  padding-bottom: 6px;
+}
+
+.cli-terminal .xterm-helper-textarea {
+  opacity: 0;
+}
+
+/* xterm font measurement probe - must stay off-screen (see @xterm/xterm/css/xterm.css) */
+.cli-terminal .xterm-char-measure-element {
+  display: inline-block;
+  visibility: hidden;
+  position: absolute;
+  top: 0;
+  inset-inline-start: -9999em;
+  line-height: normal;
+}
+
+.cli-terminal .xterm-viewport::-webkit-scrollbar {
+  width: 0;
+}
+
+.cli-terminal:hover .xterm-viewport::-webkit-scrollbar {
+  width: 8px;
+}
+
+.cli-terminal:hover .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cli-terminal:hover .xterm-viewport::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 9999px;
+}
+
+.cli-terminal:hover .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted-foreground);
+}
+
+.cli-terminal .xterm-find-result-decoration {
+  box-sizing: border-box;
+  border-radius: 2px;
+  pointer-events: none;
+}

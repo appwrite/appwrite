@@ -17,6 +17,8 @@ import {
   Runtime,
   FunctionTemplateUseCase,
   ID,
+  ProxyResourceType,
+  StatusCode,
 } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -1579,9 +1581,6 @@ export function useCreateFunctionDomainRule(
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]
