@@ -10,6 +10,7 @@ import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExampl
 import { ApiKeyDrawer } from '@/components/pages/projects/$projectId/api-keys/ApiKeyDrawer'
 import { cn } from '@/lib/utils'
 import { TerraformIcon } from '@/components/global/shared/TerraformIcon'
+import { trackEvent } from '@/lib/analytics'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { canCreateKey } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -24,7 +25,7 @@ import { useT } from '@/lib/i18n/translate'
 const TERRAFORM_PROVIDER_REPO =
   'https://github.com/appwrite/terraform-provider-appwrite'
 
-/** Provider docs on the public Terraform Registry (pinned line matches published 0.0.x) */
+/** Provider docs on the public Terraform Registry */
 const TERRAFORM_REGISTRY_PROVIDER_DOCS =
   'https://registry.terraform.io/providers/appwrite/appwrite/latest/docs'
 
@@ -62,7 +63,7 @@ function buildTerraformExampleFiles(
   required_providers {
     appwrite = {
       source  = "appwrite/appwrite"
-      version = "~> 0.0.4"
+      version = "~> 2.9"
     }
   }
 }
@@ -250,6 +251,10 @@ export function TerraformConnectSection({
   }) => {
     createMutation.mutate(data, {
       onSuccess: (createdKey) => {
+        trackEvent('Resource Created', {
+          surface: 'connect_terraform',
+          resource: 'api_key',
+        })
         toast.success(t('API key created successfully'))
         if (createdKey?.secret) {
           setCreatedKeySecret(createdKey.secret)
@@ -411,6 +416,11 @@ export function TerraformConnectSection({
             tabs={codeFileTabs}
             activeTabId={String(selectedFileIndex)}
             onTabChange={(id) => setSelectedFileIndex(Number(id))}
+            onCopy={() =>
+              trackEvent('Terraform Config Copied', {
+                file: selectedFile.label,
+              })
+            }
             selectorAriaLabel={t('Select file')}
             fixedHeight="100%"
             className="flex-1 min-h-0"

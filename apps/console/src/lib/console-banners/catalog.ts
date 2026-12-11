@@ -11,6 +11,8 @@ export type ConsoleBannerPlacement =
   | 'bottom-left'
   | 'fullscreen'
   | 'overlay'
+  /** Card anchored to a header control, such as the Connect button. */
+  | 'popover'
 
 export type ConsoleBannerDefinition = {
   id: string
@@ -48,6 +50,8 @@ export const FIREWALL_PROMO_BANNER_ID = 'firewall-promo-2026-09'
 export const FIREWALL_SPIDER_PROMO_BANNER_ID = 'firewall-spider-promo-2026-10'
 export const GITHUB_STAR_WIZARD_BANNER_ID = 'github-star-wizard-2026'
 export const MCP1_LAUNCH_BANNER_ID = 'mcp1-launch-2026-11'
+/** Terraform provider card under the project header's Connect button. */
+export const TERRAFORM_PROMO_BANNER_ID = 'terraform-promo-2026-12'
 /** Appwrite Beep promotion at the foot of the notifications popover. */
 export const BEEP_PROMO_BANNER_ID = 'beep-promo-2026-11'
 /** GPU compute for video renditions, on a video's Renditions page. */
@@ -254,6 +258,18 @@ export const GITHUB_STAR_WIZARD_END_MS = Date.UTC(2099, 11, 31, 23, 59, 59, 999)
 export const MCP1_LAUNCH_BANNER_START_MS = Date.UTC(2026, 10, 9, 0, 0, 0, 0)
 export const MCP1_LAUNCH_BANNER_END_MS = Date.UTC(2026, 10, 11, 23, 59, 59, 999)
 
+/** Terraform provider promo: Mon 14 through Sun 20 Dec 2026 (inclusive, UTC). */
+export const TERRAFORM_PROMO_BANNER_START_MS = Date.UTC(2026, 11, 14, 0, 0, 0, 0)
+export const TERRAFORM_PROMO_BANNER_END_MS = Date.UTC(
+  2026,
+  11,
+  20,
+  23,
+  59,
+  59,
+  999,
+)
+
 /**
  * Halloween console decorations (header cobwebs, sidebar scene, terminal tape).
  * Seven days ending on Halloween (inclusive, UTC).
@@ -402,6 +418,16 @@ export const CONSOLE_BANNERS: readonly ConsoleBannerDefinition[] = [
     endMs: MCP1_LAUNCH_BANNER_END_MS,
     cloudOnly: true,
     event: 'mcp1-launch-banner-try',
+  },
+  {
+    id: TERRAFORM_PROMO_BANNER_ID,
+    title: 'Manage Appwrite with Terraform',
+    scope: 'project',
+    placement: 'popover',
+    startMs: TERRAFORM_PROMO_BANNER_START_MS,
+    endMs: TERRAFORM_PROMO_BANNER_END_MS,
+    cloudOnly: true,
+    event: 'terraform-promo-set-up',
   },
   {
     id: HALLOWEEN_BANNER_ID,

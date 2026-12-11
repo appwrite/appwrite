@@ -715,12 +715,6 @@ export function NotificationCenterPopover() {
       },
       {
         onSuccess: () => {
-          if (!notification.read) {
-            updateReadMutation.mutate({
-              notificationId: notification.$id,
-              read: true,
-            })
-          }
           toast.success(t('Alert acknowledged'), {
             description: t(
               "Your team sees that you're on it. It keeps firing until its monitor recovers.",

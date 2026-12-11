@@ -1522,6 +1522,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'apply に必要です。シークレットを Git にコミットしないでください。',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'Terraform で Appwrite を管理',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
+  'Set up Terraform':
+    'Terraform をセットアップ',
+  'Read docs':
+    'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':

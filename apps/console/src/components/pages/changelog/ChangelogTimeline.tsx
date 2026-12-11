@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { getChangelogEntriesPage } from '@/lib/changelog/content'
 import type { ChangelogEntry, ChangelogTag } from '@/lib/changelog/types'
+import { ChangelogSeenSync } from './ChangelogSeenSync'
 import { ChangelogEntryCard } from './ChangelogEntryCard'
 import { TAG_LABELS } from './ChangelogFilters'
 
@@ -44,6 +45,7 @@ export function ChangelogTimeline({
 
   return (
     <>
+      <ChangelogSeenSync entries={entries} />
       {entries.length > 0 ? (
         <ol className="relative grid min-w-0 gap-20 border-s border-border ps-8 sm:ps-0 sm:[&>li]:ps-8">
           {entries.map((entry) => (
