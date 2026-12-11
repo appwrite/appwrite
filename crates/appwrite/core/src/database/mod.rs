@@ -15,6 +15,7 @@ pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
+pub mod project_keys;
 pub mod targets;
 pub mod users;
 
