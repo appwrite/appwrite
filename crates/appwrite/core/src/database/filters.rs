@@ -99,7 +99,7 @@ pub async fn sub_query(database: &Database, name: &str, document: &Document) -> 
     static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
         std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
-        Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
+        Some((_, filter)) => filter.decode(Value::Null, document, database, "", document.collection()).await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
@@ -158,7 +158,14 @@ struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut wrapped = Array::new();
         wrapped.set(ArrayKey::from("value"), value);
         Ok(json::encode(&Value::Array(wrapped), Flags::PRESERVE_ZERO_FRACTION, json::DEFAULT_DEPTH)
@@ -172,6 +179,7 @@ impl Filter for Casting {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
@@ -194,7 +202,14 @@ struct Passthrough(String);
 
 #[async_trait]
 impl Filter for Passthrough {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(value)
     }
 
@@ -204,6 +219,7 @@ impl Filter for Passthrough {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -220,13 +236,27 @@ struct Encrypt(String);
 
 #[async_trait]
 impl Filter for Encrypt {
-    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         crypto::encrypt_env(&to_text(&value))
             .map(|stored| Value::from(stored.as_str()))
             .map_err(|message| utopia_database::Error::new(utopia_database::Kind::Runtime, message))
     }
 
-    async fn decode(&self, value: Value, document: &Document, database: &Database, attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        value: Value,
+        document: &Document,
+        database: &Database,
+        attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
@@ -369,7 +399,14 @@ fn documents(documents: Vec<Document>) -> Value {
 
 #[async_trait]
 impl Filter for Sub {
-    async fn encode(&self, _value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        _document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         Ok(Value::Null)
     }
 
@@ -381,7 +418,14 @@ impl Filter for Sub {
         !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
     }
 
-    async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
             SubQuery::Attributes => {
@@ -621,7 +665,14 @@ fn attribute(document: &Document, key: &str) -> Value {
 
 #[async_trait]
 impl Filter for Searchable {
-    async fn encode(&self, _value: Value, document: &Document, _database: &Database) -> Result<Value> {
+    async fn encode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+        _collection: &str,
+    ) -> Result<Value> {
         let mut values: Vec<Value> = vec![Value::from(document.id())];
         match self.kind {
             Search::User => {
@@ -665,6 +716,7 @@ impl Filter for Searchable {
         _document: &Document,
         _database: &Database,
         _attribute: &str,
+        _collection: &str,
     ) -> Result<Value> {
         Ok(value)
     }
@@ -763,7 +815,7 @@ pub(crate) mod tests {
         user.put("labels", list([Value::from("vip"), Value::from("x")]));
         let filter = Searchable { kind: Search::User, signature: String::new() };
         let db = test_database();
-        let value = filter.encode(Value::Null, &user, &db).await.unwrap();
+        let value = filter.encode(Value::Null, &user, &db, "search", "users").await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
     }
 
