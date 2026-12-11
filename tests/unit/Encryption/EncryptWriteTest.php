@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Tests\Unit\Encryption;
 
 use Appwrite\Database\Factory;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectCipher;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
@@ -46,7 +46,7 @@ final class EncryptWriteTest extends TestCase
 
     private Database $dbForPlatform;
 
-    private ProjectKeys $projectKeys;
+    private Keys $projectKeys;
 
     /** @var array<string, Database> */
     private array $databases = [];
@@ -91,7 +91,7 @@ final class EncryptWriteTest extends TestCase
             Attribute::string(key: 'password', size: 16384, filters: ['encrypt']),
         ]));
 
-        $this->projectKeys = new ProjectKeys($this->dbForPlatform, new EnvWrapper());
+        $this->projectKeys = new Keys($this->dbForPlatform, new Env());
     }
 
     protected function tearDown(): void
@@ -142,7 +142,7 @@ final class EncryptWriteTest extends TestCase
 
         $stored = $this->stored($database, 'secrets', 'one', 'secret');
         $this->assertSame($sequence . ':1', $stored['key']);
-        $this->assertSame(ProjectCipher::METHOD, $stored['method']);
+        $this->assertSame(Cipher::METHOD, $stored['method']);
         $this->assertSame('plain text', $this->read($database, 'secrets', 'one', 'secret'));
     }
 

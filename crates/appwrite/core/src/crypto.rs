@@ -98,9 +98,9 @@ pub fn open_with_project_key(key: &[u8; 32], data: &str, iv: &[u8; 12], tag: &[u
     String::from_utf8(buffer).ok()
 }
 
-/// `EnvWrapper::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
+/// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
 /// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
-/// base64, and authenticated with `context`. Fails with `EnvWrapper`'s messages.
+/// base64, and authenticated with `context`. Fails with `Wrapper\Env`'s messages.
 pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     let master = env_key(version)
         .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
