@@ -145,9 +145,9 @@ final class ProjectKeys
      * Store a new project row with its first key, version 1.
      *
      * The row's encrypted attributes are bound to its internal id, which it
-     * only has once inserted. Until then the `encrypt` filter stores their
-     * empty default `[]` as it is; recording the key version right after
-     * rewrites the row, which encrypts them with the new key.
+     * only has once inserted, so the key is created after the insert. The
+     * encrypted attributes a new project starts with are empty defaults,
+     * which the `encrypt` filter stores as they are.
      *
      * @throws Duplicate When the project id is taken
      */

@@ -230,7 +230,12 @@ impl Filter for Encrypt {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
-        let fields = crypto::fields(&to_text(&value));
+        let stored = to_text(&value);
+        // An empty value is stored as it is, as `filters.php`'s encode writes it.
+        if matches!(stored.as_str(), "" | "[]" | "{}") {
+            return Ok(Value::from(stored.as_str()));
+        }
+        let fields = crypto::fields(&stored);
         // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
             return super::project_keys::decrypt(fields, database, document, attribute)

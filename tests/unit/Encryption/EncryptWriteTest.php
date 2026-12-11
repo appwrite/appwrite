@@ -112,9 +112,25 @@ final class EncryptWriteTest extends TestCase
         $this->assertFalse($this->skip(fn () => $this->dbForPlatform->getDocument('projectKeys', $sequence . '-1'))->isEmpty());
 
         foreach (['smtp', 'oAuthProviders'] as $attribute) {
-            $this->assertSame($sequence . ':1', $this->stored($this->dbForPlatform, 'projects', 'alpha', $attribute)['key']);
+            $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'alpha', $attribute));
             $this->assertSame([], $project->getAttribute($attribute));
         }
+    }
+
+    public function testAnEmptyValueIsStoredAsItIsWithoutAKey(): void
+    {
+        // No project owns this database: a value needing a key would be refused
+        $database = $this->ownerless();
+
+        $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => 'one', 'secret' => ''])));
+        $this->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document(['$id' => 'empty', 'name' => 'Empty'])));
+
+        $database->purgeCachedDocument('secrets', 'one');
+        $raw = $this->skip(fn () => $database->skipFilters(fn () => $database->getDocument('secrets', 'one'), ['encrypt']))->getAttribute('secret');
+        $this->assertSame('', $raw);
+        $this->assertSame('', $this->read($database, 'secrets', 'one', 'secret'));
+        $this->assertSame([], $this->stored($this->dbForPlatform, 'projects', 'empty', 'smtp'));
+        $this->assertSame([], $this->read($this->dbForPlatform, 'projects', 'empty', 'smtp'));
     }
 
     public function testAValueIsWrittenWithItsProjectKeyAndReadsBack(): void
@@ -190,11 +206,11 @@ final class EncryptWriteTest extends TestCase
             $this->skip(fn () => $database->createDocument('secrets', new Document(['$id' => $id, 'secret' => 'before'])));
         }
 
-        $this->skip(fn () => $database->updateDocuments('secrets', new Document(['secret' => ''])));
+        $this->skip(fn () => $database->updateDocuments('secrets', new Document(['secret' => 'after'])));
 
         foreach (['one', 'two'] as $id) {
             $this->assertSame($sequence . ':1', $this->stored($database, 'secrets', $id, 'secret')['key']);
-            $this->assertSame('', $this->read($database, 'secrets', $id, 'secret'));
+            $this->assertSame('after', $this->read($database, 'secrets', $id, 'secret'));
         }
     }
 
@@ -208,6 +224,19 @@ final class EncryptWriteTest extends TestCase
 
     public function testAValueWithoutAnOwningProjectIsNeverWritten(): void
     {
+        $this->assertWriteRefused($this->ownerless());
+    }
+
+    public function testAValueOfAProjectThatDoesNotExistIsNeverWritten(): void
+    {
+        $this->assertWriteRefused($this->projectDatabase('999'));
+    }
+
+    /**
+     * A database no project owns.
+     */
+    private function ownerless(): Database
+    {
         $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))
             ->setDatabase('appwrite')
             ->setNamespace('')
@@ -215,12 +244,7 @@ final class EncryptWriteTest extends TestCase
         $database->create();
         $this->secrets($database);
 
-        $this->assertWriteRefused($database);
-    }
-
-    public function testAValueOfAProjectThatDoesNotExistIsNeverWritten(): void
-    {
-        $this->assertWriteRefused($this->projectDatabase('999'));
+        return $database;
     }
 
     private function assertWriteRefused(Database $database): void
