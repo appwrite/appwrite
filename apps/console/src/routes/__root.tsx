@@ -295,12 +295,24 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           : []),
         {
           rel: 'icon',
-          href: import.meta.env.DEV ? '/logo-theme.svg' : '/logo.svg',
+          href: import.meta.env.DEV ? '/logo-theme.svg' : '/favicon.svg',
           type: 'image/svg+xml',
         },
         ...(import.meta.env.DEV
           ? []
           : [
+              {
+                rel: 'icon' as const,
+                href: '/favicon-96x96.png',
+                type: 'image/png',
+                sizes: '96x96',
+              },
+              {
+                rel: 'icon' as const,
+                href: '/favicon-48x48.png',
+                type: 'image/png',
+                sizes: '48x48',
+              },
               {
                 rel: 'shortcut icon' as const,
                 href: '/favicon.ico',
@@ -310,6 +322,10 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
           rel: 'apple-touch-icon',
           href: '/apple-touch-icon.png',
           sizes: '180x180',
+        },
+        {
+          rel: 'manifest',
+          href: '/manifest.json',
         },
         ...getHeadFontPreloads(),
         // TanStack Start dev manifest omits CSS assets (styles load only after JS).
@@ -369,9 +385,11 @@ function MigrateRemovedThemes() {
 /** Swap favicon to the classic Appwrite mark while the legacy debug theme is active. */
 function LegacyThemeFavicon() {
   const { theme, resolvedTheme } = useTheme()
+  const wasLegacyRef = useRef(false)
 
   useEffect(() => {
     if (isLegacyTheme(theme, resolvedTheme)) {
+      wasLegacyRef.current = true
       applyFaviconHref(LEGACY_ICON_SRC, {
         cacheBust: false,
         source: 'legacy-theme',
@@ -380,6 +398,9 @@ function LegacyThemeFavicon() {
       })
       return
     }
+
+    if (!wasLegacyRef.current) return
+    wasLegacyRef.current = false
 
     const variant = getDefaultFaviconVariant()
     applyFaviconVariant(variant, {
