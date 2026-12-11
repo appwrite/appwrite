@@ -97,9 +97,9 @@ pub(crate) fn register_default_filters() {
     let defaults: [(&str, Arc<dyn Filter>); 7] = [
         ("json", Arc::new(JsonFilter)),
         ("datetime", Arc::new(DatetimeFilter)),
-        ("point", Arc::new(SpatialFilter(ColumnType::Point, 438, 454))),
-        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 476, 492))),
-        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 514, 530))),
+        ("point", Arc::new(SpatialFilter(ColumnType::Point, 436, 452))),
+        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 474, 490))),
+        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 512, 528))),
         ("vector", Arc::new(VectorFilter)),
         ("object", Arc::new(ObjectFilter)),
     ];
@@ -962,7 +962,7 @@ impl Filter for JsonFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(360, 374)
+        default_signature(358, 372)
     }
 }
 
@@ -993,7 +993,7 @@ impl Filter for DatetimeFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(407, 426)
+        default_signature(405, 424)
     }
 }
 
@@ -1069,7 +1069,7 @@ impl Filter for VectorFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(550, 569)
+        default_signature(548, 567)
     }
 }
 
@@ -1096,7 +1096,7 @@ impl Filter for ObjectFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(584, 594)
+        default_signature(582, 592)
     }
 }
 
@@ -1211,9 +1211,9 @@ mod tests {
         let defaults: [&dyn Filter; 7] = [
             &JsonFilter,
             &DatetimeFilter,
-            &SpatialFilter(ColumnType::Point, 438, 454),
-            &SpatialFilter(ColumnType::Linestring, 476, 492),
-            &SpatialFilter(ColumnType::Polygon, 514, 530),
+            &SpatialFilter(ColumnType::Point, 436, 452),
+            &SpatialFilter(ColumnType::Linestring, 474, 490),
+            &SpatialFilter(ColumnType::Polygon, 512, 528),
             &VectorFilter,
             &ObjectFilter,
         ];
