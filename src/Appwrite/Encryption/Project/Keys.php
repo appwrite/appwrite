@@ -2,6 +2,7 @@
 
 namespace Appwrite\Encryption\Project;
 
+use Appwrite\Encryption\Slot;
 use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
