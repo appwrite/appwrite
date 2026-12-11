@@ -113,43 +113,43 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         (name, Arc::new(Searchable { kind, signature: signature(path, encode, decode) }))
     };
     vec![
-        ("casting", Arc::new(Casting(signature(path, 14, 17)))),
-        ("enum", Arc::new(Passthrough(signature(path, 28, 35)))),
-        ("range", Arc::new(Passthrough(signature(path, 50, 60)))),
-        sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
-        sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
-        sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
-        sub("subQueryKeys", SubQuery::Keys("projects"), 150, 153),
-        sub("subQueryRuleRecords", SubQuery::RuleRecords, 165, 168),
-        sub("subQueryDevKeys", SubQuery::Empty, 182, 185),
-        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 192, 195),
-        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 206, 209),
-        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 219, 222),
-        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 232, 235),
-        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 246, 249),
-        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
-        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
-        sub("subQueryVariables", SubQuery::Variables, 289, 292),
-        ("encrypt", Arc::new(Encrypt(signature(path, 312, 329)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
-        search("userSearch", Search::User, 356, 372),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 393, 396),
-        search("providerSearch", Search::Provider, 421, 433),
-        search("topicSearch", Search::Topic, 440, 451),
-        search("messageSearch", Search::Message, 458, 487),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
-        sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
-        sub("subQueryCaptions", SubQuery::Captions, 550, 553),
+        ("casting", Arc::new(Casting(signature(path, 19, 22)))),
+        ("enum", Arc::new(Passthrough(signature(path, 33, 40)))),
+        ("range", Arc::new(Passthrough(signature(path, 55, 65)))),
+        sub("subQueryAttributes", SubQuery::Attributes, 82, 85),
+        sub("subQueryIndexes", SubQuery::Indexes, 120, 123),
+        sub("subQueryPlatforms", SubQuery::Platforms, 135, 138),
+        sub("subQueryKeys", SubQuery::Keys("projects"), 155, 158),
+        sub("subQueryRuleRecords", SubQuery::RuleRecords, 170, 173),
+        sub("subQueryDevKeys", SubQuery::Empty, 187, 190),
+        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 197, 200),
+        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 211, 214),
+        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 224, 227),
+        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 237, 240),
+        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 251, 254),
+        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
+        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
+        sub("subQueryVariables", SubQuery::Variables, 294, 297),
+        ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 357, 360),
+        search("userSearch", Search::User, 371, 387),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 394, 397),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 408, 411),
+        search("providerSearch", Search::Provider, 436, 448),
+        search("topicSearch", Search::Topic, 455, 466),
+        search("messageSearch", Search::Message, 473, 502),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 510, 513),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 525, 528),
+        sub("subQueryRenditions", SubQuery::Renditions, 540, 543),
+        sub("subQueryCaptions", SubQuery::Captions, 565, 568),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            568,
-            571,
+            583,
+            586,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 582, 585),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 596, 599),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 597, 600),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 611, 614),
     ]
 }
 
@@ -742,8 +742,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:e7e749197c20955dfb103f21922efa03";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:2fddaebf9dfb383632f06702857e6bd1";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
