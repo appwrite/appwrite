@@ -3,11 +3,12 @@ import {
   redirect,
   isRedirect,
 } from '@tanstack/react-router'
-import { AppwriteException } from '@appwrite.io/console'
+import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAccessBlockedScreen'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
-import { getHomePageHead, View as HomeView } from '@/components/pages/home/View'
+import { getHomePageHead } from '@/components/pages/home/head'
+import { View as HomeView } from '@/components/pages/home/View'
 import {
   isOAuthLoginMethod,
   setLastLoginMethod,
@@ -20,15 +21,14 @@ import {
 } from '@/lib/root-guest-redirect'
 import { shouldServerRenderRootHome } from '@/lib/root-home-ssr'
 import { MARKETING_PAGE_ROUTE_STATIC_DATA } from '@/lib/marketing/route-static-data'
-import { resolveAndPrefetchDefaultOrganization } from '@/lib/organization-overview-prefetch'
 import { requiresConsoleEmailVerification } from '@/lib/post-auth-navigation'
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 import { isHttpForbiddenError } from '@/lib/utils/error-formatting'
 import {
   consoleAccountQueryOptions,
   ensureConsoleAccountQueryData,
-} from '@/lib/react-query/hooks/auth'
+} from '@/lib/react-query/hooks/console-account'
 
 const HOME_VIEW: RootHomeLoaderData = { view: 'home' }
 const CONSOLE_VIEW: RootHomeLoaderData = { view: 'console' }
@@ -74,9 +74,10 @@ export const Route = createFileRoute('/_marketing/')({
     if (!account) {
       const { queryKey } = consoleAccountQueryOptions()
       const queryError = queryClient.getQueryState(queryKey)?.error
-      const isMfaRequired =
-        queryError instanceof AppwriteException &&
-        queryError.type === 'user_more_factors_required'
+      const isMfaRequired = isAppwriteExceptionType(
+        queryError,
+        'user_more_factors_required',
+      )
       const isAccountBlocked =
         !!queryError && isHttpForbiddenError(queryError)
       if (isMfaRequired || isAccountBlocked) return CONSOLE_VIEW
@@ -106,6 +107,9 @@ export const Route = createFileRoute('/_marketing/')({
     }
 
     try {
+      const { resolveAndPrefetchDefaultOrganization } = await import(
+        '@/lib/organization-overview-prefetch'
+      )
       const orgId = await resolveAndPrefetchDefaultOrganization(
         queryClient,
         account,

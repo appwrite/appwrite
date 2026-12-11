@@ -26,6 +26,7 @@ use super::builder::{
     ClickHouseBuilder, MariaDbBuilder, MongoDbBuilder, MySqlBuilder, Native, PostgreSqlBuilder, SqliteBuilder, prepare,
 };
 use crate::classes::engine;
+use crate::ffi::zend_post_startup_cb;
 
 /// Each interface, the dialects that implement it (bit 0 is MySQL, then MariaDB, PostgreSQL, SQLite,
 /// ClickHouse and MongoDB) and its methods. Generated from the PHP classes.
@@ -299,11 +300,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     Ok(())
 }
 
-unsafe extern "C" {
-    /// PHP's hook for after every module has started.
-    static mut zend_post_startup_cb: Option<unsafe extern "C" fn() -> i32>;
-}
-
 /// The hook that was installed before ours.
 static PREVIOUS: AtomicUsize = AtomicUsize::new(0);
 
@@ -369,6 +365,8 @@ const TYPES: &[(&str, usize, Declared)] = &[
     ("rollbackToSavepoint", 0, STATEMENT),
     ("bulkInsert", 0, Declared::Class("Utopia\\Query\\Builder\\ClickHouse\\FormattedInsertStatement", 0)),
     ("bulkInsert", 2, Declared::Class("Traversable", engine::MAY_BE_ARRAY | ITERABLE)),
+    ("bulkInsertSparse", 0, Declared::Class("Utopia\\Query\\Builder\\ClickHouse\\FormattedInsertStatement", 0)),
+    ("bulkInsertSparse", 2, Declared::Class("Traversable", engine::MAY_BE_ARRAY | ITERABLE)),
     ("toAst", 0, Declared::Class("Utopia\\Query\\AST\\Statement\\Select", 0)),
     ("fromAst", 0, Declared::Types(engine::MAY_BE_STATIC)),
     ("clone", 0, Declared::Types(engine::MAY_BE_STATIC)),

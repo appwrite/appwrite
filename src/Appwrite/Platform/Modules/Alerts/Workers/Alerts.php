@@ -10,6 +10,7 @@ use Appwrite\Alert\Escalation;
 use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Events;
 use Appwrite\Alert\Meter;
+use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Quantity;
 use Appwrite\Alert\Schedules;
 use Appwrite\Alert\Severity;
@@ -20,12 +21,15 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Alert as AlertMessage;
 use Appwrite\Event\Message\Notification as NotificationMessage;
+use Appwrite\Event\Message\Usage as UsageMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Platform\Action;
 use Appwrite\Usage\Connection;
+use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Database\Documents\User;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -41,8 +45,8 @@ use Utopia\Usage\Tenant;
 /**
  * Measures one monitor, compares it with its threshold and records the result
  * on the monitor and on the alert it opens while firing. Every change of state
- * fires a project event (`monitors.[monitorId].alerts.[alertId].firing` or
- * `.resolved`) for webhooks, functions and realtime. The organization's members
+ * fires a project event (`monitors.[monitorId].alerts.[alertId].create` or
+ * `.update`) for webhooks, functions and realtime. The organization's members
  * holding a role its `notify` names are notified by email, by push and in the console:
  * on entering `firing` (at most once per cooldown) and on returning to `ok`. A monitor
  * with an escalation notifies the escalation's steps instead, one after another
@@ -70,6 +74,7 @@ class Alerts extends Action
             ->inject('publisherForFunctions')
             ->inject('queueForRealtime')
             ->inject('platform')
+            ->inject('publisherForUsage')
             ->callback($this->action(...));
     }
 
@@ -88,6 +93,7 @@ class Alerts extends Action
         FunctionPublisher $publisherForFunctions,
         Realtime $queueForRealtime,
         array $platform,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $payload = AlertMessage::fromArray($message->getPayload());
         if ($payload->alertId !== '') {
@@ -116,6 +122,7 @@ class Alerts extends Action
 
             return;
         }
+        Span::add('monitor.id', $monitor->getAttribute('monitorId') ?: $monitor->getId());
         if (!$monitor->getAttribute('enabled', false) || $monitor->getAttribute('projectInternalId') !== (string) $project->getSequence()) {
             return;
         }
@@ -130,9 +137,9 @@ class Alerts extends Action
         $now = new \DateTimeImmutable();
         $value = $this->measure($monitor, $project, $dbForProject, $usageConnection, $now);
         if ($value === null) {
-            // Nothing recorded to compare: an idle project or a stalled usage pipeline is
-            // neither a breach nor a recovery, so the monitor keeps its status and alert,
-            // and shows it was checked without a reading.
+            // Nothing recorded to compare: a metric the project never produced, or a stale
+            // gauge, is neither a breach nor a recovery, so the monitor keeps its status and
+            // alert, and shows it was checked without a reading.
             Span::add('monitor.noData', true);
             $dbForPlatform->updateDocument('monitors', $monitor->getId(), new Document([
                 'value' => null,
@@ -142,7 +149,7 @@ class Alerts extends Action
             return;
         }
 
-        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject);
+        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject, $publisherForUsage);
     }
 
     /**
@@ -152,6 +159,8 @@ class Alerts extends Action
      * cooldown since the last notification allows (on entering firing, or later
      * while it keeps firing), and of the resolution only if of the firing.
      * Editions that measure monitors outside a project's usage call this with their value.
+     * Each transition is counted as the project's `alerts.fired` or `alerts.resolved`
+     * usage for the monitor, unless no usage publisher is passed.
      *
      * @param array<string, mixed> $platform
      */
@@ -168,6 +177,7 @@ class Alerts extends Action
         Realtime $queueForRealtime,
         array $platform,
         ?Database $dbForProject = null,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $comparator = Comparator::from((string) $monitor->getAttribute('comparator'));
         $matches = $comparator->matches($value, (float) $monitor->getAttribute('threshold'));
@@ -282,6 +292,20 @@ class Alerts extends Action
         }
 
         $dbForPlatform->updateDocument('monitors', $monitor->getId(), $changes);
+
+        // Counted once the new state is stored, so a retry that finds the transition again does not count it twice.
+        if (!$alert->isEmpty() && $status !== $previous) {
+            $publisherForUsage?->enqueue(new UsageMessage(
+                project: $project,
+                metrics: (new UsageContext())
+                    ->setService('alerts')
+                    ->setResourceType('monitor')
+                    ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
+                    ->setResourceInternalId((string) $monitor->getSequence())
+                    ->addMetric($status === Status::Firing ? METRIC_ALERTS_FIRED : METRIC_ALERTS_RESOLVED, 1)
+                    ->getMetrics(),
+            ));
+        }
     }
 
     /**
@@ -305,7 +329,7 @@ class Alerts extends Action
                 '$id' => $alertId,
                 '$permissions' => [],
                 'name' => (string) $monitor->getAttribute('name'),
-                'monitorId' => $monitor->getId(),
+                'monitorId' => $monitor->getAttribute('monitorId') ?: $monitor->getId(),
                 'monitorInternalId' => (string) $monitor->getSequence(),
                 'teamId' => (string) $project->getAttribute('teamId', ''),
                 'teamInternalId' => (string) $project->getAttribute('teamInternalId', ''),
@@ -325,7 +349,7 @@ class Alerts extends Action
                 'value' => $value,
                 'peak' => $value,
                 'notifications' => 0,
-                'search' => \implode(' ', \array_filter([$alertId, $monitor->getId(), (string) $monitor->getAttribute('name'), (string) $monitor->getAttribute('metric')])),
+                'search' => \implode(' ', \array_filter([$alertId, $monitor->getAttribute('monitorId') ?: $monitor->getId(), (string) $monitor->getAttribute('name'), (string) $monitor->getAttribute('metric')])),
             ]));
         } catch (Duplicate) {
             return $dbForPlatform->getDocument('monitorAlerts', $alertId);
@@ -361,8 +385,8 @@ class Alerts extends Action
     }
 
     /**
-     * Fires the alert's project event, `monitors.[monitorId].alerts.[alertId].firing`
-     * or `.resolved`, with the alert as its payload: to the project's webhooks,
+     * Fires the alert's project event, `monitors.[monitorId].alerts.[alertId].create`
+     * when it opens or `.update` when it resolves, with the alert as its payload: to the project's webhooks,
      * the functions that listen to it, and realtime. A monitor outside a project,
      * which has no webhooks or functions, fires none.
      */
@@ -460,7 +484,7 @@ class Alerts extends Action
 
         // The project's organization, not the one stored on the monitor: a transferred
         // project's alerts go to the members of the organization it moved to.
-        $members = $this->members($dbForPlatform, (string) $project->getAttribute('teamInternalId', ''), $audience->roles, $audience->userIds);
+        $members = $this->members($dbForPlatform, (string) $project->getAttribute('teamInternalId', ''), $audience->roles, $audience->userIds, $project->getId());
         if ($members === []) {
             return [];
         }
@@ -509,7 +533,7 @@ class Alerts extends Action
             'since' => $alert->isEmpty() ? null : new \DateTimeImmutable($alert->getCreatedAt()),
             'cooldown' => (int) $monitor->getAttribute('cooldown', 0),
             // The monitor's drawer, which pauses it from its header.
-            'pauseUrl' => $consoleUrl . $this->path($project) . '/monitors?monitor=' . $monitor->getId(),
+            'pauseUrl' => $consoleUrl . $this->path($project) . '/monitors?monitor=' . ($monitor->getAttribute('monitorId') ?: $monitor->getId()),
         ];
 
         foreach ($members as [$user]) {
@@ -534,7 +558,7 @@ class Alerts extends Action
                 $recipients[] = ['address' => (string) $user->getAttribute('email'), 'channel' => NOTIFICATION_TYPE_EMAIL, ...$resource];
             }
 
-            $token = $unsubscribe->token($user->getId(), $monitor->getId(), $type);
+            $token = $unsubscribe->token($user->getId(), $monitor->getAttribute('monitorId') ?: $monitor->getId(), $type, Monitors::scope($monitor));
             $email = new Email(...$notice, timeZone: $this->timeZone($user));
 
             $this->publish($publisherForNotifications, new NotificationMessage(
@@ -563,6 +587,8 @@ class Alerts extends Action
                     'List-Unsubscribe' => '<' . $endpoint . '/console/alerts/unsubscribe?project=console&token=' . \urlencode($token) . '>',
                     'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
                 ],
+                // The resolution replies to the firing in the member's inbox.
+                thread: $alert->isEmpty() ? [] : $email->thread($alert->getId()),
                 // What the member's devices show; the resolved push replaces the firing one by its tag.
                 push: [
                     'title' => static::pushTitle($status, (string) $alert->getAttribute('severity'), (string) $monitor->getAttribute('name'), $projectName),
@@ -576,7 +602,7 @@ class Alerts extends Action
                         'severity' => $alert->getAttribute('severity') ?: Severity::Warning->value,
                         'status' => $status === Status::Firing ? State::Firing->value : State::Resolved->value,
                         'alertId' => $alert->getId(),
-                        'monitorId' => $monitor->getId(),
+                        'monitorId' => $monitor->getAttribute('monitorId') ?: $monitor->getId(),
                         'organizationId' => (string) $project->getAttribute('teamId', ''),
                         'projectId' => $project->getId(),
                         'url' => $notice['url'],
@@ -613,7 +639,9 @@ class Alerts extends Action
             return;
         }
 
-        $monitor = $dbForPlatform->getDocument('monitors', (string) $alert->getAttribute('monitorId'));
+        $monitor = $dbForPlatform->findOne('monitors', [
+            Query::equal('$sequence', [(string) $alert->getAttribute('monitorInternalId')]),
+        ]);
         if ($alert->getAttribute('status') !== State::Firing->value || $alert->getAttribute('acknowledgedAt') !== null || $monitor->isEmpty()) {
             $escalations->stop($alert);
 
@@ -723,13 +751,17 @@ class Alerts extends Action
 
     /**
      * The organization's confirmed members holding any of `$roles` or named in
-     * `$userIds`, each with the first of those roles they hold, or none.
+     * `$userIds`, each with the first of those roles they hold, or none. Only
+     * members whose roles reach `$projectId` are included: a member an admin
+     * limited to other projects is not told about this one, even when a step
+     * names them. Without a project, the alert is about the whole organization
+     * and only members with an organization-wide role are included.
      *
      * @param array<string> $roles
      * @param array<string> $userIds
      * @return list<array{0: Document, 1: string}>
      */
-    protected function members(Database $dbForPlatform, string $teamInternalId, array $roles, array $userIds = []): array
+    protected function members(Database $dbForPlatform, string $teamInternalId, array $roles, array $userIds = [], string $projectId = ''): array
     {
         if ($roles === [] && $userIds === []) {
             return [];
@@ -750,8 +782,13 @@ class Alerts extends Action
 
             $memberships = $dbForPlatform->find('memberships', $queries);
             foreach ($memberships as $membership) {
+                $membershipRoles = $membership->getAttribute('roles', []);
+                if (!self::reaches($membershipRoles, $projectId)) {
+                    continue;
+                }
+
                 $userId = (string) $membership->getAttribute('userId');
-                $held = \array_values(\array_intersect($roles, $membership->getAttribute('roles', [])));
+                $held = \array_values(\array_intersect($roles, $membershipRoles));
                 if ($held !== []) {
                     $memberRoles[$userId] ??= $held[0];
                 } elseif (\in_array($userId, $userIds, true)) {
@@ -772,6 +809,31 @@ class Alerts extends Action
         ]);
 
         return \array_map(fn (Document $user) => [$user, $memberRoles[$user->getId()]], $users);
+    }
+
+    /**
+     * Whether a membership's roles give access to `$projectId`, read as the
+     * API reads them: an organization-wide role reaches every project, and a
+     * `project-{projectId}-{role}` role reaches that project alone. Role names
+     * carry no '-', so everything before the last '-' must be exactly
+     * `project-{projectId}`. An empty `$projectId` asks for the organization
+     * itself, which only an organization-wide role reaches.
+     *
+     * @param array<mixed> $roles
+     */
+    protected static function reaches(array $roles, string $projectId): bool
+    {
+        foreach ($roles as $role) {
+            $role = (string) $role;
+            if (!\str_starts_with($role, 'project-')) {
+                return true;
+            }
+            if ($projectId !== '' && \substr($role, 0, (int) \strrpos($role, '-')) === 'project-' . $projectId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -37,6 +37,23 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Suostei Cambodia': 'Suostei Cambodia',
   'Selam Ethiopia': 'Selam Ethiopia',
   'Karibu Tanzania': 'Karibu Tanzania',
+  'Halo Indonesia': 'Halo Indonesia',
+  'Bonjour Cameroon': 'Bonjour Cameroon',
+  "Akwaba Côte d'Ivoire": "Akwaba Côte d'Ivoire",
+  'Nanga def, Senegal': 'Nanga def, Senegal',
+  'Salut Benin': 'Salut Benin',
+  'Woezor Togo': 'Woezor Togo',
+  'Bonjour Burkina Faso': 'Bonjour Burkina Faso',
+  'Muraho Rwanda': 'Muraho Rwanda',
+  'Mulishani Zambia': 'Mulishani Zambia',
+  'Mhoro Zimbabwe': 'Mhoro Zimbabwe',
+  'Moni Malawi': 'Moni Malawi',
+  'Mbote DR Congo': 'Mbote DR Congo',
+  'Olá Angola': 'Olá Angola',
+  'Salama Madagascar': 'Salama Madagascar',
+  'Hola Peru': 'Hola Peru',
+  'Hola Bolivia': 'Hola Bolivia',
+  'Marhaba Jordan': 'Marhaba Jordan',
   'Appwrite Start, a plan built for Bangladeshi developers.':
     'Appwrite Start, תוכנית שנבנתה למפתחים בבנגלדש.',
   'Appwrite Start, a plan built for Filipino developers.':
@@ -67,6 +84,40 @@ export const heDatabasesDictionary: Record<string, string> = {
     'Appwrite Start, תוכנית שנבנתה למפתחים באתיופיה.',
   'Appwrite Start, a plan built for Tanzanian developers.':
     'Appwrite Start, תוכנית שנבנתה למפתחים בטנזניה.',
+  'Appwrite Start, a plan built for Indonesian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באינדונזיה.',
+  'Appwrite Start, a plan built for Cameroonian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בקמרון.',
+  'Appwrite Start, a plan built for Ivorian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בחוף השנהב.',
+  'Appwrite Start, a plan built for Senegalese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בסנגל.',
+  'Appwrite Start, a plan built for Beninese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבנין.',
+  'Appwrite Start, a plan built for Togolese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בטוגו.',
+  'Appwrite Start, a plan built for Burkinabè developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבורקינה פאסו.',
+  'Appwrite Start, a plan built for Rwandan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים ברואנדה.',
+  'Appwrite Start, a plan built for Zambian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בזמביה.',
+  'Appwrite Start, a plan built for Zimbabwean developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בזימבבואה.',
+  'Appwrite Start, a plan built for Malawian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במלאווי.',
+  'Appwrite Start, a plan built for Congolese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים ברפובליקה הדמוקרטית של קונגו.',
+  'Appwrite Start, a plan built for Angolan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באנגולה.',
+  'Appwrite Start, a plan built for Malagasy developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במדגסקר.',
+  'Appwrite Start, a plan built for Peruvian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בפרו.',
+  'Appwrite Start, a plan built for Bolivian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבוליביה.',
+  'Appwrite Start, a plan built for Jordanian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בירדן.',
   'New': 'חדש',
   'PostgreSQL announcement banner': 'באנר הודעה על PostgreSQL',
   'Read more': 'למידע נוסף',
@@ -205,7 +256,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Constraints': 'אילוצים',
   'Column updated successfully': 'העמודה עודכנה בהצלחה',
   'Columns': 'עמודות',
-  'columns': 'עמודות',
   'Combined ingress and egress.': 'סך התעבורה הנכנסת והיוצאת.',
   'Combined read and write throughput for instance storage.': 'קצב קריאה וכתיבה משולב עבור אחסון המופע.',
   'Coming soon': 'בקרוב',
@@ -473,7 +523,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Exact decimal number': 'מספר עשרוני מדויק',
   'True or false': 'true או false',
   'Calendar date': 'תאריך',
-  'Time of day': 'שעה ביום',
   'Time with time zone': 'שעה עם אזור זמן',
   'Date and time': 'תאריך ושעה',
   'Date and time with time zone': 'תאריך ושעה עם אזור זמן',
@@ -499,7 +548,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Delete Database': 'מחיקת מסד נתונים',
   'Delete database': 'מחיקת מסד נתונים',
   'Delete Databases': 'מחיקת מסדי נתונים',
-  'Delete documents': 'מחיקת מסמכים',
   'Delete index': 'מחיקת אינדקס',
   'Delete policy': 'מחיקת מדיניות',
   'Delete row': 'מחיקת שורה',
@@ -519,7 +567,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Display names have been updated': 'שמות התצוגה עודכנו',
   'Docs': 'דוקומנטציה',
   'Document data must be a JSON object': 'נתוני המסמך חייבים להיות אובייקט JSON',
-  'Document ID': 'מזהה מסמך',
   'Document level security': 'אבטחה ברמת המסמך',
   'Document permissions will be ignored.': 'הרשאות מסמך לא יילקחו בחשבון.',
   'Document-based databases with flexible schemas and dedicated compute.': 'מסדי נתונים מבוססי מסמכים עם סכימות גמישות ומחשוב ייעודי.',
@@ -624,14 +671,12 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Database provisioning failed or timed out. Try again in a moment.':
     'הקצאת מסד הנתונים נכשלה או שחלף הזמן. נסו שוב בעוד רגע.',
   'Failed to create schema': 'יצירת הסכימה נכשלה',
-  'Failed to create table': 'יצירת הטבלה נכשלה',
   'Failed to delete backup': 'מחיקת הגיבוי נכשלה',
   'Failed to delete backup policy': 'מחיקת מדיניות הגיבוי נכשלה',
   'Failed to delete backups': 'מחיקת הגיבויים נכשלה',
   'Failed to delete databases': 'מחיקת מסדי הנתונים נכשלה',
   'Failed to delete row': 'מחיקת השורה נכשלה',
   'Failed to delete table': 'מחיקת הטבלה נכשלה',
-  'Failed to duplicate row': 'שכפול השורה נכשל',
   'Failed to export SVG': 'ייצוא ה-SVG נכשל',
   'Failed to load connections': 'טעינת החיבורים נכשלה',
   'Failed to load credentials': 'טעינת פרטי הגישה נכשלה',
@@ -677,7 +722,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Hourly': 'שעתי',
   'ID': 'מזהה',
   'ID copied to clipboard': 'המזהה הועתק ללוח',
-  'Idle in transaction': 'לא פעיל בטרנזקציה (Idle in transaction)',
   'If document security is disabled, users can access documents': 'אם אבטחת מסמכים מושבתת, משתמשים יכולים לגשת למסמכים',
   'If row security is disabled, users can access rows': 'אם אבטחת שורות מושבתת, משתמשים יכולים לגשת לשורות',
   'Import': 'ייבוא',
@@ -726,17 +770,13 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Loading database...': 'טוען מסד נתונים...',
   'Loading databases...': 'טוען מסדי נתונים...',
   'Loading dedicated databases...': 'טוען מסדי נתונים ייעודיים...',
-  'Loading documents…': 'טוען מסמכים…',
   'Loading files…': 'טוען קבצים…',
   'Loading indexes…': 'טוען אינדקסים…',
   'Loading policies...': 'טוען כללי מדיניות...',
-  'Loading rows…': 'טוען שורות…',
-  'Loading schema...': 'טוען סכימה...',
   'Loading schemas…': 'טוען סכימות…',
   'Loading specifications…': 'טוען מפרטים…',
   'Loading structure…': 'טוען מבנה…',
   'Loading table activity...': 'טוען פעילות טבלאות...',
-  'Loading tables…': 'טוען טבלאות…',
   'Loading...': 'טוען...',
   'Loading…': 'טוען…',
   'Local file': 'קובץ מקומי',
@@ -883,11 +923,8 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Select row': 'בחירת שורה',
   'rows selected': 'שורות נבחרו',
   'documents selected': 'מסמכים נבחרו',
-  'Row updated successfully': 'השורה עודכנה בהצלחה',
-  'Row created successfully': 'השורה נוצרה בהצלחה',
   'Document updated successfully': 'המסמך עודכן בהצלחה',
   'Document created successfully': 'המסמך נוצר בהצלחה',
-  'Row duplicated': 'השורה שוכפלה',
   'Document duplicated': 'המסמך שוכפל',
   'Failed to update row': 'עדכון השורה נכשל',
   'Failed to create row': 'יצירת השורה נכשלה',
@@ -896,7 +933,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Failed to update document': 'עדכון המסמך נכשל',
   'Failed to create document': 'יצירת המסמך נכשלה',
   'Failed to duplicate document': 'שכפול המסמך נכשל',
-  'Failed to delete documents': 'מחיקת המסמכים נכשלה',
   'table': 'טבלה',
   'tables': 'טבלאות',
   'row': 'שורה',
@@ -907,7 +943,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'documents': 'מסמכים',
   'columns': 'עמודות',
   'attributes': 'מאפיינים',
-  'Update row': 'עדכון שורה',
   'Update document': 'עדכון מסמך',
   'Row ID': 'מזהה שורה',
   'Document ID': 'מזהה מסמך',
@@ -1188,7 +1223,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Selected:': 'נבחרו:',
   'Sequential scans': 'סריקות סדרתיות',
   'Serverless': 'Serverless',
-  'Session': 'סשן',
   'Session signals': 'אותות סשן',
   'Set to NULL': 'הגדרה כ-NULL',
   'Settings': 'הגדרות',
@@ -1210,7 +1244,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Specifications': 'מפרטים',
   'Rename query tab': 'שינוי שם לשונית השאילתה',
   'SQL editor': 'עורך SQL',
-  'Expression': 'ביטוי',
   'Expression': 'ביטוי',
   'Stored as data. Quotes and escaping are applied for you.':
     'נשמר כנתונים. מרכאות וטיפול בתווים מיוחדים מתווספים אוטומטית.',
@@ -1371,7 +1404,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Write SQL before running a query.': 'כתבו SQL לפני הרצת שאילתה.',
   'Write SQL in the editor above and run your query. Results will appear in this panel.': 'כתבו SQL בעורך שלמעלה והריצו את השאילתה. התוצאות יופיעו בחלונית זו.',
   'Years': 'שנים',
-  'You don\'t have permission to change database settings.': 'אין לכם הרשאה לשנות את הגדרות מסד הנתונים.',
   'You don\'t have permission to reset the database password.': 'אין לכם הרשאה לאפס את סיסמת מסד הנתונים.',
   'You don\'t have permission to create databases.': 'אין לכם הרשאה ליצור מסדי נתונים.',
   'You don\'t have permission to create databases or tables.': 'אין לכם הרשאה ליצור מסדי נתונים או טבלאות.',
@@ -1527,8 +1559,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Install psql with PostgreSQL or a standalone client package (for example, libpq on macOS). Paste a connect command into your terminal, enter your password when prompted, then run SQL or meta-commands like \\dt to list tables.':
     'התקינו psql עם PostgreSQL או חבילת לקוח standalone (למשל libpq ב-macOS). הדביקו פקודת connect לטרמינל, הזינו סיסמה כשתתבקשו, ואז הריצו SQL או meta-commands כמו \\dt כדי לרשום טבלאות.',
   SSL: 'SSL',
-  'Failed to update database name': 'עדכון שם מסד הנתונים נכשל',
-  'Failed to delete database': 'מחיקת מסד הנתונים נכשלה',
   'Failed to load schema visualizer': 'טעינת תצוגת הסכימה נכשלה',
   'Failed to update permissions': 'עדכון ההרשאות נכשל',
   'Failed to update security': 'עדכון האבטחה נכשל',
@@ -1701,8 +1731,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Database is pausing': 'מסד הנתונים מושהה',
   'Database is resuming': 'מסד הנתונים חוזר לפעילות',
   'Database is deleting': 'מסד הנתונים נמחק',
-  'A database upgrade is in progress. Some operations may be temporarily unavailable.':
-    'שדרוג מסד נתונים בתהליך. חלק מהפעולות עשויות להיות זמנית לא זמינות.',
   'A database migration is in progress. Some operations may be temporarily unavailable.':
     'מיגרציית מסד נתונים בתהליך. חלק מהפעולות עשויות להיות זמנית לא זמינות.',
   'Starting dedicated migration': 'מתחילים מיגרציה ל-compute ייעודי',
@@ -1804,7 +1832,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Cluster topology': 'טופולוגיית אשכול',
   Proxy: 'פרוקסי',
   'Primary instance': 'מופע primary',
-  Primary: 'Primary',
   'Read replica': 'Read replica',
   Replica: 'Replica',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
@@ -2285,4 +2312,58 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Keep this database safe': 'שמרו על מסד הנתונים הזה',
   'Back up on a schedule, keep copies for as long as you need, and restore any of them when something goes wrong.':
     'גבו לפי לוח זמנים, שמרו עותקים כמה זמן שצריך, ושחזרו כל אחד מהם כשמשהו משתבש.',
+  'This database runs the latest supported version.':
+    'מסד הנתונים הזה רץ על הגרסה העדכנית ביותר שנתמכת.',
+  'Upgrade to {version}':
+    'שדרוג ל-{version}',
+  'Upgrade to {version} started':
+    'השדרוג ל-{version} התחיל',
+  'Failed to start the upgrade':
+    'הפעלת השדרוג נכשלה',
+  'A version upgrade is in progress. Your database stays online while it runs.':
+    'מתבצע שדרוג גרסה. מסד הנתונים נשאר זמין לאורך כל התהליך.',
+  'Upgrade to a newer {engine} version. Upgrades run online while your database keeps serving traffic. Downgrades are not supported.':
+    'שדרגו לגרסה חדשה יותר של {engine}. השדרוג מתבצע אונליין, ומסד הנתונים ממשיך לשרת תעבורה. אין אפשרות לחזור לגרסה קודמת.',
+  'A new instance is created on the target version and your data is copied over while the database stays online. Traffic switches over once it has caught up.':
+    'נוצר מופע חדש על גרסת היעד והנתונים מועתקים אליו בזמן שמסד הנתונים נשאר זמין. כשהוא מדביק את הפער, התעבורה עוברת אליו.',
+  'At cutover, writes pause for a moment and open connections are closed, so your app needs to reconnect.':
+    'בזמן המעבר הכתיבה נעצרת לרגע והחיבורים הפתוחים נסגרים, כך שהאפליקציה צריכה להתחבר מחדש.',
+  'Check that your installed extensions support the target version.':
+    'ודאו שההרחבות המותקנות תומכות בגרסת היעד.',
+  'You cannot downgrade afterwards.':
+    'לא ניתן לחזור לגרסה קודמת אחר כך.',
+  'Database safeguards':
+    'אמצעי הגנה למסד הנתונים',
+  'This database is not fully protected':
+    'מסד הנתונים הזה אינו מוגן במלואו',
+  'No read replicas, so a primary failure takes it offline.':
+    'אין רפליקות קריאה, ולכן תקלה בשרת הראשי תשבית אותו.',
+  'Point-in-time recovery is off.':
+    'שחזור לנקודת זמן כבוי.',
+  'No scheduled backups.':
+    'אין גיבויים מתוזמנים.',
+  'Add replicas':
+    'הוספת רפליקות',
+  'Add daily backup':
+    'הוספת גיבוי יומי',
+  'Add read replicas':
+    'הוספת רפליקות קריאה',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'רפליקות שומרות עותק של מסד הנתונים על שרתים נפרדים. אחת מהן נכנסת לפעולה אם השרת הראשי נופל, והן מטפלות גם בתעבורת קריאה.',
+  'Price per replica':
+    'מחיר לרפליקה',
+  'Additional cost':
+    'עלות נוספת',
+  'Enable point-in-time recovery':
+    'הפעלת שחזור לנקודת זמן',
+  'Add a daily backup policy':
+    'הוספת מדיניות גיבוי יומית',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'גיבוי של מסד הנתונים בכל יום ב-02:00 UTC, וכל גיבוי נשמר 7 ימים.',
+  'Daily backup policy created':
+    'מדיניות הגיבוי היומית נוצרה',
+  'Some dedicated databases are not fully protected':
+    'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
 }

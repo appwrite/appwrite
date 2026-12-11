@@ -12,7 +12,7 @@ import {
   keepPreviousData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import {
   Query,
   ID,
@@ -1827,7 +1827,19 @@ export async function updateProductDatabaseSpecification(
       databaseId,
     )
     if (!onDedicated) {
-      return createTablesDatabaseMigration(projectId, databaseId, trimmed)
+      try {
+        return await createTablesDatabaseMigration(
+          projectId,
+          databaseId,
+          trimmed,
+        )
+      } catch (error) {
+        // The read can miss the dedicated backing (no specification on the
+        // response); the server knows, so resize instead of migrating.
+        if ((error as { type?: string })?.type !== 'database_not_serverless') {
+          throw error
+        }
+      }
     }
   }
 
@@ -3479,7 +3491,7 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created as Record<string, unknown>)
@@ -3490,7 +3502,7 @@ export async function createProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: id,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions && permissions.length > 0 ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(created as Record<string, unknown>)
@@ -3500,7 +3512,7 @@ export async function createProjectTableRow(
     databaseId,
     tableId,
     rowId: id,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions && permissions.length > 0 ? { permissions } : {}),
   })
 }
@@ -3538,7 +3550,7 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(updated as Record<string, unknown>)
@@ -3549,7 +3561,7 @@ export async function updateProjectTableRow(
       databaseId,
       collectionId: tableId,
       documentId: rowId,
-      data: payload as Record<string, any>,
+      data: payload,
       ...(permissions !== undefined ? { permissions } : {}),
     })
     return flattenDocumentForTableRow(updated as Record<string, unknown>)
@@ -3559,7 +3571,7 @@ export async function updateProjectTableRow(
     databaseId,
     tableId,
     rowId,
-    data: payload as Record<string, any>,
+    data: payload,
     ...(permissions !== undefined ? { permissions } : {}),
   })
 }

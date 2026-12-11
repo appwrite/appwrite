@@ -109,7 +109,7 @@ return function (Container $container): void {
     // A connection names its project once and acts in it: unlike an HTTP route, it never acts on a
     // project other than the one it names, so admin mode is only ever asked for.
     $container->set('mode', function (Request $request): string {
-        return $request->getParam('mode', $request->getHeaderLine('x-appwrite-mode', APP_MODE_DEFAULT));
+        return $request->getMode();
     }, ['request']);
 
     $container->set('project', function (Request $request, Document $console, Authorization $authorization) use ($getProjectId, $getDbForPlatform) {
@@ -127,8 +127,14 @@ return function (Container $container): void {
     $container->set('originValidator', function (array $platform, Request $request, Project $project, Authorization $authorization, string $mode) use ($findRule) {
         $allowedHostnames = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the console web app can live apart from the API host */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowedHostnames = Platform::getConsoleHostnames($allowedHostnames, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the console web app can live apart from the API host */
         if (!empty($consoleHostname)) {
             $allowedHostnames[] = $consoleHostname;
         }

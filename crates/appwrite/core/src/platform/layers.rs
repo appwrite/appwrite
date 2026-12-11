@@ -1,0 +1,799 @@
+//! The steps around the request lifecycle that need no request context, as
+//! tower layers. [`super::Platform::into_service`] composes them; the
+//! ordered steps sharing the [`super::Context`] stay in [`super::lifecycle`].
+
+use std::convert::Infallible;
+use std::future::Future;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
+
+use futures_util::future::{Either, Ready, ready};
+use http::Method;
+use tower::{Layer, Service};
+use utopia_http::{Request, Response};
+use utopia_pools::Timings;
+
+use super::hooks::init::router;
+use super::hooks::{error, preflight, shutdown};
+use super::{BoxFuture, State};
+use crate::fallback::Fallback;
+use crate::telemetry::{self, HttpInstruments, Matched, Served};
+
+/// Has the PHP API serve a request the inner service declined ([`crate::fallback`]); without a
+/// fallback the refusal is the answer.
+#[derive(Clone)]
+pub(super) struct FallbackLayer {
+    fallback: Option<Arc<Fallback>>,
+}
+
+impl FallbackLayer {
+    pub(super) fn new(fallback: Option<Arc<Fallback>>) -> Self {
+        Self { fallback }
+    }
+}
+
+impl<S> Layer<S> for FallbackLayer {
+    type Service = FallbackTo<S>;
+
+    fn layer(&self, inner: S) -> FallbackTo<S> {
+        FallbackTo { inner, fallback: self.fallback.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct FallbackTo<S> {
+    inner: S,
+    fallback: Option<Arc<Fallback>>,
+}
+
+impl<S> Service<Request> for FallbackTo<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let Some(fallback) = self.fallback.clone() else {
+            return Either::Left(self.inner.call(request));
+        };
+        let start = Instant::now();
+        // The request as it arrived: the inner service may rewrite its own.
+        let original = request.clone();
+        let response = self.inner.call(request);
+        Either::Right(Box::pin(async move {
+            let response = response.await?;
+            if !Fallback::declined(&response) {
+                return Ok(response);
+            }
+            Ok(fallback.forward(&original, response, start).await)
+        }))
+    }
+}
+
+/// In shadow mode, answers any method but `GET` and `HEAD` with a 405
+/// before anything else runs ([`crate::shadow`]), unless the request may
+/// be a dry run of a write ([`crate::shadow::may_dry_run`]), which
+/// [`super::lifecycle::run`] decides once it knows the route; otherwise the
+/// inner service answers.
+#[derive(Clone)]
+pub(super) struct ShadowLayer {
+    state: Arc<State>,
+}
+
+impl ShadowLayer {
+    pub(super) fn new(state: Arc<State>) -> Self {
+        Self { state }
+    }
+}
+
+impl<S> Layer<S> for ShadowLayer {
+    type Service = ShadowOnly<S>;
+
+    fn layer(&self, inner: S) -> ShadowOnly<S> {
+        ShadowOnly { inner, state: self.state.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct ShadowOnly<S> {
+    inner: S,
+    state: Arc<State>,
+}
+
+impl<S> Service<Request> for ShadowOnly<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<Ready<Result<Response, Infallible>>, S::Future>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        if self.state.is_shadow() && !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
+            return Either::Left(ready(Ok(shadow_refusal(&self.state))));
+        }
+        Either::Right(self.inner.call(request))
+    }
+}
+
+/// In shadow mode, answers a request a long read of which was shed
+/// ([`crate::shadow::shedding`]) with [`shed`], whatever the route made of the failure. Inside
+/// [`TelemetryLayer`], so the request metrics record the status sent.
+#[derive(Clone)]
+pub(super) struct ShedLayer {
+    shadow: bool,
+}
+
+impl ShedLayer {
+    pub(super) fn new(shadow: bool) -> Self {
+        Self { shadow }
+    }
+}
+
+impl<S> Layer<S> for ShedLayer {
+    type Service = Shed<S>;
+
+    fn layer(&self, inner: S) -> Shed<S> {
+        Shed { inner, shadow: self.shadow }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Shed<S> {
+    inner: S,
+    shadow: bool,
+}
+
+impl<S> Service<Request> for Shed<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        if !self.shadow {
+            return Either::Left(self.inner.call(request));
+        }
+        Either::Right(Box::pin(unless_shed(self.inner.call(request))))
+    }
+}
+
+/// A shadow request's `response`, unless a long read of it was shed while it ran: then [`shed`]
+/// of it, whatever the route made of the failure.
+async fn unless_shed<F: Future<Output = Result<Response, Infallible>>>(response: F) -> Result<Response, Infallible> {
+    match crate::shadow::shedding(response).await {
+        (Ok(response), true) => Ok(shed(response)),
+        (response, _) => response,
+    }
+}
+
+/// The answer to a shadow request whose long read was shed: the server's busy answer, a 503
+/// without a body, which the API counts as an `overload` and does not compare. It keeps the
+/// headers of the route's `response` (CORS, security) and the route telemetry reads
+/// ([`Matched`]), and is never cached. Nothing else of the response is kept: a dry run's pending
+/// effects and shutdown job are dropped with it.
+pub(super) fn shed(mut response: Response) -> Response {
+    let mut shed = Response::with_body(http::StatusCode::SERVICE_UNAVAILABLE, "", bytes::Bytes::new());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        shed.extensions_mut().insert(matched);
+    }
+    for (name, values) in response.headers().iter() {
+        if name.eq_ignore_ascii_case("content-length") || name.eq_ignore_ascii_case("content-type") {
+            continue;
+        }
+        for value in values {
+            shed.add_header(name, value.clone());
+        }
+    }
+    shed.set("cache-control", "no-cache, no-store, must-revalidate");
+    shed.set("expires", "0");
+    shed.set("pragma", "no-cache");
+    shed
+}
+
+/// Shadow mode's 405 for a request it does not serve.
+pub(super) fn shadow_refusal(state: &State) -> Response {
+    let error = crate::Error::with_message(
+        crate::ErrorType::GeneralNotImplemented,
+        "Shadow mode serves GET and HEAD requests only.",
+    );
+    let mut response = error::error_response(state, &error);
+    response.set("allow", "GET, HEAD");
+    // As [`NoCacheLayer`] marks every error: this one never reaches it.
+    response.set("cache-control", "no-cache, no-store, must-revalidate");
+    response.set("expires", "0");
+    response.set("pragma", "no-cache");
+    response
+}
+
+/// Answers `OPTIONS` with the CORS preflight alone; any other request, and
+/// a preflight the router must see first (another host than the platform's),
+/// goes to the inner service.
+///
+/// PHP: `Http::options()` (`app/controllers/general.php`), which runs
+/// instead of the route and its hooks.
+#[derive(Clone)]
+pub(super) struct PreflightLayer {
+    state: Arc<State>,
+}
+
+impl PreflightLayer {
+    pub(super) fn new(state: Arc<State>) -> Self {
+        Self { state }
+    }
+}
+
+impl<S> Layer<S> for PreflightLayer {
+    type Service = Preflight<S>;
+
+    fn layer(&self, inner: S) -> Preflight<S> {
+        Preflight { inner, state: self.state.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Preflight<S> {
+    inner: S,
+    state: Arc<State>,
+}
+
+impl<S> Service<Request> for Preflight<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<Ready<Result<Response, Infallible>>, S::Future>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        // Another host than the platform's goes through the router first
+        // ([`super::lifecycle::run`]), as PHP's `Http::options()` runs it.
+        if request.method() == Method::OPTIONS && !routed(&self.state, &request) {
+            return Either::Left(ready(Ok(preflight::preflight(&self.state, &request))));
+        }
+        Either::Right(self.inner.call(request))
+    }
+}
+
+/// Whether `general.php`'s router runs for `request`: its host is not one of the platform's, or it
+/// overrides its host.
+fn routed(state: &State, request: &Request) -> bool {
+    let hostname = super::context::trusted_hostname(request, &state.config.trusted_proxies);
+    !router::is_platform(state, &hostname) || router::overrides_host(request, state.config.development)
+}
+
+/// Schedules the shutdown hooks a successful `api` request prepared
+/// ([`shutdown::Job`], in the response's extensions) once the response is
+/// compressed: the usage metrics count the bytes sent. Onboarding and the
+/// cache write finish before the response is returned; the rest runs in
+/// the background. A dry run's hooks are recorded instead
+/// ([`super::lifecycle::finish_dry_run`]).
+///
+/// PHP: the `Http::shutdown()` hooks, after `$response->send()`.
+#[derive(Clone)]
+pub(super) struct ShutdownLayer;
+
+impl<S> Layer<S> for ShutdownLayer {
+    type Service = Shutdown<S>;
+
+    fn layer(&self, inner: S) -> Shutdown<S> {
+        Shutdown { inner }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Shutdown<S> {
+    inner: S,
+}
+
+impl<S> Service<Request> for Shutdown<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let response = self.inner.call(request);
+        Box::pin(async move {
+            let mut response = super::lifecycle::finish_dry_run(response.await?).await;
+            if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
+                job.schedule(response.size()).await;
+            }
+            Ok(response)
+        })
+    }
+}
+
+/// Records each request's metrics and slow-request log. Must sit outside compression, which
+/// sends the body: before that, the response's size is 0.
+#[derive(Clone)]
+pub(super) struct TelemetryLayer {
+    http: HttpInstruments,
+    slow: Duration,
+}
+
+impl TelemetryLayer {
+    pub(super) fn new(http: HttpInstruments, slow: Duration) -> Self {
+        Self { http, slow }
+    }
+}
+
+impl<S> Layer<S> for TelemetryLayer {
+    type Service = Telemetry<S>;
+
+    fn layer(&self, inner: S) -> Telemetry<S> {
+        Telemetry { http: self.http.clone(), slow: self.slow, inner }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Telemetry<S> {
+    http: HttpInstruments,
+    slow: Duration,
+    inner: S,
+}
+
+impl<S> Service<Request> for Telemetry<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let (http, slow) = (self.http.clone(), self.slow);
+        let start = Instant::now();
+        let method = request.method().to_owned();
+        let scheme = request.protocol();
+        let request_size = request.size();
+        let mut unfinished = Unfinished {
+            slow,
+            start,
+            method: method.clone(),
+            path: request.path().to_owned(),
+            project: request.header("x-appwrite-project").unwrap_or_default().to_owned(),
+            pools: Arc::new(Timings::default()),
+        };
+        let active = http.started(&method, &scheme);
+        let pools = unfinished.pools.clone();
+        // A request is awaited, so the database's long loops may yield in it.
+        let response = telemetry::HeldPolls::new(
+            pools.clone().scope(utopia_database::cooperative::cooperative(self.inner.call(request))),
+            &method,
+            &unfinished.path,
+            &unfinished.project,
+        );
+        Box::pin(async move {
+            let mut response = response.await?;
+            unfinished.finished();
+            let matched = response.extensions_mut().remove::<Matched>();
+            let forwarded = response.extensions_mut().remove::<crate::fallback::Forwarded>();
+            let served = Served {
+                method: &method,
+                scheme: &scheme,
+                route: matched.as_ref().and_then(|m| m.route),
+                status: response.status_code(),
+                request_size,
+                response_size: response.size(),
+                duration: start.elapsed(),
+                pool_wait: pools.wait(),
+                forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+            };
+            http.ended(&served);
+            drop(active);
+            let matched = matched.unwrap_or_default();
+            telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
+            Ok(response)
+        })
+    }
+}
+
+/// A request the client dropped before it finished, logged when it ran past the slow threshold.
+struct Unfinished {
+    slow: Duration,
+    start: Instant,
+    method: String,
+    path: String,
+    project: String,
+    pools: Arc<Timings>,
+}
+
+impl Unfinished {
+    fn finished(&mut self) {
+        self.slow = Duration::ZERO;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        telemetry::log_unfinished(
+            self.slow,
+            self.start.elapsed(),
+            &self.method,
+            &self.path,
+            &self.project,
+            &self.pools,
+        );
+    }
+}
+
+/// Keeps clients and proxies from caching an error: `Cache-Control`,
+/// `Expires` and `Pragma`, over any the response set.
+///
+/// PHP: the error hook (`app/controllers/general.php`).
+#[derive(Clone)]
+pub(super) struct NoCacheLayer;
+
+impl<S> Layer<S> for NoCacheLayer {
+    type Service = NoCache<S>;
+
+    fn layer(&self, inner: S) -> NoCache<S> {
+        NoCache { inner }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct NoCache<S> {
+    inner: S,
+}
+
+impl<S> Service<Request> for NoCache<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let response = self.inner.call(request);
+        Box::pin(async move {
+            let mut response = response.await?;
+            if response.status().as_u16() >= 400 {
+                response.set("cache-control", "no-cache, no-store, must-revalidate");
+                response.set("expires", "0");
+                response.set("pragma", "no-cache");
+            }
+            Ok(response)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::FutureExt;
+    use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
+
+    use super::*;
+
+    /// A shadow request whose long read was shed is answered with the server's busy answer, a
+    /// 503 without a body, whatever the route made of the failure (here a 500, or a 200 that
+    /// swallowed it): the API counts that as an `overload`. One with nothing shed keeps its
+    /// answer, and the shed is counted.
+    #[utopia_async::test]
+    async fn a_shadow_request_whose_long_read_was_shed_is_answered_as_shed() {
+        let shadow = Arc::new(crate::shadow::Shadow::default());
+        for status in [http::StatusCode::INTERNAL_SERVER_ERROR, http::StatusCode::OK] {
+            let shadow = shadow.clone();
+            let response = unless_shed(async move {
+                shadow.shed("database_db_main", "find");
+                let mut response = Response::json_bytes(status, "{}");
+                response.set("access-control-allow-origin", "https://example.com");
+                response
+                    .extensions_mut()
+                    .insert(Matched { route: Some("/v1/storage/buckets/:bucketId/files"), ..Matched::default() });
+                // Anything else the route left (a dry run's pending effects, a shutdown job).
+                response.extensions_mut().insert(7_u32);
+                Ok(response)
+            })
+            .await
+            .unwrap();
+            assert_eq!(response.status_code(), 503, "after a {status}");
+            assert_eq!(response.staged().map(|b| b.len()), Some(0), "after a {status}");
+            assert_eq!(
+                response.header_line("access-control-allow-origin").as_deref(),
+                Some("https://example.com"),
+                "the route's headers are kept"
+            );
+            assert_eq!(response.header_line("cache-control").as_deref(), Some("no-cache, no-store, must-revalidate"));
+            assert_eq!(
+                response.extensions().get::<Matched>().and_then(|m| m.route),
+                Some("/v1/storage/buckets/:bucketId/files"),
+                "telemetry still sees the route"
+            );
+            assert!(response.extensions().get::<u32>().is_none(), "nothing else of the route's response is kept");
+        }
+        assert_eq!(shadow.shed_total(), 2);
+
+        let response = unless_shed(async { Ok(Response::json_bytes(http::StatusCode::OK, "{}")) }).await.unwrap();
+        assert_eq!(response.status_code(), 200);
+        assert!(!crate::shadow::was_shed(), "the mark stays with its request");
+    }
+
+    /// Answers once `answer` is set; until then, its future is pending.
+    #[derive(Clone)]
+    struct Inner {
+        answer: bool,
+    }
+
+    impl Service<Request> for Inner {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _request: Request) -> Self::Future {
+            if self.answer { Box::pin(async { Ok(Response::new()) }) } else { Box::pin(std::future::pending()) }
+        }
+    }
+
+    /// Declines every request for `reason`, as a route with no port of it does.
+    #[derive(Clone)]
+    struct Declining {
+        reason: &'static str,
+    }
+
+    impl Service<Request> for Declining {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _request: Request) -> Self::Future {
+            let reason = self.reason;
+            Box::pin(async move {
+                let mut response = Response::with_body(http::StatusCode::METHOD_NOT_ALLOWED, "application/json", "{}");
+                response.add_header(crate::fallback::HEADER, reason);
+                response.extensions_mut().insert(Matched { route: Some("/v1/users"), ..Matched::default() });
+                Ok(response)
+            })
+        }
+    }
+
+    /// A PHP API on a local port that answers every request with `{"php":true}` and counts them.
+    fn php() -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let sent = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = sent.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut buffer = [0u8; 4096];
+                let _ = stream.read(&mut buffer);
+                counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = r#"{"php":true}"#;
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (endpoint, sent)
+    }
+
+    async fn answer(service: &mut FallbackTo<Declining>, method: &str, headers: &[(&str, &str)]) -> (u16, bool) {
+        let body =
+            if matches!(method, "GET" | "HEAD") { bytes::Bytes::new() } else { bytes::Bytes::from_static(b"{}") };
+        let headers: Vec<(&str, &str)> = [("host", "localhost")].into_iter().chain(headers.iter().copied()).collect();
+        let request = Request::new(method, "/v1/users", headers, body);
+        let response = service.call(request).await.unwrap();
+        (response.status_code(), Fallback::declined(&response))
+    }
+
+    /// The outcomes `fallback.requests` counted, in order.
+    fn outcomes(telemetry: &MemoryTelemetry) -> Vec<String> {
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap_or_default();
+        points
+            .iter()
+            .filter_map(|point| point.attributes.iter().find(|(name, _)| name == "outcome"))
+            .map(|(_, value)| value.as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
+
+    fn fallback(endpoint: &str, telemetry: &MemoryTelemetry) -> Option<Arc<Fallback>> {
+        Some(Arc::new(Fallback::new(endpoint, telemetry.counter("fallback.requests", None, None))))
+    }
+
+    #[utopia_async::test]
+    async fn php_serves_a_declined_request_of_any_method() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
+
+        for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+            assert_eq!(answer(&mut service, method, &[]).await, (200, false), "{method}");
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 6);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 6]);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
+    }
+
+    #[utopia_async::test]
+    async fn php_is_never_sent_a_write_with_no_route_or_a_request_it_sent() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = fallback(&endpoint, &telemetry);
+        let mut unrouted = FallbackLayer::new(fallback.clone()).layer(Declining { reason: "notFound" });
+        let mut disabled = FallbackLayer::new(fallback).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut unrouted, "GET", &[]).await, (200, false));
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            assert_eq!(answer(&mut unrouted, method, &[]).await, (405, true), "{method}");
+        }
+        assert_eq!(answer(&mut disabled, "GET", &[(crate::fallback::MARKER, "1")]).await, (405, true));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["forwarded", "looped"]);
+    }
+
+    #[utopia_async::test]
+    async fn without_a_fallback_a_declined_request_is_refused() {
+        let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+    }
+
+    /// A PHP API on a local port that keeps the request it is sent, whole, and answers with a
+    /// redirect that sets a cookie, as a redirect or function domain may.
+    fn php_recording() -> (String, Arc<std::sync::Mutex<Vec<u8>>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let kept = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = kept.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut received = Vec::new();
+                let mut buffer = [0u8; 65536];
+                while let Ok(read) = stream.read(&mut buffer) {
+                    if read == 0 {
+                        break;
+                    }
+                    received.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&received).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                line.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().to_owned())
+                            })
+                            .and_then(|v| v.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if received.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                *recorded.lock().unwrap() = received;
+                let answer = "HTTP/1.1 301 Moved Permanently\r\nlocation: https://example.com/\r\nset-cookie: a=b; path=/\r\ncontent-type: text/html\r\ncontent-length: 3\r\nconnection: close\r\n\r\nphp";
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        (endpoint, kept)
+    }
+
+    /// A request the router declines (a function, site or redirect domain) reaches PHP as it
+    /// arrived, whatever its method and even on a path no route has: its host, target, headers
+    /// and body; PHP's status, headers and body are the answer.
+    #[utopia_async::test]
+    async fn php_serves_a_declined_custom_domain_request_whole() {
+        let (endpoint, kept) = php_recording();
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "domainDeployment" });
+        let body = bytes::Bytes::from(vec![b'x'; 1024 * 1024]);
+        let headers = [
+            ("host", "fn.example.com"),
+            ("content-type", "application/octet-stream"),
+            ("cookie", "session=1"),
+            ("x-custom", "kept"),
+            ("x-forwarded-proto", "https"),
+        ];
+        let request = Request::new("POST", "/hook/run?a=1&b=2", headers, body.clone());
+        let response = service.call(request).await.unwrap();
+
+        assert_eq!(response.status_code(), 301);
+        assert_eq!(response.header_line("location").as_deref(), Some("https://example.com/"));
+        assert!(!Fallback::declined(&response));
+        let received = kept.lock().unwrap().clone();
+        let end = received.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&received[..end]).to_ascii_lowercase();
+        assert!(head.starts_with("post /hook/run?a=1&b=2 http/1.1"), "{head}");
+        for line in [
+            "host: fn.example.com",
+            "cookie: session=1",
+            "x-custom: kept",
+            "x-forwarded-proto: https",
+            "x-appwrite-fallback: 1",
+        ] {
+            assert!(head.contains(line), "{line} in {head}");
+        }
+        assert_eq!(&received[end + 4..], &body[..]);
+        assert_eq!(outcomes(&telemetry), ["forwarded"]);
+        let forwarded = response.extensions().get::<crate::fallback::Forwarded>();
+        assert_eq!(forwarded.map(|forwarded| forwarded.0.as_str()), Some("domainDeployment"));
+    }
+
+    fn active(telemetry: &MemoryTelemetry) -> f64 {
+        let values = telemetry.values(Kind::UpDownCounter, "http.server.active_requests").unwrap_or_default();
+        values.into_iter().map(|n| n.as_f64()).sum()
+    }
+
+    fn request() -> Request {
+        Request::new("GET", "/v1/users", [("host", "localhost")], bytes::Bytes::new())
+    }
+
+    #[test]
+    fn a_request_dropped_mid_flight_is_no_longer_active() {
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: false });
+        let mut future = service.call(request());
+        assert!((&mut future).now_or_never().is_none());
+        assert_eq!(active(&telemetry), 1.0);
+        drop(future);
+        assert_eq!(active(&telemetry), 0.0);
+        assert!(telemetry.values(Kind::Histogram, "http.server.request.duration").is_none());
+    }
+
+    #[test]
+    fn a_completed_request_is_recorded_and_no_longer_active() {
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: true });
+        assert!(service.call(request()).now_or_never().is_some());
+        assert_eq!(active(&telemetry), 0.0);
+        assert_eq!(telemetry.values(Kind::Histogram, "http.server.request.duration").unwrap().len(), 1);
+    }
+}

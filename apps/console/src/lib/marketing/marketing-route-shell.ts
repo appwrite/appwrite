@@ -1,3 +1,4 @@
+import { isApiReferenceExplorerPath } from '@/lib/docs/references/is-api-reference-explorer-path'
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
@@ -10,9 +11,11 @@ import {
 } from '@/lib/marketing/route-static-data'
 
 const CONSOLE_AREA_PREFIXES = new Set([
+  'console',
   'projects',
   'organizations',
   'account',
+  'admin',
   'blocks',
   'impersonate',
   'init',
@@ -21,6 +24,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'agent',
   'upgrade',
   'transfer',
+  'onboarding',
 ])
 
 const CONSOLE_AUTH_EXACT_PATHS = new Set([
@@ -31,6 +35,7 @@ const CONSOLE_AUTH_EXACT_PATHS = new Set([
   '/reset',
   '/join',
   '/mfa',
+  '/sso',
   '/verify-email',
   '/education/join',
 ])
@@ -153,4 +158,35 @@ export function shouldUseMarketingSiteLayout({
   if (!marketingEnabled) return false
 
   return matchesMarketingPagePath(pathname) || !isConsoleAreaPath(pathname)
+}
+
+/**
+ * Marketing and regular docs pages scroll the document (`html.marketing-document-scroll`)
+ * so Plausible measures real scroll depth and pre-hydration native scrolling stays intact.
+ * Console routes, embed player, signed-in `/` hops, and the API Reference Explorer keep
+ * the nested `#main-content` scroller.
+ */
+export function shouldUseMarketingDocumentScroll({
+  marketingEnabled,
+  pathname,
+  matches,
+}: {
+  marketingEnabled: boolean
+  pathname: string
+  matches: Array<{
+    staticData?: unknown
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+  }>
+}): boolean {
+  if (isApiReferenceExplorerPath(pathname)) {
+    return false
+  }
+
+  return shouldUseMarketingSiteLayout({
+    marketingEnabled,
+    pathname,
+    matches,
+  })
 }

@@ -28,6 +28,15 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Account settings': 'アカウント設定',
   Abandoned: '未完了',
   'Action required': '対応が必要です',
+  'About processing payments': '処理中の支払いについて',
+  Cancelled: 'キャンセル済み',
+  Disputed: '異議申し立て中',
+  Due: '支払い予定',
+  Overdue: '期限超過',
+  Paid: '支払い済み',
+  Refunded: '返金済み',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    '銀行でこの支払いを処理しています。通常は 1 日以内に完了します。失敗した場合は、ここから再試行できます。',
   'Activating plan': 'プランを有効化中',
   'Add Domain': 'ドメインを追加',
   'Add a new billing address': '新しい請求先住所を追加',
@@ -381,6 +390,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Import zone file': 'ゾーンファイルをインポート',
   'Initial term': '初回期間',
   'Install app': 'アプリをインストール',
+  '1 install': '1 件のインストール',
+  '{count} installs': '{count} 件のインストール',
   'Invalid Selection': '無効な選択',
   'Invalid email address': '無効なメールアドレスです',
   'Invalid payment method response': '無効な支払い方法の応答です',
@@ -910,6 +921,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初のプロジェクトを作成してください',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'クレジットは各コードに表示された日付に失効します。未使用のクレジットはその日付以降繰り越されません。',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'これらのクレジットは有料プランにアップグレードすると適用されます。各クレジットは表示された日付まで有効です。',
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.':
     '個別交渉した上限、コンプライアンス、プレミアムサポート、カスタム請求が必要なチーム向けのカスタムプラン。',
   'Databases, storage, users, functions. One project per key.':
@@ -1227,6 +1240,12 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'プランの上限を超える組織メンバーごとに料金が請求されます。',
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'プレミアム機能へのアクセスを失い、無料プランの上限を超える組織メンバーは削除されます。',
+  'Start another app or a separate environment.':
+    '新しいアプリや別の環境を作成できます。',
+  'Need more projects?':
+    'さらにプロジェクトが必要ですか？',
+  "You've used all the projects your plan includes.":
+    'プランに含まれるプロジェクトをすべて使用しています。',
   "You've reached the limit for projects on your plan":
     'プランのプロジェクト上限に達しました',
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
@@ -1679,14 +1698,281 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Nameservers changed': 'ネームサーバーが変更されました',
   'The nameservers for this domain no longer point to Appwrite. The domain status has been updated.':
     'このドメインのネームサーバーは Appwrite を指していません。ドメインのステータスを更新しました。',
+  // Single sign-on
+  'Single sign-on': 'シングルサインオン',
+  'Email not on a verified domain': '検証済みドメイン外のメール',
+  'Domain added': 'ドメインを追加しました',
+  'Domain deleted': 'ドメインを削除しました',
+  'Only the domain, without @. Subdomains need their own entry.':
+    '@を付けずにドメインのみを入力してください。サブドメインは個別に追加します。',
+  'Pick at least one role.': 'ロールを1つ以上選択してください。',
+  'Another organization claimed this domain. Add this TXT record to prove it is yours, then add it again.':
+    'このドメインは別の組織が登録しています。このTXTレコードを追加して所有権を証明してから、もう一度追加してください。',
+  'Add this TXT record at your DNS provider, then verify. It can take a few minutes to propagate.':
+    'このTXTレコードをDNSプロバイダーに追加してから検証してください。反映まで数分かかる場合があります。',
+  'The TXT record was not found yet. DNS changes can take a few minutes to propagate.':
+    'TXTレコードがまだ見つかりません。DNSの変更が反映されるまで数分かかる場合があります。',
+  'Payment authentication is required': '支払いの認証が必要です',
+  'They can join again by signing in with single sign-on. To keep them out, remove them at your identity provider too.':
+    'シングルサインオンでサインインすると、再び参加できます。参加させないようにするには、ID プロバイダーでも削除してください。',
+  'Prove your organization owns this domain with a DNS record. Your identity providers then sign in people with an email on it.':
+    'DNS レコードで、このドメインが組織のものであることを証明します。その後、ID プロバイダーはこのドメインのメールアドレスを持つユーザーをサインインさせます。',
+  'Prove the domains your organization owns. Your identity providers sign in only people with an email on a verified domain.':
+    '組織が所有するドメインを証明します。ID プロバイダーは、検証済みドメインのメールアドレスを持つユーザーのみをサインインさせます。',
+  'Failed to load domains': 'ドメインを読み込めませんでした',
+  'Add your company domain, then connect an identity provider so teammates sign in with single sign-on.':
+    '会社のドメインを追加してから ID プロバイダーを接続すると、チームメンバーがシングルサインオンでサインインできます。',
+  'Verify {domain}': '{domain} を検証',
+  'Are you sure you want to delete "{name}"?':
+    '"{name}" を削除してもよろしいですか?',
+  'People with an email on it can no longer sign in through your identity providers. People who already joined stay members.':
+    'このドメインのメールアドレスを持つユーザーは、ID プロバイダー経由でサインインできなくなります。参加済みのユーザーはメンバーのままです。',
+  'Require SSO is on and this is your only verified domain: deleting it pauses Require SSO, and members can sign in any way they like.':
+    'SSO の必須化が有効で、これが唯一の検証済みドメインです。削除すると SSO の必須化が一時停止され、メンバーは任意の方法でサインインできるようになります。',
+  'Verify a domain to require single sign-on.':
+    'シングルサインオンを必須にするには、ドメインを検証してください。',
+  'Enable an identity provider to require single sign-on.':
+    'シングルサインオンを必須にするには、ID プロバイダーを有効にしてください。',
+  'Single sign-on is now required': 'シングルサインオンが必須になりました',
+  'Single sign-on is no longer required':
+    'シングルサインオンは必須ではなくなりました',
+  'Failed to update single sign-on': 'シングルサインオンの更新に失敗しました',
+  'Require SSO': 'SSO の必須化',
+  'Members with an email on your verified domains can open this organization only after signing in through your identity provider. Owners can always sign in with any method, so a broken identity provider never locks your organization out. Members on other domains keep their usual sign-in too.':
+    '検証済みドメインのメールアドレスを持つメンバーは、ID プロバイダー経由でサインインした後にのみこの組織を開けます。オーナーは常に任意の方法でサインインできるため、ID プロバイダーに問題が起きても組織から締め出されることはありません。他のドメインのメンバーも、これまでどおりの方法でサインインできます。',
+  'Require single sign-on': 'シングルサインオンを必須にする',
+  'Paused - enable an identity provider to require single sign-on again.':
+    '一時停止中 - シングルサインオンを再び必須にするには、ID プロバイダーを有効にしてください。',
+  'Paused - verify a domain to require single sign-on again.':
+    '一時停止中 - シングルサインオンを再び必須にするには、ドメインを検証してください。',
+  'Enabled - members on your verified domains must use single sign-on.':
+    '有効 - 検証済みドメインのメンバーはシングルサインオンでサインインする必要があります。',
+  'Disabled - members sign in any way they like.':
+    '無効 - メンバーは任意の方法でサインインできます。',
+  'Members on your verified domains who signed in another way lose access to this organization until they sign in through your identity provider. Their other organizations are not affected. Owners keep their usual sign-in, so a broken identity provider never locks you out.':
+    '別の方法でサインインした検証済みドメインのメンバーは、ID プロバイダー経由でサインインするまでこの組織にアクセスできなくなります。他の組織には影響しません。オーナーはこれまでどおりサインインできるため、ID プロバイダーに問題が起きても締め出されることはありません。',
+  'Check your connection and try again.':
+    '接続を確認して、もう一度お試しください。',
+  'Identity provider enabled': 'ID プロバイダーを有効にしました',
+  'Identity provider disabled. Require SSO is paused until you enable an identity provider.':
+    'ID プロバイダーを無効にしました。ID プロバイダーを有効にするまで、SSO の必須化は一時停止されます。',
+  'Identity provider disabled': 'ID プロバイダーを無効にしました',
+  'Failed to update identity provider': 'ID プロバイダーの更新に失敗しました',
+  'Identity provider deleted': 'ID プロバイダーを削除しました',
+  'Identity providers': 'ID プロバイダー',
+  'People on your verified domains sign in through your identity provider, like Okta, Microsoft Entra ID, Google Workspace or Keycloak, and join with its roles.':
+    '検証済みドメインのユーザーは、Okta、Microsoft Entra ID、Google Workspace、Keycloak などの ID プロバイダー経由でサインインし、そのロールで参加します。',
+  'Nobody can sign in through these identity providers yet. Verify a domain first.':
+    'これらの ID プロバイダーでは、まだ誰もサインインできません。先にドメインを検証してください。',
+  'Failed to load identity providers': 'ID プロバイダーを読み込めませんでした',
+  'No identity providers yet': 'ID プロバイダーはまだありません',
+  'Connect your identity provider so people on your domains sign in with single sign-on.':
+    'ID プロバイダーを接続すると、ドメインのユーザーがシングルサインオンでサインインできます。',
+  'SSO URL': 'SSO URL',
+  'Copy SSO URL': 'SSO URL をコピー',
+  'Delete identity provider': 'ID プロバイダーを削除',
+  'People can no longer sign in through it. People who already joined stay members.':
+    'このプロバイダーではサインインできなくなります。参加済みのユーザーはメンバーのままです。',
+  'Require SSO is on and this is your only enabled identity provider: deleting it pauses Require SSO, and members can sign in any way they like.':
+    'SSO の必須化が有効で、これが唯一の有効な ID プロバイダーです。削除すると SSO の必須化が一時停止され、メンバーは任意の方法でサインインできるようになります。',
+  'Use an https:// URL.': 'https:// で始まる URL を使用してください。',
+  'Enter a full URL, starting with https://':
+    'https:// で始まる完全な URL を入力してください',
+  'Enter the discovery URL, or set all three endpoints manually.':
+    'ディスカバリー URL を入力するか、3 つのエンドポイントをすべて手動で設定してください。',
+  'Identity provider updated': 'ID プロバイダーを更新しました',
+  'Identity provider added': 'ID プロバイダーを追加しました',
+  'Failed to save identity provider': 'ID プロバイダーの保存に失敗しました',
+  'People can sign in through this identity provider.':
+    'この ID プロバイダーでサインインできます。',
+  'Update identity provider': 'ID プロバイダーを更新',
+  'Add identity provider': 'ID プロバイダーを追加',
+  'Change how people sign in through this identity provider. Leave the client secret empty to keep the stored one.':
+    'この ID プロバイダーでのサインイン方法を変更します。保存済みのクライアントシークレットを使い続けるには、空欄のままにしてください。',
+  'Create an OpenID Connect application at your identity provider, add the redirect URL there, then fill in its details.':
+    'ID プロバイダーで OpenID Connect アプリケーションを作成し、そこにリダイレクト URL を追加してから、詳細を入力してください。',
+  'People see the name when they choose how to sign in.':
+    'サインイン方法を選ぶときに、この名前が表示されます。',
+  'Roles people get when they join through this identity provider.':
+    'この ID プロバイダー経由で参加したユーザーに付与されるロールです。',
+  'Client secret': 'クライアントシークレット',
+  Unchanged: '変更なし',
+  'Discovery URL': 'ディスカバリー URL',
+  'Set the endpoints manually': 'エンドポイントを手動で設定',
+  'Override what the discovery URL publishes, or set all three when your identity provider has none.':
+    'ディスカバリー URL の内容を上書きするか、ID プロバイダーにディスカバリー URL がない場合は 3 つすべてを設定してください。',
+  'Token URL': 'トークン URL',
+  'User info URL': 'ユーザー情報 URL',
+  'Until the domain is verified, nobody can sign in with single sign-on on it.':
+    'ドメインが検証されるまで、このドメインでは誰もシングルサインオンでサインインできません。',
+  'Enter only the part after @:': '@ より後ろの部分だけを入力してください:',
+  'Enter only the domain, the part after @.':
+    'ドメイン(@ より後ろの部分)だけを入力してください。',
+  'A domain can be at most 253 characters, and each part between dots at most 63.':
+    'ドメインは最大 253 文字、ドット間の各部分は最大 63 文字です。',
+  'Failed to delete identity provider': 'ID プロバイダーの削除に失敗しました',
+  "Single sign-on for an organization needs the Single sign-on add-on. Enable it in the organization's settings.":
+    '組織のシングルサインオンにはシングルサインオンアドオンが必要です。組織の設定で有効にしてください。',
+  'Needs the Single sign-on add-on': 'シングルサインオンアドオンが必要です',
+  'Enable the Single sign-on add-on to require single sign-on.':
+    'シングルサインオンを必須にするには、シングルサインオンアドオンを有効にしてください。',
+  'Paused - enable the Single sign-on add-on to require single sign-on again.':
+    '一時停止中 - シングルサインオンを再び必須にするには、シングルサインオンアドオンを有効にしてください。',
+  'View add-on': 'アドオンを表示',
+  'Enable add-on': 'アドオンを有効にする',
+  'Until the add-on is active, nobody signs in through your identity providers and Require SSO has no effect. You can still delete domains and identity providers, and turn Require SSO off.':
+    'アドオンが有効になるまで、ID プロバイダー経由でサインインするユーザーはおらず、SSO の必須化も適用されません。ドメインと ID プロバイダーの削除、および SSO の必須化をオフにすることは引き続き可能です。',
+  'Single sign-on is paused': 'シングルサインオンは一時停止中です',
+  Later: '後で',
+  'SAML is coming soon':
+    'SAML は近日公開です',
+  'Get notified when SAML identity providers can be connected.':
+    'SAML の ID プロバイダーを接続できるようになったらお知らせします。',
+  'Identity providers that sign people in with SAML 2.0, such as Okta or Microsoft Entra ID.':
+    'Okta や Microsoft Entra ID など、SAML 2.0 でサインインする ID プロバイダーです。',
+  "You'll be notified when SAML is available.":
+    'SAML が利用可能になったらお知らせします。',
+  "You'll no longer be notified about SAML.":
+    'SAML については今後通知しません。',
   'Organization photo': '組織の写真',
-  'Shown next to your organization name across the Console.': 'コンソール全体で組織名の横に表示されます。',
+  'Shown next to your organization name across the Console.':
+    'コンソール全体で組織名の横に表示されます。',
   'PNG, JPEG, or WebP up to 5MB.': 'PNG、JPEG、WebP(5MBまで)。',
-  'Only organization owners can change the photo.': '写真を変更できるのは組織のオーナーのみです。',
+  'Only organization owners can change the photo.':
+    '写真を変更できるのは組織のオーナーのみです。',
   'Organization photo updated': '組織の写真を更新しました',
   'Failed to update organization photo': '組織の写真の更新に失敗しました',
   'Organization photo removed': '組織の写真を削除しました',
   'Failed to remove organization photo': '組織の写真の削除に失敗しました',
   'Remove organization photo': '組織の写真を削除',
-  'The photo is replaced with a placeholder. You can upload a new photo at any time.': '写真はプレースホルダーに置き換えられます。新しい写真はいつでもアップロードできます。',
+  'The photo is replaced with a placeholder. You can upload a new photo at any time.':
+    '写真はプレースホルダーに置き換えられます。新しい写真はいつでもアップロードできます。',
+  'Synthetic checks': 'Synthetic チェック',
+  Escalations: 'エスカレーション',
+  '{current} in use, the selected plan allows {limit}. Delete {excess} to continue.':
+    '{current} 件を使用中ですが、選択したプランの上限は {limit} 件です。続行するには {excess} 件を削除してください。',
+  'Additional synthetic checks': '追加の Synthetic チェック',
+  'Additional on-call responders': '追加のオンコール対応者',
+  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.': 'サーバー設定で OAuth2 サーバーを有効にするまで、アプリはユーザーを認可できません。',
+  'OAuth2 server is disabled': 'OAuth2 サーバーは無効です',
+  'Enter a valid URL, for example https://example.com': '有効な URL を入力してください（例: https://example.com）',
+  "Delete this app's OAuth secrets before switching to a public client.": 'パブリッククライアントに切り替える前に、このアプリの OAuth シークレットを削除してください。',
+  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback': 'https、localhost の http、または com.example.app:/callback のような逆ドメイン形式のスキームを使用してください',
+  'Redirect URIs cannot contain a fragment (#)': 'リダイレクト URI にフラグメント (#) は含められません',
+  'Enter a valid URL': '有効な URL を入力してください',
+  'Edit app': 'アプリを編集',
+  'Back to marketplace': 'Marketplace に戻る',
+  'More about the app for your users.': 'ユーザー向けのアプリの詳細です。',
+  'Optional description of the app': 'アプリの説明（任意）',
+  'Links and contacts for compliance and support.': 'コンプライアンスとサポートのためのリンクと連絡先です。',
+  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.': 'このアプリのインストール先と、各インストールで付与されたスコープです。インストールを削除すると、そのアクセストークンは失効します。',
+  'Installations appear here once someone installs this app.': '誰かがこのアプリをインストールすると、ここに表示されます。',
+  'The app loses access immediately and its installation tokens stop working. It can be installed again later.': 'アプリは直ちにアクセスを失い、インストールトークンは使えなくなります。後で再インストールできます。',
+  'Search scopes': 'スコープを検索',
+  'The app is created in your current organization. Switch organizations to create it in another one.': 'アプリは現在の組織に作成されます。別の組織に作成するには、組織を切り替えてください。',
+  'Store this secret in your deployment environment before continuing.': '続行する前に、このシークレットをデプロイ環境に保存してください。',
+  'App installed': 'アプリをインストールしました',
+  'Failed to install app': 'アプリのインストールに失敗しました',
+  'Values have a maximum length of {count} characters': '値の最大長は {count} 文字です',
+  'This email is already added': 'このメールアドレスは既に追加されています',
+  'This value is already added': 'この値は既に追加されています',
+  Organization: '組織',
+  'Claim domain ownership': 'ドメインの所有権を申請',
+  'This domain is linked to another organization. Add this TXT record at your DNS provider, then verify to move it to this organization. You can remove the record after.':
+    'このドメインは別の組織にリンクされています。DNSプロバイダーでこのTXTレコードを追加してから検証すると、この組織に移動します。移動後はレコードを削除できます。',
+  'DNS changes can take time to propagate.':
+    'DNSの変更が反映されるまで時間がかかる場合があります。',
+  'Verify & claim': '検証して申請',
+  'Review what is deleted before you continue.':
+    '続行する前に、削除される内容を確認してください。',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    '削除の理由をお聞かせください。いただいた回答はすべて Appwrite チームが確認します。',
+  'Confirm deletion':
+    '削除の確認',
+  'Step {current} of {total}':
+    'ステップ {current} / {total}',
+  'Why are you deleting this organization?':
+    'この組織を削除する理由は何ですか？',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    '組織とその中のすべてが完全に削除されます。この操作は元に戻せません。',
+  'Downgrade instead?':
+    '代わりにダウングレードしますか？',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'Free プランに切り替えると、プロジェクトを残したまま支払いを停止できます。Free プランの上限を超えている場合は、ダウングレードの手順で削除が必要なものをご案内します。',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    '1 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともに削除されます。',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともにすべて削除されます。',
+  '+{count} more':
+    '他 {count} 件',
+  'All {count} members, including you, lose access.':
+    'あなたを含む {count} 人のメンバー全員がアクセスできなくなります。',
+  'You lose access to this organization.':
+    'この組織にアクセスできなくなります。',
+  'The {plan} plan ends and billing for this organization stops.':
+    '{plan} プランが終了し、この組織への請求が停止します。',
+  'What could we have done better?':
+    '改善できた点があれば教えてください。',
+  'Checking projects...':
+    'プロジェクトを確認しています...',
+  "Couldn't load this organization's projects":
+    'この組織のプロジェクトを読み込めませんでした',
+  'Check which projects are deleted before you continue.':
+    '続行する前に、削除されるプロジェクトを確認してください。',
+  '{amount} in credits expire today.':
+    '{amount} 分のクレジットが本日失効します。',
+  '{amount} in credits expire tomorrow.':
+    '{amount} 分のクレジットが明日失効します。',
+  '{amount} in credits expire in {days} days.':
+    '{amount} 分のクレジットが {days} 日後に失効します。',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
+  'View credits': 'クレジットを表示',
+  'Plan usage': 'プランの使用量',
+  'Resets {date}': '{date}にリセット',
+  'Near limit': '上限間近',
+  'Limit reached': '上限に到達',
+  'Usage could not be loaded.': '使用量を読み込めませんでした。',
+  // Upgrade checkout
+  'Buying for a business': '法人として購入',
+  'Add your tax ID to every invoice for this organization.': 'この組織のすべての請求書に税務 ID を記載します。',
+  'VAT, GST, EIN or ABN number': 'VAT、GST、EIN、ABN の番号',
+  '{plan} plan': '{plan} プラン',
+  'Credits and taxes are applied when your card is added.': 'クレジットと税金は、カードを追加すると適用されます。',
+  'Due today': '本日のお支払い',
+  'Then {amount} / month, plus usage beyond your plan': '以降は月額 {amount}、プランを超えた使用量は別途',
+  'Renews monthly. Change or cancel your plan any time.': '毎月更新されます。プランはいつでも変更・キャンセルできます。',
+  'Usage beyond the included amounts is billed at the end of each cycle.': '含まれる量を超えた使用量は、各請求サイクルの終わりに請求されます。',
+  'Payment method not eligible': 'この支払い方法は利用できません',
+  'Estimate unavailable': '見積もりを表示できません',
+  'Select a different payment method, or choose another plan.': '別の支払い方法を選択するか、別のプランを選んでください。',
+  'Add coupon code': 'クーポンコードを追加',
+  'Stop usage charges past a monthly limit.': '月間の上限を超える使用料金を止めます。',
+  'Monthly budget cap': '月間予算上限',
+  'Saved cards': '保存済みのカード',
+  'New card': '新しいカード',
+  'Compare all features': 'すべての機能を比較',
+  'Downgrade to {plan}': '{plan} にダウングレード',
+  'Back to plans': 'プラン一覧に戻る',
+  'Continue with {plan}': '{plan} で続ける',
+  'Create free organization': '無料の組織を作成',
+  'No longer available.': '現在は利用できません。',
+  'Enter an organization name.': '組織名を入力してください。',
+  'Pick a card, or add a new one.': 'カードを選択するか、新しいカードを追加してください。',
+  'Payment authentication is required but the server did not return a client secret.': '支払いの認証が必要ですが、サーバーから client secret が返されませんでした。',
+  'Create organization · Pay {amount}': '組織を作成 · {amount} を支払う',
+  'Upgrade to {plan} · Pay {amount}': '{plan} にアップグレード · {amount} を支払う',
+  'Saving card...': 'カードを保存中...',
+  'Creating organization...': '組織を作成中...',
+  'Upgrading...': 'アップグレード中...',
+  'Confirming payment...': '支払いを確認中...',
+  'Activating {plan}...': '{plan} を有効化中...',
+  'Finishing up...': '最終処理中...',
+  'Upgrade complete': 'アップグレード完了',
+  'Organization created': '組織を作成しました',
+  '{organization} is on {plan}': '{organization} は {plan} プランになりました',
+  'Billed to {card}. Invoices are in billing.': '{card} に請求されます。請求書は「請求」で確認できます。',
+  'Invoices are in billing.': '請求書は「請求」で確認できます。',
+  'Now included': 'プランに含まれるもの',
+  'Go to organization': '組織へ移動',
 }

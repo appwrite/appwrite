@@ -12,6 +12,7 @@ import {
   useIsFetching,
 } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -72,6 +73,7 @@ import {
   clearSettingsRedeployPending,
   useSettingsRedeployPending,
 } from '@/lib/utils/settings-redeploy-alert'
+import { useReviewsAccess } from '../reviews/_components/useReviewsAccess'
 
 /** When provided, Deployments view renders this below the header (filter + create). */
 export const DeploymentsToolbarContext =
@@ -111,6 +113,7 @@ function SiteLayoutContent() {
         [
           'overview',
           'deployments',
+          'reviews',
           'logs',
           'runtime-logs',
           'domains',
@@ -152,6 +155,7 @@ function SiteLayoutContent() {
     isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
   // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
   const showRuntimeLogsTab = isCloudProfile() && features.runtimeLogs
+  const { visible: showReviewsTab } = useReviewsAccess(projectId)
 
   const [cancelBuildDialogOpen, setCancelBuildDialogOpen] = useState(false)
   const [redeployDialogOpen, setRedeployDialogOpen] = useState(false)
@@ -338,7 +342,8 @@ function SiteLayoutContent() {
       },
       {
         id: 'logs',
-        label: t('Logs'),
+        // Runtime output takes the Logs name once it ships
+        label: showRuntimeLogsTab ? t('Requests') : t('Logs'),
         to: '/projects/$projectId/sites/$siteId/logs',
         params: { projectId: projectId!, siteId: siteId! },
       },
@@ -346,7 +351,7 @@ function SiteLayoutContent() {
         ? [
             {
               id: 'runtime-logs' as const,
-              label: t('Runtime logs'),
+              label: t('Logs'),
               to: '/projects/$projectId/sites/$siteId/runtime-logs',
               params: { projectId: projectId!, siteId: siteId! },
             },
@@ -358,6 +363,16 @@ function SiteLayoutContent() {
               id: 'usage' as const,
               label: t('Usage'),
               to: '/projects/$projectId/sites/$siteId/usage',
+              params: { projectId: projectId!, siteId: siteId! },
+            },
+          ]
+        : []),
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/sites/$siteId/reviews',
               params: { projectId: projectId!, siteId: siteId! },
             },
           ]
@@ -395,6 +410,7 @@ function SiteLayoutContent() {
       showUsageTab,
       showFirewallTab,
       showRuntimeLogsTab,
+      showReviewsTab,
       showSettingsTab,
       t,
     ],
@@ -516,6 +532,17 @@ function SiteLayoutContent() {
                   'aria-label': t('Back to sites'),
                 }}
               />
+            }
+            titleRightContent={
+              projectId && site ? (
+                <MonitorMenu
+                  projectId={projectId}
+                  resourceType="site"
+                  resourceId={site.$id}
+                  resourceName={site.name || site.$id}
+                  deploymentId={site.deploymentId}
+                />
+              ) : undefined
             }
             tabs={tabs}
             activeTab={activeTab}

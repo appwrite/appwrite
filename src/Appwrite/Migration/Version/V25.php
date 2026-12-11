@@ -2,15 +2,19 @@
 
 namespace Appwrite\Migration\Version;
 
+use Appwrite\Alert\Escalations;
+use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
 use Appwrite\Migration\Migration;
+use Appwrite\OpenSSL\OpenSSL;
 use Exception;
 use Throwable;
 use Utopia\Console\Console;
 use Utopia\Database\Attribute;
 use Utopia\Database\Attribute\Update as AttributeUpdate;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Exception\NotFound;
@@ -33,7 +37,7 @@ class V25 extends Migration
         $this->migrateBuckets();
 
         Console::info('Migrating documents');
-        $this->forEachDocument($this->migrateDocument(...));
+        $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
     }
 
     /**
@@ -82,12 +86,6 @@ class V25 extends Migration
                             $this->createAttributeFromCollection($this->dbForProject, $id, 'prefs');
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
-                        }
-
-                        try {
-                            $this->createAttributeFromCollection($this->dbForProject, $id, 'ldap');
-                        } catch (Throwable $th) {
-                            Console::warning("Failed to create attribute \"ldap\" in collection {$id}: {$th->getMessage()}");
                         }
 
                         try {
@@ -220,6 +218,15 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
+                case 'tokens':
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_expire\" from {$id}: {$th->getMessage()}");
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
                 case 'challenges':
                     try {
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
@@ -230,6 +237,11 @@ class V25 extends Migration
                         $this->createAttributeFromCollection($this->dbForProject, $id, 'passkey');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create attribute \"passkey\" in collection {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'qr');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"qr\" in collection {$id}: {$th->getMessage()}");
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
@@ -259,6 +271,11 @@ class V25 extends Migration
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'algorithm');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"algorithm\" in collection {$id}: {$th->getMessage()}");
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
@@ -352,6 +369,7 @@ class V25 extends Migration
                         }
                         if ($id === 'functions') {
                             $attributes[] = 'interval';
+                            $attributes[] = 'framework';
                         }
                         try {
                             $this->createAttributesFromCollection($this->dbForProject, $id, $attributes);
@@ -423,6 +441,17 @@ class V25 extends Migration
                         } catch (Throwable $th) {
                             Console::warning("Failed to create attribute \"{$attribute}\" in collection {$id}: {$th->getMessage()}");
                         }
+                    }
+                    // Added for active teams
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'accessedAt');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"accessedAt\" in collection {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
                     }
 
                     $this->dbForProject->purgeCachedCollection($id);
@@ -621,6 +650,19 @@ class V25 extends Migration
                                 }
                             }
                         }
+                        // Indexes added since for review performance. An existing index is skipped.
+                        $index = match ($id) {
+                            'reviews' => '_key_status_createdAt',
+                            'reviewFindings' => '_key_reviewInternalId_status',
+                            default => null,
+                        };
+                        if ($existed && $index !== null) {
+                            try {
+                                $this->createIndexFromCollection($this->dbForProject, $id, $index);
+                            } catch (Duplicate) {
+                            }
+                            $this->dbForProject->purgeCachedCollection($id);
+                        }
                         // Segments created before each row stored its bytes. An existing
                         // attribute is skipped; a second migrate hits that path.
                         if ($existed && $id === 'videosRenditionsSegments') {
@@ -643,7 +685,8 @@ class V25 extends Migration
                     // Created before monitors had a severity or an escalation, or alerts were acknowledged or escalated.
                     $attributes = match ($id) {
                         'monitorAlerts' => ['severity', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName', 'escalationId', 'escalationSteps', 'escalationUserIds', 'escalationRepeat', 'escalationStep', 'escalationRound', 'escalatesAt'],
-                        'monitors' => ['severity', 'escalationId'],
+                        'monitors' => ['severity', 'escalationId', 'monitorId'],
+                        'escalations' => ['escalationId'],
                         default => [],
                     };
                     foreach ($attributes as $attribute) {
@@ -652,9 +695,14 @@ class V25 extends Migration
                         } catch (Duplicate) {
                         }
                     }
-                    if ($id === 'monitors') {
+                    $indexes = match ($id) {
+                        'monitors' => ['_key_escalationId', '_key_monitorId_project'],
+                        'escalations' => ['_key_escalationId_team'],
+                        default => [],
+                    };
+                    foreach ($indexes as $index) {
                         try {
-                            $this->createIndexFromCollection($this->dbForProject, $id, '_key_escalationId');
+                            $this->createIndexFromCollection($this->dbForProject, $id, $index);
                         } catch (Duplicate) {
                         }
                     }
@@ -677,6 +725,13 @@ class V25 extends Migration
                 case 'ruleRecords':
                     // New with the DNS record checks. A platform collection, so only the console project visits it.
                     $this->createCollection($id);
+                    // What each region saw, added after the collection. An existing attribute is skipped;
+                    // any other failure propagates, since without it no check can be stored.
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'regions');
+                    } catch (Duplicate) {
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
                     break;
 
                 case 'pushLedger':
@@ -754,10 +809,7 @@ class V25 extends Migration
                         // A certificate issued before this release has no expiry, so maintenance would
                         // never check it as it nears expiry. Read it from the certificate in storage.
                         $letsEncrypt = new LetsEncrypt(System::getEnv('_APP_EMAIL_CERTIFICATES', System::getEnv('_APP_SYSTEM_SECURITY_EMAIL_ADDRESS', '')));
-                        foreach ($this->dbForProject->cursor($id, batchSize: 100) as $certificate) {
-                            if (!empty($certificate->getAttribute('expireDate'))) {
-                                continue;
-                            }
+                        foreach ($this->dbForProject->cursor($id, [Query::isNull('expireDate')], batchSize: 100) as $certificate) {
                             $expireDate = $letsEncrypt->getCertificateExpiry($certificate->getAttribute('domain', ''), null);
                             if ($expireDate !== null) {
                                 $this->dbForProject->updateDocument($id, $certificate->getId(), new Document(['expireDate' => $expireDate]));
@@ -767,6 +819,217 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
             }
+        }
+
+        if ($collectionType === 'console' && $this->dbForProject->findCollection('monitors') !== null) {
+            $this->migrateMonitorIds();
+        }
+
+        if ($collectionType === 'console' && $this->dbForProject->findCollection('escalations') !== null) {
+            $this->migrateEscalationIds();
+        }
+    }
+
+    /**
+     * Escalation IDs were global, so one organization's ID was refused to every other
+     * one, which told them it was taken. Each is now stored under an ID scoped to its
+     * organization and keeps the chosen ID in `escalationId`, which monitors and alerts
+     * already name it by. The rename keeps `$sequence`. One whose ID the organization
+     * took again after IDs were scoped is moved to `legacy-<sequence>` instead, so it
+     * stays reachable rather than hidden behind the new one. Escalations already moved are
+     * skipped, so a failed run can be repeated; it throws after the last escalation
+     * when any failed, so the migration is not recorded as done.
+     */
+    private function migrateEscalationIds(): void
+    {
+        $sequence = null;
+        $failures = 0;
+
+        do {
+            $queries = [Query::orderAsc('$sequence'), Query::limit($this->limit)];
+            if ($sequence !== null) {
+                $queries[] = Query::greaterThan('$sequence', $sequence);
+            }
+            $escalations = $this->dbForProject->find('escalations', $queries);
+
+            foreach ($escalations as $escalation) {
+                $sequence = $escalation->getSequence();
+                if ((string) $escalation->getAttribute('escalationId', '') !== '') {
+                    continue;
+                }
+
+                $old = $escalation->getId();
+                $teamInternalId = (string) $escalation->getAttribute('teamInternalId', '');
+
+                try {
+                    $this->moveEscalation($old, $teamInternalId, $old, (string) $escalation->getAttribute('search', ''));
+                } catch (Duplicate) {
+                    // The organization created an escalation with this ID after IDs were scoped, and monitors naming
+                    // the ID reach that one now. This one keeps a chosen ID of its own, derived from its sequence so
+                    // a rerun picks the same one, and stays reachable for the organization to repoint monitors to it.
+                    $renamed = 'legacy-' . $escalation->getSequence();
+                    try {
+                        $this->moveEscalation($old, $teamInternalId, $renamed, \implode(' ', \array_filter([$renamed, (string) $escalation->getAttribute('name', '')], fn (string $part) => $part !== '')));
+                        Console::warning("Escalation \"{$old}\" of organization \"{$escalation->getAttribute('teamId')}\" is now \"{$renamed}\": the organization created another escalation with its ID before it was moved, and monitors naming \"{$old}\" use that one.");
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to move escalation \"{$old}\" to \"{$renamed}\" after its ID was taken in the organization: {$th->getMessage()}");
+                        $failures++;
+                    }
+                } catch (Throwable $th) {
+                    Console::warning("Failed to move escalation \"{$old}\" to its organization-scoped ID: {$th->getMessage()}");
+                    $failures++;
+                }
+            }
+        } while (\count($escalations) === $this->limit);
+
+        if ($failures > 0) {
+            throw new Exception("Failed to move {$failures} escalation(s) to organization-scoped IDs; run the migration again to retry them.");
+        }
+    }
+
+    /**
+     * Renames the escalation stored under `$old` to the scoped ID of `$escalationId` in its organization, keeping `$sequence`.
+     *
+     * @throws Duplicate when the organization already has an escalation with that ID
+     */
+    private function moveEscalation(string $old, string $teamInternalId, string $escalationId, string $search): void
+    {
+        $this->dbForProject->updateDocument('escalations', $old, new Document([
+            '$id' => Escalations::id($teamInternalId, $escalationId),
+            'escalationId' => $escalationId,
+            'search' => $search,
+        ]));
+    }
+
+    /**
+     * Monitor IDs were global; each is now stored under an ID scoped to its project,
+     * or its team for a monitor without one, and keeps the chosen ID in `monitorId`.
+     * The rename keeps `$sequence`, which alerts join on, and runs after every
+     * collection is migrated so `schedules` and `users` hold their attributes. Every
+     * step is skipped once done, so a failed run can be repeated; it throws after the
+     * last monitor when any step failed, so the migration is not recorded as done.
+     */
+    private function migrateMonitorIds(): void
+    {
+        /** @var array<string, string> $stored chosen ID to stored ID, the oldest monitor first, as opt-outs named it */
+        $stored = [];
+        $sequence = null;
+        $failures = 0;
+
+        do {
+            $queries = [Query::orderAsc('$sequence'), Query::limit($this->limit)];
+            if ($sequence !== null) {
+                $queries[] = Query::greaterThan('$sequence', $sequence);
+            }
+            $monitors = $this->dbForProject->find('monitors', $queries);
+
+            foreach ($monitors as $monitor) {
+                $sequence = $monitor->getSequence();
+                $monitorId = (string) $monitor->getAttribute('monitorId', '');
+                $old = $monitor->getId();
+
+                if ($monitorId === '') {
+                    $monitorId = $old;
+                    $new = Monitors::id(Monitors::scope($monitor), $old);
+
+                    try {
+                        $monitor = $this->dbForProject->updateDocument('monitors', $old, new Document([
+                            '$id' => $new,
+                            'monitorId' => $old,
+                        ]));
+                    } catch (Duplicate) {
+                        Console::warning("Monitor \"{$old}\" of project \"{$monitor->getAttribute('projectId')}\" is disabled: a monitor with its ID was created in the project before it was moved.");
+                        $this->disableMonitor($monitor);
+                        continue;
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to move monitor \"{$old}\" to \"{$new}\": {$th->getMessage()}");
+                        $failures++;
+                        continue;
+                    }
+                }
+
+                $stored[$monitorId] ??= $monitor->getId();
+
+                try {
+                    $this->moveSchedules($monitor, $monitorId);
+                } catch (Throwable $th) {
+                    Console::warning("Failed to move the schedule of monitor \"{$monitorId}\" to \"{$monitor->getId()}\": {$th->getMessage()}");
+                    $failures++;
+                }
+            }
+        } while (\count($monitors) === $this->limit);
+
+        if ($stored !== []) {
+            // A user's opt-outs name monitors by ID, next to whole types.
+            try {
+                foreach ($this->dbForProject->cursor('users', [Query::isNotNull('alertsUnsubscribed')], batchSize: $this->limit) as $user) {
+                    $unsubscribed = $user->getAttribute('alertsUnsubscribed', []);
+                    $moved = \array_map(fn (string $entry): string => $stored[$entry] ?? $entry, $unsubscribed);
+                    if ($moved !== $unsubscribed) {
+                        $this->dbForProject->updateDocument('users', $user->getId(), new Document(['alertsUnsubscribed' => $moved]));
+                    }
+                }
+            } catch (Throwable $th) {
+                Console::warning('Failed to move alert opt-outs to the new monitor IDs: ' . $th->getMessage());
+                $failures++;
+            }
+        }
+
+        if ($failures > 0) {
+            throw new Exception("Failed {$failures} step(s) of moving monitors to project-scoped IDs; run the migration again to retry them.");
+        }
+    }
+
+    /**
+     * Points the monitor's schedule at its stored ID. Moving `resourceUpdatedAt` makes a
+     * running scheduler pick the change up, and `active` undoes a stop the worker made
+     * while the monitor could not be found under its old ID.
+     */
+    private function moveSchedules(Document $monitor, string $monitorId): void
+    {
+        foreach ($this->monitorSchedules($monitor, [$monitorId, $monitor->getId()]) as $schedule) {
+            if ($schedule->getAttribute('resourceId') === $monitor->getId()) {
+                continue;
+            }
+            $this->dbForProject->updateDocument('schedules', $schedule->getId(), new Document([
+                'resourceId' => $monitor->getId(),
+                'active' => (bool) $monitor->getAttribute('enabled', false),
+                'resourceUpdatedAt' => DateTime::now(),
+            ]));
+        }
+    }
+
+    /**
+     * The monitor's schedules among those naming any of `$resourceIds`.
+     *
+     * @param list<string> $resourceIds
+     * @return array<Document>
+     */
+    private function monitorSchedules(Document $monitor, array $resourceIds): array
+    {
+        return $this->dbForProject->find('schedules', [
+            Query::equal('region', [(string) $monitor->getAttribute('region')]),
+            Query::equal('resourceType', [SCHEDULE_RESOURCE_TYPE_MONITOR]),
+            Query::equal('projectId', [(string) $monitor->getAttribute('projectId', '')]),
+            Query::equal('resourceId', $resourceIds),
+        ]);
+    }
+
+    /**
+     * Stops a monitor that cannot take its scoped ID, so it does not go on evaluating unseen.
+     */
+    private function disableMonitor(Document $monitor): void
+    {
+        try {
+            $this->dbForProject->updateDocument('monitors', $monitor->getId(), new Document(['enabled' => false]));
+            foreach ($this->monitorSchedules($monitor, [$monitor->getId()]) as $schedule) {
+                $this->dbForProject->updateDocument('schedules', $schedule->getId(), new Document([
+                    'active' => false,
+                    'resourceUpdatedAt' => DateTime::now(),
+                ]));
+            }
+        } catch (Throwable $th) {
+            Console::warning("Failed to disable monitor \"{$monitor->getId()}\": {$th->getMessage()}");
         }
     }
 
@@ -803,8 +1066,34 @@ class V25 extends Migration
         }
     }
 
+    /**
+     * The collections migrateDocument() changes: keep the two in step. Reading only these spares
+     * large installs a pass over every execution, session and log on each upgrade.
+     */
+    private const array DOCUMENT_COLLECTIONS = ['projects', 'monitors', 'monitorAlerts', 'keys', 'functions', 'sites', 'migrations'];
+
     protected function migrateDocument(Document $document): Document
     {
+        if ($document->getCollection() === 'projects') {
+            // Before 1.9 each provider secret was encrypted on its own; 1.9 stores it as a plain string.
+            $providers = $document->getAttribute('oAuthProviders', []);
+            foreach ($providers as $key => $secret) {
+                if (!\str_ends_with($key, 'Secret') || !\is_array($secret) || !isset($secret['version'])) {
+                    continue;
+                }
+
+                $decrypted = OpenSSL::decrypt($secret['data'], $secret['method'], System::getEnv('_APP_OPENSSL_KEY_V' . $secret['version']), 0, \hex2bin($secret['iv']), \hex2bin($secret['tag']));
+                if ($decrypted === false) {
+                    Console::warning("Failed to decrypt \"{$key}\" of project {$document->getId()}");
+                    continue;
+                }
+                $providers[$key] = $decrypted;
+            }
+            $document->setAttribute('oAuthProviders', $providers);
+
+            return $document;
+        }
+
         // A column added to existing rows leaves them null, not at its default.
         if (\in_array($document->getCollection(), ['monitors', 'monitorAlerts'], true)) {
             if (empty($document->getAttribute('severity'))) {
@@ -818,7 +1107,17 @@ class V25 extends Migration
             $retired = ['devKeys.read', 'devKeys.write', 'assistant.read'];
             $scopes = $document->getAttribute('scopes', []);
             if (\is_array($scopes) && \array_intersect($scopes, $retired) !== []) {
-                $document->setAttribute('scopes', \array_values(\array_diff($scopes, $retired)));
+                $scopes = \array_values(\array_diff($scopes, $retired));
+                $document->setAttribute('scopes', $scopes);
+            }
+
+            // Organization keys reached escalations through `monitors.*` before escalations had their own scopes.
+            if (\is_array($scopes) && $document->getAttribute('resourceType') === 'teams') {
+                $granted = \array_keys(\array_intersect(['escalations.read' => 'monitors.read', 'escalations.write' => 'monitors.write'], $scopes));
+                $missing = \array_diff($granted, $scopes);
+                if ($missing !== []) {
+                    $document->setAttribute('scopes', \array_values(\array_merge($scopes, $missing)));
+                }
             }
 
             return $document;

@@ -20,6 +20,7 @@ use Appwrite\Logs\Logs;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Modules\Videos\Base as VideosBase;
 use Appwrite\Presences\State as PresenceState;
+use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Usage\Context as UsageContext;
 use Executor\Executor;
@@ -65,6 +66,13 @@ class Deletes extends Action
 
     private const DEPLOYMENT_BATCH_SIZE = 50; // Deployments carry build logs, a default batch of full rows exceeds the worker memory limit
 
+    /**
+     * How long a review may stay queued or processing without a report before maintenance fails
+     * it. A review takes minutes; one this old was lost by the review service, whose worker died
+     * under it on every delivery the queue allowed.
+     */
+    private const REVIEW_STUCK_RETENTION_SECONDS = 12 * 60 * 60; // 12 hours
+
     public static function getName(): string
     {
         return 'deletes';
@@ -100,7 +108,8 @@ class Deletes extends Action
             ->inject('executionStore')
             ->inject('queueForRealtime')
             ->inject('locks')
-            ->inject('logs');
+            ->inject('logs')
+            ->inject('uploads');
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -137,6 +146,7 @@ class Deletes extends Action
         Realtime $queueForRealtime,
         callable $locks,
         Logs $logs,
+        Uploads $uploads,
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -176,6 +186,7 @@ class Deletes extends Action
             $queueForRealtime,
             $locks,
             $logs,
+            $uploads,
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -275,6 +286,7 @@ class Deletes extends Action
         Realtime $queueForRealtime,
         ?callable $locks = null,
         ?Logs $logs = null,
+        ?Uploads $uploads = null,
     ): void {
         $payload = $message->getPayload();
 
@@ -408,7 +420,7 @@ class Deletes extends Action
                 break;
             case DELETE_TYPE_MAINTENANCE:
                 $this->deleteExpiredTargets($project, $getProjectDB, $mqtt);
-                $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, $executionsRetentionCount, $executionStore);
+                $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, executionStore: $executionStore);
                 $this->deleteExpiredSessions($project, $getProjectDB);
                 $this->deleteExpiredDevices($project, $getProjectDB);
                 $this->deleteExpiredTokens($project, $getProjectDB);
@@ -416,11 +428,12 @@ class Deletes extends Action
                 $this->deleteExpiredTransactions($project, $getProjectDB);
                 $this->deleteExpiredPresences($project, $getProjectDB, $publisherForUsage);
                 $this->deleteExpiredPushLedger($project, $getProjectDB);
-                $this->deleteExpiredUploads($project, $getProjectDB, $deviceForFiles, $locks);
-                $this->deleteOldDeployments($dbForPlatform, $publisherForDeletes, $project, $getProjectDB, $deploymentRetention);
+                $this->deleteExpiredUploads($project, $getProjectDB, $deviceForFiles, $locks, $uploads);
+                $this->deleteComputeRetention($dbForPlatform, $publisherForDeletes, $project, $getProjectDB, $deploymentRetention, $executionsRetentionCount, $executionStore);
                 $this->updateProcessingMigrations($project, $getProjectDB);
                 $this->abortStaleRenditions($project, $getProjectDB, $telemetry);
                 $this->abortStaleCaptions($project, $getProjectDB, $telemetry);
+                $this->failStaleReviews($project, $getProjectDB, $publisherForUsage);
                 break;
             case DELETE_TYPE_REPORT:
                 $this->deleteReport($dbForPlatform, $project, $document);
@@ -748,67 +761,70 @@ class Deletes extends Action
         $aborted = 0;
         $failed = 0;
 
-        $this->listByGroup(
-            'videosRenditions',
-            $queries,
-            $dbForProject,
-            function (Document $rendition) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
-                try {
-                    // Re-check status and staleness: progress can refresh $updatedAt
-                    // after the list query and before this write.
-                    $updated = $dbForProject->updateDocuments(
-                        'videosRenditions',
-                        new Document([
-                            'status' => VideosBase::STATUS_ABORTED,
-                            'endedAt' => DateTime::now(),
-                            'error' => $reason,
+        $sweep = function (Document $rendition) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
+            try {
+                // Re-check status and staleness: progress can refresh $updatedAt
+                // after the list query and before this write.
+                $updated = VideosBase::updateDocumentIf(
+                    $dbForProject,
+                    'videosRenditions',
+                    $rendition->getId(),
+                    [
+                        Query::equal('status', [
+                            VideosBase::STATUS_PENDING,
+                            VideosBase::STATUS_STARTED,
+                            VideosBase::STATUS_ENDED,
                         ]),
-                        [
-                            Query::equal('$id', [$rendition->getId()]),
-                            Query::equal('status', [
-                                VideosBase::STATUS_PENDING,
-                                VideosBase::STATUS_STARTED,
-                                VideosBase::STATUS_ENDED,
-                            ]),
-                            Query::lessThanEqual('$updatedAt', $date),
-                        ]
+                        Query::lessThanEqual('$updatedAt', $date),
+                    ],
+                    new Document([
+                        'status' => VideosBase::STATUS_ABORTED,
+                        'endedAt' => DateTime::now(),
+                        'error' => $reason,
+                    ])
+                );
+                $videoId = (string) $rendition->getAttribute('videoId', '');
+                if ($updated === null) {
+                    // A concurrent sweep may have parked the row without
+                    // finishing scratch cleanup; still remove this
+                    // rendition's folder when the row is already aborted.
+                    $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
+                    if (
+                        $current->isEmpty()
+                        || $current->getAttribute('status') !== VideosBase::STATUS_ABORTED
+                    ) {
+                        return;
+                    }
+                    $videoId = (string) ($current->getAttribute('videoId') ?: $videoId);
+                } else {
+                    // The video carries its renditions, so its cached copy is now stale.
+                    $dbForProject->purgeCachedDocument('videos', $videoId);
+                    $aborted++;
+                    $age = \max(0, \time() - (int) \strtotime((string) $rendition->getUpdatedAt()));
+                    Console::info(
+                        'Aborted stale rendition ' . $rendition->getId()
+                        . ' for project ' . $project->getId()
+                        . ' status=' . $rendition->getAttribute('status', '')
+                        . ' progress=' . $rendition->getAttribute('progress', '0')
+                        . ' age=' . $age . 's'
                     );
-                    $videoId = (string) $rendition->getAttribute('videoId', '');
-                    if ($updated === 0) {
-                        // A concurrent sweep may have parked the row without
-                        // finishing scratch cleanup; still remove this
-                        // rendition's folder when the row is already aborted.
-                        $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-                        if (
-                            $current->isEmpty()
-                            || $current->getAttribute('status') !== VideosBase::STATUS_ABORTED
-                        ) {
-                            return;
-                        }
-                        $videoId = (string) ($current->getAttribute('videoId') ?: $videoId);
-                    } else {
-                        $aborted++;
-                        $age = \max(0, \time() - (int) \strtotime((string) $rendition->getUpdatedAt()));
-                        Console::info(
-                            'Aborted stale rendition ' . $rendition->getId()
-                            . ' for project ' . $project->getId()
-                            . ' status=' . $rendition->getAttribute('status', '')
-                            . ' progress=' . $rendition->getAttribute('progress', '0')
-                            . ' age=' . $age . 's'
-                        );
-                    }
-                    if ($videoId !== '') {
-                        $this->deleteVideoTmpJobs(
-                            $project->getId(),
-                            $videoId,
-                            VideosBase::JOB_RENDITION . '-' . $rendition->getId()
-                        );
-                    }
-                } catch (Throwable $th) {
-                    $failed++;
-                    Console::error("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
                 }
+                if ($videoId !== '') {
+                    $this->deleteVideoTmpJobs(
+                        $project->getId(),
+                        $videoId,
+                        VideosBase::JOB_RENDITION . '-' . $rendition->getId()
+                    );
+                }
+            } catch (Throwable $th) {
+                $failed++;
+                Console::error("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
             }
+        };
+
+        $dbForProject->skipFilters(
+            fn () => $this->listByGroup('videosRenditions', $queries, $dbForProject, $sweep),
+            APP_VIDEOS_SUBQUERIES,
         );
 
         Span::add('videos.renditions.aborted', $aborted);
@@ -858,45 +874,48 @@ class Deletes extends Action
         $aborted = 0;
         $failed = 0;
 
-        $this->listByGroup(
-            'videosCaptions',
-            $queries,
-            $dbForProject,
-            function (Document $caption) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
-                try {
-                    // Re-check status and staleness: progress can refresh $updatedAt
-                    // after the list query and before this write.
-                    $updated = $dbForProject->updateDocuments(
-                        'videosCaptions',
-                        new Document([
-                            'status' => VideosBase::STATUS_ABORTED,
-                            'error' => $reason,
+        $sweep = function (Document $caption) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
+            try {
+                // Re-check status and staleness: progress can refresh $updatedAt
+                // after the list query and before this write.
+                $updated = VideosBase::updateDocumentIf(
+                    $dbForProject,
+                    'videosCaptions',
+                    $caption->getId(),
+                    [
+                        Query::equal('status', [
+                            VideosBase::STATUS_PENDING,
+                            VideosBase::STATUS_STARTED,
                         ]),
-                        [
-                            Query::equal('$id', [$caption->getId()]),
-                            Query::equal('status', [
-                                VideosBase::STATUS_PENDING,
-                                VideosBase::STATUS_STARTED,
-                            ]),
-                            Query::lessThanEqual('$updatedAt', $date),
-                        ]
-                    );
-                    if ($updated === 0) {
-                        return;
-                    }
-                    $aborted++;
-                    $age = \max(0, \time() - (int) \strtotime((string) $caption->getUpdatedAt()));
-                    Console::info(
-                        'Aborted stale caption ' . $caption->getId()
-                        . ' for project ' . $project->getId()
-                        . ' status=' . $caption->getAttribute('status', '')
-                        . ' age=' . $age . 's'
-                    );
-                } catch (Throwable $th) {
-                    $failed++;
-                    Console::error("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
+                        Query::lessThanEqual('$updatedAt', $date),
+                    ],
+                    new Document([
+                        'status' => VideosBase::STATUS_ABORTED,
+                        'error' => $reason,
+                    ])
+                );
+                if ($updated === null) {
+                    return;
                 }
+                // The video carries its captions, so its cached copy is now stale.
+                $dbForProject->purgeCachedDocument('videos', (string) $caption->getAttribute('videoId', ''));
+                $aborted++;
+                $age = \max(0, \time() - (int) \strtotime((string) $caption->getUpdatedAt()));
+                Console::info(
+                    'Aborted stale caption ' . $caption->getId()
+                    . ' for project ' . $project->getId()
+                    . ' status=' . $caption->getAttribute('status', '')
+                    . ' age=' . $age . 's'
+                );
+            } catch (Throwable $th) {
+                $failed++;
+                Console::error("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
             }
+        };
+
+        $dbForProject->skipFilters(
+            fn () => $this->listByGroup('videosCaptions', $queries, $dbForProject, $sweep),
+            APP_VIDEOS_SUBQUERIES,
         );
 
         Span::add('videos.captions.aborted', $aborted);
@@ -911,8 +930,19 @@ class Deletes extends Action
         }
     }
 
-    private function deleteOldDeployments(Database $dbForPlatform, DeletePublisher $publisherForDeletes, Document $project, callable $getProjectDB, Retention $retention): void
-    {
+    /**
+     * Scans functions and sites once per maintenance run to enforce both per-resource execution
+     * count limits and deployment retention policies.
+     */
+    private function deleteComputeRetention(
+        Database $dbForPlatform,
+        DeletePublisher $publisherForDeletes,
+        Document $project,
+        callable $getProjectDB,
+        Retention $retention,
+        ?int $executionsRetentionCount = 0,
+        ?Store $executionStore = null,
+    ): void {
         if ($project->getId() === 'console') {
             return;
         }
@@ -922,41 +952,113 @@ class Deletes extends Action
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
 
-        $removalCallback = function (Document $resource) use ($dbForPlatform, $dbForProject, $publisherForDeletes, $project, $retention) {
-            $requested = (int) $resource->getAttribute('deploymentRetention', 0);
-
-            if ($requested === 0 && $retention->days === 0 && $retention->maxDays === 0 && $retention->maxCount === 0) {
-                return;
+        $callback = function (Document $resource) use (
+            $dbForPlatform,
+            $dbForProject,
+            $publisherForDeletes,
+            $project,
+            $getProjectDB,
+            $retention,
+            $executionsRetentionCount,
+            $executionStore,
+        ): void {
+            if ($executionsRetentionCount > 0 && $executionStore !== null) {
+                $this->deleteExecutionsByLimit(
+                    $project,
+                    $getProjectDB,
+                    $executionsRetentionCount,
+                    $resource->getSequence(),
+                    $resource->getCollection(),
+                    $executionStore,
+                );
             }
 
-            $now = new \DateTime();
+            $this->deleteResourceDeployments(
+                $dbForPlatform,
+                $dbForProject,
+                $publisherForDeletes,
+                $project,
+                $resource,
+                $retention,
+            );
+        };
 
-            $resourceQueries = [
-                Query::equal('resourceInternalId', [$resource->getSequence()]),
-                Query::equal('resourceType', [$resource->getCollection()]),
-            ];
+        foreach ([RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES] as $collection) {
+            $this->listByGroup(
+                $collection,
+                [],
+                $dbForProject,
+                $callback,
+            );
+        }
+    }
 
-            try {
-                $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+    private function deleteResourceDeployments(
+        Database $dbForPlatform,
+        Database $dbForProject,
+        DeletePublisher $publisherForDeletes,
+        Document $project,
+        Document $resource,
+        Retention $retention,
+    ): void {
+        $requested = (int) $resource->getAttribute('deploymentRetention', 0);
 
-                foreach ($retention->passes(
-                    $dbForProject,
-                    $resourceQueries,
-                    $requested,
-                    $now,
-                    function () use ($dbForPlatform, $dbForProject, $project, &$resource, $resourceQueries): array {
-                        $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+        if ($requested === 0 && $retention->days === 0 && $retention->maxDays === 0 && $retention->maxCount === 0) {
+            return;
+        }
 
-                        return $this->deploymentRetentionQueries(
-                            $dbForPlatform,
-                            $dbForProject,
-                            $project,
-                            $resource,
-                            $resourceQueries,
-                        );
-                    },
-                ) as $pass) {
-                    $resource = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+        $now = new \DateTime();
+
+        $resourceQueries = [
+            Query::equal('resourceInternalId', [$resource->getSequence()]),
+            Query::equal('resourceType', [$resource->getCollection()]),
+        ];
+
+        try {
+            /** @var list<Query>|null $countQueries */
+            $countQueries = null;
+
+            foreach ($retention->passes(
+                $dbForProject,
+                $resourceQueries,
+                $requested,
+                $now,
+                function () use ($dbForPlatform, $dbForProject, $project, &$resource, $resourceQueries, &$countQueries): array {
+                    $refreshed = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+                    if (!$refreshed->isEmpty()) {
+                        $resource = $refreshed;
+                    }
+
+                    return $countQueries = $this->deploymentRetentionQueries(
+                        $dbForPlatform,
+                        $dbForProject,
+                        $project,
+                        $resource,
+                        $resourceQueries,
+                    );
+                },
+            ) as $pass) {
+                if ($pass->reason === Reason::Count && $countQueries !== null) {
+                    $queries = $countQueries;
+                } else {
+                    // Probe the project DB before querying platform rules: when no non-active
+                    // deployment matches the age window, no rule lookup or deletion is needed.
+                    $probeQueries = $resourceQueries;
+                    $activeDeploymentId = $resource->getAttribute('deploymentId', '');
+                    if ($activeDeploymentId !== '') {
+                        $probeQueries[] = Query::notEqual('$id', $activeDeploymentId);
+                    }
+
+                    if ($dbForProject->findOne('deployments', [...$probeQueries, ...$pass->queries, Query::select(['$id'])])->isEmpty()) {
+                        continue;
+                    }
+
+                    $refreshed = $dbForProject->getDocument($resource->getCollection(), $resource->getId());
+                    if ($refreshed->isEmpty()) {
+                        return;
+                    }
+                    $resource = $refreshed;
+
                     $queries = $this->deploymentRetentionQueries(
                         $dbForPlatform,
                         $dbForProject,
@@ -964,27 +1066,13 @@ class Deletes extends Action
                         $resource,
                         $resourceQueries,
                     );
-
-                    $this->retireDeployments($pass->reason, [...$queries, ...$pass->queries], $retention, $resource, $dbForProject, $publisherForDeletes, $project);
                 }
-            } catch (Throwable $th) {
-                Console::error("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
+
+                $this->retireDeployments($pass->reason, [...$queries, ...$pass->queries], $retention, $resource, $dbForProject, $publisherForDeletes, $project);
             }
-        };
-
-        $this->listByGroup(
-            'functions',
-            [],
-            $dbForProject,
-            $removalCallback
-        );
-
-        $this->listByGroup(
-            'sites',
-            [],
-            $dbForProject,
-            $removalCallback
-        );
+        } catch (Throwable $th) {
+            Console::error("Failed to retire deployments of {$resource->getCollection()} {$resource->getId()} in project {$project->getId()}: {$th->getMessage()}");
+        }
     }
 
     /**
@@ -994,17 +1082,24 @@ class Deletes extends Action
      *
      * @return list<string>
      */
-    private function deploymentIdsProtectedFromRetention(Database $dbForPlatform, Database $dbForProject, Document $project, Document $resource): array
-    {
+    private function deploymentIdsProtectedFromRetention(
+        Database $dbForPlatform,
+        Database $dbForProject,
+        Document $project,
+        Document $resource,
+    ): array {
         $kept = [];
         $activeDeploymentId = $resource->getAttribute('deploymentId', '');
         if ($activeDeploymentId !== '') {
             $kept[] = $activeDeploymentId;
         }
 
+        /** @var array<string, true> $checkedBranches */
+        $checkedBranches = [];
         $this->listByGroup(
             'rules',
             [
+                Query::select([...$this->selects, 'deploymentId', 'deploymentVcsProviderBranch']),
                 Query::equal('projectInternalId', [$project->getSequence()]),
                 Query::equal('type', ['deployment']),
                 Query::equal('trigger', ['manual']),
@@ -1012,16 +1107,17 @@ class Deletes extends Action
                 Query::equal('deploymentResourceInternalId', [$resource->getSequence()]),
             ],
             $dbForPlatform,
-            function (Document $rule) use (&$kept, $dbForProject, $resource): void {
+            function (Document $rule) use (&$kept, &$checkedBranches, $dbForProject, $resource): void {
                 $deploymentId = $rule->getAttribute('deploymentId', '');
                 if ($deploymentId !== '') {
                     $kept[] = $deploymentId;
                 }
 
                 $branch = $rule->getAttribute('deploymentVcsProviderBranch', '');
-                if ($branch === '') {
+                if ($branch === '' || isset($checkedBranches[$branch])) {
                     return;
                 }
+                $checkedBranches[$branch] = true;
 
                 $branchDeployment = $dbForProject->findOne('deployments', [
                     Query::equal('resourceType', [$resource->getCollection()]),
@@ -1737,25 +1833,15 @@ class Deletes extends Action
             return;
         }
 
-        /** @var Database $dbForProject */
-        $dbForProject = $getProjectDB($project);
-
-        /* delete log for a given $resourceInternalId  */
+        /* delete log for a given $resourceInternalId */
         $delete = function (string $resourceInternalId, string $resourceType) use ($executionsRetentionCount, $executionStore, $project) {
-            $executions = $executionStore->find($project->getId(), [
-                Query::equal('resourceInternalId', [$resourceInternalId]),
-                Query::equal('resourceType', [$resourceType]),
-                Query::orderDesc('$createdAt'),
-                Query::limit(1),
-                Query::offset($executionsRetentionCount),
-            ]);
-
-            if ($executions === []) {
-                return;
-            }
-
-            $cutoffTime = $executions[0]->getCreatedAt();
-            if ($cutoffTime === null || $cutoffTime === '') {
+            $cutoffTime = $executionStore->retentionCutoff(
+                $project->getId(),
+                $resourceInternalId,
+                $resourceType,
+                $executionsRetentionCount,
+            );
+            if ($cutoffTime === null) {
                 return;
             }
 
@@ -1765,17 +1851,21 @@ class Deletes extends Action
         if (!empty($resourceInternalId)) {
             // fast path, no need to list anything!
             $delete($resourceInternalId, $resourceType);
-        } else {
-            foreach ([RESOURCE_TYPE_SITES, RESOURCE_TYPE_FUNCTIONS] as $type) {
-                $this->listByGroup(
-                    collection: $type,
-                    queries: [Query::select(['$id', '$sequence'])],
-                    database: $dbForProject,
-                    callback: function (Document $resource) use ($delete, $type) {
-                        $delete($resource->getSequence(), $type);
-                    }
-                );
-            }
+            return;
+        }
+
+        /** @var Database $dbForProject */
+        $dbForProject = $getProjectDB($project);
+
+        foreach ([RESOURCE_TYPE_SITES, RESOURCE_TYPE_FUNCTIONS] as $type) {
+            $this->listByGroup(
+                collection: $type,
+                queries: [Query::select(['$id', '$sequence'])],
+                database: $dbForProject,
+                callback: function (Document $resource) use ($delete, $type) {
+                    $delete($resource->getSequence(), $type);
+                }
+            );
         }
     }
 
@@ -1837,9 +1927,28 @@ class Deletes extends Action
     {
         Console::info('Delete expired tokens');
 
+        /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
+        $collection = $dbForProject->findCollection('tokens');
+        if ($collection === null) {
+            return;
+        }
+
         $expire = DateTime::format(new \DateTime());
 
+        foreach ($collection->indexes() as $index) {
+            if (($index->attributes[0] ?? null) === 'expire') {
+                $this->deleteByGroup('tokens', [
+                    Query::select([...$this->selects, 'expire']),
+                    Query::lessThan('expire', $expire),
+                    Query::orderAsc('expire'),
+                    Query::orderAsc(),
+                ], $dbForProject);
+                return;
+            }
+        }
+
+        // Fallback for databases that have not received `_key_expire` yet and only have {`type`, `expire`}.
         $types = [
             TOKEN_TYPE_LOGIN,
             TOKEN_TYPE_VERIFICATION,
@@ -1852,10 +1961,8 @@ class Deletes extends Action
             TOKEN_TYPE_EMAIL,
             TOKEN_TYPE_VERIFICATION_OTP,
             TOKEN_TYPE_RECOVERY_OTP,
+            TOKEN_TYPE_QR,
         ];
-
-        // Current index is on {`type`, `expire`}
-        // Should be changed to {`expire`}
 
         foreach ($types as $type) {
             $this->deleteByGroup('tokens', [
@@ -2312,6 +2419,8 @@ class Deletes extends Action
         $deploymentId = $document->getId();
         $deploymentInternalId = $document->getSequence();
 
+        $this->updateLatestDeployment($dbForProject, $document);
+
         /**
          * Delete deployment files
          */
@@ -2353,6 +2462,40 @@ class Deletes extends Action
         } catch (Throwable $th) {
             Console::warning("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
         }
+    }
+
+    /**
+     * Point the function or site at its newest remaining deployment when its latest one no longer exists.
+     * Retention deletes deployments here, without the delete endpoints that do the same, and an endpoint
+     * may have picked a deployment that a parallel request was deleting.
+     */
+    private function updateLatestDeployment(Database $dbForProject, Document $deployment): void
+    {
+        $collection = $deployment->getAttribute('resourceType', '');
+        if (!\in_array($collection, [RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES], true)) {
+            return;
+        }
+
+        $dbForProject->withTransaction(function () use ($dbForProject, $collection, $deployment): void {
+            $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId', ''), [Query::select(['$id', '$sequence', 'latestDeploymentId'])], forUpdate: true);
+            if ($resource->isEmpty() || !$dbForProject->getDocument('deployments', $resource->getAttribute('latestDeploymentId', ''))->isEmpty()) {
+                return;
+            }
+
+            $latest = $dbForProject->findOne('deployments', [
+                Query::equal('resourceType', [$collection]),
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::orderDesc('$createdAt'),
+                Query::orderDesc('$sequence'),
+            ]);
+
+            $dbForProject->updateDocument($collection, $resource->getId(), new Document([
+                'latestDeploymentId' => $latest->getId(),
+                'latestDeploymentInternalId' => $latest->isEmpty() ? '' : $latest->getSequence(),
+                'latestDeploymentCreatedAt' => $latest->isEmpty() ? null : $latest->getCreatedAt(),
+                'latestDeploymentStatus' => $latest->getAttribute('status', ''),
+            ]));
+        });
     }
 
     /**
@@ -2491,32 +2634,35 @@ class Deletes extends Action
         $dbForProject = $getProjectDB($project);
         $videoInternalId = $document->getSequence();
 
-        $this->deleteByGroup('videosTimelines', [
+        VideosBase::deleteMatchingDocuments($dbForProject, 'videosTimelines', [
             Query::equal('videoInternalId', [$videoInternalId]),
-        ], $dbForProject);
+        ]);
 
         // Child documents still exist here (the HTTP action only deleted the
         // video row), so reuse the per-child cleaners for segments and files
         // before dropping the parent rows.
-        $this->listByGroup('videosRenditions', [
-            Query::equal('videoInternalId', [$videoInternalId]),
-        ], $dbForProject, function (Document $rendition) use ($getProjectDB, $deviceForVideos, $project) {
-            $this->deleteVideoRendition($getProjectDB, $deviceForVideos, $rendition, $project);
-        });
+        // Child cleanup never uses the segments lists, so read the rows without them.
+        $dbForProject->skipFilters(function () use ($dbForProject, $getProjectDB, $deviceForVideos, $project, $videoInternalId): void {
+            $this->listByGroup('videosRenditions', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ], $dbForProject, function (Document $rendition) use ($getProjectDB, $deviceForVideos, $project) {
+                $this->deleteVideoRendition($getProjectDB, $deviceForVideos, $rendition, $project);
+            });
 
-        $this->deleteByGroup('videosRenditions', [
-            Query::equal('videoInternalId', [$videoInternalId]),
-        ], $dbForProject);
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosRenditions', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ]);
 
-        $this->listByGroup('videosCaptions', [
-            Query::equal('videoInternalId', [$videoInternalId]),
-        ], $dbForProject, function (Document $caption) use ($getProjectDB, $deviceForVideos, $project) {
-            $this->deleteVideoCaption($getProjectDB, $deviceForVideos, $caption, $project);
-        });
+            $this->listByGroup('videosCaptions', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ], $dbForProject, function (Document $caption) use ($getProjectDB, $deviceForVideos, $project) {
+                $this->deleteVideoCaption($getProjectDB, $deviceForVideos, $caption, $project);
+            });
 
-        $this->deleteByGroup('videosCaptions', [
-            Query::equal('videoInternalId', [$videoInternalId]),
-        ], $dbForProject);
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosCaptions', [
+                Query::equal('videoInternalId', [$videoInternalId]),
+            ]);
+        }, APP_VIDEOS_SUBQUERIES);
 
         try {
             $deviceForVideos->deletePath($document->getId());
@@ -2586,9 +2732,9 @@ class Deletes extends Action
     {
         $dbForProject = $getProjectDB($project);
 
-        $this->deleteByGroup('videosRenditionsSegments', [
+        VideosBase::deleteMatchingDocuments($dbForProject, 'videosRenditionsSegments', [
             Query::equal('renditionInternalId', [$document->getSequence()]),
-        ], $dbForProject);
+        ]);
 
         $path = $document->getAttribute('path', '');
 
@@ -2618,9 +2764,9 @@ class Deletes extends Action
     {
         $dbForProject = $getProjectDB($project);
 
-        $this->deleteByGroup('videosCaptionsSegments', [
+        VideosBase::deleteMatchingDocuments($dbForProject, 'videosCaptionsSegments', [
             Query::equal('captionInternalId', [$document->getSequence()]),
-        ], $dbForProject);
+        ]);
 
         $path = $document->getAttribute('path', '');
 
@@ -2792,16 +2938,12 @@ class Deletes extends Action
         ]);
     }
 
-    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?callable $locks): void
+    private function deleteExpiredUploads(Document $project, callable $getProjectDB, Device $deviceForFiles, ?callable $locks, ?Uploads $uploads): void
     {
-        Console::info('Delete expired uploads');
-
         $dbForProject = $getProjectDB($project);
         $expired = DateTime::addSeconds(new \DateTime(), -APP_STORAGE_UPLOAD_RETENTION);
 
-        $this->listByGroup('buckets', [
-            Query::select(['$id', '$sequence']),
-        ], $dbForProject, function (Document $bucket) use ($project, $dbForProject, $deviceForFiles, $locks, $expired) {
+        $deleteExpired = function (Document $bucket) use ($project, $dbForProject, $deviceForFiles, $locks, $expired): bool {
             $collection = 'bucket_' . $bucket->getSequence();
 
             // Every chunk updates the document, and its signature stays empty until the upload completes.
@@ -2884,8 +3026,60 @@ class Deletes extends Action
                 });
             } catch (Throwable $th) {
                 Console::error('Failed to delete expired uploads in bucket ' . $bucket->getId() . ': ' . $th->getMessage());
+                return false;
             }
-        });
+
+            return true;
+        };
+
+        // Without a hint, or once per retention period, every bucket is scanned: hints can be lost.
+        $pending = null;
+        if ($uploads !== null) {
+            try {
+                $pending = $uploads->claimScan($project->getId()) ? null : $uploads->buckets($project->getId());
+            } catch (Throwable $th) {
+                Console::warning('Failed to read pending uploads: ' . $th->getMessage());
+            }
+        }
+
+        if ($uploads === null || $pending === null) {
+            Console::info('Delete expired uploads in every bucket');
+            $this->listByGroup('buckets', [
+                Query::select(['$id', '$sequence']),
+            ], $dbForProject, function (Document $bucket) use ($deleteExpired, $project, $uploads): void {
+                if ($deleteExpired($bucket)) {
+                    return;
+                }
+
+                // The next full scan is days away, so the hourly runs retry this bucket.
+                try {
+                    $uploads?->track($project->getId(), $bucket->getId());
+                } catch (Throwable $th) {
+                    Console::warning('Failed to track bucket ' . $bucket->getId() . ' for retry: ' . $th->getMessage());
+                }
+            });
+            return;
+        }
+
+        Console::info('Delete expired uploads in ' . \count($pending) . ' buckets');
+        foreach ($pending as $bucketId) {
+            try {
+                $bucket = $dbForProject->getDocument('buckets', $bucketId, [Query::select(['$id', '$sequence'])]);
+                if (!$bucket->isEmpty()) {
+                    $deleteExpired($bucket);
+                }
+
+                // The next chunked upload to this bucket tracks it again.
+                if ($bucket->isEmpty() || $dbForProject->findOne('bucket_' . $bucket->getSequence(), [
+                    Query::select(['$id']),
+                    Query::equal('signature', ['']),
+                ])->isEmpty()) {
+                    $uploads->forget($project->getId(), $bucketId);
+                }
+            } catch (Throwable $th) {
+                Console::error('Failed to check pending uploads in bucket ' . $bucketId . ': ' . $th->getMessage());
+            }
+        }
     }
 
     private function deleteExpiredPresences(Document $project, callable $getProjectDB, UsagePublisher $publisherForUsage): void
@@ -2907,5 +3101,90 @@ class Deletes extends Action
                 metrics: $usage->getMetrics(),
             ));
         }
+    }
+
+    /**
+     * Fail reviews the review service never finished. A worker that dies under a review on every
+     * delivery leaves its message dead-lettered by the queue and the review queued or processing
+     * for good. Failed reviews are not billed, so this only ends them; they count as failed
+     * like any other.
+     */
+    private function failStaleReviews(Document $project, callable $getProjectDB, UsagePublisher $publisherForUsage): void
+    {
+        if ($project->getId() === 'console') {
+            return;
+        }
+
+        Console::info('Fail stale reviews');
+
+        /** @var Database $dbForProject */
+        $dbForProject = $getProjectDB($project);
+
+        $date = DateTime::addSeconds(new \DateTime(), -self::REVIEW_STUCK_RETENTION_SECONDS);
+        $reason = 'The review did not finish within ' . (self::REVIEW_STUCK_RETENTION_SECONDS / 3600) . ' hours.';
+
+        $queries = [
+            Query::select([...$this->selects, 'repositoryId', 'repositoryInternalId']),
+            Query::equal('status', ['queued', 'processing']),
+            Query::lessThan('$updatedAt', $date),
+        ];
+
+        /** @var array<string, array{internalId: string, count: int}> $failed by repository */
+        $failed = [];
+
+        $sweep = function (Document $review) use ($dbForProject, $project, $date, $reason, &$failed) {
+            try {
+                // Re-read under a row lock: a report that landed after the list query wins.
+                $ended = $dbForProject->withTransaction(function () use ($dbForProject, $review, $date, $reason): bool {
+                    $current = $dbForProject->getDocument('reviews', $review->getId(), forUpdate: true);
+                    if (
+                        !\in_array($current->getAttribute('status'), ['queued', 'processing'], true)
+                        || \strtotime((string) $current->getUpdatedAt()) >= \strtotime($date)
+                    ) {
+                        return false;
+                    }
+
+                    $dbForProject->updateDocument('reviews', $review->getId(), new Document([
+                        'status' => 'failed',
+                        'reason' => $reason,
+                        'completedAt' => DateTime::now(),
+                    ]));
+
+                    return true;
+                });
+            } catch (Throwable $th) {
+                Console::error("Failed to fail stale review {$review->getId()} for project {$project->getId()}: " . $th->getMessage());
+
+                return;
+            }
+
+            if (!$ended) {
+                return;
+            }
+
+            Console::info("Failed stale review {$review->getId()} for project {$project->getId()}");
+
+            $repositoryId = $review->getAttribute('repositoryId', '');
+            $failed[$repositoryId] ??= ['internalId' => $review->getAttribute('repositoryInternalId', ''), 'count' => 0];
+            $failed[$repositoryId]['count']++;
+        };
+
+        $this->listByGroup('reviews', $queries, $dbForProject, $sweep);
+
+        foreach ($failed as $repositoryId => $repository) {
+            $usage = (new UsageContext())
+                ->setService('reviews')
+                ->setResource('repository')
+                ->setResourceId($repositoryId)
+                ->setResourceInternalId($repository['internalId'])
+                ->addMetric(METRIC_REVIEWS_FAILED, $repository['count']);
+
+            $publisherForUsage->enqueue(new Usage(
+                project: $project,
+                metrics: $usage->getMetrics(),
+            ));
+        }
+
+        Span::add('reviews.stale.failed', \array_sum(\array_column($failed, 'count')));
     }
 }

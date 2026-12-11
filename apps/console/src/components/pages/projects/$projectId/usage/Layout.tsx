@@ -28,15 +28,17 @@ import {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   RefreshCw,
   AlertTriangle,
   ChevronRight,
   Menu,
   Globe,
   Shield,
-  Plus,
+  Sparkles,
   type LucideIcon,
 } from '@/lib/icons'
+import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -85,10 +87,12 @@ import {
   getUsageCategories,
   getUsageCategoryIdFromPathname,
   getUsageNavGroups,
+  planSupportsAI,
   resolveUsageCategoryId,
   type UsageNavGroup,
 } from './usage-nav'
 import { UsageFiltersProvider } from './usage-filters-context'
+import { MonitorShortcutsScope } from '../monitors/_components/MonitorShortcuts'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { ActiveFilterChips } from '@/components/global/shared/ActiveFilterChips'
 import {
@@ -139,7 +143,10 @@ const iconMap: Record<string, LucideIcon> = {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   Globe,
+  Video: VIDEOS_PRODUCT_ICON,
+  Sparkles,
 }
 
 interface UsageLayoutProps {
@@ -195,22 +202,6 @@ interface CategoryNavigationProps {
   navGroups: UsageNavGroup[]
   activeCategoryId: string
   className?: string
-}
-
-/** Metric each usage category opens a new monitor on. */
-const ALERT_METRIC_BY_CATEGORY: Record<string, string> = {
-  requests: 'network.requests',
-  bandwidth: 'network.outbound',
-  compute: 'executions',
-  functions: 'executions',
-  sites: 'executions',
-  realtime: 'realtime.connections',
-  auth: 'users.mau',
-  databases: 'databases.operations.reads',
-  storage: 'storage',
-  messaging: 'messages.sent',
-  webhooks: 'webhooks.events.failed',
-  avatars: 'avatars.screenshotsGenerated',
 }
 
 function UsageNavGroupHeading({ label }: { label: string }) {
@@ -419,9 +410,6 @@ function UsageLayoutContent({
     plan,
   )
   const { features, isCloud, isSelfHosted } = useConsoleProfile()
-  const alertMetric = features.alerts
-    ? ALERT_METRIC_BY_CATEGORY[categoryId]
-    : undefined
   const [filtersOpen, setFiltersOpen] = useState(false)
   const filterAvailability = useMemo(
     () => ({ allowCity: !isSelfHosted }),
@@ -479,6 +467,9 @@ function UsageLayoutContent({
     canShowUsageCategoryFilters(categoryId, organizationPlan)
   const { access } = useOrganizationScopes(project?.teamId)
   const canWriteFirewallRules = canWriteRules(access, features)
+  // Charts draw monitor thresholds only while they show the whole project:
+  // a monitor cannot carry the filters applied here.
+  const showsWholeProject = !showUsageFilters || usageFilterMap.size === 0
   const canApplyFiltersAsFirewallRule =
     isCloud &&
     showUsageFilters &&
@@ -615,6 +606,17 @@ function UsageLayoutContent({
     usageFilterMap,
   ])
 
+  const openFirewallCreate = useCallback(
+    (query: string) => {
+      navigate({
+        to: '/projects/$projectId/firewall/create',
+        params: { projectId },
+        search: { query },
+      })
+    },
+    [navigate, projectId],
+  )
+
   const usageLogRetentionHours = useMemo(
     () => getUsageLogRetentionHoursFromPlan(organizationPlan),
     [organizationPlan],
@@ -661,7 +663,12 @@ function UsageLayoutContent({
   const { triggerRefresh, hasRefreshHandler, isRefreshing } = useRefresh()
 
   const categories = useMemo(() => getUsageCategories(plan), [plan])
-  const navGroups = useMemo(() => getUsageNavGroups(plan), [plan])
+  const showVideos = Boolean(features.videos)
+  const showAI = planSupportsAI(organizationPlan)
+  const navGroups = useMemo(
+    () => getUsageNavGroups(plan, { videos: showVideos, ai: showAI }),
+    [plan, showVideos, showAI],
+  )
   const activeCategoryData = findUsageCategory(categories, categoryId)
   const isRequestsCategory = categoryId === 'requests'
   const isBandwidthCategory = categoryId === 'bandwidth'
@@ -896,32 +903,13 @@ function UsageLayoutContent({
 
             {activeCategoryData ? (
               <>
-                <div className="mb-6 flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-[16px] font-semibold text-foreground">
-                      {t(activeCategoryData.label)}
-                    </h2>
-                    <p className="mt-1 text-[13px] text-muted-foreground">
-                      {t(activeCategoryData.description)}
-                    </p>
-                  </div>
-                  {alertMetric ? (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="h-8 shrink-0 text-[13px]"
-                    >
-                      <Link
-                        to="/projects/$projectId/monitors"
-                        params={{ projectId }}
-                        search={{ metric: alertMetric }}
-                      >
-                        <Plus className="me-1.5 h-3.5 w-3.5" />
-                        {t('Create monitor')}
-                      </Link>
-                    </Button>
-                  ) : null}
+                <div className="mb-6">
+                  <h2 className="text-[16px] font-semibold text-foreground">
+                    {t(activeCategoryData.label)}
+                  </h2>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    {t(activeCategoryData.description)}
+                  </p>
                 </div>
 
                 <UsageFiltersProvider
@@ -949,9 +937,15 @@ function UsageLayoutContent({
                     onClearAllFilters: clearAllUsageFilters,
                     onApplySavedFilterQuery: applySavedUsageFilterQuery,
                     onAddBreakdownFilter: addBreakdownUsageFilter,
+                    onCreateFirewallRule:
+                      isCloud && canWriteFirewallRules
+                        ? openFirewallCreate
+                        : undefined,
                   }}
                 >
-                  <Outlet />
+                  <MonitorShortcutsScope charts={showsWholeProject}>
+                    <Outlet />
+                  </MonitorShortcutsScope>
                 </UsageFiltersProvider>
               </>
             ) : null}

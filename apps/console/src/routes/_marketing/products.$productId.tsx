@@ -2,7 +2,10 @@ import { createFileRoute, notFound } from '@tanstack/react-router'
 import { ProductPageLayout } from '@/components/pages/products/ProductPageLayout'
 import { isProductReleased } from '@/lib/products/availability'
 import { getProductPageFeatures } from '@/lib/products/availability-ssr'
-import { getProductContent } from '@/lib/products/content'
+import { loadProductContent } from '@/lib/products/content/load'
+import { preloadProductHeroVisuals } from '@/lib/products/hero-visuals-lazy'
+import { preloadProductFeatureSections } from '@/components/pages/products/ProductFeatureSections'
+import { getProductSchema } from '@/lib/products/seo'
 import { isProductId, PRODUCT_REGISTRY } from '@/lib/products/registry'
 import {
   MARKETING_PAGE_ROUTE_STATIC_DATA,
@@ -12,11 +15,8 @@ import {
   getMarketingFaqScript,
   getMarketingRouteHead,
 } from '@/lib/marketing/route-meta'
-import {
-  marketingSiteTemplatesQueryOptions,
-  siteFrameworksQueryOptions,
-} from '@/lib/react-query/hooks/sites'
 import { MARKETING_SITE_TEMPLATES_PROJECT_ID } from '@/lib/sites/site-template-wizard'
+import { stringifyJsonLd } from '@/lib/seo/json-ld'
 import { pageTitle } from '@/lib/utils/page-title'
 import { translate } from '@/lib/i18n/translate'
 
@@ -24,20 +24,56 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  beforeLoad: ({ params }) => {
+  beforeLoad: async ({ params }) => {
     if (
       !isProductId(params.productId) ||
       !isProductReleased(params.productId, getProductPageFeatures())
     ) {
       throw notFound()
     }
+    await Promise.all([
+      preloadProductHeroVisuals(params.productId),
+      preloadProductFeatureSections(params.productId),
+    ])
   },
-  head: ({ params }) => {
-    if (!isProductId(params.productId)) {
+  loader: async ({ params, context }) => {
+    if (!isProductId(params.productId)) throw notFound()
+    // Load only the requested product's copy so other products stay split out.
+    const content = await loadProductContent(params.productId)
+    const { metaTitle, metaDescription, faq } = content
+    const [application, breadcrumbs] = getProductSchema({
+      id: params.productId,
+      name: PRODUCT_REGISTRY[params.productId].name,
+      description: metaDescription,
+    })
+    const head = { metaTitle, metaDescription, faq, application, breadcrumbs }
+
+    if (typeof window !== 'undefined' && params.productId === 'sites') {
+      const { queryClient } = context
+      const {
+        marketingSiteTemplatesQueryOptions,
+        siteFrameworksQueryOptions,
+      } = await import('@/lib/react-query/hooks/sites')
+      await Promise.all([
+        queryClient
+          .ensureQueryData(
+            siteFrameworksQueryOptions(MARKETING_SITE_TEMPLATES_PROJECT_ID),
+          )
+          .catch(() => {}),
+        queryClient.ensureQueryData(marketingSiteTemplatesQueryOptions()).catch(
+          () => {},
+        ),
+      ])
+    }
+
+    return { head, content }
+  },
+  head: ({ params, loaderData }) => {
+    const content = loaderData?.head
+    if (!isProductId(params.productId) || !content) {
       return { meta: [{ title: pageTitle('Product') }] }
     }
 
-    const content = getProductContent(params.productId)
     const product = PRODUCT_REGISTRY[params.productId]
     const pageName = content.metaTitle
       ? translate(content.metaTitle)
@@ -57,23 +93,20 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
         ogImageTitle: pageName,
         ogImageSubtitle,
       }),
-      scripts: content.faq.length ? [getMarketingFaqScript(content.faq)] : [],
-    }
-  },
-  loader: async ({ params, context }) => {
-
-    if (typeof window !== 'undefined' && params.productId === 'sites') {
-      const { queryClient } = context
-      await Promise.all([
-        queryClient
-          .ensureQueryData(
-            siteFrameworksQueryOptions(MARKETING_SITE_TEMPLATES_PROJECT_ID),
-          )
-          .catch(() => {}),
-        queryClient.ensureQueryData(marketingSiteTemplatesQueryOptions()).catch(
-          () => {},
-        ),
-      ])
+      scripts: [
+        {
+          type: 'application/ld+json',
+          children: stringifyJsonLd({
+            ...content.application,
+            description: metaDescription,
+          }),
+        },
+        {
+          type: 'application/ld+json',
+          children: stringifyJsonLd(content.breadcrumbs),
+        },
+        ...(content.faq.length ? [getMarketingFaqScript(content.faq)] : []),
+      ],
     }
   },
   component: ProductPage,
@@ -81,13 +114,11 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
 
 function ProductPage() {
   const { productId } = Route.useParams()
+  const { content } = Route.useLoaderData()
 
-  if (!isProductId(productId)) {
+  if (!isProductId(productId) || !content) {
     throw notFound()
   }
 
-  const content = getProductContent(productId)
-
-  return (<ProductPageLayout content={content} />
-    )
+  return <ProductPageLayout content={content} />
 }

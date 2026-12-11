@@ -59,4 +59,23 @@ class Logs
     {
         return $this->adapter->count($projectId, $queries, $max);
     }
+
+    /**
+     * @param array<Query> $queries
+     * @return list<array{time: string, total: int, stderr: int}>
+     */
+    public function histogram(string $projectId, array $queries, int $interval): array
+    {
+        return $this->adapter->histogram($projectId, $queries, $interval);
+    }
+
+    /**
+     * Lines every project's resources wrote per time bucket, for reporting them as usage.
+     *
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
+     */
+    public function volume(string $from, string $to, int $interval): array
+    {
+        return $this->adapter->volume($from, $to, $interval);
+    }
 }

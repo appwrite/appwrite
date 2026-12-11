@@ -2,14 +2,19 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\Origin\Events;
 
+use Appwrite\Event\Publisher\Review as ReviewPublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\VCS\Http\GitHub\Deployment;
+use Appwrite\Platform\Modules\VCS\Http\GitHub\Reviews;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
+use Appwrite\Vcs\DeliveryRepositories;
 use Appwrite\Vcs\Factory as VcsFactory;
+use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\SigningKeys;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -28,14 +33,14 @@ class Create extends Action
 {
     use HTTP;
     use Deployment;
+    use Reviews;
 
     /**
      * Origin's active signing keys, cached for the worker's lifetime. The set
-     * rotates rarely and a delivery that fails on a stale set refetches once.
-     *
-     * @var array<string>|null
+     * rotates rarely and a delivery that fails on a stale set refetches, at
+     * most once per cooldown so forged deliveries cannot drive the fetches.
      */
-    protected static ?array $signingKeys = null;
+    protected static ?SigningKeys $signingKeys = null;
 
     public static function getName()
     {
@@ -59,6 +64,8 @@ class Create extends Action
             ->inject('getProjectDB')
             ->inject('deploymentsFactory')
             ->inject('platform')
+            ->inject('publisherForReviews')
+            ->inject('installationTokens')
             ->callback($this->action(...));
     }
 
@@ -71,7 +78,9 @@ class Create extends Action
         Bus $bus,
         callable $getProjectDB,
         callable $deploymentsFactory,
-        array $platform
+        array $platform,
+        ReviewPublisher $publisherForReviews,
+        InstallationTokens $installationTokens,
     ) {
         /** @var Origin $vcs */
         $vcs = $vcsFactory->fromProvider('origin');
@@ -130,8 +139,19 @@ class Create extends Action
         // and the first failure fails the delivery.
         $failure = null;
         foreach ($parsedPayloads as $parsedPayload) {
+            // Before the deployments, which may throw; queueing a review never does.
+            // Without the secret no review service runs, so nothing would consume the job.
+            if (System::getEnv('_APP_REVIEWS_SECRET', '') !== '') {
+                match (true) {
+                    $event === Origin::EVENT_PULL_REQUEST_COMMENT => $this->queueComment('origin', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
+                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->queueReviews('origin', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
+                    default => null,
+                };
+            }
+
             try {
                 match (true) {
+                    $event === Origin::EVENT_PULL_REQUEST_COMMENT => null,
                     $event === Origin::EVENT_PUSH => $this->handlePushEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
                     \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->handlePullRequestEvent($parsedPayload, $deliveryId, $vcsFactory, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
                     \str_starts_with($event, Origin::EVENT_INSTALLATION . '.') => $this->handleInstallationEvent($parsedPayload, $dbForPlatform, $authorization, $getProjectDB),
@@ -178,6 +198,87 @@ class Create extends Action
     }
 
     /**
+     * Origin has no mentions of its own, so comments name the reviewer by its product's name, as
+     * in "@appwrite review".
+     */
+    protected function getReviewerHandle(Document $installation): string
+    {
+        return 'appwrite';
+    }
+
+    /**
+     * Comments the app posts are authored by the app, which the adapter names by its id.
+     */
+    protected function getReviewerLogin(Document $installation): string
+    {
+        return System::getEnv('_APP_VCS_ORIGIN_CLIENT_ID', '');
+    }
+
+    /**
+     * Origin's comment deliveries do not name the pull request's author, so the pull request is
+     * read, and its author compared with the comment's by id. A failed read leaves the comment
+     * unanswered.
+     */
+    protected function isPullRequestAuthor(array $parsedPayload, Document $installation, VcsFactory $vcsFactory): bool
+    {
+        $authorId = \strval($parsedPayload['commentAuthorId'] ?? '');
+        if ($authorId === '') {
+            return false;
+        }
+
+        try {
+            $vcs = $vcsFactory->fromInstallation($installation);
+            if (!$vcs instanceof Origin) {
+                return false;
+            }
+
+            $pullRequest = $vcs->getPullRequest(\strval($parsedPayload['owner'] ?? ''), \strval($parsedPayload['repositoryName'] ?? ''), (int) ($parsedPayload['pullRequestNumber'] ?? 0));
+        } catch (\Throwable $error) {
+            Console::warning('Failed to read the author of pull request ' . ($parsedPayload['pullRequestNumber'] ?? '') . ': ' . $error->getMessage());
+
+            return false;
+        }
+
+        $author = \is_array($pullRequest['author'] ?? null) ? $pullRequest['author'] : [];
+        foreach (['user', 'app', 'serviceAccount'] as $kind) {
+            if (\is_array($author[$kind] ?? null) && \is_scalar($author[$kind]['id'] ?? null)) {
+                return \strval($author[$kind]['id']) === $authorId;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Origin sends no association with a comment, so a human author's permission on the
+     * repository is read: admin counts as an owner, write as a collaborator. Reading it needs the
+     * repository:members:read scope; an installation approved without it, or a failed read,
+     * leaves the author untrusted.
+     */
+    protected function getCommentAuthorAssociation(array $parsedPayload, Document $installation, VcsFactory $vcsFactory, InstallationTokens $installationTokens, Database $dbForPlatform): string
+    {
+        $authorId = \strval($parsedPayload['commentAuthorId'] ?? '');
+        if (($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $authorId === '') {
+            return '';
+        }
+
+        try {
+            $vcs = $vcsFactory->fromInstallation($installation);
+            if (!$vcs instanceof Origin) {
+                return '';
+            }
+
+            $permission = $vcs->getCollaboratorPermission(\strval($parsedPayload['owner'] ?? ''), \strval($parsedPayload['repositoryName'] ?? ''), $authorId);
+        } catch (\Throwable $error) {
+            Console::warning("Failed to read the permission of comment author '{$authorId}': " . $error->getMessage());
+
+            return '';
+        }
+
+        return $this->getAssociationFromPermission($permission);
+    }
+
+    /**
      * Origin's active signing keys, from the adapter, cached for the worker's
      * lifetime - the adapter memoizes only per instance, and a new adapter is
      * built for every delivery.
@@ -186,25 +287,17 @@ class Create extends Action
      */
     protected function signingKeys(Origin $vcs, bool $refresh = false): array
     {
-        if (!$refresh && self::$signingKeys !== null) {
-            return self::$signingKeys;
-        }
+        self::$signingKeys ??= new SigningKeys();
 
-        $keys = [];
+        return self::$signingKeys->get(function (bool $refresh) use ($vcs): array {
+            try {
+                return $vcs->getSigningKeys($refresh);
+            } catch (\Throwable $e) {
+                Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
 
-        try {
-            $keys = $vcs->getSigningKeys($refresh);
-        } catch (\Throwable $e) {
-            Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
-        }
-
-        // Never cache an empty set - a fetch hiccup would reject deliveries
-        // until the worker restarts.
-        if (!empty($keys)) {
-            self::$signingKeys = $keys;
-        }
-
-        return self::$signingKeys ?? [];
+                return [];
+            }
+        }, $refresh);
     }
 
     protected function handleInstallationEvent(
@@ -301,45 +394,6 @@ class Create extends Action
         } while ($installationCursor !== null);
     }
 
-    /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
-     *
-     * @param array<Query> $queries
-     * @return array<Document>
-     */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
-    {
-        $found = [];
-        $cursor = null;
-
-        do {
-            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
-                ...$queries,
-                Query::limit(100),
-                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
-            ]));
-
-            $installationIds = \array_values(\array_unique(\array_filter(\array_map(fn (Document $repository) => $repository->getAttribute('installationId', ''), $page))));
-            $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
-                Query::equal('$id', $installationIds),
-                Query::equal('provider', ['origin']),
-                Query::limit(\count($installationIds)),
-            ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
-
-            foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
-                    $found[] = $repository;
-                }
-            }
-
-            $cursor = \count($page) === 100 ? $page[\array_key_last($page)] : null;
-        } while ($cursor !== null && \count($found) < 100);
-
-        return \array_slice($found, 0, 100);
-    }
-
     private function isProjectInCurrentRegion(Document $project): bool
     {
         try {
@@ -395,20 +449,69 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
             return;
         }
 
+        /** @var Origin $vcs */
         $vcs = $vcsFactory->fromInstallation(new Document([
             'provider' => 'origin',
             'providerInstallationId' => $providerInstallationId,
         ]));
 
-        // Origin push deliveries carry no file lists, so path triggers do not apply
-        $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
+        $providerPreviousCommitHash = $parsedPayload['previousCommitHash'] ?? '';
+        $providerBranchCreated = ($parsedPayload['branchCreated'] ?? false) || \trim($providerPreviousCommitHash, '0') === '';
+
+        // A new branch is compared with the default branch, as HEAD since
+        // compare takes branch names containing '/' only as their SHA;
+        // anything else with its previous tip
+        $providerBaseCommitHash = $providerPreviousCommitHash;
+        if ($providerBranchCreated) {
+            $providerBaseCommitHash = '';
+            try {
+                $providerDefaultBranch = \strval($vcs->getRepository($providerRepositoryOwner, $providerRepositoryName)['defaultBranch'] ?? '');
+                if ($providerDefaultBranch !== '' && $providerDefaultBranch !== $providerBranch) {
+                    $providerBaseCommitHash = 'HEAD';
+                }
+            } catch (\Throwable $e) {
+                Console::warning("Failed to fetch the default branch of '{$providerRepositoryName}': " . $e->getMessage());
+            }
+        }
+
+        $providerAffectedFiles = [];
+        if ($providerBaseCommitHash !== '') {
+            try {
+                // A branch created where the default branch already is holds nothing new to deploy
+                if ($providerBranchCreated) {
+                    $comparison = $vcs->compareCommits($providerRepositoryOwner, $providerRepositoryName, $providerBaseCommitHash, $providerCommitHash);
+                    if (isset($comparison['aheadBy']) && (int) $comparison['aheadBy'] === 0) {
+                        return;
+                    }
+                }
+
+                $files = $vcs->compareFiles($providerRepositoryOwner, $providerRepositoryName, $providerBaseCommitHash, $providerCommitHash);
+
+                // Compare diffs from the merge base, so a rewritten history also
+                // needs what the old tip had beyond it; a rollback has only that
+                if ($parsedPayload['forced'] ?? false) {
+                    $files = [
+                        ...$files,
+                        ...$vcs->compareFiles($providerRepositoryOwner, $providerRepositoryName, $providerCommitHash, $providerBaseCommitHash),
+                    ];
+                }
+
+                $providerAffectedFiles = [
+                    ...\array_column($files, 'filename'),
+                    // Only renamed files carry a previous filename; skip missing values from other file changes.
+                    ...\array_filter(\array_column($files, 'previous_filename')),
+                ];
+            } catch (\Throwable $e) {
+                Console::warning("Failed to compare '{$providerBaseCommitHash}' with '{$providerCommitHash}': " . $e->getMessage());
+            }
+        }
 
         // One delivery can update several branches, so each claim names its branch
         $this->deployOnce($repositories, $deliveryId, 'push:' . $providerBranch, $providerCommitHash, $providerBranch, $dbForPlatform, $authorization, $getProjectDB, fn (Document $repository) => $this->createGitDeployments($vcs, $providerInstallationId, [$repository], $providerBranch, $providerBranchUrl, $providerRepositoryName, $providerRepositoryUrl, $providerRepositoryOwner, $providerCommitHash, $providerCommitAuthorName, $providerCommitAuthorUrl, $providerCommitMessage, $providerCommitUrl, '', $providerAffectedFiles, false, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory));
@@ -452,7 +555,7 @@ class Create extends Action
                 return;
             }
 
-            $repositories = $this->findRepositories($providerRepositoryId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')]);
 
             // A delivery for a repository nothing deploys from needs no token
             if (empty($repositories)) {

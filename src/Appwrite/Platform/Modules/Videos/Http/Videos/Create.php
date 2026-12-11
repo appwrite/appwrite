@@ -12,10 +12,13 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
+use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
@@ -55,8 +58,6 @@ class Create extends Base
                 namespace: 'videos',
                 group: 'videos',
                 name: 'create',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/create-video.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -66,10 +67,12 @@ class Create extends Base
                     )
                 ]
             ))
+            ->param('videoId', '', new CustomId(), 'Video ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
             ->param('bucketId', '', new UID(), 'Storage bucket unique ID holding the source file.')
             ->param('fileId', '', new UID(), 'Source file unique ID.')
             ->param('name', '', new Text(2048), 'Video name. Defaults to the source file name. Max length: 2048 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])), 'An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('project')
@@ -82,10 +85,12 @@ class Create extends Base
     }
 
     public function action(
+        string $videoId,
         string $bucketId,
         string $fileId,
         string $name,
         ?array $permissions,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Document $project,
@@ -95,7 +100,7 @@ class Create extends Base
         Event $queueForEvents,
         VideoPublisher $publisherForVideos
     ): void {
-        $file = $this->assertFileAccess($dbForProject, $authorization, $user, $bucketId, $fileId);
+        $file = $this->assertFileAccess($dbForProject, $authorization, $user, $request->getScopes(), $bucketId, $fileId);
 
         $mimeType = $file->getAttribute('mimeType', '');
         $isSupported = \in_array($mimeType, self::SOURCE_MIME_TYPES, true);
@@ -157,13 +162,17 @@ class Create extends Base
             }
         }
 
+        // An API key or a privileged console caller spends the project's encode budget. Any signed-in user holds
+        // videos.write, so a client caller is counted on its own: one account cannot spend the budget the
+        // project's own servers rely on, or lock every other user out of creating videos.
         $isRateLimited = $timelimit(
-            'url:/v1/videos,projectId:{projectId}',
+            self::videoAbuseKey($isAPIKey || $isPrivilegedUser),
             self::VIDEO_LIMIT,
             self::ENCODE_PERIOD,
-            function (TimeLimit $timeLimit) use ($project, $response): bool {
+            function (TimeLimit $timeLimit) use ($project, $user, $response): bool {
                 $timeLimit = $timeLimit->withParams([
                     '{projectId}' => (string) $project->getId(),
+                    '{userId}' => (string) $user->getId(),
                 ]);
 
                 $enabled = System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') !== 'disabled';
@@ -182,19 +191,25 @@ class Create extends Base
             throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED);
         }
 
-        $video = $authorization->skip(fn () => $dbForProject->createDocument('videos', new Document([
-            '$id' => Id::unique(),
-            '$permissions' => $permissions,
-            'bucketId' => $file->getAttribute('bucketId', $bucketId),
-            'bucketInternalId' => $file->getAttribute('bucketInternalId', ''),
-            'fileId' => $file->getId(),
-            'fileInternalId' => $file->getSequence(),
-            'name' => $name,
-            'size' => $file->getAttribute('sizeOriginal', 0),
-            'captionsExtracted' => false,
-            'timelineStatus' => self::STATUS_PENDING,
-            'search' => \implode(' ', [$file->getId(), $name]),
-        ])));
+        $videoId = $videoId === 'unique()' ? Id::unique() : $videoId;
+
+        try {
+            $video = $authorization->skip(fn () => $dbForProject->createDocument('videos', new Document([
+                '$id' => $videoId,
+                '$permissions' => $permissions,
+                'bucketId' => $file->getAttribute('bucketId', $bucketId),
+                'bucketInternalId' => $file->getAttribute('bucketInternalId', ''),
+                'fileId' => $file->getId(),
+                'fileInternalId' => $file->getSequence(),
+                'name' => $name,
+                'size' => $file->getAttribute('sizeOriginal', 0),
+                'captionsExtracted' => false,
+                'timelineStatus' => self::STATUS_PENDING,
+                'search' => \implode(' ', [$file->getId(), $name]),
+            ])));
+        } catch (DuplicateException) {
+            throw new Exception(Exception::VIDEO_ALREADY_EXISTS);
+        }
 
         $queueForEvents->setParam('videoId', $video->getId());
 
@@ -207,5 +222,16 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
             ->dynamic($video, Response::MODEL_VIDEO);
+    }
+
+    /**
+     * The count a video create is kept against: the project's own for a trusted caller, and per user within the
+     * project for a client caller.
+     */
+    public static function videoAbuseKey(bool $trusted): string
+    {
+        return $trusted
+            ? 'url:/v1/videos,projectId:{projectId}'
+            : 'url:/v1/videos,projectId:{projectId},userId:{userId}';
     }
 }

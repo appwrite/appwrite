@@ -127,6 +127,8 @@ class Response extends SwooleResponse
     public const MODEL_IDENTITY_LIST = 'identityList';
     public const MODEL_TOKEN = 'token';
     public const MODEL_TOKEN_SECRET = 'tokenSecret';
+    public const MODEL_QR_TOKEN = 'qrToken';
+    public const MODEL_QR_TOKEN_APPROVAL = 'qrTokenApproval';
     public const MODEL_JWT = 'jwt';
     public const MODEL_PREFERENCES = 'preferences';
 
@@ -228,6 +230,8 @@ class Response extends SwooleResponse
     public const MODEL_FRAMEWORK = 'framework';
     public const MODEL_FRAMEWORK_LIST = 'frameworkList';
     public const MODEL_FRAMEWORK_ADAPTER = 'frameworkAdapter';
+    public const MODEL_FUNCTION_FRAMEWORK = 'functionFramework';
+    public const MODEL_FUNCTION_FRAMEWORK_LIST = 'functionFrameworkList';
     public const MODEL_TEMPLATE_SITE = 'templateSite';
     public const MODEL_TEMPLATE_SITE_LIST = 'templateSiteList';
     public const MODEL_TEMPLATE_FRAMEWORK = 'templateFramework';
@@ -253,6 +257,7 @@ class Response extends SwooleResponse
     public const MODEL_PROXY_RULE = 'proxyRule';
     public const MODEL_PROXY_RULE_LIST = 'proxyRuleList';
     public const MODEL_PROXY_RULE_RECORD = 'proxyRuleRecord';
+    public const MODEL_PROXY_RULE_RECORD_REGION = 'proxyRuleRecordRegion';
 
     // Schedules
     public const MODEL_SCHEDULE = 'schedule';
@@ -339,6 +344,7 @@ class Response extends SwooleResponse
     public const MODEL_OAUTH2_STRAVA = 'oAuth2Strava';
     public const MODEL_OAUTH2_VK = 'oAuth2VK';
     public const MODEL_OAUTH2_NETLIFY = 'oAuth2Netlify';
+    public const MODEL_OAUTH2_CLERK = 'oAuth2Clerk';
     public const MODEL_OAUTH2_SUPABASE = 'oAuth2Supabase';
     public const MODEL_OAUTH2_RAILWAY = 'oAuth2Railway';
     public const MODEL_OAUTH2_REDDIT = 'oAuth2Reddit';
@@ -416,6 +422,10 @@ class Response extends SwooleResponse
     public const MODEL_REVIEW_AUTHOR_LIST = 'reviewAuthorList';
     public const MODEL_REVIEW_CATEGORY = 'reviewCategory';
     public const MODEL_REVIEW_CATEGORY_LIST = 'reviewCategoryList';
+    public const MODEL_REVIEW_SUMMARY = 'reviewSummary';
+    public const MODEL_REVIEW_PERIOD = 'reviewPeriod';
+    public const MODEL_REVIEW_DAY = 'reviewDay';
+    public const MODEL_REVIEW_REPOSITORY_SUMMARY = 'reviewRepositorySummary';
     public const MODEL_REVIEW_LEARNING = 'reviewLearning';
     public const MODEL_REVIEW_LEARNING_LIST = 'reviewLearningList';
 

@@ -16,9 +16,11 @@ use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Auth\Proof;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -37,16 +39,166 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Emails\Email;
 use Utopia\Locale\Locale;
+use Utopia\System\System;
 
 abstract class Base extends Action
 {
+    /**
+     * Where an OAuth2 provider sends the person back once they signed in there:
+     * getOAuth2CallbackPath() on the host the request came to. The start of a flow
+     * and its end must hand the provider the same URL, or it refuses the token
+     * exchange, so both read it from here.
+     */
+    protected function getOAuth2Callback(string $provider, Document $project, Request $request): string
+    {
+        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
+        $port = $request->getPort();
+        $callbackBase = $protocol . '://' . $request->getHostname();
+        // An empty port means the host named none, so the scheme's default applies
+        if ($port !== '' && $port !== ($protocol === 'https' ? '443' : '80')) {
+            $callbackBase .= ':' . $port;
+        }
+
+        return $callbackBase . $this->getOAuth2CallbackPath($provider, $project);
+    }
+
+    /**
+     * The route an OAuth2 provider sends the person back to. A flow that lands on
+     * a route of its own overrides it, in the actions that route runs.
+     */
+    protected function getOAuth2CallbackPath(string $provider, Document $project): string
+    {
+        if ($project instanceof Project) {
+            return $project->getOAuth2CallbackPath($provider);
+        }
+
+        return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $project->getId();
+    }
+
+    /**
+     * What is known about the OAuth2 provider $provider: the `class` that talks to
+     * it and its `name`, as the `oAuthProviders` config lists them. Empty for a
+     * provider the config does not list. A flow whose provider is not in that
+     * config overrides it and brings routes of its own: the stock routes accept
+     * only the providers the config lists.
+     *
+     * @return array<string, mixed>
+     */
+    protected function getOAuth2Provider(string $provider): array
+    {
+        return Config::getParam('oAuthProviders', [])[$provider] ?? [];
+    }
+
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    /**
+     * The account behind the token stored under $tokenId, when $secret matches that token. Only that token counts, so
+     * an ID is worth one code and the route's per-ID limit caps guesses per code, as it did per account before.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyFiledToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        $token = $authorization->skip(fn () => $dbForProject->getDocument('tokens', $tokenId));
+        // An account is read even for an unknown ID, so a dead ID answers in the time a live one takes
+        /** @var User $owner */
+        $owner = $authorization->skip(fn () => $dbForProject->getDocument('users', $token->getAttribute('userId', $tokenId)));
+
+        foreach ($proofs as $proof) {
+            $verified = $owner->isEmpty() ? false : $owner->tokenVerify($type, $secret, $proof);
+            if ($verified && $verified->getId() === $token->getId()) {
+                return [$owner, $verified];
+            }
+        }
+
+        return [$owner, false];
+    }
+
+    /**
+     * The token $tokenId names, or a token of the account it names: clients that predate tokenId send the account's ID
+     * that magic URL and OAuth2 redirects and server-created tokens gave them.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        [$owner, $verified] = $this->verifyFiledToken($tokenId, $secret, $type, $proofs, $dbForProject, $authorization);
+        if ($verified) {
+            return [$owner, $verified];
+        }
+
+        /** @var User $account */
+        $account = $authorization->skip(fn () => $dbForProject->getDocument('users', $tokenId));
+
+        foreach ($proofs as $proof) {
+            $verified = $account->isEmpty() ? false : $account->tokenVerify($type, $secret, $proof);
+            if ($verified) {
+                return [$account, $verified];
+            }
+        }
+
+        return [$account, false];
+    }
+
+    /**
+     * The challenge a QR token is stored as, empty when $tokenId names none. The ID may name any other challenge, which
+     * is no QR token. It belongs to no user until it is approved, so it is read past its permissions.
+     */
+    protected function getQRToken(string $tokenId, Database $dbForProject, Authorization $authorization, bool $forUpdate = false): Document
+    {
+        $challenge = $authorization->skip(fn () => $dbForProject->getDocument('challenges', $tokenId, forUpdate: $forUpdate));
+
+        return $challenge->getAttribute('type') === CHALLENGE_TYPE_QR ? $challenge : new Document();
+    }
+
+    /**
+     * What the API shows of a QR token: never its secret, and the device asking to be signed in by name.
+     */
+    protected function getQRTokenOutput(Document $token, Locale $locale): Document
+    {
+        $qr = $token->getAttribute('qr', []);
+        $detector = new Detector($qr['userAgent'] ?? '');
+
+        return new Document(\array_merge(
+            [
+                '$id' => $token->getId(),
+                '$createdAt' => $token->getCreatedAt(),
+                'url' => $qr['url'] ?? '',
+                'phrase' => $qr['phrase'] ?? '',
+                'status' => $this->getQRTokenStatus($token),
+                'expire' => $token->getAttribute('expire'),
+                'ip' => $qr['ip'] ?? '',
+                'countryCode' => $qr['countryCode'] ?? '',
+                'countryName' => $locale->getText('countries.' . ($qr['countryCode'] ?? ''), $locale->getText('locale.country.unknown')),
+            ],
+            $detector->getOS(),
+            $detector->getClient(),
+            $detector->getDevice()
+        ));
+    }
+
+    /**
+     * The status a QR token reads as. Nothing stores `expired`: a token still pending past its expiry reads as expired,
+     * and a decision made in time stays the decision.
+     */
+    protected function getQRTokenStatus(Document $token): string
+    {
+        $status = $token->getAttribute('qr', [])['status'] ?? QR_TOKEN_STATUS_PENDING;
+        if ($status === QR_TOKEN_STATUS_PENDING && DateTime::formatTz($token->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
+            return QR_TOKEN_STATUS_EXPIRED;
+        }
+
+        return $status;
+    }
+
+    protected function createSession(string $tokenId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
+        $oauthIdentity = null;
         try {
             $payload = EncryptionKey::decode($secret, maxAge: 60);
 
@@ -55,20 +207,13 @@ abstract class Base extends Action
             }
 
             $oauthProvider = $payload['provider'];
+            $oauthIdentity = $payload['identity'] ?? null;
             $secret = $payload['secret'];
         } catch (\Ahc\Jwt\JWTException) {
             // Not a JWT — use secret as-is (non-OAuth flows)
         }
 
-        /** @var User $userFromRequest */
-        $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
-
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
-        }
-
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
+        [$userFromRequest, $verifiedToken] = $this->verifyToken($tokenId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret
@@ -93,6 +238,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => Type::PHONE,
             TOKEN_TYPE_GENERIC => 'token',
             TOKEN_TYPE_PASSKEY => Type::PASSKEY,
+            TOKEN_TYPE_QR => 'qr',
             default => throw new Exception(Exception::USER_INVALID_TOKEN)
         });
 
@@ -101,17 +247,25 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => SESSION_PROVIDER_PHONE,
             TOKEN_TYPE_OAUTH2 => $oauthProvider,
             TOKEN_TYPE_PASSKEY => SESSION_PROVIDER_PASSKEY,
+            TOKEN_TYPE_QR => SESSION_PROVIDER_QR,
             default => SESSION_PROVIDER_TOKEN,
         };
+
+        // An account can hold several identities with one provider, and the token names the one that signed in:
+        // the session is that identity's and no other's. A token issued before it named one falls back to any of them
+        $identityQueries = [
+            Query::equal('userInternalId', [$user->getSequence()]),
+            Query::equal('provider', [$oauthProvider]),
+        ];
+        if (\is_string($oauthIdentity) && $oauthIdentity !== '') {
+            $identityQueries[] = Query::equal('$id', [$oauthIdentity]);
+        }
 
         // For OAuth2 tokens, carry the provider credentials from the identity onto the session,
         // mirroring the cookie-based createOAuth2Session flow.
         $providerCredentials = [];
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('userInternalId', [$user->getSequence()]),
-                Query::equal('provider', [$oauthProvider]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if (!$identity->isEmpty()) {
                 $providerCredentials = [
@@ -123,7 +277,7 @@ abstract class Base extends Action
             }
         }
 
-        $geoRecord = $geo->get($request->getIP());
+        $geoRecord = $geo->get($request->getClientIP());
         $session = new Document(array_merge(
             [
                 '$id' => Id::unique(),
@@ -135,7 +289,7 @@ abstract class Base extends Action
                 'provider' => $provider,
                 'secret' => $proofForToken->hash($sessionSecret), // One way hash encryption to protect DB leak
                 'userAgent' => $request->getUserAgent('UNKNOWN'),
-                'ip' => $request->getIP(),
+                'ip' => $request->getClientIP(),
                 'factors' => [$factor],
                 'countryCode' => \strtolower($geoRecord->getCountryCode()),
                 'continentCode' => $geoRecord->getContinentCode() === '--' ? null : $geoRecord->getContinentCode(),
@@ -159,10 +313,7 @@ abstract class Base extends Action
         ));
 
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('provider', [$oauthProvider]),
-                Query::equal('userInternalId', [$user->getSequence()]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if ($identity->isEmpty()) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);
@@ -181,6 +332,16 @@ abstract class Base extends Action
             $session
                 ->setAttribute('factors', [Type::PASSKEY, Type::USER_VERIFICATION])
                 ->setAttribute('mfaUpdatedAt', DateTime::now());
+        }
+
+        // The device that approved holds the second factor already, so the user is not asked for it again. Nothing was
+        // verified on this device, so mfaUpdatedAt stays empty and changing MFA settings here still needs a challenge
+        if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_QR) {
+            $qrToken = $this->getQRToken($verifiedToken->getId(), $dbForProject, $authorization);
+
+            if ($qrToken->getAttribute('qr', [])['mfa'] ?? false) {
+                $session->setAttribute('factors', [$factor, 'mfa']);
+            }
         }
 
         $authorization->addRole(Role::user($user->getId())->toString());
@@ -304,6 +465,19 @@ abstract class Base extends Action
         $response->dynamic($session, Response::MODEL_SESSION);
     }
 
+    /**
+     * An external sign-in that reaches an account only through its email address, rather than through an identity
+     * already linked to it, proves control of that mailbox and nothing more. The session it creates carries the oauth2
+     * factor, which stands in for a second factor, and the identity it links keeps signing in the same way, so an
+     * account that requires a second factor is not adopted like this. Its owner signs in with that factor and connects
+     * the provider from the signed-in session. An edition whose sign-in issues only a first factor, and so still goes
+     * through the MFA challenge, can override this to allow adoption for that provider.
+     */
+    protected function canAdoptByEmail(User $user, string $provider): bool
+    {
+        return $user->getMinimumFactors() < 2;
+    }
+
 
     /**
      * Resolve the ID token to a user: an existing identity wins, then a
@@ -384,6 +558,11 @@ abstract class Base extends Action
                             ->trigger();
                     }
                 }
+                // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                // revoked, so only an account whose address was already proven is refused here
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
             }
         }
 
@@ -397,6 +576,9 @@ abstract class Base extends Action
                     throw new Exception(Exception::GENERAL_BAD_REQUEST);
                 }
                 $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
                 $ground = $identityWithMatchingEmail;
             }
         }

@@ -3,17 +3,24 @@
 //! weak-mode argument coercions, and the argument errors of a userland function, so a
 //! native method takes and rejects arguments exactly as the PHP method it replaces.
 
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use crate::ffi::{
+    _zend_hash_init, add_function, div_function, increment_function, mod_function, zend_argument_type_error,
+    zend_array_dup, zend_compare, zend_declare_typed_class_constant, zend_declare_typed_property, zend_error,
+    zend_fetch_dimension_const, zend_hash_real_init_packed, zend_hash_str_add, zend_hash_str_update,
+    zend_parse_arg_bool_slow, zend_parse_arg_long_slow, zend_parse_arg_number_slow, zend_parse_arg_str_slow,
+    zend_release_fcall_info_cache, zend_undefined_method, zend_update_property, zend_verify_return_error,
+    zend_verify_scalar_type_hint, zend_zval_value_name, zval_get_long_func, zval_get_string_func,
+};
 use ext_php_rs::args::ArgInfo;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::exception::throw;
 use ext_php_rs::ffi::{
-    HashTable, zend_class_constant, zend_class_entry, zend_function, zend_hash_next_index_insert, zend_hash_str_del,
-    zend_hash_str_find, zend_hash_str_find_ptr_lc, zend_is_identical, zend_object, zend_property_info,
-    zend_read_property, zend_string, zend_type, zval,
+    HashTable, zend_class_entry, zend_function, zend_hash_next_index_insert, zend_hash_str_del, zend_hash_str_find,
+    zend_hash_str_find_ptr_lc, zend_is_identical, zend_object, zend_read_property, zend_string, zend_type, zval,
 };
 use ext_php_rs::flags::PropertyFlags;
 use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
@@ -41,55 +48,9 @@ pub const MAY_BE_STATIC: u32 = 1 << 15;
 /// `_ZEND_TYPE_NAME_BIT`: a type naming a class (its name in the type's pointer).
 const TYPE_NAME_BIT: u32 = 1 << 24;
 
-unsafe extern "C" {
-    fn zend_declare_typed_property(
-        ce: *mut zend_class_entry,
-        name: *mut zend_string,
-        property: *mut zval,
-        access_type: i32,
-        doc_comment: *mut zend_string,
-        ty: zend_type,
-    ) -> *mut zend_property_info;
-    fn zend_update_property(
-        scope: *const zend_class_entry,
-        object: *mut zend_object,
-        name: *const c_char,
-        name_length: usize,
-        value: *mut zval,
-    );
-    fn zend_parse_arg_bool_slow(arg: *const zval, dest: *mut bool, arg_num: u32) -> bool;
-    fn zend_parse_arg_long_slow(arg: *const zval, dest: *mut i64, arg_num: u32) -> bool;
-    fn zend_parse_arg_number_slow(arg: *mut zval, dest: *mut *mut zval, arg_num: u32) -> bool;
-    fn zend_parse_arg_str_slow(arg: *mut zval, dest: *mut *mut zend_string, arg_num: u32) -> bool;
-    fn zend_zval_value_name(arg: *const zval) -> *const c_char;
-    fn zend_argument_type_error(arg_num: u32, format: *const c_char, ...);
-    fn zend_compare(op1: *mut zval, op2: *mut zval) -> i32;
-    fn zval_get_string_func(op: *mut zval) -> *mut zend_string;
-    fn zend_declare_typed_class_constant(
-        ce: *mut zend_class_entry,
-        name: *mut zend_string,
-        value: *mut zval,
-        flags: i32,
-        doc_comment: *mut zend_string,
-        ty: zend_type,
-    ) -> *mut zend_class_constant;
-    fn _zend_hash_init(ht: *mut HashTable, size: u32, destructor: *mut c_void, persistent: bool);
-    fn zend_hash_real_init_packed(ht: *mut HashTable);
-    fn zend_hash_str_add(ht: *mut HashTable, key: *const c_char, len: usize, value: *mut zval) -> *mut zval;
-    fn zend_array_dup(source: *mut HashTable) -> *mut HashTable;
-    fn zend_fetch_dimension_const(result: *mut zval, container: *mut zval, dim: *mut zval, ty: i32);
-    fn add_function(result: *mut zval, op1: *mut zval, op2: *mut zval) -> i32;
-    fn zend_error(ty: i32, format: *const c_char, ...);
-    fn zend_undefined_method(ce: *const zend_class_entry, method: *const zend_string);
-    fn zend_verify_scalar_type_hint(type_mask: u32, arg: *mut zval, strict: bool, is_internal_arg: bool) -> bool;
-    fn zend_verify_return_error(function: *const zend_function, value: *const zval);
-    fn increment_function(op: *mut zval) -> i32;
-    fn zend_release_fcall_info_cache(fcc: *mut c_void);
-}
-
-/// The engine's executor globals (`EG`).
+/// The engine's executor globals (`EG`), read without ext-php-rs's guard.
 #[inline]
-fn executor_globals() -> *mut ext_php_rs::ffi::zend_executor_globals {
+pub fn executor_globals() -> *mut ext_php_rs::ffi::zend_executor_globals {
     // SAFETY: the engine's own globals, alive for the process.
     unsafe { ext_php_rs::ffi::ext_php_rs_executor_globals() }
 }
@@ -101,6 +62,27 @@ fn executor_globals() -> *mut ext_php_rs::ffi::zend_executor_globals {
 pub fn has_exception() -> bool {
     // SAFETY: reading one pointer of the engine's globals, on the thread that runs PHP.
     unsafe { !(*executor_globals()).exception.is_null() }
+}
+
+/// The frame PHP is running (`EG(current_execute_data)`), null outside any call.
+#[inline]
+pub fn frame() -> *const ExecuteData {
+    // SAFETY: reading one pointer of the engine's globals, on the thread that runs PHP.
+    unsafe { (*executor_globals()).current_execute_data.cast_const() }
+}
+
+/// Whether `frame` is on the stack PHP is running on now: Swoole gives each coroutine a VM
+/// stack of its own (PHP each fiber), so a frame of another one is on none of these pages.
+pub fn on_stack(frame: *const ExecuteData) -> bool {
+    // SAFETY: the engine's globals, and the pages of its current VM stack, linked by `prev`.
+    let mut page = unsafe { (*executor_globals()).vm_stack };
+    while let Some(found) = unsafe { page.as_ref() } {
+        if (page as usize..found.end as usize).contains(&(frame as usize)) {
+            return true;
+        }
+        page = found.prev;
+    }
+    false
 }
 
 /// `ZEND_ACC_PROMOTED`: a property declared by a constructor parameter.
@@ -125,6 +107,22 @@ pub fn arg_info(class: &ClassEntry, name: &str) -> Option<&'static mut [ArgInfo]
         let first = common.arg_info.cast::<ArgInfo>().as_mut()?;
         let count = usize::try_from(common.num_args).ok()? + 1;
         Some(std::slice::from_raw_parts_mut(std::ptr::from_mut(first).sub(1), count))
+    }
+}
+
+/// Marks `class`'s method `name` as declaring no return type. The builder declared one
+/// (`mixed`, for the inheritance checks at registration); with its mask cleared, the engine
+/// would still read the empty type wherever the method has one: reflection's
+/// `ReflectionNamedType::getName()` crashes on it, and a subclass's override fails the
+/// compatibility check.
+pub fn untyped_return(class: &ClassEntry, name: &str) {
+    // SAFETY: MINIT, while the class registers; the function lives for the process.
+    unsafe {
+        let function = zend_hash_str_find_ptr_lc(&raw const class.function_table, name.as_ptr().cast(), name.len())
+            .cast::<zend_function>();
+        if let Some(function) = function.as_mut() {
+            function.common.fn_flags &= !ext_php_rs::ffi::ZEND_ACC_HAS_RETURN_TYPE;
+        }
     }
 }
 
@@ -366,16 +364,24 @@ pub fn array_slot<'a>(
     property: &Property,
 ) -> Option<&'a mut ZendHashTable> {
     let slot = own_slot(scope, this, property)?;
+    // SAFETY: reading the next free index of a live array slot's table.
+    if !slot.is_array() || unsafe { (*slot.value.arr).nNextFreeElement } == i64::MAX {
+        return None;
+    }
+    separate(slot)
+}
+
+/// The array `slot` holds, made the slot's own to write in place (`SEPARATE_ARRAY`): a shared
+/// or immutable table is replaced by a copy the slot owns. `None` for a slot that holds no
+/// array (a reference included).
+pub fn separate(slot: &mut Zval) -> Option<&mut ZendHashTable> {
     if !slot.is_array() {
         return None;
     }
-    // SAFETY: an array slot: its table is live; a shared or immutable one is replaced by a
-    // copy the slot owns (`SEPARATE_ARRAY`), then appended to in place.
+    // SAFETY: an array slot: its table is live; a shared or immutable one is released by the
+    // slot for the copy it then owns.
     unsafe {
         let mut table = slot.value.arr;
-        if (*table).nNextFreeElement == i64::MAX {
-            return None;
-        }
         if (*table.cast::<ZendHashTable>()).is_immutable() {
             table = zend_array_dup(table);
         } else if (*table).gc.refcount > 1 {
@@ -720,6 +726,17 @@ unsafe fn slot(ht: &ZendHashTable, i: usize) -> *mut Zval {
     }
 }
 
+/// [`values`], to change in place: `ht` must be separated (the caller's own).
+pub fn values_mut(ht: &mut ZendHashTable) -> impl Iterator<Item = &mut Zval> {
+    let ht: &ZendHashTable = ht;
+    (0..ht.nNumUsed as usize).filter_map(move |i| {
+        // SAFETY: within the used slots of a table the caller holds alone; each slot is
+        // handed out once.
+        let value = unsafe { &mut *slot(ht, i) };
+        (unsafe { value.u1.type_info } != 0).then_some(value)
+    })
+}
+
 /// `ht`'s values in order, read straight from its slots (packed or not), skipping the holes
 /// deletions leave: what `foreach` visits.
 pub fn values(ht: &ZendHashTable) -> impl Iterator<Item = &Zval> {
@@ -841,6 +858,17 @@ pub struct Literal {
 impl Literal {
     pub const fn new(text: &'static str) -> Self {
         Self { text, string: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()) }
+    }
+
+    pub fn text(&self) -> &'static str {
+        self.text
+    }
+
+    /// The interned string, once [`Literal::intern`] has run.
+    #[inline]
+    pub fn zend_str(&self) -> Option<&'static ZendStr> {
+        // SAFETY: an interned string lives for the process.
+        unsafe { self.string.load(Ordering::Acquire).cast::<ZendStr>().as_ref() }
     }
 
     /// Interns the string; called in MINIT, before any call.
@@ -984,6 +1012,20 @@ pub fn string_list(items: &[&str]) -> Zval {
     }
 }
 
+/// `$ht[$key] = $value` in a persistent immutable table being built, under an interned `key`: the
+/// engine copies an immutable array's buckets without adding references to their keys (and its
+/// copy releases them), so a key must be interned, as the keys of the arrays opcache makes are.
+///
+/// # Safety
+///
+/// `ht` is a live table being built in MINIT and `value` a live zval it takes.
+unsafe fn add_interned(ht: *mut HashTable, key: &str, value: *mut zval) {
+    let key = interned(key.as_bytes());
+    // SAFETY: as the caller says; an interned string is not reference counted.
+    unsafe { ext_php_rs::ffi::zend_hash_add(ht, key.value.str_, value) };
+    std::mem::forget(key);
+}
+
 /// A persistent immutable array of strings keyed by strings (`['a' => 'x', ...]`), as a
 /// constant of an internal class holds one.
 pub fn string_map(items: &[(&str, &str)]) -> Zval {
@@ -994,7 +1036,7 @@ pub fn string_map(items: &[(&str, &str)]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, item) in items {
             let mut value = interned(item.as_bytes());
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;
@@ -1016,7 +1058,7 @@ pub fn string_list_map(items: &[(&str, &[&str])]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, list) in items {
             let mut value = if list.is_empty() { empty_array() } else { string_list(list) };
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;
@@ -1507,16 +1549,8 @@ pub fn foreach_items(list: &Zval) -> Option<Zval> {
     Some(empty_array())
 }
 
-// ---------------------------------------------------------------------------------------
 // What the auth hashes need beyond the validators: arrays read and written as PHP keys them,
 // methods called on `$this` as PHP dispatches them, and a few of the engine's operators.
-
-unsafe extern "C" {
-    fn zval_get_long_func(op: *const zval, is_strict: bool) -> i64;
-    fn div_function(result: *mut zval, op1: *mut zval, op2: *mut zval) -> i32;
-    fn mod_function(result: *mut zval, op1: *mut zval, op2: *mut zval) -> i32;
-    fn zend_hash_str_update(ht: *mut HashTable, key: *const c_char, len: usize, value: *mut zval) -> *mut zval;
-}
 
 /// PHP's `zval_get_long()`: an option read as an integer the way `password_hash()` reads
 /// its options (`"12"` is 12, `"abc"` 0, `1.9` 1, `true` 1, an array 1 when not empty).
@@ -1607,6 +1641,41 @@ pub fn array_with(array: &Zval, key: &Key, mut value: Zval) -> Zval {
         zval.set_hashtable(ZBox::from_raw(copy));
         zval
     }
+}
+
+/// `$table[$key] = $value` in place, on a table the caller owns (see [`separate`]): the old
+/// element is released, and the table takes `value`.
+pub fn update(table: &mut ZendHashTable, key: &Key, mut value: Zval) {
+    let ht = std::ptr::from_mut(table).cast::<HashTable>();
+    // SAFETY: a live table owned by the caller; the slot the engine stores into owns what
+    // `value` held.
+    unsafe {
+        match key {
+            Key::Index(i) => {
+                ext_php_rs::ffi::zend_hash_index_update(ht, *i as u64, std::ptr::from_mut(&mut value).cast());
+            }
+            Key::Name(name) => {
+                zend_hash_str_update(ht, name.as_ptr().cast(), name.len(), std::ptr::from_mut(&mut value).cast());
+            }
+        }
+    }
+    std::mem::forget(value);
+}
+
+/// `$table[$name] = $value` in place, on a table the caller owns (see [`separate`]), for a
+/// `name` that is not a canonical integer (a literal, or a string key of another array): the
+/// table shares the string, as the engine does, rather than copying it.
+pub fn update_name(table: &mut ZendHashTable, name: &ZendStr, mut value: Zval) {
+    // SAFETY: a live table owned by the caller and a live string, whose reference the engine
+    // adds when it stores a new key; the slot it stores into owns what `value` held.
+    unsafe {
+        ext_php_rs::ffi::zend_hash_update(
+            std::ptr::from_mut(table).cast(),
+            std::ptr::from_ref(name).cast_mut().cast(),
+            std::ptr::from_mut(&mut value).cast(),
+        );
+    }
+    std::mem::forget(value);
 }
 
 /// An array key as a table holds it: an index, or a name.

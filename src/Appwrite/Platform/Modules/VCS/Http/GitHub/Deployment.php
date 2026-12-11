@@ -7,6 +7,7 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
+use Appwrite\Vcs\DeliveredCommit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -55,6 +56,7 @@ trait Deployment
     ) {
         $errors = [];
         $heads = [];
+        $deliveredCommit = new DeliveredCommit($vcs);
         $provider = $vcs->getName();
         foreach ($repositories as $repository) {
             $logBase = "vcs.{$provider}.event.repo.unknown";
@@ -125,7 +127,7 @@ trait Deployment
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'the commit message asks to skip deployments');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'message', 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -134,7 +136,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, "branch '{$providerBranch}' does not match the deployment branches");
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'branch', "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -152,7 +154,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
-                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'no changed file matches the deployment paths');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'path', 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -209,6 +211,41 @@ trait Deployment
                         Console::warning("Skipping repository '{$repositoryId}': pushed commit '{$providerCommitHash}' is not the head of branch '{$providerBranch}'");
                         continue;
                     }
+                }
+
+                // A pull-request delivery from such a provider is held to the same rule: it
+                // comments on the pull request it names and, for an external one, reports a check
+                // on the commit it names, both with this installation's credential. They are only
+                // trusted once the provider reports that pull request in this repository with that
+                // commit at the head of that branch, so a forged delivery can neither pick another
+                // pull request nor mark an arbitrary commit as waiting for authorization.
+                // Compared with '' rather than empty(): '0' names a pull request too, one no provider has.
+                if ($providerPullRequestId !== '' && !$deliveredCommit->isInstallationScoped()) {
+                    try {
+                        $trusted = $deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash);
+                    } catch (\Throwable $e) {
+                        // An unreachable or failing provider is retried: the error reaches the
+                        // webhook response so the provider redelivers. Only a pull request it
+                        // reports missing or unreadable refuses the delivery.
+                        if (DeliveredCommit::isTransient($e)) {
+                            throw $e;
+                        }
+                        Console::warning("Failed to read pull request '{$providerPullRequestId}' of '{$owner}/{$repositoryName}': " . $e->getMessage());
+                        $trusted = false;
+                    }
+
+                    if (!$trusted) {
+                        Span::add("{$logBase}.build.skipped.reason", 'commit is not the pull request head');
+                        Span::add("{$logBase}.build.skipped", 'true');
+                        Console::warning("Skipping repository '{$repositoryId}': commit '{$providerCommitHash}' on branch '{$providerBranch}' is not the head of pull request '{$providerPullRequestId}'");
+                        continue;
+                    }
+
+                    // Whether the pull request comes from a fork is the provider's word too: a
+                    // forged delivery could otherwise hold a same-repository pull request for
+                    // authorization and block its merge, or pass a fork off as internal. When the
+                    // provider does not say (a deleted head repository), it is treated as a fork.
+                    $external = $deliveredCommit->isExternal($owner, $repositoryName, $providerPullRequestId) ?? true;
                 }
 
                 $isAuthorized = !$external;
@@ -727,18 +764,66 @@ trait Deployment
     /**
      * Reports a push the resource's triggers skipped as a neutral check, keyed
      * like the build's, so the commit says why nothing was deployed.
+     *
+     * The skip check shares the build's name and key, so it would replace
+     * whatever the build reported. It is only written for a commit the
+     * resource has never deployed, so a push of an already built commit to a
+     * branch or path outside the triggers cannot turn its failed build into a
+     * passing check. On providers whose deliveries are signed with the one
+     * instance-wide secret it is also only written once the provider reports
+     * the commit as the head of the branch or pull request (DeliveredCommit)
+     * and confirms the cause, so a forged delivery cannot mark an arbitrary
+     * commit as passing.
+     *
+     * @param string $cause what skipped the push: 'message', 'branch' or 'path'
      */
-    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, string $providerCommitHash, string $reason): void
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $cause, string $reason): void
     {
         if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
             return;
         }
 
+        // Set while the provider is asked about the commit: a transient failure there fails the
+        // delivery so it is redelivered, as on the deploy path, rather than losing the check.
+        $lookingUp = false;
+
         try {
+            $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::equal('resourceType', [$resource->getCollection()]),
+                Query::equal('providerCommitHash', [$providerCommitHash]),
+            ]));
+            if (!$deployed->isEmpty()) {
+                return;
+            }
+
             $providerRepositoryId = $repository->getAttribute('providerRepositoryId');
+            $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
+            $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
+
+            $lookingUp = true;
+            if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
+                return;
+            }
+
+            // Past the commit and branch, the delivery body is the sender's word, so only a
+            // cause the provider confirms is reported: the branch is the one the commit heads,
+            // the message is the commit's own, and changed files are not looked up.
+            if (!$deliveredCommit->isInstallationScoped()) {
+                $confirmed = match ($cause) {
+                    'branch' => true,
+                    'message' => (new Contains(VCS_DEPLOYMENT_SKIP_PATTERNS))->isValid($deliveredCommit->message($owner, $repositoryName, $providerCommitHash)),
+                    default => false,
+                };
+                if (!$confirmed) {
+                    return;
+                }
+            }
+            $lookingUp = false;
+
             $vcs->updateCheck(
-                $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId),
-                $vcs->getRepositoryName($providerRepositoryId),
+                $owner,
+                $repositoryName,
                 $providerCommitHash,
                 'neutral',
                 $resource->getAttribute('name'),
@@ -749,6 +834,9 @@ trait Deployment
                 suiteKey: $project->getId(),
             );
         } catch (\Throwable $e) {
+            if ($lookingUp && DeliveredCommit::isTransient($e)) {
+                throw $e;
+            }
             Console::warning("Failed to report skipped deployment for '{$resource->getId()}': " . $e->getMessage());
         }
     }

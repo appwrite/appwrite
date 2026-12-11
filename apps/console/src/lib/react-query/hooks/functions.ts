@@ -25,6 +25,7 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { isFeatureEnabled } from '@/lib/console-profiles'
 import { SpecificationType } from '@/lib/specifications'
 import {
@@ -1194,7 +1195,8 @@ export function useFunctionExecutions(
 }
 
 /**
- * Hook to fetch function variables with pagination
+ * Hook to fetch function variables with pagination.
+ * `variables` is the current page. `allVariables` is the full list.
  *
  * @param projectId - The project ID
  * @param functionId - The function ID
@@ -1226,6 +1228,7 @@ export function useFunctionVariables(
   return {
     data,
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1484,6 +1487,35 @@ export function useProjectRuntimes(projectId: string | null | undefined) {
   return useQuery(projectRuntimesQueryOptions(projectId))
 }
 
+export function functionFrameworksQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['functionFrameworks', 'project', projectId],
+    queryFn: () => sdk.forProject(projectId!).functions.listFrameworks(),
+    enabled: !!projectId,
+    staleTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useFunctionFrameworks(projectId: string | null | undefined) {
+  // While the feature flag is off the list is empty, which hides every framework UI.
+  const { features } = useConsoleProfile()
+  const { data, isLoading } = useQuery({
+    ...functionFrameworksQueryOptions(projectId),
+    enabled: features.functionFrameworks && !!projectId,
+  })
+  return {
+    frameworks: features.functionFrameworks ? (data?.frameworks ?? []) : [],
+    isLoading,
+  }
+}
+
 /**
  * Hook to fetch function specifications
  */
@@ -1611,26 +1643,11 @@ export async function createSmtpDomainRule(
     throw new Error('Domain and Function ID are required')
   }
 
-  const projectSdk = sdk.forProject(projectId)
-  const uri = new URL(`${projectSdk.client.config.endpoint}/proxy/rules/smtp`)
-  const payload: Record<string, string> = {
+  return (await sdk.forProject(projectId).proxy.createSMTPRule({
     domain,
     functionId,
-  }
-  if (params.branch?.trim()) {
-    payload.branch = params.branch.trim()
-  }
-
-  return (await projectSdk.client.call(
-    'post',
-    uri,
-    {
-      'X-Appwrite-Project': projectSdk.client.config.project,
-      'content-type': 'application/json',
-      accept: 'application/json',
-    },
-    payload,
-  )) as SmtpProxyRule
+    branch: params.branch?.trim() || undefined,
+  })) as SmtpProxyRule
 }
 
 /**

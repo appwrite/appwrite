@@ -1,7 +1,8 @@
 <?php
 
 /**
- * List of languages classified in ISO 639-1.
+ * List of languages classified in ISO 639-1. Languages without an ISO 639-1
+ * code, such as sign languages, use their ISO 639-2 code.
  *
  * Source:
  * https://gist.github.com/joshuabaker/d2775b5ada7d1601bcd7b31cb4081981
@@ -859,6 +860,12 @@ return [
         "code2" => "sag",
         "name" => "Sango",
         "nativeName" => "Sängö"
+    ],
+    [
+        "code" => "sgn",
+        "code2" => "sgn",
+        "name" => "Sign Languages",
+        "nativeName" => "Sign Languages"
     ],
     [
         "code" => "sh",

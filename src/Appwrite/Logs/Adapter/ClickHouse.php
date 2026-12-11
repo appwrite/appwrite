@@ -274,6 +274,81 @@ class ClickHouse extends Adapter
         return (int) ($rows[0]['total'] ?? 0);
     }
 
+    /**
+     * @param array<Query> $queries
+     * @return list<array{time: string, total: int, stderr: int}>
+     */
+    public function histogram(string $projectId, array $queries, int $interval): array
+    {
+        if ($interval < 1) {
+            throw new \InvalidArgumentException('Log histogram interval must be at least one second');
+        }
+
+        $params = ['projectId' => $projectId, 'interval' => $interval];
+        [$filters] = $this->compileQueries($queries, $params);
+        $filters[] = 'projectId = {projectId:String}';
+
+        $where = \implode(' AND ', $filters);
+        $sql = 'SELECT toStartOfInterval(timestamp, INTERVAL {interval:UInt32} SECOND) AS bucket, count() AS total, countIf(stream = \'stderr\') AS stderr FROM '
+            . $this->quotedTable() . " WHERE {$where} GROUP BY bucket ORDER BY bucket FORMAT JSON";
+
+        $buckets = [];
+        foreach ($this->rows($this->query($sql, $params, self::READ_SETTINGS)) as $row) {
+            $time = DateTime::formatTz($this->date((string) ($row['bucket'] ?? '')));
+            if (!\is_string($time)) {
+                continue;
+            }
+            $buckets[] = [
+                'time' => $time,
+                'total' => (int) ($row['total'] ?? 0),
+                'stderr' => (int) ($row['stderr'] ?? 0),
+            ];
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
+     */
+    public function volume(string $from, string $to, int $interval): array
+    {
+        if ($interval < 1) {
+            throw new \InvalidArgumentException('Log volume interval must be at least one second');
+        }
+
+        $params = [
+            'from' => $this->date($from),
+            'to' => $this->date($to),
+            'interval' => $interval,
+        ];
+        $groups = 'projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, bucket';
+        $sql = 'SELECT projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, toStartOfInterval(timestamp, INTERVAL {interval:UInt32} SECOND) AS bucket, count() AS total, countIf(stream = \'stderr\') AS stderr FROM '
+            . $this->quotedTable()
+            . " WHERE timestamp >= {from:String} AND timestamp < {to:String} GROUP BY {$groups} ORDER BY {$groups} FORMAT JSON";
+
+        $rows = [];
+        foreach ($this->rows($this->query($sql, $params, self::READ_SETTINGS)) as $row) {
+            $time = DateTime::formatTz($this->date((string) ($row['bucket'] ?? '')));
+            if (!\is_string($time)) {
+                continue;
+            }
+            $rows[] = [
+                'projectId' => (string) ($row['projectId'] ?? ''),
+                'resourceType' => (string) ($row['resourceType'] ?? ''),
+                'resourceId' => (string) ($row['resourceId'] ?? ''),
+                'resourceInternalId' => (string) ($row['resourceInternalId'] ?? ''),
+                'deploymentId' => (string) ($row['deploymentId'] ?? ''),
+                'region' => (string) ($row['region'] ?? ''),
+                'time' => $time,
+                'total' => (int) ($row['total'] ?? 0),
+                'stderr' => (int) ($row['stderr'] ?? 0),
+            ];
+        }
+
+        return $rows;
+    }
+
     /** @return array<string, mixed> */
     private function snapshot(string $projectId, Document $log): array
     {

@@ -8,13 +8,11 @@ import {
   getAnalyticsPlanFromBillingId,
   getAnalyticsRoutePath,
   getAnalyticsSurface,
-  getPlausibleScriptSrc,
   setAnalyticsSessionProps,
   trackPageView,
 } from '@/lib/analytics'
 import { loadPlausibleScript } from '@/lib/cookie-consent/load-tracking-scripts'
-import { useProject } from '@/lib/react-query/hooks'
-import { organizationPlanQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
 import { getConsoleRouteIds } from '@/lib/utils/page-title'
 
 /**
@@ -37,7 +35,20 @@ export function AnalyticsSessionPropsSync() {
   const { projectId, orgId: orgIdFromUrl } = getConsoleRouteIds(
     location.pathname,
   )
-  const { project, isLoading: projectLoading } = useProject(projectId)
+  const { data: project, isLoading: projectLoading } = useQuery({
+    queryKey: ['project', projectId],
+    queryFn: async () => {
+      const { fetchProject } = await import('@/lib/react-query/hooks/projects')
+      return fetchProject(projectId!)
+    },
+    enabled: !!projectId && typeof window !== 'undefined',
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
 
   const currentOrgId = projectId
     ? (project?.teamId ?? undefined)
@@ -48,12 +59,24 @@ export function AnalyticsSessionPropsSync() {
   const orgIdResolved = !projectId || !isAuthenticated || !projectLoading
 
   const { data: orgPlan } = useQuery({
-    ...organizationPlanQueryOptions(currentOrgId),
+    queryKey: ['organization', 'plan', currentOrgId],
+    queryFn: async () => {
+      const { fetchOrganizationPlan } = await import(
+        '@/lib/react-query/hooks/organizations'
+      )
+      return fetchOrganizationPlan(currentOrgId!)
+    },
     enabled:
       isAuthenticated &&
       orgIdResolved &&
       !!currentOrgId &&
       typeof window !== 'undefined',
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   const auth = isFetched && isAuthenticated ? 'user' : 'guest'
@@ -79,9 +102,10 @@ export function AnalyticsSessionPropsSync() {
 
   useEffect(() => {
     loadPlausibleScript()
-    if (!getPlausibleScriptSrc() || typeof window === 'undefined' || !authGate)
-      return
+    if (typeof window === 'undefined' || !authGate) return
 
+    // Records the Appwrite Analytics pageview too, so it can't wait on Plausible
+    // being configured; trackPageView skips Plausible itself when it isn't.
     trackPageView(routePath)
   }, [authGate, routePath])
 

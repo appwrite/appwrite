@@ -75,10 +75,14 @@ import {
 } from './src/lib/sentry/init-server.ts'
 import {
   getAllMarketingPrerenderPaths,
-  getMarketingPrerenderHtmlFile,
+  getMarketingPrerenderHtmlFileCandidates,
 } from './src/lib/marketing/marketing-build-paths.ts'
-import { getInitPrerenderHtmlFile } from './src/lib/init/init-prerender-paths.ts'
-import { markdownTwinPage } from './src/lib/seo/markdown-twins.ts'
+import { getInitPrerenderHtmlFileCandidates } from './src/lib/init/init-prerender-paths.ts'
+import { classifyAgentUserAgent } from './src/lib/agent-user-agent.ts'
+import {
+  MARKDOWN_TWIN_PAGES,
+  markdownTwinPage,
+} from './src/lib/seo/markdown-twins.ts'
 import { isThreadsRoutePath } from './src/lib/threads/prerender-paths.ts'
 import {
   isLegacyConsolePath,
@@ -86,6 +90,7 @@ import {
 } from './src/lib/legacy-console-path.ts'
 import {
   injectRuntimeConfigIntoHtml,
+  isSelfHostedConsoleProfile,
   readRuntimeConfigFromEnv,
   serializeRuntimeConfig,
   shouldWarnAboutMissingAppwriteEndpoint,
@@ -112,6 +117,7 @@ import {
   buildMcpServerCard,
   serializeDiscoveryJson,
 } from './src/lib/seo/agent-discovery.ts'
+import { applyFrameDenyHeaders } from './src/lib/security/frame-headers.ts'
 import {
   CHANGE_PASSWORD_WELL_KNOWN_PATH,
   HTTP_STATUS_RELIABILITY_WELL_KNOWN_PATH,
@@ -141,6 +147,102 @@ const SERVER_ENTRY_POINT = './dist/server/server.js'
 // see src/lib/runtime-config-shared.ts and src/routes/__root.tsx.
 const RUNTIME_CONFIG = readRuntimeConfigFromEnv(process.env)
 const RUNTIME_CONFIG_JSON = serializeRuntimeConfig(RUNTIME_CONFIG)
+const SELF_HOSTED_PROFILE = isSelfHostedConsoleProfile(
+  RUNTIME_CONFIG.consoleProfile,
+)
+const PRE_LAUNCH_ENABLED = ['true', '1', 'enabled'].includes(
+  RUNTIME_CONFIG.preLaunch.toLowerCase(),
+)
+const BLOG_DRAFTS_ENABLED = ['true', '1', 'enabled'].includes(
+  RUNTIME_CONFIG.blogDrafts.toLowerCase(),
+)
+const PRE_LAUNCH_PRERENDER_ALLOWED = new Set([
+  '/init',
+  '/privacy',
+  '/terms',
+  '/cookies',
+])
+const MARKDOWN_TWIN_PAGE_SET = new Set<string>(MARKDOWN_TWIN_PAGES)
+
+function isBlogIndexOrPaginationPath(urlPath: string): boolean {
+  if (urlPath === '/blog') return true
+  if (!urlPath.startsWith('/blog/')) return false
+  const segment = urlPath.slice('/blog/'.length)
+  if (!segment) return false
+  for (let i = 0; i < segment.length; i++) {
+    const code = segment.charCodeAt(i)
+    if (code < 48 || code > 57) return false
+  }
+  return true
+}
+
+function shouldBypassPrerenderedMarketingRoute(
+  req: Request,
+  urlPath: string,
+): boolean {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return true
+  if (SELF_HOSTED_PROFILE) return true
+  if (PRE_LAUNCH_ENABLED && !PRE_LAUNCH_PRERENDER_ALLOWED.has(urlPath)) {
+    return true
+  }
+  if ((req.headers.get('cookie') ?? '').includes('debug_console_profile=')) {
+    return true
+  }
+  if (isBlogIndexOrPaginationPath(urlPath)) {
+    if (BLOG_DRAFTS_ENABLED) return true
+    try {
+      const params = new URL(req.url).searchParams
+      if (params.has('search') || params.has('category')) return true
+    } catch {
+      return true
+    }
+  }
+  if (
+    MARKDOWN_TWIN_PAGE_SET.has(urlPath) &&
+    classifyAgentUserAgent(req.headers.get('user-agent')).kind === 'agent'
+  ) {
+    return true
+  }
+  return false
+}
+
+function shouldBypassPrerenderedInitRoute(req: Request): boolean {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return true
+  return (req.headers.get('cookie') ?? '').includes('debug_console_profile=')
+}
+
+async function resolveFirstExistingFile(
+  clientDirectory: string,
+  candidates: readonly string[],
+): Promise<{ filepath: string; file: ReturnType<typeof Bun.file> } | null> {
+  for (const candidate of candidates) {
+    const filepath = path.join(clientDirectory, candidate)
+    const file = Bun.file(filepath)
+    if (await file.exists()) {
+      return { filepath, file }
+    }
+  }
+  return null
+}
+
+function respondWithPrerenderedHtml(
+  req: Request,
+  html: string,
+): Response {
+  const res = htmlResponse(req, html, {
+    'Content-Type': 'text/html; charset=utf-8',
+    // Same as SSR HTML: hashed script URLs must not outlive a deploy.
+    'Cache-Control': 'no-store',
+  })
+  if (req.method === 'HEAD') {
+    return new Response(null, {
+      status: res.status,
+      statusText: res.statusText,
+      headers: res.headers,
+    })
+  }
+  return res
+}
 
 function injectRuntimeConfig(html: string): string {
   return injectRuntimeConfigIntoHtml(html, RUNTIME_CONFIG_JSON)
@@ -215,6 +317,8 @@ function htmlResponse(
   const responseHeaders = new Headers(headers)
   // Runtime config injection changes the body length.
   responseHeaders.delete('content-length')
+  // Auth screens refuse to render inside another site's frame (clickjacking).
+  applyFrameDenyHeaders(responseHeaders, new URL(req.url).pathname)
 
   return withSeoIndexingHeaders(
     req,
@@ -420,7 +524,7 @@ function isAccidentalThreadStaticHtml(relativePath: string): boolean {
     return false
   }
 
-  const routePath = `/${normalized.replace(/\.html$/, '')}`
+  const routePath = `/${normalized.replace(/(?:\/index)?\.html$/, '')}`
   return isThreadsRoutePath(routePath)
 }
 
@@ -509,6 +613,7 @@ function createCompositeGlobPattern(): Bun.Glob {
  */
 async function initializeStaticRoutes(
   clientDirectory: string,
+  fallbackHandler: (req: Request) => Response | Promise<Response>,
 ): Promise<PreloadResult> {
   const routes: Record<string, (req: Request) => Response | Promise<Response>> =
     {}
@@ -631,22 +736,24 @@ async function initializeStaticRoutes(
       }
     }
 
-    // Serve prerendered marketing HTML at clean URLs (/home, not /home.html).
-    for (const urlPath of getAllMarketingPrerenderPaths(CLIENT_DIRECTORY)) {
-      const htmlFile = getMarketingPrerenderHtmlFile(urlPath)
-      if (!htmlFile) continue
+    // Serve prerendered marketing HTML at clean URLs (/home -> home/index.html).
+    let prerenderedRouteCount = 0
+    for (const urlPath of getAllMarketingPrerenderPaths(clientDirectory)) {
+      const resolved = await resolveFirstExistingFile(
+        clientDirectory,
+        getMarketingPrerenderHtmlFileCandidates(urlPath),
+      )
+      if (!resolved) continue
 
-      const filepath = path.join(clientDirectory, htmlFile)
-      const file = Bun.file(filepath)
-      if (!(await file.exists())) continue
+      const { filepath, file } = resolved
+      routes[urlPath] = async (req: Request) => {
+        if (shouldBypassPrerenderedMarketingRoute(req, urlPath)) {
+          return fallbackHandler(req)
+        }
+        return respondWithPrerenderedHtml(req, await Bun.file(filepath).text())
+      }
 
-      routes[urlPath] = async (req: Request) =>
-        htmlResponse(req, await Bun.file(filepath).text(), {
-          'Content-Type': 'text/html; charset=utf-8',
-          // Same as SSR HTML: hashed script URLs must not outlive a deploy.
-          'Cache-Control': 'no-store',
-        })
-
+      prerenderedRouteCount++
       skipped.push({
         route: urlPath,
         size: file.size,
@@ -656,23 +763,34 @@ async function initializeStaticRoutes(
 
     // Init is client-only but prerendered so production serves static HTML
     // (avoids root SSR memory growth under pre-launch traffic).
-    const initHtmlFile = getInitPrerenderHtmlFile('/init')
-    if (initHtmlFile) {
-      const initFilepath = path.join(clientDirectory, initHtmlFile)
-      const initFile = Bun.file(initFilepath)
-      if (await initFile.exists()) {
-        routes['/init'] = async (req: Request) =>
-          htmlResponse(req, await initFile.text(), {
-            'Content-Type': 'text/html; charset=utf-8',
-            'Cache-Control': 'no-store',
-          })
-
-        skipped.push({
-          route: '/init',
-          size: initFile.size,
-          type: 'text/html; charset=utf-8',
-        })
+    const resolvedInit = await resolveFirstExistingFile(
+      clientDirectory,
+      getInitPrerenderHtmlFileCandidates('/init'),
+    )
+    if (resolvedInit) {
+      const { filepath: initFilepath, file: initFile } = resolvedInit
+      routes['/init'] = async (req: Request) => {
+        if (shouldBypassPrerenderedInitRoute(req)) {
+          return fallbackHandler(req)
+        }
+        return respondWithPrerenderedHtml(
+          req,
+          await Bun.file(initFilepath).text(),
+        )
       }
+
+      prerenderedRouteCount++
+      skipped.push({
+        route: '/init',
+        size: initFile.size,
+        type: 'text/html; charset=utf-8',
+      })
+    }
+
+    if (prerenderedRouteCount > 0) {
+      log.success(
+        `Registered ${String(prerenderedRouteCount)} prerendered HTML clean-URL routes`,
+      )
     }
 
     // Show detailed file overview only when verbose mode is enabled
@@ -859,8 +977,58 @@ async function initializeServer() {
     process.exit(1)
   }
 
+  const handleSsrRequest = async (req: Request): Promise<Response> => {
+    try {
+      const canonicalRedirect = getCanonicalHostRedirectResponse(req)
+      if (canonicalRedirect) return canonicalRedirect
+
+      const url = new URL(req.url)
+      // Missing hashed build assets must not fall through to the SPA HTML
+      // shell. Browsers reject HTML as a module script (MIME type error),
+      // and the client stale-chunk reload would otherwise loop forever.
+      if (url.pathname.startsWith('/assets/')) {
+        return new Response('Not Found', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+
+      // Incomplete strip-only redirects may land on /project-{region}-{id}/...
+      // without the /console prefix - rewrite those before the SPA.
+      if (isLegacyConsolePath(url.pathname)) {
+        return redirectLegacyConsolePath(req)
+      }
+
+      const res = await handler.fetch(req)
+      const contentType = res.headers.get('content-type') ?? ''
+      if (!contentType.includes('text/html')) {
+        return withSeoIndexingHeaders(req, res)
+      }
+      const html = await res.text()
+      const headers = new Headers(res.headers)
+      if (!headers.has('cache-control')) {
+        headers.set('Cache-Control', 'no-store')
+      }
+      return htmlResponse(req, html, headers, res.status, res.statusText)
+    } catch (error) {
+      log.error(`Server handler error: ${String(error)}`)
+      captureServerException(error, {
+        source: 'server-handler-fetch',
+        url: req.url,
+        method: req.method,
+      })
+      return internalServerErrorResponse()
+    }
+  }
+
   // Build static routes with intelligent preloading
-  const { routes: staticRoutes } = await initializeStaticRoutes(CLIENT_DIRECTORY)
+  const { routes: staticRoutes } = await initializeStaticRoutes(
+    CLIENT_DIRECTORY,
+    handleSsrRequest,
+  )
 
   // Create Bun server
   const server = Bun.serve({
@@ -951,52 +1119,7 @@ async function initializeServer() {
 
       // Fallback to TanStack Start handler for all other routes. HTML responses
       // get the runtime config stamped in (the SSR shell emits a placeholder).
-      '/*': async (req: Request) => {
-        try {
-          const canonicalRedirect = getCanonicalHostRedirectResponse(req)
-          if (canonicalRedirect) return canonicalRedirect
-
-          const url = new URL(req.url)
-          // Missing hashed build assets must not fall through to the SPA HTML
-          // shell. Browsers reject HTML as a module script (MIME type error),
-          // and the client stale-chunk reload would otherwise loop forever.
-          if (url.pathname.startsWith('/assets/')) {
-            return new Response('Not Found', {
-              status: 404,
-              headers: {
-                'Content-Type': 'text/plain; charset=utf-8',
-                'Cache-Control': 'no-store',
-              },
-            })
-          }
-
-          // Incomplete strip-only redirects may land on /project-{region}-{id}/...
-          // without the /console prefix - rewrite those before the SPA.
-          if (isLegacyConsolePath(url.pathname)) {
-            return redirectLegacyConsolePath(req)
-          }
-
-          const res = await handler.fetch(req)
-          const contentType = res.headers.get('content-type') ?? ''
-          if (!contentType.includes('text/html')) {
-            return withSeoIndexingHeaders(req, res)
-          }
-          const html = await res.text()
-          const headers = new Headers(res.headers)
-          if (!headers.has('cache-control')) {
-            headers.set('Cache-Control', 'no-store')
-          }
-          return htmlResponse(req, html, headers, res.status, res.statusText)
-        } catch (error) {
-          log.error(`Server handler error: ${String(error)}`)
-          captureServerException(error, {
-            source: 'server-handler-fetch',
-            url: req.url,
-            method: req.method,
-          })
-          return internalServerErrorResponse()
-        }
-      },
+      '/*': handleSsrRequest,
     },
 
     // Global error handler

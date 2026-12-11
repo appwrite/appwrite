@@ -169,7 +169,10 @@ const LIVE_PRODUCTS = new Set([
   'realtime',
   'sites',
   'analytics',
+  'monitors',
+  'beep',
   'firewall',
+  'reviews',
 ])
 
 const CONSOLE_ACCOUNT_SECTIONS = new Set([
@@ -614,7 +617,6 @@ const EXACT_REDIRECTS: Record<string, string> = {
   '/rooms': '/docs/apis/realtime/presences',
   '/graphql': '/docs/apis/graphql',
   '/graphql/mutation': '/docs/apis/graphql',
-  '/admin': '/sign-in',
   '/user': '/account',
   '/records': '/docs/products/databases/tablesdb/rows',
   '/v1': '/docs/apis/rest',

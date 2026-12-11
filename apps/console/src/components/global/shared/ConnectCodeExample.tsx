@@ -83,6 +83,13 @@ type ConnectCodeExampleProps = {
   actions?: ReactNode
   /** Omit outer border when nested inside another framed container. */
   headless?: boolean
+  /** Wrap long lines (prose prompts) instead of scrolling sideways. */
+  wrapLines?: boolean
+  /**
+   * Shown in place of the highlighted code, such as a prompt with inline
+   * controls. Copy still copies `code`.
+   */
+  children?: ReactNode
 }
 
 /** Toolbar (optional language selector + copy) and code - connect modal SDK code panel. */
@@ -98,6 +105,8 @@ export function ConnectCodeExample({
   className,
   actions,
   headless = false,
+  wrapLines = false,
+  children,
 }: ConnectCodeExampleProps) {
   const t = useT()
   const displayCode = normalizeCodeBlockContent(code)
@@ -216,13 +225,16 @@ export function ConnectCodeExample({
           />
         </div>
       </div>
-      <ConnectCodePanel
-        code={displayCode}
-        language={language}
-        headless
-        fixedHeight={fixedHeight ? '100%' : undefined}
-        className="min-h-0 flex-1"
-      />
+      {children ?? (
+        <ConnectCodePanel
+          code={displayCode}
+          language={language}
+          headless
+          fixedHeight={fixedHeight ? '100%' : undefined}
+          className="min-h-0 flex-1"
+          wrapLines={wrapLines}
+        />
+      )}
     </div>
   )
 }

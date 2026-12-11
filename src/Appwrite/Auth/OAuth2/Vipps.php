@@ -141,7 +141,7 @@ class Vipps extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        return ($user['email_verified'] ?? false) === true;
+        return $this->isTrue($user['email_verified'] ?? null);
     }
 
     /**

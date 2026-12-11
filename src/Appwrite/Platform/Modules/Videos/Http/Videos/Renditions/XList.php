@@ -21,7 +21,6 @@ use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Query\Method as QueryMethod;
-use Utopia\System\System;
 use Utopia\Validator\Boolean;
 
 class XList extends Base
@@ -47,8 +46,6 @@ class XList extends Base
                 namespace: 'videos',
                 group: 'renditions',
                 name: 'listRenditions',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/list-renditions.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -85,6 +82,8 @@ class XList extends Base
             throw new Exception(Exception::GENERAL_QUERY_INVALID, $e->getMessage());
         }
 
+        $this->toStoredBitRates($queries);
+
         $queries[] = Query::equal('videoInternalId', [$video->getSequence()]);
 
         if (\count(Query::getByType($queries, [QueryMethod::Limit])) === 0) {
@@ -101,7 +100,10 @@ class XList extends Base
             }
 
             $renditionId = $cursor->getValue();
-            $cursorDocument = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+            $cursorDocument = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+                APP_VIDEOS_SUBQUERIES,
+            ));
 
             if ($cursorDocument->isEmpty() || $cursorDocument->getAttribute('videoInternalId') !== $video->getSequence()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Rendition '{$renditionId}' for the 'cursor' value not found.");
@@ -113,7 +115,11 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $renditions = $authorization->skip(fn () => $dbForProject->find('videosRenditions', $queries));
+            // A listed rendition comes back without its segments list.
+            $renditions = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->find('videosRenditions', $queries),
+                APP_VIDEOS_SUBQUERIES,
+            ));
             $total = $includeTotal
                 ? $authorization->skip(fn () => $dbForProject->count('videosRenditions', $filterQueries, APP_LIMIT_COUNT))
                 : 0;

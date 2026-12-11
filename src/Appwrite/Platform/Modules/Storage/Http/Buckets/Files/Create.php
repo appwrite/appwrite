@@ -6,7 +6,6 @@ use Appwrite\Abuse\Limit;
 use Appwrite\ClamAV\Network;
 use Appwrite\ClamAV\ScanResult;
 use Appwrite\Event\Event;
-use Appwrite\Exiftool\Client as ExiftoolClient;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -14,6 +13,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\MethodType;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Storage\Encryption;
+use Appwrite\Storage\Uploads;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\CustomId;
 use Appwrite\Utopia\Database\Validator\Filename;
@@ -38,6 +38,7 @@ use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Request;
+use Utopia\Image\Canvas;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention as LockContention;
 use Utopia\Platform\Action;
@@ -128,7 +129,7 @@ class Create extends Action
             ->inject('deviceForLocal')
             ->inject('authorization')
             ->inject('locks')
-            ->inject('exiftool')
+            ->inject('uploads')
             ->callback($this->action(...));
     }
 
@@ -151,7 +152,7 @@ class Create extends Action
         Device $deviceForLocal,
         Authorization $authorization,
         callable $locks,
-        ExiftoolClient $exiftool
+        Uploads $uploads
     ): ?Document {
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
@@ -326,7 +327,7 @@ class Create extends Action
             return $merged;
         };
 
-        $prepareUpload = function () use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $folder, $path, $permissions, $response, &$completed, $user): void {
+        $prepareUpload = function () use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $folder, $path, $permissions, $project, $response, &$completed, $uploads, $user): void {
             $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
             if (!$file->isEmpty()) {
                 $chunks = $file->getAttribute('chunksTotal', 1);
@@ -387,11 +388,18 @@ class Create extends Action
                     } catch (NotFoundException) {
                         throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
                     }
+
+                    // Maintenance only checks tracked buckets hourly; a lost hint waits for its periodic full scan.
+                    try {
+                        $uploads->track($project->getId(), $bucket->getId());
+                    } catch (\Throwable $th) {
+                        Console::warning('Failed to track upload ' . $fileId . ': ' . $th->getMessage());
+                    }
                 }
             }
         };
 
-        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $exiftool, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $folder, $path, $permissions, $queueForEvents, $response, $user, &$finished): void {
+        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $folder, $path, $permissions, $queueForEvents, $response, $user, &$finished): void {
             $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
             $uploaded = 0;
 
@@ -542,7 +550,7 @@ class Create extends Action
                     }
 
                     // Strip before hashing so the signature and sizes describe the file we store.
-                    $stripped = $strip ? $this->stripMetadata($exiftool, $data, $path) : null;
+                    $stripped = $strip ? $this->stripMetadata($data, $path) : null;
                     if ($stripped !== null) {
                         $data = $stripped;
                         $fileSize = \strlen($data);
@@ -727,10 +735,10 @@ class Create extends Action
     /**
      * Returns the stripped file, or null when the file is kept as uploaded.
      */
-    private function stripMetadata(ExiftoolClient $exiftool, string $data, string $path): ?string
+    private function stripMetadata(string $data, string $path): ?string
     {
         try {
-            return $exiftool->strip($data);
+            return Canvas::stripMetadata($data);
         } catch (\Throwable $th) {
             Console::warning("Image metadata was not removed from {$path}: {$th->getMessage()}");
             return null;

@@ -174,10 +174,12 @@ class Origin extends Validator
         }
     }
 
+    /**
+     * Browsers resolve `*.localhost` to loopback (RFC 6761 6.3) and treat it as a secure context.
+     */
     protected function isLoopback(?string $host): bool
     {
-        return $host === Platform::LOOPBACK_HOSTNAME
-            || \in_array($host, Platform::LOOPBACK_ALIASES, true);
+        return Platform::isLoopback($host ?? '');
     }
 
     private function isHttpScheme(?string $scheme): bool

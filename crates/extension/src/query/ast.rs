@@ -61,7 +61,7 @@ const MAX_LEVELS: usize = 100_000;
 
 /// `work` on a stack with room for a tree `levels` deep, the caller's when `inline` covers it.
 fn roomy<T>(levels: usize, inline: usize, work: impl FnOnce() -> T) -> T {
-    if levels <= inline { work() } else { stacker::grow(levels * LEVEL_BYTES + (64 << 10), work) }
+    if levels <= inline { work() } else { crate::classes::stack::grow(levels * LEVEL_BYTES + (64 << 10), work) }
 }
 
 /// `bytes` as text: a byte above 127 is the character of that number.
@@ -288,9 +288,7 @@ impl Classes {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // PHP nodes to the crate's
-// ---------------------------------------------------------------------------------------
 
 /// The declared property slots of `object`.
 pub(super) fn slots(object: &ZendObject) -> &[Zval] {
@@ -623,9 +621,7 @@ impl Reader<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // The crate's nodes to PHP
-// ---------------------------------------------------------------------------------------
 
 pub(super) fn null() -> Zval {
     let mut value = Zval::new();
@@ -859,9 +855,7 @@ impl Builder<'_> {
     }
 }
 
-// ---------------------------------------------------------------------------------------
 // The classes
-// ---------------------------------------------------------------------------------------
 
 /// `Utopia\Query\AST\Grammar`: what may stand as a function name or a cast type.
 #[php_class]

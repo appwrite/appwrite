@@ -60,7 +60,6 @@ async function buildRouter() {
     parseSearch,
     stringifySearch,
     defaultPreload: getDefaultRouterPreload(),
-    // Touchstart used to start preload in ~50ms and steal the tap's next paint.
     defaultPreloadDelay: ROUTER_PRELOAD_DELAY_MS,
     // Keep the previous page visible while loaders run. A finite pendingMs with
     // defaultPendingComponent: () => null blanks the outlet after 1s on slow
@@ -68,6 +67,11 @@ async function buildRouter() {
     // UI set their own pendingMs + pendingComponent.
     defaultPendingMs: Infinity,
     defaultPendingComponent: () => null,
+    // Client-rendered (`ssr: false`) routes present this empty pending state
+    // on the first load, and the router's default 500ms minimum then held the
+    // whole console back after its data had arrived. The fullscreen loader
+    // already covers that moment, so there is nothing to hold on screen.
+    defaultPendingMinMs: 0,
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: ({ error, info, reset }) => (
       <ErrorComponent error={error} info={info} reset={reset} />
@@ -94,6 +98,29 @@ async function buildRouter() {
   setupQueryClientRouterIntegration(router, rqContext.queryClient)
 
   if (!router.isServer) {
+    // TanStack Router initializes `_scroll.n = true` and emits `onRendered`
+    // once hydration settles, which calls `window.scrollTo({ top: 0, left: 0 })`
+    // even when no navigation happened. That snaps users who scrolled (or
+    // landed on `#section` / `#:~:text=` fragments) before hydration straight
+    // back to the top. Defer TanStack's scroll reset until the first real
+    // client-side navigation (leaving `history.scrollRestoration` untouched).
+    const normalizePath = (pathname: string) =>
+      pathname.replace(/\/+$/, '') || '/'
+    let hasClientNavigated = false
+    router.subscribe('onBeforeNavigate', (event) => {
+      if (!event.fromLocation) return
+      const samePath =
+        normalizePath(event.fromLocation.pathname) ===
+        normalizePath(event.toLocation.pathname)
+      if (!samePath || event.hashChanged) {
+        hasClientNavigated = true
+      }
+    })
+    router.update({
+      ...router.options,
+      scrollRestoration: () => hasClientNavigated,
+    })
+
     // Clear only after a successful settle. Clearing on init defeated the
     // one-reload guard and caused infinite reload loops when a route chunk
     // was still missing after the first recovery attempt (MIME text/html).

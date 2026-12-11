@@ -284,6 +284,26 @@ class User extends Document
         return \in_array(self::ROLE_OWNER, $membership->getAttribute('roles', []), true);
     }
 
+    /**
+     * Is the user a confirmed member of the organization, in any role?
+     *
+     * Reads the membership from the database, as isOwner() does.
+     */
+    public function isMember(Database $dbForPlatform, string $teamInternalId): bool
+    {
+        $sequence = $this->getSequence();
+
+        if (empty($sequence) || $teamInternalId === '') {
+            return false;
+        }
+
+        return !$dbForPlatform->findOne('memberships', [
+            Query::equal('teamInternalId', [$teamInternalId]),
+            Query::equal('userInternalId', [$sequence]),
+            Query::equal('confirm', [true]),
+        ])->isEmpty();
+    }
+
     private function getSession(string $sessionId): ?Document
     {
         return \array_find($this->getAttribute('sessions', []), static fn (Document $session): bool => $session->getId() === $sessionId);
@@ -407,7 +427,8 @@ class User extends Document
             }
         }
 
-        foreach (['emailVerification', 'phoneVerification'] as $verification) {
+        // mfa too: a sign-in that adopted the account by email checked it before taking the lock.
+        foreach (['emailVerification', 'phoneVerification', 'mfa'] as $verification) {
             if ((bool) $locked->getAttribute($verification, false) !== (bool) $snapshot->getAttribute($verification, false)) {
                 return false;
             }

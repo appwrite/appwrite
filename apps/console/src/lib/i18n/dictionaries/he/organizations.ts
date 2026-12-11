@@ -53,6 +53,15 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'פעולות ברמת החשבון, אימות CLI, סשנים. פרטי גישה אישיים לכל משתמש.',
   Abandoned: 'ננטש',
   'Action required': 'נדרשת פעולה',
+  'About processing payments': 'מידע על תשלומים בעיבוד',
+  Cancelled: 'בוטל',
+  Disputed: 'במחלוקת',
+  Due: 'לתשלום',
+  Overdue: 'באיחור',
+  Paid: 'שולם',
+  Refunded: 'הוחזר',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    'הבנק שלכם עדיין מעבד את התשלום. בדרך כלל זה מסתיים תוך יום. אם התשלום ייכשל, תוכלו לנסות שוב כאן.',
   'Activating plan': 'מפעיל תוכנית',
   Active: 'פעיל',
   Add: 'הוספה',
@@ -367,6 +376,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits expire': 'הקרדיטים פגים בתאריך',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'תוקף הקרדיטים פג בתאריך המוצג לכל קוד. קרדיטים שלא נוצלו אינם נצברים לאחר תאריך זה.',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'הקרדיטים האלה ינוצלו כשתשדרגו לתוכנית בתשלום. כל אחד מהם בתוקף עד התאריך המוצג.',
   Current: 'נוכחי',
   'Current Plan': 'תוכנית נוכחית',
   'Current billing cycle': 'מחזור חיוב נוכחי',
@@ -640,6 +651,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'שבוע Init הסתיים. גלו כל השקה וצפו בהקלטות המפגשים.',
   'Initial term': 'תקופה ראשונית',
   'Install app': 'התקנת אפליקציה',
+  '1 install': 'התקנה אחת',
+  '{count} installs': '{count} התקנות',
   'Invalid Selection': 'בחירה לא תקינה',
   'Invalid email address': 'כתובת אימייל לא תקינה',
   'Invalid payment method response': 'התקבלה תגובה לא תקינה מאמצעי התשלום',
@@ -1329,6 +1342,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'תאבדו גישה לתכונות פרימיום, וחברי ארגון מעבר למגבלה החינמית יוסרו.',
   "You'll pay": 'תשלמו',
+  'Start another app or a separate environment.':
+    'התחילו אפליקציה נוספת או סביבה נפרדת.',
+  'Need more projects?':
+    'צריכים עוד פרויקטים?',
+  "You've used all the projects your plan includes.":
+    'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
     'הגעתם למגבלת הפרויקטים בתוכנית שלכם',
   "You've reached the limit of": 'הגעתם למגבלה של',
@@ -1658,14 +1677,279 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Nameservers changed': 'שרתי השמות השתנו',
   'The nameservers for this domain no longer point to Appwrite. The domain status has been updated.':
     'שרתי השמות של הדומיין הזה כבר לא מפנים ל-Appwrite. סטטוס הדומיין עודכן.',
+  // Single sign-on
+  'Single sign-on': 'התחברות יחידה (SSO)',
+  'Email not on a verified domain': 'אימייל שאינו בדומיין מאומת',
+  'Domain added': 'הדומיין נוסף',
+  'Domain deleted': 'הדומיין נמחק',
+  'Only the domain, without @. Subdomains need their own entry.':
+    'רק הדומיין, בלי @. כל תת-דומיין מוסיפים בנפרד.',
+  'Pick at least one role.': 'בחרו לפחות תפקיד אחד.',
+  'Another organization claimed this domain. Add this TXT record to prove it is yours, then add it again.':
+    'ארגון אחר כבר הוסיף את הדומיין הזה. הוסיפו את רשומת ה-TXT הזו כדי להוכיח שהוא שלכם, ואז הוסיפו אותו שוב.',
+  'Add this TXT record at your DNS provider, then verify. It can take a few minutes to propagate.':
+    'הוסיפו את רשומת ה-TXT הזו אצל ספק ה-DNS ולאחר מכן אמתו. העדכון עשוי להימשך כמה דקות.',
+  'The TXT record was not found yet. DNS changes can take a few minutes to propagate.':
+    'רשומת ה-TXT עדיין לא נמצאה. עדכון שינויי DNS עשוי להימשך כמה דקות.',
+  'Payment authentication is required': 'נדרש אימות תשלום',
+  'They can join again by signing in with single sign-on. To keep them out, remove them at your identity provider too.':
+    'הם יוכלו להצטרף שוב בהתחברות יחידה (SSO). כדי למנוע זאת, הסירו אותם גם אצל ספק הזהויות.',
+  'Prove your organization owns this domain with a DNS record. Your identity providers then sign in people with an email on it.':
+    'הוכיחו באמצעות רשומת DNS שהדומיין הזה שייך לארגון שלכם. לאחר מכן ספקי הזהויות שלכם יאפשרו התחברות למי שיש לו אימייל בדומיין.',
+  'Prove the domains your organization owns. Your identity providers sign in only people with an email on a verified domain.':
+    'הוכיחו אילו דומיינים שייכים לארגון שלכם. ספקי הזהויות שלכם מאפשרים התחברות רק למי שיש לו אימייל בדומיין מאומת.',
+  'Failed to load domains': 'טעינת הדומיינים נכשלה',
+  'Add your company domain, then connect an identity provider so teammates sign in with single sign-on.':
+    'הוסיפו את הדומיין של החברה, ואז חברו ספק זהויות כדי שחברי הצוות יתחברו בהתחברות יחידה (SSO).',
+  'Verify {domain}': 'אימות {domain}',
+  'Are you sure you want to delete "{name}"?':
+    'האם אתם בטוחים שברצונכם למחוק את "{name}"?',
+  'People with an email on it can no longer sign in through your identity providers. People who already joined stay members.':
+    'מי שיש לו אימייל בדומיין הזה לא יוכל עוד להתחבר דרך ספקי הזהויות שלכם. מי שכבר הצטרף יישאר חבר בארגון.',
+  'Require SSO is on and this is your only verified domain: deleting it pauses Require SSO, and members can sign in any way they like.':
+    'חיוב SSO פעיל וזה הדומיין המאומת היחיד שלכם: מחיקתו תשהה את חיוב ה-SSO, וחברים יוכלו להתחבר בכל דרך שירצו.',
+  'Verify a domain to require single sign-on.':
+    'אמתו דומיין כדי לחייב התחברות יחידה (SSO).',
+  'Enable an identity provider to require single sign-on.':
+    'הפעילו ספק זהויות כדי לחייב התחברות יחידה (SSO).',
+  'Single sign-on is now required': 'התחברות יחידה (SSO) נדרשת מעכשיו',
+  'Single sign-on is no longer required': 'התחברות יחידה (SSO) כבר לא נדרשת',
+  'Failed to update single sign-on': 'עדכון ההתחברות היחידה (SSO) נכשל',
+  'Require SSO': 'חיוב SSO',
+  'Members with an email on your verified domains can open this organization only after signing in through your identity provider. Owners can always sign in with any method, so a broken identity provider never locks your organization out. Members on other domains keep their usual sign-in too.':
+    'חברים עם אימייל בדומיינים המאומתים שלכם יכולים לפתוח את הארגון רק אחרי התחברות דרך ספק הזהויות שלכם. בעלים תמיד יכולים להתחבר בכל שיטה, כך שספק זהויות תקול לעולם לא ינעל את הארגון שלכם. גם חברים בדומיינים אחרים ממשיכים להתחבר כרגיל.',
+  'Require single sign-on': 'חיוב התחברות יחידה (SSO)',
+  'Paused - enable an identity provider to require single sign-on again.':
+    'מושהה - הפעילו ספק זהויות כדי לחייב שוב התחברות יחידה (SSO).',
+  'Paused - verify a domain to require single sign-on again.':
+    'מושהה - אמתו דומיין כדי לחייב שוב התחברות יחידה (SSO).',
+  'Enabled - members on your verified domains must use single sign-on.':
+    'מופעל - חברים בדומיינים המאומתים שלכם חייבים להשתמש בהתחברות יחידה (SSO).',
+  'Disabled - members sign in any way they like.':
+    'מושבת - חברים מתחברים בכל דרך שירצו.',
+  'Members on your verified domains who signed in another way lose access to this organization until they sign in through your identity provider. Their other organizations are not affected. Owners keep their usual sign-in, so a broken identity provider never locks you out.':
+    'חברים בדומיינים המאומתים שלכם שהתחברו בדרך אחרת יאבדו את הגישה לארגון עד שיתחברו דרך ספק הזהויות. הארגונים האחרים שלהם לא מושפעים. בעלים ממשיכים להתחבר כרגיל, כך שספק זהויות תקול לעולם לא ינעל אתכם בחוץ.',
+  'Check your connection and try again.': 'בדקו את החיבור ונסו שוב.',
+  'Identity provider enabled': 'ספק הזהויות הופעל',
+  'Identity provider disabled. Require SSO is paused until you enable an identity provider.':
+    'ספק הזהויות הושבת. חיוב ה-SSO מושהה עד שתפעילו ספק זהויות.',
+  'Identity provider disabled': 'ספק הזהויות הושבת',
+  'Failed to update identity provider': 'עדכון ספק הזהויות נכשל',
+  'Identity provider deleted': 'ספק הזהויות נמחק',
+  'Identity providers': 'ספקי זהויות',
+  'People on your verified domains sign in through your identity provider, like Okta, Microsoft Entra ID, Google Workspace or Keycloak, and join with its roles.':
+    'אנשים בדומיינים המאומתים שלכם מתחברים דרך ספק הזהויות שלכם, למשל Okta,‏ Microsoft Entra ID,‏ Google Workspace או Keycloak, ומצטרפים עם התפקידים שלו.',
+  'Nobody can sign in through these identity providers yet. Verify a domain first.':
+    'עדיין אף אחד לא יכול להתחבר דרך ספקי הזהויות האלה. קודם אמתו דומיין.',
+  'Failed to load identity providers': 'טעינת ספקי הזהויות נכשלה',
+  'No identity providers yet': 'אין עדיין ספקי זהויות',
+  'Connect your identity provider so people on your domains sign in with single sign-on.':
+    'חברו את ספק הזהויות שלכם כדי שאנשים בדומיינים שלכם יתחברו בהתחברות יחידה (SSO).',
+  'SSO URL': 'כתובת SSO',
+  'Copy SSO URL': 'העתקת כתובת SSO',
+  'Delete identity provider': 'מחיקת ספק זהויות',
+  'People can no longer sign in through it. People who already joined stay members.':
+    'לא תהיה עוד אפשרות להתחבר דרכו. מי שכבר הצטרף יישאר חבר בארגון.',
+  'Require SSO is on and this is your only enabled identity provider: deleting it pauses Require SSO, and members can sign in any way they like.':
+    'חיוב SSO פעיל וזה ספק הזהויות הפעיל היחיד שלכם: מחיקתו תשהה את חיוב ה-SSO, וחברים יוכלו להתחבר בכל דרך שירצו.',
+  'Use an https:// URL.': 'השתמשו בכתובת שמתחילה ב-https://.',
+  'Enter a full URL, starting with https://':
+    'הזינו כתובת מלאה שמתחילה ב-https://',
+  'Enter the discovery URL, or set all three endpoints manually.':
+    'הזינו את כתובת ה-discovery, או הגדירו ידנית את שלוש נקודות הקצה.',
+  'Identity provider updated': 'ספק הזהויות עודכן',
+  'Identity provider added': 'ספק הזהויות נוסף',
+  'Failed to save identity provider': 'שמירת ספק הזהויות נכשלה',
+  'People can sign in through this identity provider.':
+    'אפשר להתחבר דרך ספק הזהויות הזה.',
+  'Update identity provider': 'עדכון ספק זהויות',
+  'Add identity provider': 'הוספת ספק זהויות',
+  'Change how people sign in through this identity provider. Leave the client secret empty to keep the stored one.':
+    'שנו את אופן ההתחברות דרך ספק הזהויות הזה. כדי לשמור את סוד הלקוח הקיים, השאירו את השדה ריק.',
+  'Create an OpenID Connect application at your identity provider, add the redirect URL there, then fill in its details.':
+    'צרו אפליקציית OpenID Connect אצל ספק הזהויות, הוסיפו שם את כתובת ההפניה, ואז מלאו כאן את הפרטים שלה.',
+  'People see the name when they choose how to sign in.':
+    'השם מוצג לאנשים כשהם בוחרים איך להתחבר.',
+  'Roles people get when they join through this identity provider.':
+    'התפקידים שאנשים מקבלים כשהם מצטרפים דרך ספק הזהויות הזה.',
+  'Client secret': 'סוד לקוח',
+  Unchanged: 'ללא שינוי',
+  'Discovery URL': 'כתובת discovery',
+  'Set the endpoints manually': 'הגדרת נקודות הקצה ידנית',
+  'Override what the discovery URL publishes, or set all three when your identity provider has none.':
+    'עקפו את מה שכתובת ה-discovery מפרסמת, או הגדירו את שלושתן אם לספק הזהויות שלכם אין כתובת כזו.',
+  'Token URL': 'כתובת הטוקן',
+  'User info URL': 'כתובת פרטי המשתמש',
+  'Until the domain is verified, nobody can sign in with single sign-on on it.':
+    'עד שהדומיין יאומת, אף אחד לא יוכל להתחבר דרכו בהתחברות יחידה (SSO).',
+  'Enter only the part after @:': 'הזינו רק את החלק שאחרי ה-@:',
+  'Enter only the domain, the part after @.':
+    'הזינו רק את הדומיין, החלק שאחרי ה-@.',
+  'A domain can be at most 253 characters, and each part between dots at most 63.':
+    'דומיין יכול להכיל עד 253 תווים, וכל חלק בין הנקודות עד 63 תווים.',
+  'Failed to delete identity provider': 'מחיקת ספק הזהויות נכשלה',
+  "Single sign-on for an organization needs the Single sign-on add-on. Enable it in the organization's settings.":
+    'התחברות יחידה (SSO) לארגון דורשת את תוסף ההתחברות היחידה (SSO). הפעילו אותו בהגדרות הארגון.',
+  'Needs the Single sign-on add-on': 'דורש את תוסף ההתחברות היחידה (SSO)',
+  'Enable the Single sign-on add-on to require single sign-on.':
+    'הפעילו את תוסף ההתחברות היחידה (SSO) כדי לחייב התחברות יחידה (SSO).',
+  'Paused - enable the Single sign-on add-on to require single sign-on again.':
+    'מושהה - הפעילו את תוסף ההתחברות היחידה (SSO) כדי לחייב שוב התחברות יחידה (SSO).',
+  'View add-on': 'הצגת התוסף',
+  'Enable add-on': 'הפעלת התוסף',
+  'Until the add-on is active, nobody signs in through your identity providers and Require SSO has no effect. You can still delete domains and identity providers, and turn Require SSO off.':
+    'עד שהתוסף יהיה פעיל, אף אחד לא מתחבר דרך ספקי הזהויות שלכם וחיוב SSO לא חל. עדיין אפשר למחוק דומיינים וספקי זהויות, ולכבות את חיוב ה-SSO.',
+  'Single sign-on is paused': 'ההתחברות היחידה (SSO) מושהית',
+  Later: 'אחר כך',
+  'SAML is coming soon':
+    'SAML יגיע בקרוב',
+  'Get notified when SAML identity providers can be connected.':
+    'קבלו עדכון כשאפשר יהיה לחבר ספקי זהויות SAML.',
+  'Identity providers that sign people in with SAML 2.0, such as Okta or Microsoft Entra ID.':
+    'ספקי זהויות שמכניסים אנשים באמצעות SAML 2.0, כמו Okta או Microsoft Entra ID.',
+  "You'll be notified when SAML is available.":
+    'נודיע לכם כש-SAML יהיה זמין.',
+  "You'll no longer be notified about SAML.":
+    'לא נודיע לכם יותר על SAML.',
   'Organization photo': 'תמונת הארגון',
-  'Shown next to your organization name across the Console.': 'מוצגת לצד שם הארגון שלך בכל הקונסולה.',
+  'Shown next to your organization name across the Console.':
+    'מוצגת לצד שם הארגון שלך בכל הקונסולה.',
   'PNG, JPEG, or WebP up to 5MB.': 'PNG,\u200f JPEG או WebP עד 5MB.',
-  'Only organization owners can change the photo.': 'רק בעלי הארגון יכולים לשנות את התמונה.',
+  'Only organization owners can change the photo.':
+    'רק בעלי הארגון יכולים לשנות את התמונה.',
   'Organization photo updated': 'תמונת הארגון עודכנה',
   'Failed to update organization photo': 'עדכון תמונת הארגון נכשל',
   'Organization photo removed': 'תמונת הארגון הוסרה',
   'Failed to remove organization photo': 'הסרת תמונת הארגון נכשלה',
   'Remove organization photo': 'הסרת תמונת הארגון',
-  'The photo is replaced with a placeholder. You can upload a new photo at any time.': 'התמונה תוחלף בתמונת ברירת מחדל. אפשר להעלות תמונה חדשה בכל עת.',
+  'The photo is replaced with a placeholder. You can upload a new photo at any time.':
+    'התמונה תוחלף בתמונת ברירת מחדל. אפשר להעלות תמונה חדשה בכל עת.',
+  'Synthetic checks': 'בדיקות סינתטיות',
+  Escalations: 'הסלמות',
+  '{current} in use, the selected plan allows {limit}. Delete {excess} to continue.':
+    '{current} בשימוש, והתוכנית שנבחרה מאפשרת {limit}. יש למחוק {excess} כדי להמשיך.',
+  'Additional synthetic checks': 'בדיקות סינתטיות נוספות',
+  'Additional on-call responders': 'כוננים נוספים',
+  'Apps cannot authorize users until the OAuth2 server is enabled in the Server settings.': 'אפליקציות לא יכולות לאשר משתמשים עד ששרת OAuth2 יופעל בהגדרות השרת.',
+  'OAuth2 server is disabled': 'שרת OAuth2 מושבת',
+  'Enter a valid URL, for example https://example.com': 'יש להזין כתובת URL תקינה, לדוגמה https://example.com',
+  "Delete this app's OAuth secrets before switching to a public client.": 'יש למחוק את סודות ה-OAuth של האפליקציה לפני מעבר ללקוח ציבורי.',
+  'Use https, http on localhost, or a reverse-domain scheme like com.example.app:/callback': 'יש להשתמש ב-https, ב-http רק ב-localhost, או בסכמת דומיין הפוכה כמו com.example.app:/callback',
+  'Redirect URIs cannot contain a fragment (#)': 'כתובות הפניה לא יכולות להכיל מקטע (#)',
+  'Enter a valid URL': 'יש להזין כתובת URL תקינה',
+  'Edit app': 'עריכת האפליקציה',
+  'Back to marketplace': 'חזרה ל-Marketplace',
+  'More about the app for your users.': 'מידע נוסף על האפליקציה למשתמשים שלך.',
+  'Optional description of the app': 'תיאור אופציונלי של האפליקציה',
+  'Links and contacts for compliance and support.': 'קישורים ואנשי קשר לתאימות ולתמיכה.',
+  'Where this app is installed and the scopes each installation granted. Removing an installation revokes its access tokens.': 'היכן האפליקציה מותקנת והרשאות הגישה שכל התקנה העניקה. הסרת התקנה מבטלת את טוקני הגישה שלה.',
+  'Installations appear here once someone installs this app.': 'התקנות יופיעו כאן אחרי שמישהו יתקין את האפליקציה.',
+  'The app loses access immediately and its installation tokens stop working. It can be installed again later.': 'האפליקציה מאבדת גישה מיד וטוקני ההתקנה שלה מפסיקים לעבוד. אפשר להתקין אותה שוב מאוחר יותר.',
+  'Search scopes': 'חיפוש הרשאות גישה',
+  'The app is created in your current organization. Switch organizations to create it in another one.': 'האפליקציה נוצרת בארגון הנוכחי. כדי ליצור אותה בארגון אחר, יש לעבור לארגון אחר.',
+  'Store this secret in your deployment environment before continuing.': 'יש לשמור את הסוד בסביבת הפריסה לפני שממשיכים.',
+  'App installed': 'האפליקציה הותקנה',
+  'Failed to install app': 'התקנת האפליקציה נכשלה',
+  'Values have a maximum length of {count} characters': 'האורך המרבי של ערך הוא {count} תווים',
+  'This email is already added': 'כתובת האימייל הזו כבר נוספה',
+  'This value is already added': 'הערך הזה כבר נוסף',
+  Organization: 'ארגון',
+  'Claim domain ownership': 'הוכחת בעלות על הדומיין',
+  'This domain is linked to another organization. Add this TXT record at your DNS provider, then verify to move it to this organization. You can remove the record after.':
+    'הדומיין הזה מקושר לארגון אחר. הוסיפו את רשומת ה-TXT הזו אצל ספק ה-DNS, ואז אמתו כדי להעביר אותו לארגון הזה. אחר כך אפשר להסיר את הרשומה.',
+  'DNS changes can take time to propagate.':
+    'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
+  'Verify & claim': 'אימות והעברה',
+  'Review what is deleted before you continue.':
+    'בדקו מה יימחק לפני שתמשיכו.',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
+  'Confirm deletion':
+    'אישור מחיקה',
+  'Step {current} of {total}':
+    'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?':
+    'למה אתם מוחקים את הארגון הזה?',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
+  'Downgrade instead?':
+    'רוצים לשנמך במקום זאת?',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
+  '+{count} more':
+    '+{count} נוספים',
+  'All {count} members, including you, lose access.':
+    'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
+  'You lose access to this organization.':
+    'תאבדו את הגישה לארגון הזה.',
+  'The {plan} plan ends and billing for this organization stops.':
+    'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
+  'What could we have done better?':
+    'מה יכולנו לעשות טוב יותר?',
+  'Checking projects...':
+    'בודקים את הפרויקטים...',
+  "Couldn't load this organization's projects":
+    'לא הצלחנו לטעון את הפרויקטים של הארגון',
+  'Check which projects are deleted before you continue.':
+    'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
+  '{amount} in credits expire today.':
+    'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.':
+    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire in {days} days.':
+    'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
+  'View credits': 'צפייה בקרדיטים',
+  'Plan usage': 'שימוש בתוכנית',
+  'Resets {date}': 'מתאפס {date}',
+  'Near limit': 'קרוב למגבלה',
+  'Limit reached': 'הגעת למגבלה',
+  'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
+  // Upgrade checkout
+  'Buying for a business': 'רכישה עבור עסק',
+  'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',
+  'VAT, GST, EIN or ABN number': 'מספר מע"מ, GST, EIN או ABN',
+  '{plan} plan': 'תוכנית {plan}',
+  'Credits and taxes are applied when your card is added.': 'קרדיטים ומסים יחושבו לאחר הוספת הכרטיס.',
+  'Due today': 'לתשלום היום',
+  'Then {amount} / month, plus usage beyond your plan': 'לאחר מכן {amount} לחודש, בתוספת שימוש מעבר לתוכנית',
+  'Renews monthly. Change or cancel your plan any time.': 'מתחדש מדי חודש. אפשר לשנות או לבטל את התוכנית בכל עת.',
+  'Usage beyond the included amounts is billed at the end of each cycle.': 'שימוש מעבר לכמויות הכלולות מחויב בסוף כל מחזור חיוב.',
+  'Payment method not eligible': 'אמצעי התשלום אינו מתאים',
+  'Estimate unavailable': 'הסכום המשוער אינו זמין',
+  'Select a different payment method, or choose another plan.': 'בחרו אמצעי תשלום אחר, או תוכנית אחרת.',
+  'Add coupon code': 'הוספת קוד קופון',
+  'Stop usage charges past a monthly limit.': 'עצירת חיובי שימוש מעבר למגבלה חודשית.',
+  'Monthly budget cap': 'תקרת תקציב חודשית',
+  'Saved cards': 'כרטיסים שמורים',
+  'New card': 'כרטיס חדש',
+  'Compare all features': 'השוואת כל התכונות',
+  'Downgrade to {plan}': 'שנמוך ל-{plan}',
+  'Back to plans': 'חזרה לתוכניות',
+  'Continue with {plan}': 'המשך עם {plan}',
+  'Create free organization': 'יצירת ארגון חינמי',
+  'No longer available.': 'כבר לא זמין.',
+  'Enter an organization name.': 'הזינו שם לארגון.',
+  'Pick a card, or add a new one.': 'בחרו כרטיס, או הוסיפו כרטיס חדש.',
+  'Payment authentication is required but the server did not return a client secret.': 'נדרש אימות תשלום, אך השרת לא החזיר client secret.',
+  'Create organization · Pay {amount}': 'יצירת ארגון · תשלום {amount}',
+  'Upgrade to {plan} · Pay {amount}': 'שדרוג ל-{plan} · תשלום {amount}',
+  'Saving card...': 'שומר את הכרטיס...',
+  'Creating organization...': 'יוצר ארגון...',
+  'Upgrading...': 'משדרג...',
+  'Confirming payment...': 'מאשר את התשלום...',
+  'Activating {plan}...': 'מפעיל את {plan}...',
+  'Finishing up...': 'מסיים...',
+  'Upgrade complete': 'השדרוג הושלם',
+  'Organization created': 'הארגון נוצר',
+  '{organization} is on {plan}': '{organization} בתוכנית {plan}',
+  'Billed to {card}. Invoices are in billing.': 'החיוב יבוצע בכרטיס {card}. החשבוניות נמצאות בדף החיוב.',
+  'Invoices are in billing.': 'החשבוניות נמצאות בדף החיוב.',
+  'Now included': 'כלול בתוכנית',
+  'Go to organization': 'מעבר לארגון',
 }

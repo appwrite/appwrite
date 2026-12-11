@@ -10,8 +10,12 @@ class Swoole extends Promise
 {
     private const REQUEST_CONTAINER_CONTEXT_KEY = '__utopia__';
 
+    private Channel $settled;
+
     public function __construct(?callable $executor = null)
     {
+        // The executor can settle the promise before the parent constructor returns
+        $this->settled = new Channel(1);
         parent::__construct($executor);
     }
 
@@ -34,6 +38,23 @@ class Swoole extends Promise
                 $reject($exception);
             }
         });
+    }
+
+    protected function wait(): void
+    {
+        if ($this->isPending()) {
+            // Closing the channel wakes every coroutine waiting on it
+            $this->settled->pop();
+        }
+    }
+
+    protected function setState(int $state): void
+    {
+        parent::setState($state);
+
+        if (!$this->isPending()) {
+            $this->settled->close();
+        }
     }
 
     /**
@@ -75,6 +96,8 @@ class Swoole extends Promise
                 return;
             }
 
+            // Values arrive in completion order; resolve them in the order of the promises.
+            \ksort($result);
             $resolve($result);
         });
     }

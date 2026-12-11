@@ -13,8 +13,6 @@ use Appwrite\Platform\Modules\Project\Http\Project\Keys\Get as GetKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\Update as UpdateKey;
 use Appwrite\Platform\Modules\Project\Http\Project\Keys\XList as ListKeys;
 use Appwrite\Platform\Modules\Project\Http\Project\Labels\Update as UpdateProjectLabels;
-use Appwrite\Platform\Modules\Project\Http\Project\LDAP\Tests\Create as CreateLDAPTest;
-use Appwrite\Platform\Modules\Project\Http\Project\LDAP\Update as UpdateLDAP;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Create as CreateMockPhone;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Delete as DeleteMockPhone;
 use Appwrite\Platform\Modules\Project\Http\Project\MockPhone\Get as GetMockPhone;
@@ -31,6 +29,7 @@ use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Bird\Update as UpdateO
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Bitbucket\Update as UpdateOAuth2Bitbucket;
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Bitly\Update as UpdateOAuth2Bitly;
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Box\Update as UpdateOAuth2Box;
+use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Clerk\Update as UpdateOAuth2Clerk;
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Cloudflare\Update as UpdateOAuth2Cloudflare;
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Dailymotion\Update as UpdateOAuth2Dailymotion;
 use Appwrite\Platform\Modules\Project\Http\Project\OAuth2\Discord\Update as UpdateOAuth2Discord;
@@ -174,10 +173,6 @@ class Http extends Service
         $this->addAction('updateProjectSMTP', UpdateSMTP::class);
         $this->addAction('createProjectSMTPTest', CreateSMTPTest::class);
 
-        // LDAP
-        $this->addAction('updateProjectLDAP', UpdateLDAP::class);
-        $this->addAction('createProjectLDAPTest', CreateLDAPTest::class);
-
         // Templates
         $this->addAction('listProjectEmailTemplates', ListTemplates::class);
         $this->addAction('getProjectEmailTemplate', GetTemplate::class);
@@ -311,6 +306,7 @@ class Http extends Service
         $this->addAction('updateProjectOAuth2Strava', UpdateOAuth2Strava::class);
         $this->addAction('updateProjectOAuth2VK', UpdateOAuth2VK::class);
         $this->addAction('updateProjectOAuth2Netlify', UpdateOAuth2Netlify::class);
+        $this->addAction('updateProjectOAuth2Clerk', UpdateOAuth2Clerk::class);
         $this->addAction('updateProjectOAuth2Supabase', UpdateOAuth2Supabase::class);
         $this->addAction('updateProjectOAuth2Railway', UpdateOAuth2Railway::class);
         $this->addAction('updateProjectOAuth2Reddit', UpdateOAuth2Reddit::class);

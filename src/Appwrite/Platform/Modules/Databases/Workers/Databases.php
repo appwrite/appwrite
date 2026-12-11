@@ -4,6 +4,8 @@ namespace Appwrite\Platform\Modules\Databases\Workers;
 
 use Appwrite\Alert\Monitors;
 use Appwrite\Event\Message\Database as DatabaseMessage;
+use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
+use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Realtime;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
@@ -48,6 +50,7 @@ class Databases extends Action
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
             ->inject('queueForRealtime')
+            ->inject('publisherForStatsResources')
             ->callback($this->action(...));
     }
 
@@ -57,10 +60,11 @@ class Databases extends Action
      * @param Database $dbForPlatform
      * @param Database $dbForProject
      * @param Realtime $queueForRealtime
+     * @param StatsResourcesPublisher|null $publisherForStatsResources
      * @return void
      * @throws PermanentFailure
      */
-    public function action(Message $message, Document $project, Database $dbForPlatform, Database $dbForProject, callable $getDatabasesDB, Realtime $queueForRealtime): void
+    public function action(Message $message, Document $project, Database $dbForPlatform, Database $dbForProject, callable $getDatabasesDB, Realtime $queueForRealtime, ?StatsResourcesPublisher $publisherForStatsResources = null): void
     {
         $payload = $message->getPayload();
 
@@ -100,6 +104,14 @@ class Databases extends Action
         if (\strval($type) === DATABASE_TYPE_DELETE_DATABASE) {
             // Monitors scoped to the database go with it; their alert history stays.
             (new Monitors($dbForPlatform))->deleteWatching($project, 'database', $database);
+
+            // The hourly sweep skips deleted resources, so zero the gauge or its last size keeps counting for 24h.
+            $publisherForStatsResources?->enqueue(new StatsResourcesMessage(
+                project: $project,
+                gauges: [
+                    ['metric' => METRIC_STORAGE, 'value' => 0, 'service' => 'databases', 'resourceType' => 'database', 'resourceId' => $database->getId()],
+                ],
+            ));
         }
 
         match (\strval($type)) {

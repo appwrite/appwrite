@@ -28,10 +28,6 @@ import {
   usePaymentMethods,
   useOrganizations,
   deleteOrganization,
-  organizationsQueryOptions,
-  organizationQueryOptions,
-  organizationPlanQueryOptions,
-  billingPlansQueryOptions,
 } from '@/lib/react-query/hooks'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -93,6 +89,7 @@ import {
   type DowngradeDeletionStep,
 } from '@/lib/billing/downgrade-deletion-steps'
 import {
+  getAlertingViolations,
   getComplianceErrors,
   getNonCompliantProjectIds,
   getOrganizationViolations,
@@ -110,7 +107,11 @@ import {
 } from './change-plan/OrganizationSetupProgress'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPayment } from '@/lib/utils/stripe'
-import { isPaymentAuthentication } from '@/lib/billing/addons'
+import {
+  isOrganizationWriteResult,
+  refreshOrganizationBilling,
+  seedCreatedOrganization,
+} from '@/lib/billing/organization-plan-cache'
 import {
   compareBillingPlanRefs,
   getBillingPlanDisplayLabel,
@@ -122,6 +123,10 @@ import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import {
+  useUpgradePageAnalytics,
+  type UpgradeAttempt,
+} from '@/hooks/use-upgrade-page-analytics'
 import { useT } from '@/lib/i18n/translate'
 
 /**
@@ -140,30 +145,6 @@ function usesFreeOrganizationSlot(org: {
   billingPlanDowngrade?: unknown
 }) {
   return org.plan === 'free' || !!org.billingPlanDowngrade
-}
-
-function isOrganizationWriteResult(
-  value: unknown,
-): value is Models.Organization {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    typeof (value as { $id?: unknown }).$id === 'string' &&
-    !isPaymentAuthentication(value)
-  )
-}
-
-function catalogPlanForId(
-  queryClient: ReturnType<typeof useQueryClient>,
-  planId: string | undefined,
-): Models.BillingPlan | undefined {
-  if (!planId) return undefined
-  const catalog = queryClient.getQueryData<{
-    plans?: Record<string, Models.BillingPlan>
-  }>(billingPlansQueryOptions().queryKey)
-  return resolveBillingPlanRecord(planId, catalog?.plans) as
-    | Models.BillingPlan
-    | undefined
 }
 
 function getInitialDowngradeProgressPhase({
@@ -308,167 +289,23 @@ export function ChangePlanWizardFullscreen() {
   const isCreateMode = !orgId
   const queryClient = useQueryClient()
   const refreshOrganizationBillingResources = useCallback(
-    async (
+    (
       organizationId: string,
       seedOrganization?: Models.Organization,
       targetPlanId?: string,
-    ) => {
-      // Drop in-flight org/plan refetches started by mutation onSuccess
-      // (those often still see Free while 3DS / validate is in progress).
-      await Promise.all([
-        queryClient.cancelQueries({
-          queryKey: ['organization', organizationId],
-        }),
-        queryClient.cancelQueries({
-          queryKey: ['organization', 'plan', organizationId],
-        }),
-        queryClient.cancelQueries({
-          queryKey: ['organizations', 'console'],
-        }),
-      ])
-
-      if (seedOrganization?.$id) {
-        queryClient.setQueryData(
-          ['organization', seedOrganization.$id],
-          seedOrganization,
-        )
-      }
-
-      // Member/project limits read this query. Seed from the plan catalog so
-      // seats unlock even if getPlan still returns the previous Free plan.
-      const planId = targetPlanId || seedOrganization?.billingPlan
-      const catalogPlan = catalogPlanForId(queryClient, planId)
-      if (catalogPlan) {
-        queryClient.setQueryData(
-          ['organization', 'plan', organizationId],
-          catalogPlan,
-        )
-      }
-
-      // Critical path: always populate/refresh these so the destination org page
-      // never mounts without the new org (avoids a bounce back to /upgrade).
-      // fetchQuery is required for organization detail after create: refetchQueries
-      // is a no-op when that query has never been observed.
-      const [fetchedOrganization, , fetchedPlan] = await Promise.all([
-        queryClient.fetchQuery(organizationQueryOptions(organizationId)),
-        queryClient.fetchQuery(organizationsQueryOptions()),
-        queryClient
-          .fetchQuery(organizationPlanQueryOptions(organizationId))
-          .catch(() => undefined),
-      ])
-
-      // List/get can lag the plan write. Keep the validate/update payload when
-      // it already has the new billingPlan so billing settings doesn't flash Free.
-      if (
-        seedOrganization?.billingPlan &&
-        fetchedOrganization?.billingPlan !== seedOrganization.billingPlan
-      ) {
-        queryClient.setQueryData(
-          ['organization', organizationId],
-          seedOrganization,
-        )
-        queryClient.setQueryData(
-          ['organizations', 'console'],
-          (
-            previous:
-              | { teams?: Array<{ $id: string }>; total?: number }
-              | undefined,
-          ) => {
-            if (!previous?.teams) return previous
-            return {
-              ...previous,
-              teams: previous.teams.map((team) =>
-                team.$id === organizationId
-                  ? { ...team, ...seedOrganization }
-                  : team,
-              ),
-            }
-          },
-        )
-      }
-
-      // getPlan can lag the same way. Keep catalog seats/limits so invite
-      // and member-limit UI unlock without a hard reload.
-      if (catalogPlan && fetchedPlan?.$id !== catalogPlan.$id) {
-        queryClient.setQueryData(
-          ['organization', 'plan', organizationId],
-          catalogPlan,
-        )
-      }
-
-      // Supporting billing data: never fail the setup flow if these error.
-      await Promise.allSettled([
-        queryClient.refetchQueries({
-          queryKey: ['organization-usage', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['organization-projects', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['projects', 'active', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['projects', 'pinned', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-aggregation', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['invoices', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['credits', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['payment-method', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['payment-methods', 'account'],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-addresses', 'account'],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-address'],
-          type: 'all',
-        }),
-      ])
-    },
+    ) =>
+      refreshOrganizationBilling(
+        queryClient,
+        organizationId,
+        seedOrganization,
+        targetPlanId,
+      ),
     [queryClient],
   )
 
   const seedCreatedOrganizationCache = useCallback(
-    (createdOrg: { $id: string; name?: string; [key: string]: unknown }) => {
-      queryClient.setQueryData(['organization', createdOrg.$id], createdOrg)
-      queryClient.setQueryData(
-        ['organizations', 'console'],
-        (
-          previous:
-            | { teams?: Array<{ $id: string }>; total?: number }
-            | undefined,
-        ) => {
-          const teams = previous?.teams ?? []
-          if (teams.some((team) => team.$id === createdOrg.$id)) {
-            return previous
-          }
-          return {
-            ...previous,
-            teams: [...teams, createdOrg],
-            total: (previous?.total ?? teams.length) + 1,
-          }
-        },
-      )
-    },
+    (createdOrg: { $id: string; name?: string; [key: string]: unknown }) =>
+      seedCreatedOrganization(queryClient, createdOrg),
     [queryClient],
   )
 
@@ -642,84 +479,39 @@ export function ChangePlanWizardFullscreen() {
     createOrgMutation.isPending ||
     setupProgress !== null
 
-  // Handle payment confirmation redirect (only once)
-  const paymentConfirmedHandled = useRef(false)
-  useEffect(() => {
-    const paymentType = search?.type as string
-    if (
-      paymentType === 'payment_confirmed' &&
-      orgId &&
-      !paymentConfirmedHandled.current
-    ) {
-      paymentConfirmedHandled.current = true
-      const invites = (search?.invites as string)?.split(',') || []
-      const handlePaymentConfirmation = async (
-        organizationId: string,
-        invites: string[],
-      ) => {
-        try {
-          const validatedOrganization =
-            await validateOrganizationMutation.mutateAsync({
-              organizationId,
-              invites,
-            })
-          await refreshOrganizationBillingResources(
-            organizationId,
-            isOrganizationWriteResult(validatedOrganization)
-              ? validatedOrganization
-              : undefined,
-            (search?.plan as string | undefined) ||
-              (isOrganizationWriteResult(validatedOrganization)
-                ? validatedOrganization.billingPlan
-                : undefined),
-          )
-          toast.success(t('Payment confirmed successfully'))
-          navigate({
-            to: '/organizations/$orgId/settings/billing',
-            params: { orgId: organizationId },
-          })
-        } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : t('Failed to validate payment'),
-          )
-        }
-      }
-      handlePaymentConfirmation(orgId, invites)
-    }
-  }, [
-    search?.type,
-    orgId,
-    validateOrganizationMutation,
-    refreshOrganizationBillingResources,
-    navigate,
-    t,
-  ])
+  // A plan named in the URL was already chosen, on the plan cards or a
+  // "Downgrade to Free" prompt: the wizard changes to that plan and shows no
+  // plan picker. Stripe's return after authentication still shows it.
+  const planParam =
+    search?.plan && search.plan in selectablePlans ? search.plan : null
+  const planLocked = !!planParam && search?.type !== 'payment_confirmed'
 
-  // Initialize selected plan from URL or default (only once)
+  // Select the plan from the URL, or a default. A URL plan applies again
+  // whenever the URL names another one, so the page never shows a stale plan.
   const [planInitialized, setPlanInitialized] = useState(false)
+  const appliedPlanParam = useRef<string | null>(null)
   useEffect(() => {
-    if (planInitialized) return
     if (!selectablePlans || Object.keys(selectablePlans).length === 0) return
     if (!isCreateMode && orgId && !organization) return
 
-    const isValidPlan = (plan: string) => plan in selectablePlans
-
-    const planParam = search?.plan as string | undefined
-    if (planParam && isValidPlan(planParam)) {
-      setSelectedPlan(planParam as BillingPlanTierType)
+    if (planParam) {
+      if (appliedPlanParam.current !== planParam) {
+        appliedPlanParam.current = planParam
+        setSelectedPlan(planParam as BillingPlanTierType)
+      }
       setPlanInitialized(true)
       return
     }
 
-    if (defaultPlan && isValidPlan(defaultPlan)) {
+    if (planInitialized) return
+
+    if (defaultPlan && defaultPlan in selectablePlans) {
       setSelectedPlan(defaultPlan as BillingPlanTierType)
     }
 
     setPlanInitialized(true)
   }, [
-    search?.plan,
+    planParam,
     defaultPlan,
     planInitialized,
     isCreateMode,
@@ -1101,9 +893,14 @@ export function ChangePlanWizardFullscreen() {
     () => getComplianceErrors(planChangeLimits),
     [planChangeLimits],
   )
+  const alertingViolations = useMemo(
+    () => getAlertingViolations(planChangeLimits),
+    [planChangeLimits],
+  )
   const hasPlanChangeBlockers =
     unresolvableAddons.length > 0 ||
     unresolvableResources.length > 0 ||
+    alertingViolations.length > 0 ||
     complianceErrors.length > 0
 
   useEffect(() => {
@@ -1115,49 +912,71 @@ export function ChangePlanWizardFullscreen() {
 
   // Why submit is unavailable, as a sentence to show the user. Returning a
   // reason rather than a bare boolean is the point: the button was previously
-  // disabled with nothing indicating which section was holding it.
-  const submitBlockReason = useMemo<string | null>(() => {
+  // disabled with nothing indicating which section was holding it. The code
+  // tells analytics what held a visit that left without submitting.
+  const submitBlock = useMemo<{ code: string; message: string } | null>(() => {
+    const block = (code: string, message: string) => ({ code, message })
+
     if (!selfService) {
-      return t(
-        'This organization is managed by Appwrite. Contact support to change plans.',
+      return block(
+        'managed_plan',
+        t(
+          'This organization is managed by Appwrite. Contact support to change plans.',
+        ),
       )
     }
-    if (!selectedPlan) return t('Select a plan to continue.')
+    if (!selectedPlan) return block('no_plan', t('Select a plan to continue.'))
     if (isSubmitting) return null
 
     const missingCard = () => {
-      if (!paymentMethodId) return t('Add a payment method.')
+      if (!paymentMethodId) {
+        return block('no_payment_method', t('Add a payment method.'))
+      }
       const selectedMethod = paymentMethods.find(
         (pm: Models.PaymentMethod) => pm.$id === paymentMethodId,
       )
       if (!selectedMethod?.last4) {
-        return t('Finish adding your payment method.')
+        return block(
+          'payment_method_incomplete',
+          t('Finish adding your payment method.'),
+        )
       }
       return null
     }
 
     if (isCreateMode) {
-      if (!organizationName.trim()) return t('Enter an organization name.')
+      if (!organizationName.trim()) {
+        return block('no_name', t('Enter an organization name.'))
+      }
       if (selectedPlanIsFree && hasFreeOrgs) {
-        return t('You already have a free organization.')
+        return block(
+          'free_org_exists',
+          t('You already have a free organization.'),
+        )
       }
       if (isUpgrade) return missingCard()
       return null
     }
 
     if (selectedPlan === currentPlanEnum) {
-      return t('Select a different plan to continue.')
+      return block('same_plan', t('Select a different plan to continue.'))
     }
 
     if (!isUpgrade && !isDowngrade) {
-      return t('This plan change is unavailable. Please contact support.')
+      return block(
+        'unavailable',
+        t('This plan change is unavailable. Please contact support.'),
+      )
     }
 
     // Issues the console cannot resolve on the user's behalf (unsupported
     // addons, resource types with no selection UI, projects the server could
     // not evaluate). The server fails closed on these, so we do too.
     if (hasPlanChangeBlockers) {
-      return t('Resolve the issues listed above to continue.')
+      return block(
+        'plan_change_blocked',
+        t('Resolve the issues listed above to continue.'),
+      )
     }
 
     if (isUpgrade) {
@@ -1167,9 +986,10 @@ export function ChangePlanWizardFullscreen() {
 
     if (isDowngrade) {
       if (needsDowngradeValidation && !downgradeValidationValid) {
-        return (
+        return block(
+          'downgrade_resources',
           downgradeBlockReason ??
-          t('Finish adjusting your organization for the target plan.')
+            t('Finish adjusting your organization for the target plan.'),
         )
       }
 
@@ -1177,21 +997,30 @@ export function ChangePlanWizardFullscreen() {
         needsDowngradeValidation &&
         (updateEstimation.isFetching || estimationInputsDebouncing)
       ) {
-        return t('Checking whether the plan can be changed...')
+        return block(
+          'checking_limits',
+          t('Checking whether the plan can be changed...'),
+        )
       }
 
       // For free plan: feedback required (message only, like old console)
       if (shouldCollectDowngradeFeedback && !feedbackMessage.trim()) {
-        return t('Tell us why you are downgrading.')
+        return block('no_feedback', t('Tell us why you are downgrading.'))
       }
 
       if (selectedPlanIsFree && hasFreeOrgs && !orgToDelete) {
-        return t('Choose which organization to delete.')
+        return block(
+          'choose_organization',
+          t('Choose which organization to delete.'),
+        )
       }
 
       // Deleting a whole organization must never ride on an untouched default.
       if (showFreePlanConflict && !freePlanDeleteConfirmed) {
-        return t('Confirm which organization to delete.')
+        return block(
+          'confirm_organization',
+          t('Confirm which organization to delete.'),
+        )
       }
     }
 
@@ -1223,7 +1052,128 @@ export function ChangePlanWizardFullscreen() {
     t,
   ])
 
+  const submitBlockReason = submitBlock?.message ?? null
   const isButtonDisabled = isSubmitting || submitBlockReason !== null
+
+  const noPlansAvailable =
+    !plansLoading && Object.keys(selectablePlans).length === 0
+  const upgradeAnalytics = useUpgradePageAnalytics({
+    ready:
+      (planInitialized || noPlansAvailable) &&
+      (isCreateMode || !!organization) &&
+      !(needsPaymentMethods && paymentMethodsLoading),
+    paymentReturn: search?.type === 'payment_confirmed',
+    mode: isCreateMode ? 'create' : 'change',
+    fromPlan: isCreateMode
+      ? 'none'
+      : getPlanCanonicalFromRecord(currentPlanEnum, comparisonPlans),
+    accountId: accountModel?.$id,
+    preselectedPlan:
+      search?.plan && search.plan in selectablePlans
+        ? getPlanCanonicalFromRecord(search.plan, selectablePlans)
+        : undefined,
+    hasCard:
+      !!organization?.paymentMethodId ||
+      paymentMethods.some((pm: Models.PaymentMethod) => !!pm.last4),
+    hasCoupon: !!couponCodeFromUrl?.trim(),
+    blocker: submitBlock?.code ?? 'none',
+  })
+
+  // The plan change a selection or submission is about, for analytics.
+  const getAttempt = (planId: string): UpgradeAttempt => {
+    const toPlan = getPlanCanonicalFromRecord(planId, selectablePlans)
+    if (isCreateMode) return { toPlan, direction: 'create' }
+    if (toPlan === 'free' && !currentPlanIsFree) {
+      return { toPlan, direction: 'downgrade' }
+    }
+    const comparison = compareBillingPlanRefs(
+      currentPlanEnum,
+      planId,
+      comparisonPlans,
+    )
+    return {
+      toPlan,
+      direction:
+        comparison === 'upgrade' || comparison === 'downgrade'
+          ? comparison
+          : 'same',
+    }
+  }
+
+  // One event per failed estimate, so a stuck price box shows in the report.
+  useEffect(() => {
+    if (estimation.error) upgradeAnalytics.estimateFailed(estimation.error)
+  }, [estimation.error, upgradeAnalytics])
+
+  // Handle payment confirmation redirect (only once)
+  const paymentConfirmedHandled = useRef(false)
+  useEffect(() => {
+    const paymentType = search?.type as string
+    if (
+      paymentType === 'payment_confirmed' &&
+      orgId &&
+      !paymentConfirmedHandled.current
+    ) {
+      paymentConfirmedHandled.current = true
+      const invites = (search?.invites as string)?.split(',') || []
+      const handlePaymentConfirmation = async (
+        organizationId: string,
+        invites: string[],
+      ) => {
+        const planParam = search?.plan as string | undefined
+        const attempt: UpgradeAttempt = {
+          toPlan: planParam
+            ? getPlanCanonicalFromRecord(planParam, selectablePlans)
+            : 'unknown',
+          direction: 'upgrade',
+        }
+        try {
+          const validatedOrganization =
+            await validateOrganizationMutation.mutateAsync({
+              organizationId,
+              invites,
+            })
+          upgradeAnalytics.completed(attempt, {
+            authenticated: true,
+            via: 'redirect',
+          })
+          await refreshOrganizationBillingResources(
+            organizationId,
+            isOrganizationWriteResult(validatedOrganization)
+              ? validatedOrganization
+              : undefined,
+            planParam ||
+              (isOrganizationWriteResult(validatedOrganization)
+                ? validatedOrganization.billingPlan
+                : undefined),
+          )
+          toast.success(t('Payment confirmed successfully'))
+          navigate({
+            to: '/organizations/$orgId/settings/billing',
+            params: { orgId: organizationId },
+          })
+        } catch (error) {
+          upgradeAnalytics.failed(attempt, 'activating', error)
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : t('Failed to validate payment'),
+          )
+        }
+      }
+      handlePaymentConfirmation(orgId, invites)
+    }
+  }, [
+    search?.type,
+    search?.plan,
+    orgId,
+    selectablePlans,
+    upgradeAnalytics,
+    validateOrganizationMutation,
+    refreshOrganizationBillingResources,
+    navigate,
+    t,
+  ])
 
   // OpenAI Ads conversion: a card added or a paid plan submitted.
   const measureCheckoutStarted = () => {
@@ -1239,6 +1189,16 @@ export function ChangePlanWizardFullscreen() {
     if (!orgId || !selectedPlan || !paymentMethodId) return
 
     measureCheckoutStarted()
+
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: !!selectedCoupon,
+      budget: billingBudget !== undefined,
+      taxId: !!taxId,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+    let authenticated = false
 
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showActivationStep = !selectedPlanIsFree
@@ -1284,6 +1244,9 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (resultObj?.clientSecret) {
+        step = 'confirming-payment'
+        authenticated = true
+        upgradeAnalytics.authentication(attempt)
         // Grab the Stripe provider id so confirmPayment can attach the card
         // if the PaymentIntent still needs a payment method.
         setSetupProgress((prev) =>
@@ -1311,6 +1274,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       // Validate the organization after payment (needed regardless of 3DS)
+      step = 'activating'
       if (showActivationStep) {
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'activating' } : prev,
@@ -1326,6 +1290,9 @@ export function ChangePlanWizardFullscreen() {
         : isOrganizationWriteResult(result)
           ? result
           : undefined
+      // The plan is active from here; a failure after this only stales the UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated })
       await refreshOrganizationBillingResources(
         orgId,
         seedOrganization,
@@ -1343,6 +1310,7 @@ export function ChangePlanWizardFullscreen() {
         replace: true,
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       setSetupProgress(null)
       toast.error(
         error instanceof Error ? error.message : t('Failed to update plan'),
@@ -1382,6 +1350,15 @@ export function ChangePlanWizardFullscreen() {
   ) => {
     if (!orgId || !selectedPlan) return
 
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: false,
+      budget: false,
+      taxId: false,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showOrganizationDeletionStep = !!orgToDelete
     const showPlanUpdateStep = orgToDelete?.$id !== orgId
@@ -1412,6 +1389,7 @@ export function ChangePlanWizardFullscreen() {
 
     try {
       if (pendingDeletions && hasStagedDeletions) {
+        step = 'deleting-resources'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-resources' } : prev,
         )
@@ -1438,6 +1416,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (needsDowngradeValidation) {
+        step = 'checking-limits'
         // The query does not retry itself, so one more attempt separates a
         // blip from an outage before either verdict is acted on.
         let estimationResult = await updateEstimation.refetch()
@@ -1458,6 +1437,7 @@ export function ChangePlanWizardFullscreen() {
               { strict: !deletionsRan },
             )
         if (blocked) {
+          upgradeAnalytics.failed(attempt, step, 'plan_limits_exceeded')
           setSetupProgress(null)
           toast.error(
             t(
@@ -1469,6 +1449,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (orgToDelete && orgToDelete.$id !== orgId) {
+        step = 'deleting-organization'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-organization' } : prev,
         )
@@ -1489,10 +1470,16 @@ export function ChangePlanWizardFullscreen() {
           })
         }
 
+        step = 'deleting-organization'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'deleting-organization' } : prev,
         )
         await deleteOrganization(orgId)
+        step = 'refreshing'
+        upgradeAnalytics.completed(attempt, {
+          authenticated: false,
+          organizationDeleted: true,
+        })
         await queryClient.refetchQueries({
           queryKey: ['organizations', 'console'],
           type: 'all',
@@ -1511,6 +1498,7 @@ export function ChangePlanWizardFullscreen() {
         return
       }
 
+      step = 'updating-plan'
       setSetupProgress((prev) =>
         prev ? { ...prev, phase: 'updating-plan' } : prev,
       )
@@ -1519,6 +1507,9 @@ export function ChangePlanWizardFullscreen() {
         billingPlan: selectedPlan,
         paymentMethodId,
       })
+      // The plan has changed; a failure after this only loses feedback or UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated: false })
 
       if (shouldCollectDowngradeFeedback) {
         await createDowngradeFeedbackMutation.mutateAsync({
@@ -1544,6 +1535,7 @@ export function ChangePlanWizardFullscreen() {
         params: { orgId },
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       setSetupProgress(null)
       // Whatever was deleted before the failure is gone; re-render the
       // selection against fresh data so the user re-confirms what is left.
@@ -1566,6 +1558,16 @@ export function ChangePlanWizardFullscreen() {
     }
 
     measureCheckoutStarted()
+
+    const attempt = getAttempt(selectedPlan)
+    upgradeAnalytics.submitted(attempt, {
+      coupon: isUpgrade && !!selectedCoupon,
+      budget: billingBudget !== undefined,
+      taxId: !!taxId,
+    })
+    // Where the run is, so a failure says which step broke.
+    let step = 'submitting'
+    let authenticated = false
 
     const planLabel = getBillingPlanDisplayLabel(selectedPlan)
     const showActivationStep = !selectedPlanIsFree
@@ -1624,6 +1626,9 @@ export function ChangePlanWizardFullscreen() {
       }
 
       if (resultObj?.clientSecret && paymentMethodId) {
+        step = 'confirming-payment'
+        authenticated = true
+        upgradeAnalytics.authentication(attempt)
         setSetupProgress((prev) =>
           prev
             ? {
@@ -1647,6 +1652,7 @@ export function ChangePlanWizardFullscreen() {
         createdSeedOrganization = result
       }
       if (showActivationStep) {
+        step = 'activating'
         setSetupProgress((prev) =>
           prev ? { ...prev, phase: 'activating' } : prev,
         )
@@ -1659,6 +1665,9 @@ export function ChangePlanWizardFullscreen() {
           createdSeedOrganization = validatedOrganization
         }
       }
+      // The organization is live on its plan; later failures only stale the UI.
+      step = 'refreshing'
+      upgradeAnalytics.completed(attempt, { authenticated })
       await refreshOrganizationBillingResources(
         createdOrgId,
         createdSeedOrganization,
@@ -1681,6 +1690,7 @@ export function ChangePlanWizardFullscreen() {
         replace: true,
       })
     } catch (error) {
+      if (step !== 'refreshing') upgradeAnalytics.failed(attempt, step, error)
       toast.error(
         error instanceof Error
           ? error.message
@@ -1732,6 +1742,7 @@ export function ChangePlanWizardFullscreen() {
   // Handle payment method added
   const handlePaymentMethodAdded = () => {
     setPaymentModalOpen(false)
+    upgradeAnalytics.paymentAdded()
     measureCheckoutStarted()
     // Payment methods will be refetched automatically by the hook
   }
@@ -1755,8 +1766,22 @@ export function ChangePlanWizardFullscreen() {
     currentTierStr === 'custom' ||
     currentTierStr === 'Custom'
 
-  const wizardTitle = isCreateMode ? t('Create organization') : t('Change plan')
+  const wizardTitle = isCreateMode
+    ? t('Create organization')
+    : planLocked && selfService && isDowngrade && selectedPlan
+      ? t('Downgrade to {plan}').replace(
+          '{plan}',
+          getBillingPlanDisplayLabel(selectedPlan),
+        )
+      : t('Change plan')
   const submitLabel = isCreateMode ? t('Create organization') : t('Change plan')
+
+  // Back to the plan cards, to pick another plan.
+  const showPlans = () =>
+    navigate({
+      to: '/upgrade',
+      search: { ...search, plan: undefined, step: undefined },
+    })
 
   if (setupProgress) {
     return (
@@ -1789,6 +1814,9 @@ export function ChangePlanWizardFullscreen() {
       fallbackPath={
         orgId ? `/organizations/${orgId}/settings/billing` : undefined
       }
+      showBackButton={planLocked}
+      backButtonLabel="Back to plans"
+      onBack={showPlans}
       footerAlign="right"
       sidebar={
         <>
@@ -1868,77 +1896,85 @@ export function ChangePlanWizardFullscreen() {
         </div>
       )}
 
-      {/* Select Plan Section */}
-      <div>
-        <Label className="mb-2 block">
-          {t('Select plan')} <span className="text-destructive">*</span>
-        </Label>
-        {!selfService ? (
-          <Alert className="mt-2">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>{t('Custom plan')}</AlertTitle>
-            <AlertDescription className="mt-2">
-              {t(
-                'You are on a custom plan. To change your plan, contact your customer success manager or',
-              )}{' '}
-              {orgId ? (
-                <Link
-                  to="/organizations/$orgId/support"
-                  params={{ orgId }}
+      {/* Select Plan Section: hidden when the plan was already chosen; a
+          custom plan still says why it cannot change. */}
+      {(!planLocked || !selfService) && (
+        <div>
+          {!planLocked && (
+            <Label className="mb-2 block">
+              {t('Select plan')} <span className="text-destructive">*</span>
+            </Label>
+          )}
+          {!selfService ? (
+            <Alert className="mt-2">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>{t('Custom plan')}</AlertTitle>
+              <AlertDescription className="mt-2">
+                {t(
+                  'You are on a custom plan. To change your plan, contact your customer success manager or',
+                )}{' '}
+                {orgId ? (
+                  <Link
+                    to="/organizations/$orgId/support"
+                    params={{ orgId }}
+                    className="underline hover:text-foreground"
+                  >
+                    {t('contact support')}
+                  </Link>
+                ) : (
+                  t('contact support')
+                )}
+                .
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <p className="text-[13px] text-muted-foreground mb-4">
+                {t('For more details on our plans, visit our')}{' '}
+                <MarketingSiteLink
                   className="underline hover:text-foreground"
+                  href="/pricing"
                 >
-                  {t('contact support')}
-                </Link>
+                  {t('pricing page')}
+                </MarketingSiteLink>
+                .
+              </p>
+              {plansLoading ? (
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('Loading plans...')}
+                    </p>
+                  </div>
+                </div>
+              ) : Object.keys(selectablePlans).length > 0 ? (
+                <PlanSelection
+                  plans={selectablePlans}
+                  currentPlan={currentPlanEnum}
+                  selectedPlan={selectedPlan}
+                  onPlanSelect={(planId) => {
+                    setSelectedPlan(planId)
+                    upgradeAnalytics.planSelected(getAttempt(planId))
+                  }}
+                  selfService={selfService}
+                  hasFreeOrgs={hasFreeOrgs}
+                  isCreateMode={isCreateMode}
+                  variant="inline"
+                  orgId={orgId}
+                />
               ) : (
-                t('contact support')
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('No plans available. Please try refreshing the page.')}
+                    </p>
+                  </div>
+                </div>
               )}
-              .
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <>
-            <p className="text-[13px] text-muted-foreground mb-4">
-              {t('For more details on our plans, visit our')}{' '}
-              <MarketingSiteLink
-                className="underline hover:text-foreground"
-                href="/pricing"
-              >
-                {t('pricing page')}
-              </MarketingSiteLink>
-              .
-            </p>
-            {plansLoading ? (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('Loading plans...')}
-                  </p>
-                </div>
-              </div>
-            ) : Object.keys(selectablePlans).length > 0 ? (
-              <PlanSelection
-                plans={selectablePlans}
-                currentPlan={currentPlanEnum}
-                selectedPlan={selectedPlan}
-                onPlanSelect={setSelectedPlan}
-                selfService={selfService}
-                hasFreeOrgs={hasFreeOrgs}
-                isCreateMode={isCreateMode}
-                variant="inline"
-                orgId={orgId}
-              />
-            ) : (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('No plans available. Please try refreshing the page.')}
-                  </p>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Plan change blockers reported by the server that the console cannot
           resolve through the resource selection below. */}
@@ -1959,6 +1995,17 @@ export function ChangePlanWizardFullscreen() {
                 </li>
               ),
             )}
+            {alertingViolations.map(({ label, resource }) => (
+              <li key={`alerting-${resource.type}`}>
+                <span className="font-medium">{t(label)}</span>:{' '}
+                {t(
+                  '{current} in use, the selected plan allows {limit}. Delete {excess} to continue.',
+                )
+                  .replace('{current}', String(resource.currentUsage))
+                  .replace('{limit}', String(resource.limit))
+                  .replace('{excess}', String(resource.excess))}
+              </li>
+            ))}
             {complianceErrors.map(({ projectId, projectName, error }) => (
               <li key={`error-${projectId}`}>
                 <span className="font-medium">{projectName}</span>:{' '}
@@ -2123,6 +2170,7 @@ export function ChangePlanWizardFullscreen() {
         onOpenChange={setPaymentModalOpen}
         organizationId={orgId}
         onSuccess={handlePaymentMethodAdded}
+        onError={upgradeAnalytics.paymentFailed}
         elevatedForWizard
       />
 
@@ -2151,6 +2199,7 @@ export function ChangePlanWizardFullscreen() {
         onOpenChange={setCouponModalOpen}
         onCouponApply={(coupon) => {
           setSelectedCoupon(coupon)
+          upgradeAnalytics.couponApplied()
         }}
         elevatedForWizard
       />

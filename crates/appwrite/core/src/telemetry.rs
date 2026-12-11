@@ -1,0 +1,679 @@
+//! The API's metrics, under PHP's instrument names, and its slow-request log.
+
+use std::collections::VecDeque;
+use std::fmt::{self, Write as _};
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
+
+use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
+
+use crate::config::Config;
+use crate::database::documents::User;
+
+/// utopia-php/http's `http.server.request.duration` buckets, in seconds.
+const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
+
+/// OTLP to `telemetry_endpoint`, or [`NoTelemetry`] without one.
+pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
+    let Some(endpoint) = config.telemetry_endpoint.as_deref() else {
+        return Arc::new(NoTelemetry);
+    };
+    let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
+    match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
+        Ok(telemetry) => {
+            tracing::info!(
+                endpoint,
+                namespace = config.edition,
+                service = config.telemetry_service,
+                "exporting metrics"
+            );
+            Arc::new(telemetry)
+        }
+        Err(e) => {
+            tracing::error!(endpoint, error = %e, "metrics endpoint refused: no metrics are exported");
+            Arc::new(NoTelemetry)
+        }
+    }
+}
+
+/// utopia-php/http's server instruments.
+#[derive(Clone)]
+pub struct HttpInstruments {
+    request_duration: Histogram,
+    /// `http.server.request.pool_wait`: how long a request waited for database connections,
+    /// all its pops together. Not in PHP.
+    pool_wait: Histogram,
+    active_requests: UpDownCounter,
+    request_body_size: Histogram,
+    response_body_size: Histogram,
+}
+
+/// Left in the response's extensions by the lifecycle for the metrics layer.
+#[derive(Clone, Default)]
+pub struct Matched {
+    /// `None` when no route matched: utopia-php/http then records no `http.route`.
+    pub route: Option<&'static str>,
+    pub project: String,
+    /// The request's user, for the slow-request log.
+    pub user: UserSize,
+    /// `default` or `admin` (`X-Appwrite-Mode`); empty before the mode is resolved.
+    pub mode: &'static str,
+}
+
+/// A request's user as the slow-request log names it: its ID and how many
+/// sub-query documents its cached document holds. Never their values.
+#[derive(Clone, Default)]
+pub struct UserSize {
+    pub id: String,
+    pub sessions: usize,
+    pub targets: usize,
+    pub memberships: usize,
+}
+
+impl From<&User> for UserSize {
+    /// Counted without typing the user's sessions or targets.
+    fn from(user: &User) -> Self {
+        Self {
+            id: user.id.clone(),
+            sessions: user.sessions.count(),
+            targets: user.targets.count(),
+            memberships: user.memberships.len(),
+        }
+    }
+}
+
+pub struct Served<'a> {
+    pub method: &'a str,
+    pub scheme: &'a str,
+    pub route: Option<&'static str>,
+    pub status: u16,
+    pub request_size: usize,
+    pub response_size: usize,
+    pub duration: Duration,
+    /// How long it waited for database connections.
+    pub pool_wait: Duration,
+    /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
+    pub forwarded: Option<&'a str>,
+}
+
+impl HttpInstruments {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        Self {
+            request_duration: telemetry.histogram(
+                "http.server.request.duration",
+                Some("s"),
+                None,
+                Some(&DURATION_BUCKETS),
+            ),
+            pool_wait: telemetry.histogram("http.server.request.pool_wait", Some("s"), None, Some(&DURATION_BUCKETS)),
+            active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
+            request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
+            response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
+        }
+    }
+
+    /// The request stays active until the guard drops, completed or cancelled.
+    pub fn started(&self, method: &str, scheme: &str) -> Active {
+        self.active_requests.add(1, &active(method, scheme));
+        Active { counter: self.active_requests.clone(), method: method.to_owned(), scheme: scheme.to_owned() }
+    }
+
+    pub fn ended(&self, served: &Served<'_>) {
+        let mut attributes =
+            vec![("url.scheme", Value::from(served.scheme)), ("http.request.method", Value::from(served.method))];
+        if let Some(route) = served.route {
+            attributes.push(("http.route", Value::from(route)));
+        }
+        attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
+        self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
+        self.request_body_size.record(served.request_size as f64, &attributes);
+        self.response_body_size.record(served.response_size as f64, &attributes);
+    }
+}
+
+pub struct Active {
+    counter: UpDownCounter,
+    method: String,
+    scheme: String,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.counter.add(-1, &active(&self.method, &self.scheme));
+    }
+}
+
+fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2] {
+    [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
+}
+
+pub fn log_if_slow(
+    threshold: Duration,
+    served: &Served<'_>,
+    project: &str,
+    request_mode: &str,
+    user: &UserSize,
+    pools: &utopia_pools::Timings,
+) {
+    if threshold.is_zero() || served.duration <= threshold {
+        return;
+    }
+    let total = served.duration;
+    let wait = pools.wait();
+    // `held` includes `wait`.
+    let database = pools.held().saturating_sub(wait);
+    let other = total.saturating_sub(pools.held());
+    tracing::warn!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        user = user.id,
+        user_sessions = user.sessions,
+        user_targets = user.targets,
+        user_memberships = user.memberships,
+        status = served.status,
+        forwarded = served.forwarded.unwrap_or(""),
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(database),
+        other_ms = millis(other),
+        connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
+        "slow request"
+    );
+}
+
+/// Logs a request dropped before it finished (the client gave up) once it ran past `threshold`,
+/// with the same split of its time as [`log_if_slow`].
+pub fn log_unfinished(
+    threshold: Duration,
+    total: Duration,
+    method: &str,
+    path: &str,
+    project: &str,
+    pools: &utopia_pools::Timings,
+) {
+    if threshold.is_zero() || total <= threshold {
+        return;
+    }
+    let wait = pools.wait();
+    tracing::warn!(
+        method,
+        path,
+        project,
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(pools.held().saturating_sub(wait)),
+        other_ms = millis(total.saturating_sub(pools.held())),
+        connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
+        "slow request dropped unfinished"
+    );
+}
+
+/// Each pool's share of a request's `connections`, `database_ms` and `pool_wait_ms`, as
+/// `console{connections:1,database_ms:2,pool_wait_ms:0},database_db_main{...}`, in the order
+/// the request first reached them: one value to a log parser, with no field of its own. A byte of a name
+/// other than a letter, a digit, `_`, `-` or `.` is percent-encoded. A
+/// share in milliseconds is the running total's growth, so the shares add up to the request's
+/// own field.
+struct ByPool<'a>(&'a [utopia_pools::PoolTimings]);
+
+impl fmt::Display for ByPool<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (mut database, mut wait) = (Duration::ZERO, Duration::ZERO);
+        for (i, pool) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            let (database_before, wait_before) = (millis(database), millis(wait));
+            database += pool.held().saturating_sub(pool.wait());
+            wait += pool.wait();
+            name(f, pool.name())?;
+            write!(
+                f,
+                "{{connections:{},database_ms:{},pool_wait_ms:{}}}",
+                pool.pops(),
+                millis(database) - database_before,
+                millis(wait) - wait_before,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Each kind of database call a request made on each pool, as
+/// `find@database_db_main{calls:2,ms:80,max_ms:50},getDocument@console{...}`, in the order the
+/// request first made them: the call's name (`find`, `count`, `getDocument`...), the pool, how
+/// many, their total time and the longest, each without the wait for its connection. Names only:
+/// never a value, a query or SQL.
+struct ByCall<'a>(&'a [utopia_pools::CallTimings]);
+
+impl fmt::Display for ByCall<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, call) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, call.event())?;
+            f.write_str("@")?;
+            name(f, call.pool())?;
+            write!(f, "{{calls:{},ms:{},max_ms:{}}}", call.calls(), millis(call.took()), millis(call.longest()))?;
+        }
+        Ok(())
+    }
+}
+
+/// The steps of the request's reads, as `sql_bind{count:1,ms:2,max_ms:2},sql_decode{...}`, in the
+/// order first run: writing statements' values in, waiting for their rows, turning rows into
+/// documents, resolving relationship filters, populating relationships, and casting and decoding
+/// documents (the last three include the reads they make). A step holding the thread shows here
+/// with the time it held it.
+struct ByPhase<'a>(&'a [utopia_pools::PhaseTimings]);
+
+impl fmt::Display for ByPhase<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, phase) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, phase.phase())?;
+            write!(f, "{{count:{},ms:{},max_ms:{}}}", phase.count(), millis(phase.took()), millis(phase.longest()))?;
+        }
+        Ok(())
+    }
+}
+
+/// A name, with each byte other than a letter, a digit, `_`, `-` or `.` percent-encoded.
+fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+            f.write_char(char::from(byte))?;
+        } else {
+            write!(f, "%{byte:02X}")?;
+        }
+    }
+    Ok(())
+}
+
+/// How often [`RuntimeDelay`] measures the runtime.
+const DELAY_INTERVAL: Duration = Duration::from_millis(100);
+
+/// `runtime.task.delay` buckets, in seconds: a millisecond is the timer's resolution, seconds
+/// are a stalled runtime.
+const DELAY_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
+
+/// A delay from which a stall is also logged.
+const DELAY_LOGGED: Duration = Duration::from_secs(1);
+
+/// A delay from which the stall's log names the requests whose polls held a thread during it.
+const DELAY_ATTRIBUTED: Duration = Duration::from_secs(2);
+
+/// A poll of a request from which it is kept for [`RuntimeDelay`]'s log ([`HeldPolls`]).
+const POLL_KEPT: Duration = Duration::from_millis(250);
+
+/// How many of the latest long polls are kept.
+const POLLS_KEPT: usize = 16;
+
+/// One poll of a request that held its runtime thread for [`POLL_KEPT`] or longer.
+struct HeldPoll {
+    method: String,
+    path: String,
+    /// A hash of the project's ID: enough to tell two stalls' projects apart.
+    project: u64,
+    /// `first` (the request's first poll: routing, reads started before any wait), `running`,
+    /// or `finishing` (the poll that completed it: whatever ran after its last wait, building
+    /// and serialising the response included).
+    phase: &'static str,
+    held: Duration,
+    ended: Instant,
+}
+
+/// The latest long polls, newest last.
+static HELD_POLLS: Mutex<VecDeque<HeldPoll>> = Mutex::new(VecDeque::new());
+
+/// A request's future, timing each of its polls: a poll of [`POLL_KEPT`] or longer is kept
+/// for [`RuntimeDelay`] to name the request that held a thread. Two clock reads a poll.
+pub struct HeldPolls<F> {
+    inner: Pin<Box<F>>,
+    method: String,
+    path: String,
+    project: u64,
+    polls: u32,
+}
+
+impl<F> HeldPolls<F> {
+    pub fn new(inner: F, method: &str, path: &str, project: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        project.hash(&mut hasher);
+        Self {
+            inner: Box::pin(inner),
+            method: method.to_owned(),
+            path: path.to_owned(),
+            project: hasher.finish(),
+            polls: 0,
+        }
+    }
+}
+
+impl<F: Future> Future for HeldPolls<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        let this = self.get_mut();
+        let started = Instant::now();
+        let polled = this.inner.as_mut().poll(context);
+        let held = started.elapsed();
+        this.polls = this.polls.saturating_add(1);
+        if held >= POLL_KEPT {
+            let phase = match (&polled, this.polls) {
+                (Poll::Ready(_), _) => "finishing",
+                (Poll::Pending, 1) => "first",
+                (Poll::Pending, _) => "running",
+            };
+            let poll = HeldPoll {
+                method: this.method.clone(),
+                path: this.path.clone(),
+                project: this.project,
+                phase,
+                held,
+                ended: Instant::now(),
+            };
+            let mut polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if polls.len() == POLLS_KEPT {
+                polls.pop_front();
+            }
+            polls.push_back(poll);
+        }
+        polled
+    }
+}
+
+/// The long polls that ended within `window` of now, as
+/// `GET /v1/x{project:1a2b...,phase:finishing,held_ms:2100}`, separated by `; `.
+fn held_during(window: Duration) -> String {
+    let now = Instant::now();
+    let polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut out = String::new();
+    for poll in polls.iter().filter(|poll| now.saturating_duration_since(poll.ended) <= window) {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        let _ = write!(
+            out,
+            "{} {}{{project:{:016x},phase:{},held_ms:{}}}",
+            poll.method,
+            poll.path,
+            poll.project,
+            poll.phase,
+            millis(poll.held)
+        );
+    }
+    out
+}
+
+/// Measures how long a woken task waits for a runtime thread: every [`DELAY_INTERVAL`], how much
+/// later than due a timer's task runs, as the `runtime.task.delay` histogram (seconds), and a
+/// warning from [`DELAY_LOGGED`]. A task waits when every runtime thread is busy, or one ran
+/// a long stretch without yielding: every request ready then waits as long. Dropping it stops
+/// the measurement.
+pub struct RuntimeDelay {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl RuntimeDelay {
+    /// Starts measuring on the current runtime.
+    pub fn start(telemetry: &dyn Telemetry) -> Self {
+        let delays = telemetry.histogram(
+            "runtime.task.delay",
+            Some("s"),
+            Some("How much later than due a timer's task ran"),
+            Some(&DELAY_BUCKETS),
+        );
+        let task = utopia_async::spawn(async move {
+            loop {
+                let due = std::time::Instant::now() + DELAY_INTERVAL;
+                utopia_async::sleep(DELAY_INTERVAL).await;
+                let delay = std::time::Instant::now().saturating_duration_since(due);
+                delays.record(delay.as_secs_f64(), &[]);
+                if delay >= DELAY_ATTRIBUTED {
+                    let held = held_during(delay + DELAY_INTERVAL * 2);
+                    tracing::warn!(delay_ms = millis(delay), held = %held, "runtime stalled: a ready task waited");
+                } else if delay >= DELAY_LOGGED {
+                    tracing::warn!(delay_ms = millis(delay), "runtime stalled: a ready task waited");
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for RuntimeDelay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_telemetry::{Kind, MemoryTelemetry};
+
+    use super::*;
+
+    #[test]
+    fn the_slow_log_counts_a_loaded_users_documents_without_typing_them() {
+        use utopia_database::{Document, Value as Stored};
+
+        let nested = |id: &str| {
+            let mut d = Document::default();
+            d.put("$id", Stored::from(id));
+            Stored::from(d)
+        };
+        let mut document = Document::default();
+        document.put("$id", Stored::from("u1"));
+        document.put("sessions", utopia_database::value::list(["s1", "s2", "s3"].map(nested)));
+        document.put("targets", utopia_database::value::list(["t1", "t2"].map(nested)));
+        document.put("memberships", utopia_database::value::list(["m1"].map(nested)));
+        let user = User::from(&document);
+
+        let size = UserSize::from(&user);
+        assert_eq!((size.id.as_str(), size.sessions, size.targets, size.memberships), ("u1", 3, 2, 1));
+        // Typing the sessions changes no count.
+        assert_eq!(user.sessions.len(), 3);
+        assert_eq!(UserSize::from(&user).sessions, 3);
+    }
+
+    fn served(route: Option<&'static str>) -> Served<'static> {
+        Served {
+            method: "GET",
+            scheme: "http",
+            route,
+            status: 200,
+            request_size: 0,
+            response_size: 12,
+            duration: Duration::from_millis(30),
+            pool_wait: Duration::ZERO,
+            forwarded: None,
+        }
+    }
+
+    #[test]
+    fn a_request_is_recorded_under_utopia_php_http_s_names_and_leaves_no_request_active() {
+        let telemetry = MemoryTelemetry::new();
+        let instruments = HttpInstruments::new(&telemetry);
+        instruments.started("GET", "http");
+        instruments.ended(&served(Some("/v1/users/:userId")));
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert_eq!(durations.len(), 1);
+        assert_eq!(telemetry.points(Kind::Histogram, "http.server.request.pool_wait").unwrap().len(), 1);
+        let attributes: Vec<(String, String)> =
+            durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
+        let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["url.scheme", "http.request.method", "http.route", "http.response.status_code"]);
+        assert!(attributes[2].1.contains("/v1/users/:userId"), "{attributes:?}");
+        let active: f64 = telemetry
+            .values(Kind::UpDownCounter, "http.server.active_requests")
+            .unwrap()
+            .into_iter()
+            .map(|n| n.as_f64())
+            .sum();
+        assert_eq!(active, 0.0);
+        assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
+    }
+
+    /// The delay is measured every interval, and a runtime thread held past it shows.
+    #[utopia_async::test]
+    async fn the_runtime_delay_shows_a_thread_held_without_yielding() {
+        let telemetry = MemoryTelemetry::new();
+        let probe = RuntimeDelay::start(&telemetry);
+        utopia_async::sleep(DELAY_INTERVAL * 3 + DELAY_INTERVAL / 2).await;
+        // On a single-threaded runtime, this holds the one thread the probe runs on.
+        std::thread::sleep(DELAY_INTERVAL * 2);
+        utopia_async::sleep(DELAY_INTERVAL).await;
+        drop(probe);
+        let delays: Vec<f64> =
+            telemetry.values(Kind::Histogram, "runtime.task.delay").unwrap().into_iter().map(|n| n.as_f64()).collect();
+        assert!(delays.len() >= 3, "{delays:?}");
+        assert!(delays.iter().any(|&d| d >= DELAY_INTERVAL.as_secs_f64()), "{delays:?}");
+        assert!(delays.iter().any(|&d| d < 0.05), "{delays:?}");
+    }
+
+    /// A poll held past [`POLL_KEPT`] is kept with its request, its phase and how long it held.
+    #[utopia_async::test]
+    async fn a_long_poll_names_its_request() {
+        let path = "/v1/held-polls-test";
+        let held = HeldPolls::new(
+            async {
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+            },
+            "GET",
+            path,
+            "p1",
+        );
+        held.await;
+        let named = held_during(Duration::from_secs(5));
+        let mine: Vec<&str> = named.split("; ").filter(|poll| poll.contains(path)).collect();
+        assert_eq!(mine.len(), 2, "{named}");
+        assert!(mine[0].starts_with("GET /v1/held-polls-test{project:"), "{named}");
+        assert!(mine[0].contains("phase:first,held_ms:2"), "{named}");
+        assert!(mine[1].contains("phase:finishing,held_ms:2"), "{named}");
+        assert!(held_during(Duration::ZERO).split("; ").all(|poll| !poll.contains(path)), "{named}");
+    }
+
+    #[test]
+    fn each_phase_is_named_with_its_count_and_times() {
+        let ms = Duration::from_millis;
+        let phases = [
+            utopia_pools::PhaseTimings::new("sql_bind", 3, ms(15210), ms(15100)),
+            utopia_pools::PhaseTimings::new("sql_decode", 3, ms(40), ms(30)),
+        ];
+        assert_eq!(
+            ByPhase(&phases).to_string(),
+            "sql_bind{count:3,ms:15210,max_ms:15100},sql_decode{count:3,ms:40,max_ms:30}"
+        );
+        assert_eq!(ByPhase(&[]).to_string(), "");
+    }
+
+    #[test]
+    fn a_request_no_route_matched_has_no_route_attribute() {
+        let telemetry = MemoryTelemetry::new();
+        HttpInstruments::new(&telemetry).ended(&served(None));
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert!(durations[0].attributes.iter().all(|(k, _)| k != "http.route"));
+    }
+
+    #[test]
+    fn each_kind_of_call_is_named_with_its_pool_count_and_times() {
+        let ms = Duration::from_millis;
+        let calls = [
+            utopia_pools::CallTimings::new("database_db_main", "find", 2, ms(8213), ms(8100)),
+            utopia_pools::CallTimings::new("console db", "getDocument", 1, ms(3), ms(3)),
+        ];
+        assert_eq!(
+            ByCall(&calls).to_string(),
+            "find@database_db_main{calls:2,ms:8213,max_ms:8100},getDocument@console%20db{calls:1,ms:3,max_ms:3}"
+        );
+        assert_eq!(ByCall(&[]).to_string(), "");
+    }
+
+    #[test]
+    fn a_pool_s_share_splits_the_time_its_connections_were_held_from_the_wait_for_them() {
+        let pools = [utopia_pools::PoolTimings::new("console", 3, Duration::from_millis(5), Duration::from_millis(47))];
+        assert_eq!(ByPool(&pools).to_string(), "console{connections:3,database_ms:42,pool_wait_ms:5}");
+    }
+
+    #[test]
+    fn the_pools_shares_add_up_to_the_request_s_milliseconds() {
+        let share =
+            |name| utopia_pools::PoolTimings::new(name, 1, Duration::from_micros(600), Duration::from_micros(1300));
+        let pools = [share("console"), share("database_db_main"), share("database_db_other")];
+        assert_eq!(
+            ByPool(&pools).to_string(),
+            "console{connections:1,database_ms:0,pool_wait_ms:0},\
+             database_db_main{connections:1,database_ms:1,pool_wait_ms:1},\
+             database_db_other{connections:1,database_ms:1,pool_wait_ms:0}"
+        );
+        // 3 x 0.6 ms waited and 3 x 0.7 ms held: the request's own fields read 1 and 2.
+        assert_eq!(millis(Duration::from_micros(1800)), 1);
+        assert_eq!(millis(Duration::from_micros(2100)), 2);
+    }
+
+    #[test]
+    fn a_pool_s_name_stays_one_word() {
+        let share = |name| utopia_pools::PoolTimings::new(name, 1, Duration::ZERO, Duration::ZERO);
+        assert_eq!(
+            ByPool(&[share("my db={1},é%")]).to_string(),
+            "my%20db%3D%7B1%7D%2C%C3%A9%25{connections:1,database_ms:0,pool_wait_ms:0}"
+        );
+        assert_ne!(ByPool(&[share("db main")]).to_string(), ByPool(&[share("db_main")]).to_string());
+    }
+
+    #[utopia_async::test]
+    async fn a_request_s_pools_are_listed_in_the_order_it_reached_them() {
+        use utopia_pools::{Channel, Error, Pool, Timings};
+
+        let pool = |name| Pool::new(Channel::new(), name, 1, || async { Ok::<_, std::io::Error>(()) }, 1.0).unwrap();
+        let (console, project) = (pool("console"), pool("database_db_main"));
+        let timings = Arc::new(Timings::default());
+        assert_eq!(ByPool(&timings.pools()).to_string(), "");
+        timings
+            .clone()
+            .scope(async {
+                console.with(async |_: &()| Ok::<_, Error>(())).await.unwrap();
+                for _ in 0..2 {
+                    project
+                        .with(async |_: &()| {
+                            utopia_async::sleep(Duration::from_millis(20)).await;
+                            Ok::<_, Error>(())
+                        })
+                        .await
+                        .unwrap();
+                }
+            })
+            .await;
+
+        let listed = ByPool(&timings.pools()).to_string();
+        let (first, second) = listed.split_once("},").unwrap();
+        assert!(first.starts_with("console{connections:1,database_ms:"), "{listed}");
+        assert!(second.starts_with("database_db_main{connections:2,database_ms:"), "{listed}");
+        let database = second.split("database_ms:").nth(1).unwrap().split(',').next().unwrap();
+        assert!(database.parse::<u64>().unwrap() >= 40, "{listed}");
+        assert!(!listed.contains([' ', '=']), "{listed}");
+    }
+}

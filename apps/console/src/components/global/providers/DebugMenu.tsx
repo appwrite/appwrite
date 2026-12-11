@@ -21,6 +21,7 @@ import {
   Settings,
   Globe,
   FlaskConical,
+  Split,
   AlertTriangle,
   Check,
   Minus,
@@ -40,6 +41,7 @@ import {
   Info,
   MapPin,
   FileText,
+  Rocket,
 } from 'lucide-react'
 import {
   Popover,
@@ -74,6 +76,10 @@ import {
   USER_OS_LABELS,
   type UserOsOverride,
 } from '@/lib/user-os'
+import {
+  formatMockInitActiveEventLabel,
+  getMockInitActiveEvent,
+} from '@/lib/init/active-event-debug'
 import { formatInitMockCurrentDay } from '@/lib/init/mock-current-day'
 import { formatInitMockTicketType } from '@/lib/init/ticket-types'
 import type { FaviconStatus } from '@/hooks/use-favicon'
@@ -113,6 +119,7 @@ import type {
 } from '@/lib/console-profiles'
 import { DebugMenuPrefsPanel } from '@/components/global/providers/DebugMenuPrefsPanel'
 import { DebugMenuConsoleBannersPanel } from '@/components/global/providers/DebugMenuConsoleBannersPanel'
+import { DebugMenuInitEventPanel } from '@/components/global/providers/DebugMenuInitEventPanel'
 import { DebugMenuInitDayPanel } from '@/components/global/providers/DebugMenuInitDayPanel'
 import { DebugMenuInitTicketPanel } from '@/components/global/providers/DebugMenuInitTicketPanel'
 import { DebugMenuSeedResourcesPanel } from '@/components/global/providers/DebugMenuSeedResourcesPanel'
@@ -126,6 +133,9 @@ import { DebugMenuLocalePanel } from '@/components/global/providers/DebugMenuLoc
 import { DebugMenuDemosPanel } from '@/components/global/providers/DebugMenuDemosPanel'
 import { DebugMenuAgentSetupPanel } from '@/components/global/providers/DebugMenuAgentSetupPanel'
 import { DebugMenuTargetPanel } from '@/components/global/providers/DebugMenuTargetPanel'
+import { DebugMenuOnboardingPanel } from '@/components/global/providers/DebugMenuOnboardingPanel'
+import { DebugMenuAbTestsPanel } from '@/components/global/providers/DebugMenuAbTestsPanel'
+import { AB_TESTS, isAbTestRunning } from '@/lib/ab-tests'
 import {
   useInitLowPowerAnimationDecision,
   type InitLowPowerAnimationDecision,
@@ -218,6 +228,7 @@ interface MenuItem {
     | 'communityShareExamples'
     | 'prefsDebug'
     | 'consoleBanners'
+    | 'initEventMock'
     | 'initDayMock'
     | 'initTicketMock'
     | 'seedResources'
@@ -230,6 +241,8 @@ interface MenuItem {
     | 'demos'
     | 'agentSetup'
     | 'targetPicker'
+    | 'onboarding'
+    | 'abTests'
   /** Extra classes on submenu row buttons (e.g. separator above reset actions). */
   rowClassName?: string
   /** Feature flags submenu: group label for categorized lists. */
@@ -686,6 +699,7 @@ function isDebugPanelSubmenuVariant(
     variant === 'profileComparison' ||
     variant === 'communityShareExamples' ||
     variant === 'prefsDebug' ||
+    variant === 'initEventMock' ||
     variant === 'initDayMock' ||
     variant === 'initTicketMock' ||
     variant === 'seedResources' ||
@@ -697,7 +711,9 @@ function isDebugPanelSubmenuVariant(
     variant === 'localeStatus' ||
     variant === 'demos' ||
     variant === 'agentSetup' ||
-    variant === 'targetPicker'
+    variant === 'targetPicker' ||
+    variant === 'onboarding' ||
+    variant === 'abTests'
   )
 }
 
@@ -810,6 +826,7 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'communityShareExamples' ||
     item.submenuVariant === 'prefsDebug' ||
     item.submenuVariant === 'consoleBanners' ||
+    item.submenuVariant === 'initEventMock' ||
     item.submenuVariant === 'initDayMock' ||
     item.submenuVariant === 'initTicketMock' ||
     item.submenuVariant === 'seedResources' ||
@@ -821,7 +838,9 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'localeStatus' ||
     item.submenuVariant === 'demos' ||
     item.submenuVariant === 'agentSetup' ||
-    item.submenuVariant === 'targetPicker'
+    item.submenuVariant === 'targetPicker' ||
+    item.submenuVariant === 'onboarding' ||
+    item.submenuVariant === 'abTests'
   )
 }
 
@@ -892,7 +911,11 @@ function resolveActiveSubmenu(
 
 function getInitSubmenuDescription(overrides: DebugOverrides): string {
   const parts: string[] = [
-    formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+    formatMockInitActiveEventLabel(overrides.mockInitActiveEventId),
+    formatInitMockCurrentDay(
+      overrides.mockInitCurrentDay,
+      getMockInitActiveEvent(overrides.mockInitActiveEventId),
+    ),
   ]
   if (overrides.mockInitTicketType !== null) {
     parts.push(formatInitMockTicketType(overrides.mockInitTicketType))
@@ -1498,8 +1521,19 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
 
     const initSubmenuItems: MenuItem[] = [
       {
+        label: 'Event',
+        description: formatMockInitActiveEventLabel(
+          overrides.mockInitActiveEventId,
+        ),
+        icon: <CalendarDays className="h-3 w-3" />,
+        submenuVariant: 'initEventMock',
+      },
+      {
         label: 'Day',
-        description: formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+        description: formatInitMockCurrentDay(
+          overrides.mockInitCurrentDay,
+          getMockInitActiveEvent(overrides.mockInitActiveEventId),
+        ),
         icon: <CalendarDays className="h-3 w-3" />,
         submenuVariant: 'initDayMock',
       },
@@ -1534,7 +1568,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       {
         label: 'Reset settings',
         description:
-          'Restore day, ticket mock, confetti preview, and low power to defaults.',
+          'Restore event, day, ticket mock, confetti preview, and low power to defaults.',
         onClick: () => {
           resetInitMenuDebugOverrides()
           setOverrides(loadDebugOverrides())
@@ -1608,6 +1642,12 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
         })),
       ],
     }
+
+    const runningAbTests = AB_TESTS.filter((test) =>
+      isAbTestRunning(test),
+    ).length
+    const abTestsBadge =
+      runningAbTests > 0 ? `${runningAbTests} running` : undefined
 
     return [
       {
@@ -1723,6 +1763,21 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <Boxes className="h-3 w-3" />,
             submenuVariant: 'seedResources',
           },
+          {
+            label: 'Onboarding',
+            description:
+              'Pick the onboarding new accounts get, and simulate or replay the sign-up flow.',
+            icon: <Rocket className="h-3 w-3" />,
+            submenuVariant: 'onboarding',
+          },
+          {
+            label: 'A/B tests',
+            description:
+              'Every A/B test, its window and your variant. Pick another variant for this browser.',
+            badge: abTestsBadge,
+            icon: <Split className="h-3 w-3" />,
+            submenuVariant: 'abTests',
+          },
           ...(features.init
             ? [
                 {
@@ -1755,6 +1810,22 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
+                'Zero',
+                'Show the Appwrite Zero page (/zero, /zero.md) and its Products menu and footer links. Off until launch.',
+                'zero',
+                profileId,
+                features.zero,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
+                'Beep',
+                'Show the Appwrite Beep page (/products/beep) and its Products menu and footer links. Off until launch.',
+                'beep',
+                profileId,
+                features.beep,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
                 'Usage alerts',
                 'Show usage monitors and alerts (Usage sidebar pages, quick actions, budget monitors in billing, alert webhook events).',
                 'alerts',
@@ -1763,11 +1834,19 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Review',
-                'Show the Review product (AI code review of GitHub pull requests) in projects where the server has reviews enabled.',
-                'reviews',
+                'Sandboxes',
+                'Show the Sandboxes product (live workspaces with a terminal and file browser) in projects. Cloud only.',
+                'sandboxes',
                 profileId,
-                features.reviews,
+                features.sandboxes,
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
+                'Function frameworks',
+                'Show the framework picker (Express, NestJS, Flask, Django) when creating a function, the Framework settings card, and framework badges.',
+                'functionFrameworks',
+                profileId,
+                features.functionFrameworks,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -1779,8 +1858,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Runtime logs',
-                'Show runtime logs for functions and sites (Runtime logs tabs and the deployment page Build / Runtime switch).',
+                'Logs',
+                'Show what functions, sites and databases write to stdout and stderr (Logs tabs, the project Logs page and the deployment page Build / Runtime switch).',
                 'runtimeLogs',
                 profileId,
                 features.runtimeLogs,
@@ -1802,12 +1881,28 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 features.agent,
                 { category: 'Products' },
               ),
+              createProfileFeatureFlagItem(
+                'Single sign-on',
+                'Org settings Single sign-on tab (/settings/sso): owners verify domains and connect identity providers so people sign in with single sign-on.',
+                'sso',
+                profileId,
+                features.sso,
+                { category: 'Products' },
+              ),
               createCombinedProfileFeatureFlagItem(
                 'Partners platform',
                 'Org settings Partners tab (/settings/partners), partner API keys, and the /docs/partners documentation hub.',
                 ['orgApiKeys', 'partnersDocs'],
                 profileId,
                 [features.orgApiKeys, features.partnersDocs],
+                { category: 'Products' },
+              ),
+              createProfileFeatureFlagItem(
+                'Git installation reuse',
+                'Connect GitHub offers accounts already connected in other projects of the organization.',
+                'gitInstallationReuse',
+                profileId,
+                features.gitInstallationReuse,
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
@@ -1866,6 +1961,14 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 features.notifications,
                 { category: 'UI & tools' },
               ),
+              createProfileFeatureFlagItem(
+                'Alert CTAs',
+                'Link buttons on notification rows that open the Console page an alert acts on.',
+                'alertCtas',
+                profileId,
+                features.alertCtas,
+                { category: 'UI & tools' },
+              ),
               createDebugFeatureFlagItem(
                 'Activity chart',
                 'Show the activity log volume chart above the activity table.',
@@ -1907,21 +2010,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                     showSuccessTeamCard: checked,
                   }))
                   setDebugOverride('showSuccessTeamCard', checked)
-                },
-                undefined,
-                'UI & tools',
-              ),
-              createDebugFeatureFlagItem(
-                'Project agents',
-                'Project Agents page (/agents). New projects land on it from the project root; off always opens Overview.',
-                'showProjectAgents',
-                overrides.showProjectAgents,
-                (checked) => {
-                  setOverrides((prev) => ({
-                    ...prev,
-                    showProjectAgents: checked,
-                  }))
-                  setDebugOverride('showProjectAgents', checked)
                 },
                 undefined,
                 'UI & tools',
@@ -2114,8 +2202,11 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     profileId,
     features.videos,
     features.analytics,
+    features.zero,
+    features.beep,
     features.alerts,
-    features.reviews,
+    features.sandboxes,
+    features.functionFrameworks,
     features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,
@@ -2127,8 +2218,11 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.blogDrafts,
     features.orgApiKeys,
     features.partnersDocs,
+    features.sso,
     features.agent,
     features.notifications,
+    features.alertCtas,
+    features.gitInstallationReuse,
     features.init,
     endpointPreset,
     endpointCustomUrl,
@@ -2303,6 +2397,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       const isEditableTarget =
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'INPUT' ||
+        // Selects use the arrow keys and Enter to pick an option.
+        target?.tagName === 'SELECT' ||
         Boolean(target?.isContentEditable)
 
       // Panel UIs (prefs, env, etc.) keep native typing; Escape still navigates back.
@@ -2507,6 +2603,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               currentSubmenu?.submenuVariant === 'prefsDebug' ||
               currentSubmenu?.submenuVariant === 'consoleBanners' ||
               currentSubmenu?.submenuVariant === 'seedResources' ||
+              currentSubmenu?.submenuVariant === 'initEventMock' ||
               currentSubmenu?.submenuVariant === 'initDayMock' ||
               currentSubmenu?.submenuVariant === 'initTicketMock' ||
               currentSubmenu?.submenuVariant === 'terminalSettings' ||
@@ -2520,7 +2617,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ? 'w-[min(92vw,720px)]'
               : currentSubmenu?.submenuVariant === 'targetPicker'
                 ? 'w-[min(92vw,520px)]'
-                : 'w-80',
+                : currentSubmenu?.submenuVariant === 'onboarding' ||
+                    currentSubmenu?.submenuVariant === 'abTests'
+                  ? 'w-[min(92vw,440px)]'
+                  : 'w-80',
           )}
           onWheelCapture={(event) => {
             event.stopPropagation()
@@ -2642,6 +2742,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuConsoleBannersPanel />
               ) : currentSubmenu.submenuVariant === 'seedResources' ? (
                 <DebugMenuSeedResourcesPanel />
+              ) : currentSubmenu.submenuVariant === 'initEventMock' ? (
+                <DebugMenuInitEventPanel />
               ) : currentSubmenu.submenuVariant === 'initDayMock' ? (
                 <DebugMenuInitDayPanel />
               ) : currentSubmenu.submenuVariant === 'initTicketMock' ? (
@@ -2662,6 +2764,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuDemosPanel onLaunchDemo={() => setIsOpen(false)} />
               ) : currentSubmenu.submenuVariant === 'agentSetup' ? (
                 <DebugMenuAgentSetupPanel />
+              ) : currentSubmenu.submenuVariant === 'onboarding' ? (
+                <DebugMenuOnboardingPanel onLaunch={() => setIsOpen(false)} />
+              ) : currentSubmenu.submenuVariant === 'abTests' ? (
+                <DebugMenuAbTestsPanel />
               ) : currentSubmenu.submenuVariant === 'targetPicker' ? (
                 <DebugMenuTargetPanel
                   onApply={applyOverrideAndGoHome}

@@ -5,7 +5,7 @@
  * Runtime detection, branch/root, domain, variables, then create + VCS deployment.
  */
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -56,7 +56,13 @@ import {
   useProject,
   useProjectRuntimes,
   useFunctionSpecifications,
+  useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
 import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
@@ -70,8 +76,14 @@ import {
 } from '@/lib/specifications'
 import { useFunctionWizard } from './WizardContext'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
+import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
 import { getVcsProvider } from '@/lib/vcs/providers'
 import { validateVariables } from '@/lib/variables'
+import {
+  CreateReviewSwitch,
+  useCreateReview,
+} from '../../reviews/_components/CreateReviewSwitch'
 
 export interface FunctionWizardVariable {
   key: string
@@ -92,6 +104,7 @@ export function RepositoryConfigView({
 }: RepositoryConfigViewProps) {
   const t = useT()
   const { projectId } = useParams({ strict: false })
+  const environmentId = useActiveEnvironmentId(projectId)
   const { project } = useProject(projectId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -127,15 +140,23 @@ export function RepositoryConfigView({
   )
   const [functionId, setFunctionId] = useState<string | undefined>()
   const [runtime, setRuntime] = useState(formData.runtime || '')
+  const [framework, setFramework] = useState(NO_FRAMEWORK)
   const [entrypoint, setEntrypoint] = useState('')
   const [commands, setCommands] = useState('')
   // Empty so BranchSelector resolves it from the repository.
   const [branch, setBranch] = useState('')
   const [rootDirectory, setRootDirectory] = useState('./')
   const [silentMode, setSilentMode] = useState(false)
+  const review = useCreateReview(
+    projectId,
+    installationId,
+    providerRepositoryId,
+  )
   const [variables, setVariables] = useState<FunctionWizardVariable[]>([])
   const [domain, setDomain] = useState('')
   const [domainValid, setDomainValid] = useState(false)
+  // Domain follows the function name until the user edits it
+  const domainEditedRef = useRef(false)
   const [isPublic, setIsPublic] = useState(true)
   const [specification, setSpecification] = useState('')
   const [isDeploying, setIsDeploying] = useState(false)
@@ -157,7 +178,46 @@ export function RepositoryConfigView({
     projectId,
     SpecificationType.Builds,
   )
-  const runtimes = runtimesData?.runtimes ?? []
+  const { frameworks } = useFunctionFrameworks(projectId)
+  const selectedFramework = frameworks.find((f) => f.key === framework)
+  const allRuntimes = runtimesData?.runtimes ?? []
+  const runtimes = selectedFramework
+    ? allRuntimes.filter((r) =>
+        selectedFramework.runtimes.includes(r.$id || r.key),
+      )
+    : allRuntimes
+
+  // Detection fills these before any framework is picked; they are defaults too.
+  const detectedRef = useRef({ entrypoint: '', commands: '' })
+  const chooseFramework = (key: string) => {
+    setFramework(key)
+    const chosen = frameworks.find((f) => f.key === key)
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint ?? detectedRef.current.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand ?? detectedRef.current.commands,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
+      const allowed = allRuntimes.find((r) =>
+        chosen.runtimes.includes(r.$id || r.key),
+      )
+      setRuntime(allowed ? allowed.$id || allowed.key : '')
+    }
+  }
+  // Detection can finish after a framework was picked: read the current one there.
+  const selectedFrameworkRef = useRef(selectedFramework)
+  useEffect(() => {
+    selectedFrameworkRef.current = selectedFramework
+  }, [selectedFramework])
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -194,7 +254,16 @@ export function RepositoryConfigView({
         entrypoint?: string
         commands?: string
       }
-      if (r.runtime) setRuntime(r.runtime)
+      // A picked framework wins over detection.
+      const chosen = selectedFrameworkRef.current
+      if (r.runtime && (!chosen || chosen.runtimes.includes(r.runtime))) {
+        setRuntime(r.runtime)
+      }
+      if (chosen) return
+      detectedRef.current = {
+        entrypoint: r.entrypoint ?? '',
+        commands: r.commands ?? '',
+      }
       if (r.entrypoint != null) setEntrypoint(r.entrypoint)
       if (r.commands != null) setCommands(r.commands)
     },
@@ -236,10 +305,9 @@ export function RepositoryConfigView({
   }
 
   useEffect(() => {
-    if (functionName && !domain) {
+    if (functionName && !domainEditedRef.current) {
       setDomain(generateDomain(functionName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {
@@ -288,8 +356,11 @@ export function RepositoryConfigView({
         providerSilentMode: silentMode,
         providerRootDirectory: rootDirectory || undefined,
         buildSpecification: specification || undefined,
+        framework: selectedFramework?.key,
       })
       created = true
+
+      await review.apply()
 
       await projectSdk.proxy.createFunctionRule({
         domain: domainTrimmed,
@@ -461,6 +532,19 @@ export function RepositoryConfigView({
     </div>
   )
 
+  // Git installations cannot be connected from inside an environment
+  if (environmentId) {
+    return (
+      <WizardLayout
+        title={t('Create function')}
+        fallbackPath={`/projects/${projectId}/functions`}
+        fullscreen
+      >
+        <EnvironmentGitNotice />
+      </WizardLayout>
+    )
+  }
+
   return (
     <WizardLayout
       title={t('Create function')}
@@ -603,6 +687,11 @@ export function RepositoryConfigView({
               placeholder={t('Auto-generated')}
             />
           </div>
+          <FrameworkSelect
+            frameworks={frameworks}
+            value={framework}
+            onChange={chooseFramework}
+          />
           <div className="space-y-2">
             <Label className="text-[13px]">{t('Runtime')}</Label>
             {detectRuntimeMutation.isPending ? (
@@ -672,7 +761,7 @@ export function RepositoryConfigView({
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-repository-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}
@@ -686,6 +775,9 @@ export function RepositoryConfigView({
         setDomain={setDomain}
         domainValid={domainValid}
         setDomainValid={setDomainValid}
+        onEdit={() => {
+          domainEditedRef.current = true
+        }}
       />
 
       {/* Production branch – when Git is used */}
@@ -724,6 +816,7 @@ export function RepositoryConfigView({
             </div>
             <Switch checked={silentMode} onCheckedChange={setSilentMode} />
           </div>
+          <CreateReviewSwitch review={review} />
         </div>
       </div>
 

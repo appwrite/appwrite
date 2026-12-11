@@ -6,6 +6,7 @@ use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
 use Appwrite\Auth\OTPToken;
 use Appwrite\Detector\Detector;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Mail as MailMessage;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
@@ -54,8 +55,6 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('event', 'users.[userId].recovery.[tokenId].create')
             ->label('audits.event', 'recovery.create')
-            ->label('audits.resource', 'user/{response.userId}')
-            ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'recovery',
@@ -87,6 +86,7 @@ class Create extends Action
             ->inject('proofForCode')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -104,6 +104,7 @@ class Create extends Action
         ProofsCode $proofForCode,
         Authorization $authorization,
         ?Key $apiKey,
+        AuditContext $auditContext,
     ): void {
         if (empty(System::getEnv('_APP_SMTP_HOST'))) {
             throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP Disabled');
@@ -134,7 +135,7 @@ class Create extends Action
             'secret' => $proofForCode->hash($secret),
             'expire' => $expire,
             'userAgent' => $request->getUserAgent('UNKNOWN'),
-            'ip' => $request->getIP(),
+            'ip' => $request->getClientIP(),
         ]);
 
         $recovery->setAttribute('$permissions', [
@@ -342,6 +343,13 @@ class Create extends Action
         // The secret proves control of the inbox or phone; only keys that can already mint tokens through users.write may read it back.
         if ($apiKey !== null && !\in_array('users.write', $apiKey->getScopes())) {
             $recovery->setAttribute('secret', '');
+        }
+
+        $auditContext->resource = 'user/' . $userId;
+
+        // Only an API key may learn which account the email belongs to. Anyone else gets the token's ID, which updateRecoveryOTP resolves back to the account
+        if ($apiKey === null) {
+            $recovery->setAttribute('userId', $recovery->getId());
         }
 
         $response

@@ -12,7 +12,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.5.2@sha256:d86e74364197be819b4051ec987b9b36d3b1331c67f857535afc7ea8ffb49516 AS ffmpeg
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS ffmpeg
 
 # Same pin as utopia-php/video (docs/design.md, Dockerfile ARG FFMPEG_VERSION).
 # Alpine's apk ffmpeg is an older line and is not what the library CI tests against.
@@ -48,27 +48,39 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.5.2@sha256:d86e74364197be819b4051ec987b9b36d3b1331c67f857535afc7ea8ffb49516 AS extension-build
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS extension-toolchain
 
 WORKDIR /usr/local/src
 
-COPY Cargo.toml Cargo.lock rustfmt.toml rust-toolchain.toml ./
+COPY rust-toolchain.toml ./
+COPY crates/extension/build.sh /tmp/
+RUN /tmp/build.sh toolchain
+
+FROM extension-toolchain AS extension-build
+
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
 
 # Stamped into phpversion('utopia') by the published image; empty here keeps the crate version.
 ARG UTOPIA_EXTENSION_VERSION=""
+# Unset, Cargo.toml's release profile applies. CI sets them on pull requests that change Rust.
+ARG CARGO_PROFILE_RELEASE_LTO
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 
-RUN crates/extension/build.sh
+# The target directory and crate downloads stay out of the layer, so the layer cache holds only the library.
+RUN --mount=type=cache,target=/usr/local/src/target \
+    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
+    crates/extension/build.sh && cp target/release/libutopia.so /usr/local/src/libutopia.so
 
 # The extension on its own, published as appwrite/utopia-extension so PHP services outside this
 # image (Edge, DNS) can load the same build: COPY --from=appwrite/utopia-extension:<version>
 # /utopia.so. See crates/extension/README.md.
 FROM scratch AS extension
 
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /utopia.so
+COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.5.2@sha256:d86e74364197be819b4051ec987b9b36d3b1331c67f857535afc7ea8ffb49516 AS base
+FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -184,9 +196,7 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-executions && \
     chmod +x /usr/local/bin/worker-functions && \
-    chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
@@ -198,8 +208,9 @@ RUN chmod +x /usr/local/bin/doctor && \
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 
-# Registers Utopia\Image\Canvas; see crates/extension/README.md.
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /usr/local/lib/php/utopia.so
+# Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
+# build it tested with --build-context extension=<dir holding utopia.so>.
+COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
@@ -213,7 +224,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.5.2-xdebug@sha256:1792fc129f1fdf4322b4b68b91e5512d6c6ef7c7d863d52e0e1324b1a7374cc3 AS xdebug
+FROM appwrite/base:2.6.5-xdebug@sha256:c1106ea03397f5a79c75796579c3253f29efa2ce5a1ae56945f2e86b7d8cbee7 AS xdebug
 
 FROM base AS development
 

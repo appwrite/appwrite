@@ -144,6 +144,31 @@ class Template extends View
     }
 
     /**
+     * Merge URL.
+     *
+     * Merge array of params to the query string of a URL
+     *
+     * @param string $url
+     * @param array $params
+     *
+     * @return string
+     */
+    public static function mergeURL(string $url, array $params): string
+    {
+        $parsed = self::parseURL($url) ?: [];
+        $parsed['query'] = self::mergeQuery($parsed['query'] ?? '', $params);
+
+        // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
+        $fragment = $parsed['fragment'] ?? '';
+        if (\str_starts_with($fragment, '/')) {
+            [$route, $query] = \array_pad(\explode('?', $fragment, 2), 2, '');
+            $parsed['fragment'] = $route . '?' . self::mergeQuery($query, $params);
+        }
+
+        return self::unParseURL($parsed);
+    }
+
+    /**
      * From Camel Case
      *
      * @param string $input

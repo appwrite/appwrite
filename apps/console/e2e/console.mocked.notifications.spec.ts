@@ -6,6 +6,11 @@ const NOW = new Date()
 const hoursAgo = (hours: number) =>
   new Date(NOW.getTime() - hours * 3_600_000).toISOString()
 const daysAgo = (days: number) => hoursAgo(days * 24)
+const sinceMidnight = NOW.getTime() - new Date(NOW).setHours(0, 0, 0, 0)
+const todayHoursAgo = (hours: number) =>
+  new Date(
+    NOW.getTime() - Math.min(hours * 3_600_000, (sinceMidnight * hours) / 24),
+  ).toISOString()
 
 const PROJECT_ID = 'notificationsproj001'
 const ORGANIZATION_ID = 'orgacme00000000001'
@@ -35,10 +40,11 @@ function notification(
   id: string,
   fields: Partial<Models.Notification>,
 ): Models.Notification {
+  const createdAt = fields.$createdAt ?? todayHoursAgo(1)
   return {
     $id: id,
-    $createdAt: hoursAgo(1),
-    $updatedAt: hoursAgo(1),
+    $createdAt: createdAt,
+    $updatedAt: createdAt,
     type: 'info',
     channel: 'console',
     resourceType: 'users',
@@ -95,7 +101,9 @@ const NOTIFICATIONS = [
   notification('alertresolved0000001', {
     type: 'warning',
     title: 'Executions are back under 1,000 on Production',
-    $createdAt: hoursAgo(2),
+    // Fired days ago and resolved today: the resolution updated the notification.
+    $createdAt: daysAgo(5),
+    $updatedAt: todayHoursAgo(2),
     read: true,
     teamId: ORGANIZATION_ID,
     subjectType: 'alerts',
@@ -108,6 +116,33 @@ const NOTIFICATIONS = [
     body: 'The deployment exited with code 1.',
     $createdAt: daysAgo(3),
     read: true,
+  }), // Stored before notifications named their alert: only the title says it resolved.
+  notification('legacyresolved000001', {
+    type: 'info',
+    title: '[Resolved] Refetch heartbeat · Refetch',
+    body: 'The HTTP check of https://refetch.io passes again.',
+    $createdAt: daysAgo(4),
+    read: true,
+  }),
+  notification('webhookpaused0000001', {
+    type: 'warning',
+    title: 'Webhook deliveries have been paused',
+    body: 'Webhook "Orders" has been paused after 10 failed delivery attempts.',
+    $createdAt: daysAgo(2),
+    read: true,
+  }),
+  // An organization's budget alert is filed under the console project.
+  notification('budgetcap00000000001', {
+    type: 'error',
+    title: '[Firing] Budget cap reached · Acme',
+    body: 'Acme reached its budget cap.',
+    $createdAt: daysAgo(2),
+    read: true,
+    projectId: 'console',
+    teamId: ORGANIZATION_ID,
+    subjectType: 'alerts',
+    subjectId: 'alertbudget000000001',
+    status: 'firing',
   }),
 ]
 
@@ -153,6 +188,7 @@ async function mockApi(
   page: Page,
   beep?: Record<string, unknown>,
   acknowledging: Acknowledging = 'ok',
+  targets: Models.Target[] = [],
 ): Promise<Writes> {
   let serverPrefs: Record<string, unknown> = {
     ...ACCOUNT.prefs,
@@ -209,7 +245,7 @@ async function mockApi(
       return route.fulfill({ status: 204, headers })
     }
     if (apiPath === '/account') {
-      return json(200, { ...ACCOUNT, prefs: serverPrefs })
+      return json(200, { ...ACCOUNT, prefs: serverPrefs, targets })
     }
     if (apiPath === '/account/prefs') {
       if (request.method() === 'PATCH') {
@@ -223,14 +259,25 @@ async function mockApi(
         }
         serverPrefs = prefs
         writes.prefs.push(serverPrefs)
-        return json(200, { ...ACCOUNT, prefs: serverPrefs })
+        return json(200, { ...ACCOUNT, prefs: serverPrefs, targets })
       }
       readSinceArmed = true
       if (writes.held) writes.readsWhileHeld += 1
       return json(200, serverPrefs)
     }
     if (apiPath === '/notifications') {
-      return json(200, { total: notifications.length, notifications })
+      const order = [...url.searchParams]
+        .filter(([key]) => key.startsWith('queries'))
+        .map(([, value]) => JSON.parse(value) as Record<string, unknown>)
+        .find((query) => query.method === 'orderDesc')?.attribute as
+        | keyof Models.Notification
+        | undefined
+      const listed = order
+        ? [...notifications].sort((a, b) =>
+            String(b[order]).localeCompare(String(a[order])),
+          )
+        : notifications
+      return json(200, { total: notifications.length, notifications: listed })
     }
     const notificationId = apiPath.match(/^\/notifications\/([^/]+)$/)?.[1]
     if (notificationId && request.method() === 'PATCH') {
@@ -338,6 +385,30 @@ async function openRowMenu(popover: Locator, title: string) {
   return row
 }
 
+/** The popover's box once its opening animation has finished. */
+async function settledBox(locator: Locator) {
+  await locator.evaluate((element) =>
+    Promise.all(
+      element
+        .getAnimations({ subtree: true })
+        .map((animation) => animation.finished),
+    ),
+  )
+  return locator.boundingBox()
+}
+
+async function enableAlertCtas(page: Page) {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'debug:consoleProfile',
+      JSON.stringify({
+        id: 'cloud',
+        features: { notifications: true, alerts: true, alertCtas: true },
+      }),
+    )
+  })
+}
+
 async function openNotifications(page: Page) {
   await page.goto('/account')
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
@@ -361,6 +432,19 @@ test.describe('Notification center (mocked API)', () => {
     await page.getByRole('menuitemradio', { name: 'Unread' }).click()
     await expect(popover.getByText('Build failed for checkout')).toBeHidden()
     await expect(popover.getByText('Bandwidth is over 80%')).toBeVisible()
+  })
+
+  test('lists an alert under the day it last changed', async ({ page }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+
+    const today = popover
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Today' }) })
+    await expect(
+      today.getByText('Executions are back under 1,000 on Production'),
+    ).toBeVisible()
+    await expect(today.getByText('Build failed for checkout')).toBeHidden()
   })
 
   test('marks a read notification unread from its menu', async ({ page }) => {
@@ -490,6 +574,28 @@ test.describe('Notification center (mocked API)', () => {
       })
   })
 
+  test('marks resolved alerts with a check', async ({ page }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+    const iconOf = async (text: string) =>
+      popover
+        .locator('.group')
+        .filter({ hasText: text })
+        .locator('svg')
+        .first()
+        .getAttribute('class')
+
+    expect(await iconOf('Executions are back under 1,000')).toContain(
+      'lucide-circle-check',
+    )
+    expect(await iconOf('[Resolved] Refetch heartbeat')).toContain(
+      'lucide-circle-check',
+    )
+    expect(await iconOf('Bandwidth is over 80%')).toContain(
+      'lucide-triangle-alert',
+    )
+  })
+
   test('opens the alert a notification is about', async ({ page }) => {
     const writes = await mockApi(page)
     const popover = await openNotifications(page)
@@ -508,13 +614,85 @@ test.describe('Notification center (mocked API)', () => {
     expect(writes.reads).toEqual([{ id: 'alertwarning00000001', read: true }])
   })
 
+  test('shows no CTA buttons while the alert CTAs flag is off', async ({
+    page,
+  }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+
+    await expect(
+      popover.getByRole('button', { name: 'View alert' }),
+    ).toHaveCount(0)
+  })
+
+  test('opens the alert from its View alert button', async ({ page }) => {
+    await mockApi(page)
+    await enableAlertCtas(page)
+    const popover = await openNotifications(page)
+
+    await popover
+      .locator('.group')
+      .filter({ hasText: 'Bandwidth is over 80%' })
+      .getByRole('button', { name: 'View alert' })
+      .click()
+
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts\\?alert=${ALERT_ID}`),
+    )
+  })
+
+  test('opens webhook settings from a paused webhook', async ({ page }) => {
+    await mockApi(page)
+    await enableAlertCtas(page)
+    const popover = await openNotifications(page)
+
+    await popover.getByRole('button', { name: 'Open webhooks' }).click()
+
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/settings/webhooks`),
+    )
+  })
+
+  test('opens the budget cap in billing from a budget alert', async ({
+    page,
+  }) => {
+    await mockApi(page)
+    await enableAlertCtas(page)
+    const popover = await openNotifications(page)
+
+    await popover.getByRole('button', { name: 'Edit budget cap' }).click()
+
+    await expect(page).toHaveURL(
+      new RegExp(
+        `/organizations/${ORGANIZATION_ID}/settings/billing#update-budget`,
+      ),
+    )
+  })
+
+  test('shows no CTA for a notification it does not recognize', async ({
+    page,
+  }) => {
+    await mockApi(page)
+    await enableAlertCtas(page)
+    const popover = await openNotifications(page)
+
+    await expect(
+      popover
+        .locator('.group')
+        .filter({ hasText: 'Build failed for checkout' })
+        .getByRole('button', { name: /^Open|^View|^Edit/ }),
+    ).toHaveCount(0)
+  })
+
   test('acknowledges a firing alert from its menu', async ({ page }) => {
     const writes = await mockApi(page)
     const popover = await openNotifications(page)
 
     // A resolved alert has nothing to acknowledge.
     await openRowMenu(popover, 'Executions are back under 1,000')
-    await expect(page.getByRole('menuitem', { name: 'Open' })).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'Open', exact: true }),
+    ).toBeVisible()
     await expect(
       page.getByRole('menuitem', { name: 'Acknowledge' }),
     ).toBeHidden()
@@ -536,7 +714,9 @@ test.describe('Notification center (mocked API)', () => {
       .toEqual([{ id: 'alertwarning00000001', read: true }])
 
     await openRowMenu(popover, 'Bandwidth is over 80%')
-    await expect(page.getByRole('menuitem', { name: 'Open' })).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'Open', exact: true }),
+    ).toBeVisible()
     await expect(
       page.getByRole('menuitem', { name: 'Acknowledge' }),
     ).toBeHidden()
@@ -561,7 +741,9 @@ test.describe('Notification center (mocked API)', () => {
     expect(writes.reads).toEqual([])
 
     await openRowMenu(popover, 'Bandwidth is over 80%')
-    await expect(page.getByRole('menuitem', { name: 'Open' })).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: 'Open', exact: true }),
+    ).toBeVisible()
     await expect(
       page.getByRole('menuitem', { name: 'Acknowledge' }),
     ).toBeHidden()
@@ -582,5 +764,68 @@ test.describe('Notification center (mocked API)', () => {
         "Your role can't change alerts. Ask an owner or a developer.",
       ),
     ).toBeVisible()
+  })
+  test('keeps its size and header in place when switching tabs', async ({
+    page,
+  }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+    const settings = popover.getByRole('button', {
+      name: 'Notification settings',
+    })
+
+    const inbox = await settledBox(popover)
+    const inboxSettings = await settings.boundingBox()
+
+    await popover.getByRole('tab', { name: 'Updates' }).click()
+    await expect(popover.getByText('View full changelog')).toBeVisible()
+    expect(await settledBox(popover)).toEqual(inbox)
+    expect(await settings.boundingBox()).toEqual(inboxSettings)
+
+    await settings.click()
+    await expect(popover.getByText('Mobile pushes')).toBeVisible()
+    expect(await settledBox(popover)).toEqual(inbox)
+  })
+
+  test('promotes Beep until dismissed', async ({ page }) => {
+    const writes = await mockApi(page)
+    const popover = await openNotifications(page)
+
+    await expect(popover.getByText('Get alerts on your phone')).toBeVisible()
+    await expect(
+      popover.getByRole('link', { name: 'App Store' }),
+    ).toHaveAttribute('href', 'https://apps.apple.com/app/id6831213827')
+    await expect(
+      popover.getByRole('link', { name: 'Google Play' }),
+    ).toHaveAttribute(
+      'href',
+      'https://play.google.com/store/apps/details?id=io.appwrite.beep',
+    )
+
+    await popover.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(popover.getByText('Get alerts on your phone')).toBeHidden()
+    await expect
+      .poll(() => writes.prefs.at(-1)?.['console.dismissedBanners'])
+      .toContain('beep-promo-2026-11')
+  })
+
+  test('does not promote Beep to an account that gets its pushes', async ({
+    page,
+  }) => {
+    await mockApi(page, undefined, 'ok', [
+      {
+        $id: 'beeptarget00000001',
+        $createdAt: daysAgo(2),
+        $updatedAt: daysAgo(2),
+        name: 'iPhone',
+        userId: ACCOUNT.$id,
+        providerType: 'push',
+        identifier: 'apns-token',
+        expired: false,
+      } as Models.Target,
+    ])
+    const popover = await openNotifications(page)
+
+    await expect(popover.getByText('Get alerts on your phone')).toBeHidden()
   })
 })

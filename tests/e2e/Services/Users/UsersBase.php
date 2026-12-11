@@ -6,6 +6,7 @@ use Appwrite\Tests\Retry;
 use Appwrite\Utopia\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
+use Utopia\Auth\Tests\Passkeys\Authenticator;
 use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
@@ -753,6 +754,39 @@ trait UsersBase
         ]);
 
         $this->assertEquals(204, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $user = $this->client->call(Client::METHOD_POST, '/users', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'userId' => Id::unique(),
+            'email' => \uniqid() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Blocked User',
+        ]);
+
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $blockedId = $user['body']['$id'];
+
+        $status = $this->client->call(Client::METHOD_PATCH, '/users/' . $blockedId . '/status', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'status' => false,
+        ]);
+
+        $this->assertEquals(200, $status['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $blockedId . '/sessions', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(403, $response['headers']['status-code']);
+        $this->assertEquals('user_blocked', $response['body']['type']);
     }
 
     public function testGetMFAChallenge(): void
@@ -4124,6 +4158,1938 @@ trait UsersBase
 
         $this->assertEquals(200, $accountFactors['headers']['status-code']);
         $this->assertTrue($accountFactors['body']['recoveryCode']);
+    }
+
+    public function testCreateUserDuplicate(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+        $email = 'duplicate-' . $suffix . '@appwrite.io';
+        $phone = '+1' . rand(2000000000, 2999999999);
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'phone' => $phone,
+            'password' => 'password',
+            'name' => 'Duplicate User',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $duplicates = [
+            'userId' => ['userId' => $userId, 'email' => 'duplicate-id-' . $suffix . '@appwrite.io'],
+            'email' => ['userId' => Id::unique(), 'email' => $email],
+            'email in another case' => ['userId' => Id::unique(), 'email' => \strtoupper($email)],
+            'phone' => ['userId' => Id::unique(), 'phone' => $phone],
+        ];
+
+        foreach ($duplicates as $field => $params) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, array_merge([
+                'password' => 'password',
+                'name' => 'Duplicate User',
+            ], $params));
+            $this->assertEquals(409, $response['headers']['status-code'], 'Duplicate ' . $field . ' should be refused');
+            $this->assertEquals('user_already_exists', $response['body']['type'], 'Duplicate ' . $field . ' should be refused');
+        }
+
+        // The refused requests left nothing behind
+        $response = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+            'queries' => [
+                Query::equal('email', [$email, 'duplicate-id-' . $suffix . '@appwrite.io'])->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($userId, $response['body']['users'][0]['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+    }
+
+    public function testListUsersInvalidCursor(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        /**
+         * Test for FAILURE
+         */
+        $cursors = [
+            '{"method":"cursorAfter","values":[]}',
+            '{"method":"cursorAfter","values":[""]}',
+            '{"method":"cursorAfter","values":[123]}',
+            '{"method":"cursorBefore","values":[{"id":"user1"}]}',
+        ];
+
+        foreach ($cursors as $cursor) {
+            $response = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+                'queries' => [$cursor],
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code'], $cursor);
+            $this->assertEquals('general_argument_invalid', $response['body']['type'], $cursor);
+            $this->assertStringStartsWith('Invalid `queries` param: Invalid query: Invalid cursor', $response['body']['message'], $cursor);
+        }
+    }
+
+    public function testListUserMembershipsSearch(): void
+    {
+        [$userId, $membershipIds] = $this->createUserWithMemberships(2);
+        $headers = $this->getUserMembershipsHeaders();
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/memberships', $headers, [
+            'search' => $membershipIds[1],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertCount(1, $response['body']['memberships']);
+        $this->assertEquals($membershipIds[1], $response['body']['memberships'][0]['$id']);
+        $this->assertEquals($userId, $response['body']['memberships'][0]['userId']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/memberships', $headers, [
+            'search' => $userId,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+        $this->assertEqualsCanonicalizing($membershipIds, array_column($response['body']['memberships'], '$id'));
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/memberships', $headers, [
+            'search' => $userId,
+            'queries' => [
+                Query::limit(1)->toString(),
+            ],
+            'total' => false,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertCount(1, $response['body']['memberships']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/memberships', $headers, [
+            'search' => 'unmatchedsearchterm',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['memberships']);
+    }
+
+    public function testUpdateUserEmailAlreadyExists(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+        $takenEmail = 'email-taken-' . $suffix . '@appwrite.io';
+        $ownEmail = 'email-own-' . $suffix . '@appwrite.io';
+
+        $taken = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => $takenEmail,
+            'password' => 'password',
+            'name' => 'Email Taken',
+        ]);
+        $this->assertEquals(201, $taken['headers']['status-code']);
+        $this->assertCount(1, $taken['body']['targets']);
+        $takenId = $taken['body']['$id'];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => $ownEmail,
+            'password' => 'password',
+            'name' => 'Email Own',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        // Another user's target holds the address
+        foreach ([$takenEmail, \strtoupper($takenEmail)] as $email) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+                'email' => $email,
+            ]);
+            $this->assertEquals(409, $response['headers']['status-code']);
+            $this->assertEquals('user_target_already_exists', $response['body']['type']);
+        }
+
+        // Without that target, the address is still unique among users
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $takenId . '/targets/' . $taken['body']['targets'][0]['$id'], $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+            'email' => $takenEmail,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_email_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/email', $headers, [
+            'email' => 'email-unknown-' . $suffix . '@appwrite.io',
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        // The refused updates changed nothing
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($ownEmail, $response['body']['email']);
+        $this->assertCount(1, $response['body']['targets']);
+        $this->assertEquals($ownEmail, $response['body']['targets'][0]['identifier']);
+    }
+
+    public function testUpdateUserEmailMovesTarget(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+        $email = 'email-target-' . $suffix . '@appwrite.io';
+        $newEmail = 'email-target-new-' . $suffix . '@appwrite.io';
+
+        // A user with no email has no email target
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Email Target',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $this->assertEmpty($user['body']['targets']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+            'email' => '',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($userId, $response['body']['$id']);
+        $this->assertEmpty($response['body']['email']);
+        $this->assertEmpty($response['body']['targets']);
+
+        // The first address creates the target
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+            'email' => $email,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($email, $response['body']['email']);
+        $this->assertFalse($response['body']['emailVerification']);
+        $this->assertCount(1, $response['body']['targets']);
+        $this->assertEquals('email', $response['body']['targets'][0]['providerType']);
+        $this->assertEquals($email, $response['body']['targets'][0]['identifier']);
+        $targetId = $response['body']['targets'][0]['$id'];
+
+        // A new address moves the same target
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+            'email' => $newEmail,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($newEmail, $response['body']['email']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($targetId, $response['body']['targets'][0]['$id']);
+        $this->assertEquals($newEmail, $response['body']['targets'][0]['identifier']);
+
+        // Clearing the address removes the target
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/email', $headers, [
+            'email' => '',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['email']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['targets']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['email']);
+        $this->assertEmpty($response['body']['targets']);
+    }
+
+    public function testUpdateUserNumberMovesTarget(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $number = '+1' . rand(2000000000, 2999999999);
+        $newNumber = '+1' . rand(3000000000, 3999999999);
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => $number,
+            'name' => 'Phone Target',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $this->assertCount(1, $user['body']['targets']);
+        $this->assertEquals('sms', $user['body']['targets'][0]['providerType']);
+        $userId = $user['body']['$id'];
+        $targetId = $user['body']['targets'][0]['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification/phone', $headers, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // A new number moves the same target and is unverified
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
+            'number' => $newNumber,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($newNumber, $response['body']['phone']);
+        $this->assertFalse($response['body']['phoneVerification']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($targetId, $response['body']['targets'][0]['$id']);
+        $this->assertEquals('sms', $response['body']['targets'][0]['providerType']);
+        $this->assertEquals($newNumber, $response['body']['targets'][0]['identifier']);
+
+        // Clearing the number removes the target
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
+            'number' => '',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['phone'] ?? '');
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/phone', $headers, [
+            'number' => $number,
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+    }
+
+    public function testUpdateUserNumberAlreadyExists(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $takenNumber = '+1' . rand(4000000000, 4999999999);
+        $ownNumber = '+1' . rand(5000000000, 5999999999);
+
+        $taken = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => $takenNumber,
+            'name' => 'Phone Taken',
+        ]);
+        $this->assertEquals(201, $taken['headers']['status-code']);
+        $this->assertCount(1, $taken['body']['targets']);
+        $takenId = $taken['body']['$id'];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => $ownNumber,
+            'name' => 'Phone Own',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        // Another user's target holds the number
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
+            'number' => $takenNumber,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+
+        // Without that target, the number is still unique among users
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $takenId . '/targets/' . $taken['body']['targets'][0]['$id'], $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
+            'number' => $takenNumber,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_phone_already_exists', $response['body']['type']);
+
+        // The refused updates changed nothing
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($ownNumber, $response['body']['phone']);
+        $this->assertCount(1, $response['body']['targets']);
+        $this->assertEquals($ownNumber, $response['body']['targets'][0]['identifier']);
+    }
+
+    public function testUpdatePhoneVerification(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => '+1' . rand(6000000000, 6999999999),
+            'name' => 'Phone Verification',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $this->assertFalse($user['body']['phoneVerification']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach ([true, false] as $phoneVerification) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification/phone', $headers, [
+                'phoneVerification' => $phoneVerification,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals($userId, $response['body']['$id']);
+            $this->assertEquals($user['body']['phone'], $response['body']['phone']);
+            $this->assertSame($phoneVerification, $response['body']['phoneVerification']);
+            $this->assertFalse($response['body']['emailVerification']);
+
+            $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertSame($phoneVerification, $response['body']['phoneVerification']);
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification/phone', $headers);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification/phone', $headers, [
+            'phoneVerification' => 'verified',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/verification/phone', $headers, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+    }
+
+    public function testUpdateUserPrefsEmpty(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'prefs-empty-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Prefs Empty',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/prefs', $headers, [
+            'prefs' => [
+                'funcKey1' => 'funcValue1',
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(['funcKey1' => 'funcValue1'], $response['body']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/prefs', $headers, [
+            'prefs' => new \stdClass(),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame([], $response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/prefs', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame([], $response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame([], $response['body']['prefs']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/prefs', $headers, [
+            'prefs' => new \stdClass(),
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+    }
+
+    public function testUpdateUserPrefsKeepsDollarKeys(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Prefs Dollar Keys',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        // The prefs come back as stored, `$` keys and all
+        $prefs = ['$permissions' => ['a', 'a'], 'theme' => 'dark'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/prefs', $headers, [
+            'prefs' => $prefs,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($prefs, $response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/prefs', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($prefs, $response['body']);
+    }
+
+    public function testUpdateUserTargetIdentifierTaken(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Target Identifier Taken',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $targets = [];
+        foreach (['one', 'two'] as $name) {
+            $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+                'targetId' => Id::unique(),
+                'providerType' => 'push',
+                'identifier' => 'push-token-' . $name . '-' . $suffix,
+            ]);
+            $this->assertEquals(201, $target['headers']['status-code']);
+            $targets[$name] = $target['body'];
+        }
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targets['two']['$id'], $headers, [
+            'identifier' => $targets['one']['identifier'],
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets/' . $targets['two']['$id'], $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($targets['two']['identifier'], $response['body']['identifier']);
+    }
+
+    public function testListUsersSearchZero(): void
+    {
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        // Nothing this user is searched by holds a 0
+        $userId = 'searchnozero' . \str_replace(['0'], 'x', \uniqid());
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => $userId,
+            'email' => $userId . '@appwrite.io',
+            'name' => 'No Zero',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+
+        $ids = function (array $response): array {
+            $this->assertEquals(200, $response['headers']['status-code']);
+            return \array_column($response['body']['users'], '$id');
+        };
+
+        $all = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+        ]);
+        $this->assertSame([$userId], $ids($all));
+
+        // "0" is a search term like any other
+        $zero = $this->client->call(Client::METHOD_GET, '/users', $headers, [
+            'queries' => [Query::equal('$id', [$userId])->toString()],
+            'search' => '0',
+        ]);
+        $this->assertSame([], $ids($zero));
+    }
+
+    public function testCreateUserTargetFailures(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Target Failures',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'push',
+            'identifier' => 'push-token-' . $suffix,
+            'name' => 'My Device',
+        ]);
+        $this->assertEquals(201, $target['headers']['status-code']);
+        $this->assertEquals($userId, $target['body']['userId']);
+        $this->assertEquals('push', $target['body']['providerType']);
+        $this->assertEquals('push-token-' . $suffix, $target['body']['identifier']);
+        $this->assertEquals('My Device', $target['body']['name']);
+        $this->assertEmpty($target['body']['providerId']);
+        $this->assertFalse($target['body']['expired']);
+
+        /**
+         * Test for FAILURE
+         */
+        // The target ID is taken
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => $target['body']['$id'],
+            'providerType' => 'push',
+            'identifier' => 'push-token-other-' . $suffix,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+
+        // The identifier is taken
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'push',
+            'identifier' => 'push-token-' . $suffix,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'sms',
+            'identifier' => 'not-a-phone-number',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_invalid_phone', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'email',
+            'identifier' => 'not-an-email',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_invalid_email', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'slack',
+            'identifier' => 'slack-' . $suffix,
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/unknown/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'push',
+            'identifier' => 'push-token-unknown-' . $suffix,
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        // The refused requests left nothing behind
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($target['body']['$id'], $response['body']['targets'][0]['$id']);
+    }
+
+    public function testUpdateUserTargetProviderAndName(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+        $identifier = 'target-provider-' . $suffix . '@appwrite.io';
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'phone' => '+1' . rand(7000000000, 7999999999),
+            'name' => 'Target Provider',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $this->assertCount(1, $user['body']['targets']);
+        $userId = $user['body']['$id'];
+        $smsTargetId = $user['body']['targets'][0]['$id'];
+
+        $provider = $this->client->call(Client::METHOD_POST, '/messaging/providers/sendgrid', $headers, [
+            'providerId' => Id::unique(),
+            'name' => 'Sendgrid ' . $suffix,
+            'apiKey' => 'my-apikey',
+            'from' => 'from@domain.com',
+        ]);
+        $this->assertEquals(201, $provider['headers']['status-code']);
+        $providerId = $provider['body']['$id'];
+
+        $target = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/targets', $headers, [
+            'targetId' => Id::unique(),
+            'providerType' => 'email',
+            'identifier' => $identifier,
+        ]);
+        $this->assertEquals(201, $target['headers']['status-code']);
+        $this->assertEmpty($target['body']['providerId']);
+        $this->assertEmpty($target['body']['name']);
+        $targetId = $target['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targetId, $headers, [
+            'providerId' => $providerId,
+            'name' => 'Work Inbox',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($targetId, $response['body']['$id']);
+        $this->assertEquals($providerId, $response['body']['providerId']);
+        $this->assertEquals('Work Inbox', $response['body']['name']);
+        $this->assertEquals($identifier, $response['body']['identifier']);
+        $this->assertEquals('email', $response['body']['providerType']);
+
+        // A name alone keeps the provider and the identifier
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targetId, $headers, [
+            'name' => 'Home Inbox',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Home Inbox', $response['body']['name']);
+        $this->assertEquals($providerId, $response['body']['providerId']);
+        $this->assertEquals($identifier, $response['body']['identifier']);
+
+        // No param at all changes nothing
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Home Inbox', $response['body']['name']);
+        $this->assertEquals($providerId, $response['body']['providerId']);
+        $this->assertEquals($identifier, $response['body']['identifier']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Home Inbox', $response['body']['name']);
+        $this->assertEquals($providerId, $response['body']['providerId']);
+        $this->assertEquals($identifier, $response['body']['identifier']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targetId, $headers, [
+            'providerId' => 'unknown',
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('provider_not_found', $response['body']['type']);
+
+        // An email provider cannot serve an SMS target
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $smsTargetId, $headers, [
+            'providerId' => $providerId,
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('provider_incorrect_type', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $smsTargetId, $headers, [
+            'identifier' => 'not-a-phone-number',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_invalid_phone', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $targetId, $headers, [
+            'identifier' => 'not-an-email',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_invalid_email', $response['body']['type']);
+
+        // The refused updates changed nothing
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+        $targets = array_column($response['body']['targets'], null, '$id');
+        $this->assertEquals($identifier, $targets[$targetId]['identifier']);
+        $this->assertEquals($providerId, $targets[$targetId]['providerId']);
+        $this->assertEquals($user['body']['phone'], $targets[$smsTargetId]['identifier']);
+        $this->assertEmpty($targets[$smsTargetId]['providerId']);
+    }
+
+    public function testUserTargetNotFound(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $suffix = Id::unique();
+
+        $owner = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'target-owner-' . $suffix . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Target Owner',
+        ]);
+        $this->assertEquals(201, $owner['headers']['status-code']);
+        $this->assertCount(1, $owner['body']['targets']);
+        $ownerId = $owner['body']['$id'];
+        $targetId = $owner['body']['targets'][0]['$id'];
+
+        // A user with no target of their own
+        $other = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'name' => 'Target Other',
+        ]);
+        $this->assertEquals(201, $other['headers']['status-code']);
+        $otherId = $other['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        // A missing target, another user's target, and the user's own ID standing in for a target
+        $missing = [
+            [$ownerId, 'unknown'],
+            [$otherId, $targetId],
+            [$otherId, $otherId],
+        ];
+
+        foreach ($missing as [$userId, $id]) {
+            $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/targets/' . $id, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_target_not_found', $response['body']['type']);
+
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/targets/' . $id, $headers, [
+                'name' => 'Stolen',
+            ]);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_target_not_found', $response['body']['type']);
+
+            $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/targets/' . $id, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_target_not_found', $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/targets/' . $targetId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/targets/' . $targetId, $headers, [
+            'name' => 'Stolen',
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/unknown/targets/' . $targetId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/targets', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // The owner's target survived every refused request
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $ownerId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($targetId, $response['body']['$id']);
+        $this->assertEquals($ownerId, $response['body']['userId']);
+        $this->assertEmpty($response['body']['name']);
+        $this->assertEquals('target-owner-' . $suffix . '@appwrite.io', $response['body']['identifier']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $ownerId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $ownerId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_target_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $ownerId . '/targets/' . $targetId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_target_not_found', $response['body']['type']);
+    }
+
+    public function testDeleteUserSessions(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'delete-sessions-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Delete Sessions',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $secrets = [];
+        for ($index = 0; $index < 2; $index++) {
+            $session = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/sessions', $headers);
+            $this->assertEquals(201, $session['headers']['status-code']);
+            $secrets[] = $session['body']['secret'];
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+
+        foreach ($secrets as $secret) {
+            $account = $this->client->call(Client::METHOD_GET, '/account', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-session' => $secret,
+            ]);
+            $this->assertEquals(200, $account['headers']['status-code']);
+            $this->assertEquals($userId, $account['body']['$id']);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['sessions']);
+
+        foreach ($secrets as $secret) {
+            $account = $this->client->call(Client::METHOD_GET, '/account', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-session' => $secret,
+            ]);
+            $this->assertEquals(401, $account['headers']['status-code']);
+            $this->assertEquals('general_unauthorized_scope', $account['body']['type']);
+        }
+
+        // Nothing left to delete
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/unknown/sessions', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+    }
+
+    public function testMFARecoveryCodes(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'recovery-codes-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Recovery Codes',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        /**
+         * Test for FAILURE: there are no codes to read or regenerate yet
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_recovery_codes_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_recovery_codes_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $created = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(201, $created['headers']['status-code']);
+        $this->assertCount(6, $created['body']['recoveryCodes']);
+        $this->assertCount(6, array_unique($created['body']['recoveryCodes']));
+        foreach ($created['body']['recoveryCodes'] as $code) {
+            $this->assertMatchesRegularExpression('/^[a-z0-9]{10}$/', $code);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($created['body']['recoveryCodes'], $response['body']['recoveryCodes']);
+
+        $regenerated = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(200, $regenerated['headers']['status-code']);
+        $this->assertCount(6, $regenerated['body']['recoveryCodes']);
+        $this->assertCount(6, array_unique($regenerated['body']['recoveryCodes']));
+        $this->assertEmpty(array_intersect($created['body']['recoveryCodes'], $regenerated['body']['recoveryCodes']));
+        foreach ($regenerated['body']['recoveryCodes'] as $code) {
+            $this->assertMatchesRegularExpression('/^[a-z0-9]{10}$/', $code);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($regenerated['body']['recoveryCodes'], $response['body']['recoveryCodes']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/factors', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['recoveryCode']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Codes are created once, then only regenerated
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_recovery_codes_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/recovery-codes', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame($regenerated['body']['recoveryCodes'], $response['body']['recoveryCodes']);
+
+        foreach ([Client::METHOD_GET, Client::METHOD_PATCH, Client::METHOD_PUT] as $method) {
+            $response = $this->client->call($method, '/users/unknown/mfa/recovery-codes', $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_not_found', $response['body']['type']);
+        }
+    }
+
+    public function testDeleteMFAAuthenticator(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $headers = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], $this->getHeaders());
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'delete-authenticator-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Delete Authenticator',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $session = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $sessionHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-session' => $session['body']['secret'],
+        ];
+
+        /**
+         * Test for FAILURE: the user has no authenticator
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/mfa/authenticators/totp', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_authenticator_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/mfa/authenticators/email', $headers);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/unknown/mfa/authenticators/totp', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        // The user adds an authenticator; it counts as a factor once verified
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $sessionHeaders);
+        $this->assertEquals(200, $authenticator['headers']['status-code']);
+        $this->assertNotEmpty($authenticator['body']['secret']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/factors', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['totp']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+        while ($totp->expiresIn() <= 5) {
+            \sleep(1);
+        }
+
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $sessionHeaders, [
+            'otp' => $totp->now(),
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/factors', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['totp']);
+        $this->assertFalse($response['body']['email']);
+        $this->assertFalse($response['body']['phone']);
+
+        /**
+         * Test for FAILURE: with MFA on, the only verified factor cannot be removed
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/mfa', $headers, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['mfa']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/mfa/authenticators/totp', $headers);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('user_authenticator_last_factor', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/factors', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertTrue($response['body']['totp']);
+
+        /**
+         * Test for SUCCESS: a verified email is a second factor, so the authenticator can go
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification', $headers, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/mfa/authenticators/totp', $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/factors', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertFalse($response['body']['totp']);
+        $this->assertTrue($response['body']['email']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/mfa/authenticators/totp', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_authenticator_not_found', $response['body']['type']);
+    }
+
+    public function testUserPasskeys(): void
+    {
+        // A fresh project keeps the passkey policy away from parallel tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/project/platforms/web', $headers, [
+            'platformId' => Id::unique(),
+            'name' => 'localhost',
+            'hostname' => 'localhost',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/passkey', $headers, [
+            'rpId' => 'localhost',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/auth-methods/passkey', $headers, [
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $suffix = Id::unique();
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'passkey-owner-' . $suffix . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Passkey Owner',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $other = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'passkey-other-' . $suffix . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Passkey Other',
+        ]);
+        $this->assertEquals(201, $other['headers']['status-code']);
+        $otherId = $other['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification', $headers, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/sessions', $headers);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $sessionHeaders = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-session' => $session['body']['secret'],
+        ];
+
+        // Before any passkey is registered
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['passkeys']);
+
+        // The user registers two passkeys and starts a third registration without finishing it
+        $passkeyIds = [];
+        for ($index = 0; $index < 2; $index++) {
+            $challenge = $this->client->call(Client::METHOD_POST, '/account/passkeys', $sessionHeaders);
+            $this->assertEquals(201, $challenge['headers']['status-code']);
+
+            $response = $this->client->call(Client::METHOD_PUT, '/account/passkeys/' . $challenge['body']['passkeyId'] . '/verification', $sessionHeaders, [
+                'credential' => (new Authenticator())->register($challenge['body']['publicKey'], 'http://localhost:3000'),
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $passkeyIds[] = $challenge['body']['passkeyId'];
+        }
+        [$passkeyId, $secondPasskeyId] = $passkeyIds;
+
+        $pending = $this->client->call(Client::METHOD_POST, '/account/passkeys', $sessionHeaders);
+        $this->assertEquals(201, $pending['headers']['status-code']);
+        $pendingId = $pending['body']['passkeyId'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+        $this->assertCount(2, $response['body']['passkeys']);
+        $this->assertEqualsCanonicalizing($passkeyIds, array_column($response['body']['passkeys'], '$id'));
+        foreach ($response['body']['passkeys'] as $passkey) {
+            $this->assertEqualsCanonicalizing(['$id', '$createdAt', '$updatedAt', 'name', 'accessedAt'], array_keys($passkey));
+            $this->assertNotEmpty($passkey['$createdAt']);
+            $this->assertNotEmpty($passkey['$updatedAt']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers, [
+            'queries' => [
+                Query::limit(1)->toString(),
+            ],
+            'total' => false,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertCount(1, $response['body']['passkeys']);
+        $firstListedId = $response['body']['passkeys'][0]['$id'];
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers, [
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => $firstListedId]))->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+        $this->assertCount(1, $response['body']['passkeys']);
+        $this->assertNotEquals($firstListedId, $response['body']['passkeys'][0]['$id']);
+        $this->assertContains($response['body']['passkeys'][0]['$id'], $passkeyIds);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $otherId . '/passkeys', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['passkeys']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($passkeyId, $response['body']['$id']);
+        $this->assertEqualsCanonicalizing(['$id', '$createdAt', '$updatedAt', 'name', 'accessedAt'], array_keys($response['body']));
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers, [
+            'name' => 'Lost phone',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($passkeyId, $response['body']['$id']);
+        $this->assertEquals('Lost phone', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Lost phone', $response['body']['name']);
+
+        // The owner sees the name an admin gave
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys/' . $passkeyId, $sessionHeaders);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('Lost phone', $response['body']['name']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers, [
+            'queries' => [
+                Query::equal('name', ['Lost phone'])->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($passkeyId, $response['body']['passkeys'][0]['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Another user's passkey, an unfinished registration, and an unknown passkey
+        $missing = [
+            [$otherId, $passkeyId],
+            [$userId, $pendingId],
+            [$userId, 'unknown'],
+        ];
+
+        foreach ($missing as [$ownerId, $id]) {
+            $response = $this->client->call(Client::METHOD_GET, '/users/' . $ownerId . '/passkeys/' . $id, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_passkey_not_found', $response['body']['type']);
+
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $ownerId . '/passkeys/' . $id, $headers, [
+                'name' => 'Stolen',
+            ]);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_passkey_not_found', $response['body']['type']);
+        }
+
+        foreach ([[$otherId, $passkeyId], [$userId, 'unknown']] as [$ownerId, $id]) {
+            $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $ownerId . '/passkeys/' . $id, $headers);
+            $this->assertEquals(404, $response['headers']['status-code']);
+            $this->assertEquals('user_passkey_not_found', $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/passkeys', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/unknown/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/unknown/passkeys/' . $passkeyId, $headers, [
+            'name' => 'Stolen',
+        ]);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/unknown/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers, [
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => 'unknown']))->toString(),
+            ],
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_cursor_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $otherId . '/passkeys', $headers, [
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => $passkeyId]))->toString(),
+            ],
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_cursor_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers, [
+            'queries' => [
+                Query::equal('credentialId', ['unknown'])->toString(),
+            ],
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertEquals('general_unauthorized_scope', $response['body']['type']);
+
+        // Every refused request left the passkeys as they were
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(2, $response['body']['total']);
+        $names = array_column($response['body']['passkeys'], 'name', '$id');
+        $this->assertEquals('Lost phone', $names[$passkeyId]);
+        $this->assertNotEquals('Stolen', $names[$secondPasskeyId]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($secondPasskeyId, $response['body']['passkeys'][0]['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_passkey_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/passkeys/' . $passkeyId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_passkey_not_found', $response['body']['type']);
+
+        // The owner no longer has it either
+        $response = $this->client->call(Client::METHOD_GET, '/account/passkeys', $sessionHeaders);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($secondPasskeyId, $response['body']['passkeys'][0]['$id']);
+
+        // An unfinished registration can be deleted too
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/' . $userId . '/passkeys/' . $pendingId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+    }
+
+    public function testListAndDeleteIdentities(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['identities']);
+
+        $session = $this->createMockOAuth2Session($projectId);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $session,
+        ]);
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $userId = $account['body']['$id'];
+        $email = $account['body']['email'];
+        $this->assertNotEmpty($email);
+
+        $other = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'identity-other-' . Id::unique() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Identity Other',
+        ]);
+        $this->assertEquals(201, $other['headers']['status-code']);
+        $otherId = $other['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertCount(1, $response['body']['identities']);
+        $identity = $response['body']['identities'][0];
+        $this->assertNotEmpty($identity['$id']);
+        $this->assertNotEmpty($identity['$createdAt']);
+        $this->assertEquals($userId, $identity['userId']);
+        $this->assertEquals('mock', $identity['provider']);
+        $this->assertNotEmpty($identity['providerUid']);
+        $this->assertEquals($email, $identity['providerEmail']);
+        $identityId = $identity['$id'];
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'queries' => [
+                Query::equal('userId', [$userId])->toString(),
+                Query::equal('provider', ['mock'])->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEquals($identityId, $response['body']['identities'][0]['$id']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'queries' => [
+                Query::equal('userId', [$otherId])->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['identities']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'total' => false,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertCount(1, $response['body']['identities']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => $identityId]))->toString(),
+            ],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(1, $response['body']['total']);
+        $this->assertEmpty($response['body']['identities']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'queries' => [
+                Query::cursorAfter(new Document(['$id' => 'unknown']))->toString(),
+            ],
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_cursor_not_found', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers, [
+            'queries' => [
+                Query::equal('providerAccessToken', ['unknown'])->toString(),
+            ],
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('general_argument_invalid', $response['body']['type']);
+
+        // An identity holds the address, so no other user can take it
+        foreach ([$email, \strtoupper($email)] as $taken) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'email' => $taken,
+                'password' => 'password',
+            ]);
+            $this->assertEquals(409, $response['headers']['status-code']);
+            $this->assertEquals('user_email_already_exists', $response['body']['type']);
+
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $otherId . '/email', $headers, [
+                'email' => $taken,
+            ]);
+            $this->assertEquals(409, $response['headers']['status-code']);
+            $this->assertEquals('user_email_already_exists', $response['body']['type']);
+        }
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/identities/unknown', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_identity_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/identities/' . $identityId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals(0, $response['body']['total']);
+        $this->assertEmpty($response['body']['identities']);
+
+        // The user outlives the identity
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($email, $response['body']['email']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/users/identities/' . $identityId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_identity_not_found', $response['body']['type']);
+
+        // With the identity gone, the address is refused as the user's own
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_already_exists', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $otherId . '/email', $headers, [
+            'email' => $email,
+        ]);
+        $this->assertEquals(409, $response['headers']['status-code']);
+        $this->assertEquals('user_target_already_exists', $response['body']['type']);
+    }
+
+    public function testUpdateUserPasswordHistory(): void
+    {
+        // A fresh project keeps the password history policy away from parallel tests.
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-history', $headers, [
+            'total' => 2,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'password-history-' . Id::unique() . '@appwrite.io',
+            'password' => 'first-password',
+            'name' => 'Password History',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        // A user created with a hash keeps it in the history too
+        $hashed = $this->client->call(Client::METHOD_POST, '/users/md5', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'password-history-md5-' . Id::unique() . '@appwrite.io',
+            'password' => '144fa7eaa4904e8ee120651997f70dcc', // appwrite
+            'name' => 'Password History MD5',
+        ]);
+        $this->assertEquals(201, $hashed['headers']['status-code']);
+        $hashedId = $hashed['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        // The password the user was created with counts as used
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'first-password',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('password_recently_used', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $hashedId . '/password', $headers, [
+            'password' => 'appwrite',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('password_recently_used', $response['body']['type']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($user['body']['password'], $response['body']['password']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'second-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($userId, $response['body']['$id']);
+        $this->assertNotEquals($user['body']['password'], $response['body']['password']);
+        $this->assertEquals('argon2', $response['body']['hash']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $hashedId . '/password', $headers, [
+            'password' => 'second-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('argon2', $response['body']['hash']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Both passwords are within the last two
+        foreach (['first-password', 'second-password'] as $password) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+                'password' => $password,
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code']);
+            $this->assertEquals('password_recently_used', $response['body']['type']);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        // A third password pushes the first out of the history
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'third-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'first-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The history is now the third and the first
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'third-password',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('password_recently_used', $response['body']['type']);
+
+        // With the policy off, the current password can be set again
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-history', $headers, [
+            'total' => null,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'first-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testPasswordPersonalData(): void
+    {
+        // A fresh project keeps the personal data policy away from parallel tests.
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-personal-data', $headers, [
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $suffix = \uniqid();
+        $userId = 'personaluser' . $suffix;
+        $emailLocal = 'personalmail' . $suffix;
+        $email = $emailLocal . '@appwrite.io';
+        $name = 'Personalname' . $suffix;
+        $phone = '+1' . rand(8000000000, 8999999999);
+
+        /**
+         * Test for FAILURE
+         */
+        $passwords = [
+            'userId' => $userId . '-extra',
+            'userId in another case' => \strtoupper($userId) . '-extra',
+            'email' => 'extra-' . $email,
+            'email local part' => 'extra-' . $emailLocal,
+            'name' => 'extra-' . $name,
+            'name in another case' => 'extra-' . \strtolower($name),
+            'phone' => 'extra-' . $phone,
+            'phone without the plus' => 'extra-' . \ltrim($phone, '+'),
+        ];
+
+        foreach ($passwords as $field => $password) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => $userId,
+                'email' => $email,
+                'phone' => $phone,
+                'password' => $password,
+                'name' => $name,
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code'], 'A password holding the ' . $field . ' should be refused');
+            $this->assertEquals('password_personal_data', $response['body']['type'], 'A password holding the ' . $field . ' should be refused');
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $user = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => $userId,
+            'email' => $email,
+            'phone' => $phone,
+            'password' => 'unrelated-password',
+            'name' => $name,
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $this->assertEquals($userId, $user['body']['$id']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ($passwords as $field => $password) {
+            $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+                'password' => $password,
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code'], 'A password holding the ' . $field . ' should be refused');
+            $this->assertEquals('password_personal_data', $response['body']['type'], 'A password holding the ' . $field . ' should be refused');
+        }
+
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId, $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals($user['body']['password'], $response['body']['password']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => 'another-unrelated-password',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertNotEquals($user['body']['password'], $response['body']['password']);
+
+        // With the policy off, the same passwords are accepted
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-personal-data', $headers, [
+            'enabled' => false,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/password', $headers, [
+            'password' => $passwords['name'],
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testPasswordPersonalDataFalsyAndUnicode(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-personal-data', $headers, [
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // A name of "0" is not personal data, or every password with a 0 in it would be refused
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'password' => 'password01',
+            'name' => '0',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        // Personal data is matched without regard to case, in any script
+        $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+            'userId' => Id::unique(),
+            'password' => 'xxjürgen99',
+            'name' => 'JÜRGEN',
+        ]);
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('password_personal_data', $response['body']['type']);
+    }
+
+    public function testPasswordStrengthSymbols(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/project/policies/password-strength', $headers, [
+            'symbols' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // Letters, numbers and spaces of any script are not symbols
+        foreach (['abcdefgh', 'abcdefghé', 'abcdefgh٣', 'abcd efgh'] as $password) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'password' => $password,
+            ]);
+            $this->assertEquals(400, $response['headers']['status-code'], $password . ' has no symbol');
+        }
+
+        // Ⓐ is a symbol (So), though Unicode calls it alphabetic
+        foreach (['abcdefgh!', 'abcdefghⒶ'] as $password) {
+            $response = $this->client->call(Client::METHOD_POST, '/users', $headers, [
+                'userId' => Id::unique(),
+                'password' => $password,
+            ]);
+            $this->assertEquals(201, $response['headers']['status-code'], $password . ' has a symbol');
+        }
+    }
+
+    /**
+     * Signs a new user in through the mock OAuth2 provider, which leaves them with an identity.
+     * Returns the session cookie value.
+     */
+    private function createMockOAuth2Session(string $projectId): string
+    {
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => 'mock',
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/mock', $headers, [
+            'success' => 'http://localhost/v1/mock/tests/general/oauth2/success',
+            'failure' => 'http://localhost/v1/mock/tests/general/oauth2/failure',
+        ], followRedirects: false);
+        $this->assertEquals(301, $response['headers']['status-code']);
+
+        // The cookies set when the flow started ride along on the Appwrite hops, as a browser
+        // would send them; the provider never sees them.
+        $appwriteHeaders = $headers;
+        $appwriteHeaders['cookie'] = \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($response['cookies']), $response['cookies']));
+
+        // Provider consent, Appwrite callback, Appwrite redirect
+        $oauthClient = new Client();
+        $oauthClient->setEndpoint('');
+
+        for ($hop = 0; $hop < 3; $hop++) {
+            $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], $hop === 0 ? $headers : $appwriteHeaders, followRedirects: false);
+            $this->assertEquals(301, $response['headers']['status-code']);
+        }
+
+        $this->assertArrayHasKey('a_session_' . $projectId, $response['cookies']);
+
+        return $response['cookies']['a_session_' . $projectId];
     }
 
     /**

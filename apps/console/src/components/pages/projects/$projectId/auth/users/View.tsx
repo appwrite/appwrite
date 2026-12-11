@@ -4,14 +4,12 @@ import {
   useParams,
   useLocation,
   useNavigate,
-  Link,
 } from '@tanstack/react-router'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { cn } from '@/lib/utils'
 import { formatIpForDisplay } from '@/lib/format-ip'
 import { formatPrefValue, formatPrefsForEditor } from '@/lib/prefs-value'
 import {
-  ArrowLeft,
   CheckCircle2,
   X,
   Trash2,
@@ -35,18 +33,22 @@ import {
   Check,
   ShieldAlert,
   Network,
+  QrCode,
 } from 'lucide-react'
 import type { Models } from '@appwrite.io/console'
 import { AuthenticatorType, MessagingProviderType } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
 import { ServiceHeader, type Tab } from '../../shared/ServiceHeader'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { UserAnalytics } from './UserAnalytics'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { decodeIdTokenClaims } from '@/lib/oauth2/id-token'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
-import { InitialsAvatar, PhotoAvatar } from '@/components/global/shared/Avatar'
+import { PhotoAvatar, TeamAvatar } from '@/components/global/shared/Avatar'
+import { UserPhoto } from './_components/UserPhoto'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
 import { Button } from '@/components/ui/button'
@@ -106,7 +108,6 @@ import {
   useUpdateUserPhoneVerification,
   useUpdateUserMFA,
   useDeleteUserMFAAuthenticator,
-  useDeleteUserMembership,
   useCreateUserTarget,
   useDeleteUserSession,
   useDeleteAllUserSessions,
@@ -213,6 +214,7 @@ export function View() {
   })
   const location = useLocation()
   const navigate = useNavigate()
+  const { features } = useConsoleProfile()
 
   // Fetch user data - hooks must be called unconditionally
   const {
@@ -247,9 +249,13 @@ export function View() {
     if (userIdIndex >= 0 && pathParts[userIdIndex + 1]) {
       const tabFromPath = pathParts[userIdIndex + 1]
       if (
-        ['memberships', 'identities', 'targets', 'sessions'].includes(
-          tabFromPath,
-        )
+        [
+          'memberships',
+          'identities',
+          'targets',
+          'sessions',
+          'analytics',
+        ].includes(tabFromPath)
       ) {
         return tabFromPath
       }
@@ -307,8 +313,21 @@ export function View() {
           userId: userId as string,
         },
       },
+      ...(features.analytics
+        ? [
+            {
+              id: 'analytics',
+              label: t('Analytics'),
+              to: '/projects/$projectId/auth/users/$userId/analytics',
+              params: {
+                projectId: projectId as string,
+                userId: userId as string,
+              },
+            },
+          ]
+        : []),
     ],
-    [projectId, userId, t],
+    [projectId, userId, t, features.analytics],
   )
 
   const handleBack = () => {
@@ -504,6 +523,15 @@ export function View() {
               <TargetsTab projectId={projectId!} userId={userId!} />
             </div>
           )}
+          {activeTab === 'analytics' && (
+            <div className="px-4 py-4 sm:px-6">
+              <UserAnalytics
+                projectId={projectId!}
+                userId={userId!}
+                displayName={displayName}
+              />
+            </div>
+          )}
           {activeTab === 'sessions' && (
             <div
               className={cn(
@@ -590,6 +618,7 @@ function OverviewTab({
         userId={userId}
         displayName={displayName}
       />
+      <UserPhoto projectId={projectId} userId={userId} name={displayName} />
       <div id="user-details">
         <UpdateNameSection user={user} projectId={projectId} userId={userId} />
       </div>
@@ -2194,7 +2223,12 @@ function MembershipsTab({
                     onClick={() => openDrawer(membership)}
                   >
                     <div className="flex items-center gap-2">
-                      <InitialsAvatar name={membership.teamName} size="sm" />
+                      <TeamAvatar
+                        teamId={membership.teamId}
+                        projectId={projectId}
+                        name={membership.teamName}
+                        size="sm"
+                      />
                       <span className="text-[13px] font-medium text-foreground">
                         {membership.teamName}
                       </span>
@@ -3192,6 +3226,7 @@ function SessionsTab({
       twitch: 'Twitch',
       spotify: 'Spotify',
       ldap: 'LDAP',
+      qr: 'QR code',
     }
     return nameMap[provider.toLowerCase()] || provider
   }
@@ -3329,6 +3364,8 @@ function SessionsTab({
                                 />
                               ) : session.provider === 'ldap' ? (
                                 <Network className="h-3 w-3 text-muted-foreground/60" />
+                              ) : session.provider === 'qr' ? (
+                                <QrCode className="h-3 w-3 text-muted-foreground/60" />
                               ) : (
                                 <Key className="h-3 w-3 text-muted-foreground/60" />
                               )}

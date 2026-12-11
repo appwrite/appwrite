@@ -1,6 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -19,14 +27,21 @@ import {
   setBodyResizeDragActive,
 } from '@/lib/layout/horizontal-resize'
 import { cn } from '@/lib/utils'
-import { AgentPanelContent } from './AgentChat'
-import { DocsPreviewContent } from './DocsPreview'
 import {
   useConsoleRightPane,
   type ConsoleRightPaneContent,
 } from './ConsoleRightPaneContext'
 
 export type { ConsoleRightPaneContent }
+
+// The docs reader and agent panel bring heavy UI dependencies (Markdoc,
+// Recharts, Prism, resizable panels). Load each only when the pane opens.
+const DocsPreviewContent = lazy(() =>
+  import('./DocsPreview').then((m) => ({ default: m.DocsPreviewContent })),
+)
+const AgentPanelContent = lazy(() =>
+  import('./AgentChat').then((m) => ({ default: m.AgentPanelContent })),
+)
 
 const AUTH_ROUTE_PATHNAMES = new Set([
   '/sign-in',
@@ -169,9 +184,13 @@ export function ConsoleRightPane() {
         />
 
         {displayContent === 'docs' ? (
-          <DocsPreviewContent />
+          <Suspense fallback={null}>
+            <DocsPreviewContent />
+          </Suspense>
         ) : (
-          <AgentPanelContent />
+          <Suspense fallback={null}>
+            <AgentPanelContent />
+          </Suspense>
         )}
       </div>
     </div>

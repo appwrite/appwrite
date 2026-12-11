@@ -25,7 +25,7 @@ import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { OverviewStatTiles } from '../shared/OverviewStatTiles'
-import { AUTH_METHODS } from './Settings'
+import { availableAuthMethods } from './Settings'
 import { AuthMethodsCard } from './_components/AuthMethodsCard'
 import { RecentUsersCard } from './_components/RecentUsersCard'
 import { UsersActivityCard } from './_components/UsersActivityCard'
@@ -76,7 +76,8 @@ export function Overview({
   const mau = getAuthMauDisplayTotal(mauPoints)
 
   const methods = authMethodsRecordFromProject(projectData)
-  const enabledMethods = AUTH_METHODS.filter((method) => methods[method.key])
+  const authMethods = availableAuthMethods(projectData)
+  const enabledMethods = authMethods.filter((method) => methods[method.key])
   const providerIds = canManage
     ? (providerList?.providers ?? [])
         .filter((provider) => provider.enabled)
@@ -115,7 +116,7 @@ export function Overview({
             label: t('Auth methods'),
             value: t('{enabled} of {total}')
               .replace('{enabled}', enabledMethods.length.toLocaleString())
-              .replace('{total}', AUTH_METHODS.length.toLocaleString()),
+              .replace('{total}', authMethods.length.toLocaleString()),
             hint: providerIds
               ? providerIds.length === 1
                 ? t('1 social provider')
@@ -163,6 +164,7 @@ export function Overview({
 
       <AuthMethodsCard
         projectId={projectId}
+        authMethods={authMethods}
         methods={methods}
         providerIds={providerIds}
         canManage={canManage}
