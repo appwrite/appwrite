@@ -171,7 +171,7 @@ class Encryption extends Action
                 }
             }
 
-            // TODO: re-wrap segmented file keys under the project key once storage encrypts with project keys
+            // TODO: re-wrap file keys under the project key with Storage\Encryption::rewrap() once that helper is on this branch
             if ($files && !$moving) {
                 $count += $this->files($dbForProject, $getDeviceForFiles($project), $version, $commit, $batch);
             }
