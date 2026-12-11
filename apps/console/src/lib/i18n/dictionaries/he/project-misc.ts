@@ -4265,6 +4265,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'מוניטור מותאם אישית',
   'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
   'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
+  'Monitor uptime': 'ניטור זמינות',
+  'Verify the domain to monitor its uptime.':
+    'אמתו את הדומיין כדי לנטר את הזמינות שלו.',
   'Add a domain to check its uptime.':
     'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
   Uptime: 'זמינות',
@@ -4924,4 +4927,18 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Release {version}': 'גרסה {version}',
   'Show releases': 'הצגת הגרסאות',
   'Hide releases': 'הסתרת הגרסאות',
+  // Project activation bar (project header)
+  'Project activation': 'הפעלת הפרויקט',
+  'Project created': 'הפרויקט נוצר',
+  'Hide for 24 hours': 'הסתרה ל-24 שעות',
+  'First request received.': 'הבקשה הראשונה התקבלה.',
+  'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
+  'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
+  'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  'Your project is live.': 'הפרויקט שלכם באוויר.',
+  'Waiting for your first request.': 'ממתינים לבקשה הראשונה שלכם.',
+  'Connect with an SDK': 'חיבור עם SDK',
+  'Connect with MCP': 'חיבור עם MCP',
+  'Copy MCP prompt': 'העתקת פרומפט ל-MCP',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
 }

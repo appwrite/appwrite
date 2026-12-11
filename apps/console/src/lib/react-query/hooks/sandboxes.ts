@@ -18,14 +18,20 @@ import type {
   SandboxFileList,
   SandboxImage,
   SandboxList,
+  SandboxPortList,
 } from '@/lib/appwrite/sandboxes'
 import { DEFAULT_STALE_TIME } from './constants'
 
-/** A sandbox is claimed from a warm pool or created cold, so poll until it settles. */
+/** A sandbox is claimed from a warm pool or created cold, and saves its files when it stops, so poll until it settles. */
 const SANDBOX_POLL_INTERVAL = 3 * 1000
 
 export function isSandboxSettling(sandbox: Pick<Sandbox, 'status'>): boolean {
-  return sandbox.status === 'creating' || sandbox.status === 'deleting'
+  return (
+    sandbox.status === 'creating' ||
+    sandbox.status === 'starting' ||
+    sandbox.status === 'stopping' ||
+    sandbox.status === 'deleting'
+  )
 }
 
 // ============================================================================
@@ -69,6 +75,13 @@ export async function fetchSandboxFiles(
   return await sdk
     .forProject(projectId)
     .sandboxes.listFiles({ sandboxId, path })
+}
+
+export async function fetchSandboxPorts(
+  projectId: string,
+  sandboxId: string,
+): Promise<SandboxPortList> {
+  return await sdk.forProject(projectId).sandboxes.listPorts({ sandboxId })
 }
 
 // ============================================================================
@@ -131,6 +144,24 @@ export function sandboxFilesQueryOptions(
   })
 }
 
+/** Ports are read from the sandbox on every call, so poll to show servers as they start and stop. */
+const SANDBOX_PORTS_POLL_INTERVAL = 5 * 1000
+
+export function sandboxPortsQueryOptions(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['sandbox-ports', 'project', projectId, sandboxId],
+    queryFn: () => fetchSandboxPorts(projectId!, sandboxId!),
+    enabled: !!projectId && !!sandboxId,
+    retry: false,
+    refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
+    refetchInterval: SANDBOX_PORTS_POLL_INTERVAL,
+  })
+}
+
 // ============================================================================
 // HOOKS
 // ============================================================================
@@ -184,6 +215,27 @@ export function useSandboxFiles(
   }
 }
 
+export function useSandboxPorts(
+  projectId: string | null | undefined,
+  sandboxId: string | null | undefined,
+) {
+  const { data, isLoading, isFetching, error, refetch } = useQuery(
+    sandboxPortsQueryOptions(projectId, sandboxId),
+  )
+  // 409 means another command was running in the sandbox: keep the last list
+  // and let the next poll read it again instead of flashing an error. With no
+  // list yet, stay loading rather than claim that nothing listens.
+  const busy = (error as { code?: number } | null)?.code === 409
+
+  return {
+    ports: data?.ports ?? [],
+    isLoading: isLoading || (busy && !data),
+    isFetching,
+    error: busy ? null : error,
+    refetch,
+  }
+}
+
 // ============================================================================
 // MUTATIONS
 // ============================================================================
@@ -202,6 +254,26 @@ export function useCreateSandbox(projectId: string | null | undefined) {
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: ['sandboxes', 'project', projectId],
+      })
+    },
+  })
+}
+
+/** Stop a sandbox (`stopped`) or start it again (`ready`). */
+export function useUpdateSandboxStatus(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { sandboxId: string; status: 'stopped' | 'ready' }) =>
+      sdk.forProject(projectId!).sandboxes.updateStatus(params),
+    onSuccess: async (sandbox) => {
+      queryClient.setQueryData(
+        ['sandbox', 'project', projectId, sandbox.$id],
+        sandbox,
+      )
+      await queryClient.refetchQueries({
+        queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
       })
     },
   })

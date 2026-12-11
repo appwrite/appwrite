@@ -30,6 +30,17 @@ macro_rules! error_types {
             pub const fn description(self) -> &'static str {
                 match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
+
+            /// Whether a server error of this type is logged and reported (`errors.php`'s
+            /// `publish`, `Exception::isPublishable()`): every type but those whose entry says
+            /// `'publish' => false`.
+            pub const fn publish(self) -> bool {
+                match self {
+                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::Custom(t) => t.publish,
+                    _ => true,
+                }
+            }
         }
     };
 }
@@ -54,6 +65,7 @@ error_types! {
     GeneralInvalidEmail => ("general_invalid_email", 400, "Value must be a valid email address."),
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
     GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
+    GeneralCacheUnavailable => ("general_cache_unavailable", 503, "The cache could not confirm the request's changes, so they may or may not have been applied. Read the affected resources back before retrying."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
     ProjectKeyExpired => ("project_key_expired", 401, "The project key has expired. Please generate a new key using the Appwrite console."),
@@ -109,7 +121,24 @@ error_types! {
     DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),
     RowNotFound => ("row_not_found", 404, "Row with the requested ID '%s' could not be found."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
-    DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    RowAlreadyExists => ("row_already_exists", 409, "Row with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
+    DocumentMissingData => ("document_missing_data", 400, "The document data is missing. Try again with document data populated"),
+    RowMissingData => ("row_missing_data", 400, "The row data is missing. Try again with row data populated."),
+    DocumentMissingPayload => ("document_missing_payload", 400, "The document data and permissions are missing. You must provide either document data or permissions to be updated."),
+    RowMissingPayload => ("row_missing_payload", 400, "The row data and permissions are missing. You must provide either row data or permissions to be updated."),
+    RowInvalidStructure => ("row_invalid_structure", 400, "The row structure is invalid. Please ensure the columns match the table definition."),
+    DocumentUniqueConstraintViolation => ("document_unique_constraint_violation", 409, "Document violates a unique attribute constraint. Try again with different value(s)."),
+    RowUniqueConstraintViolation => ("row_unique_constraint_violation", 409, "Row violates a unique column constraint. Try again with different value(s)."),
+    DocumentUpdateConflict => ("document_update_conflict", 409, "Remote document is newer than local."),
+    RowUpdateConflict => ("row_update_conflict", 409, "Remote row is newer than local."),
+    DocumentDeleteRestricted => ("document_delete_restricted", 403, "Document cannot be deleted because it is referenced by another document."),
+    RowDeleteRestricted => ("row_delete_restricted", 403, "Row cannot be deleted because it is referenced by another row."),
+    AttributeNotFound => ("attribute_not_found", 404, "Attribute with the requested key '%s' could not be found."),
+    ColumnNotFound => ("column_not_found", 404, "Column with the requested key '%s' could not be found."),
+    AttributeLimitExceeded => ("attribute_limit_exceeded", 400, "The maximum number or size of attributes for collection '%s' has been reached."),
+    ColumnLimitExceeded => ("column_limit_exceeded", 400, "The maximum number or size of columns for table '%s' has been reached."),
+    RelationshipValueInvalid => ("relationship_value_invalid", 400, "The relationship value is invalid."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
     DocumentInvalidStructure => ("document_invalid_structure", 400, "The document structure is invalid. Please ensure the attributes match the collection definition."),
     GeneralResourceLocked => ("general_resource_locked", 409, "The requested resource is currently being modified by another request. Please retry after a brief delay."),
@@ -170,6 +199,7 @@ error_types! {
     SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
     LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
+    RuleNotFound => ("rule_not_found", 404, "Rule with the requested ID could not be found. Please check if the ID provided is correct or if the rule actually exists."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
     TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
@@ -179,13 +209,27 @@ error_types! {
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
-/// code and description.
+/// code, description, and whether a server error of it is logged and reported.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CustomType {
     pub name: &'static str,
     pub code: u16,
     pub description: &'static str,
+    /// `'publish'`: `false` for an entry that says `'publish' => false`, which PHP's span
+    /// exporters then leave out (`Exception::isPublishable()`); `true` otherwise.
+    pub publish: bool,
 }
+
+/// The type of a request a database pool lent no connection in time
+/// ([`utopia_database::adapter::pool::is_exhausted`]): CE's `general_unknown`, 500, as PHP's
+/// `Http::error()` wraps the pool's `\Exception`, kept apart so an edition can answer it with
+/// its own ([`crate::platform::Hooks::pool_exhausted`]).
+pub static POOL_EXHAUSTED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
 
 /// Status codes that pass through to clients; everything else becomes 500.
 const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
@@ -265,6 +309,11 @@ impl Error {
     pub fn is_server_error(&self) -> bool {
         self.status() >= 500
     }
+
+    /// Whether a database pool lent the request no connection in time ([`POOL_EXHAUSTED`]).
+    pub fn is_pool_exhausted(&self) -> bool {
+        self.kind == ErrorType::Custom(&POOL_EXHAUSTED)
+    }
 }
 
 impl fmt::Display for Error {
@@ -286,6 +335,10 @@ impl From<utopia_database::Error> for Error {
             // A shadow process's long read, shed: counted and logged as such
             // ([`crate::shadow::Shadow::shed`]), and its request answered as shed.
             return Error::internal(err.message().to_owned());
+        }
+        if utopia_database::adapter::pool::is_exhausted(&err) {
+            tracing::warn!(error = err.message(), "database pool exhausted");
+            return Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), err.message().to_owned(), 500);
         }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
@@ -324,6 +377,25 @@ mod tests {
         assert_eq!(e.kind.name(), "user_not_found");
     }
 
+    /// A database pool that lent no connection in time answers `general_unknown`, 500, as PHP's
+    /// `Http::error()` wraps the pool's `\Exception`, told apart from other failures.
+    #[test]
+    fn a_pool_exhaustion_is_general_unknown_told_apart() {
+        let exhausted = utopia_database::Error::new(
+            utopia_database::Kind::Exception,
+            "Pool 'database_db_main' could not provide a connection within 10s (size 24, active 24, idle 0)",
+        )
+        .with_string_code(utopia_database::adapter::pool::EXHAUSTED_STATE.as_bytes());
+        let error = Error::from(exhausted);
+        assert!(error.is_pool_exhausted());
+        assert_eq!(error.kind.name(), "general_unknown");
+        assert_eq!(error.status(), 500);
+        assert_eq!(error.public_message(), "Server Error");
+        let other = Error::from(utopia_database::Error::new(utopia_database::Kind::Exception, "Pool 'x' broke"));
+        assert!(!other.is_pool_exhausted());
+        assert_eq!(other.kind, ErrorType::GeneralUnknown);
+    }
+
     #[test]
     fn params_fill_the_description_as_sprintf_does() {
         let e = Error::with_params(ErrorType::DocumentNotFound, &["d1"]);
@@ -333,8 +405,12 @@ mod tests {
 
     #[test]
     fn a_custom_type_carries_its_own_name_code_and_description() {
-        static PAUSED: CustomType =
-            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        static PAUSED: CustomType = CustomType {
+            name: "project_paused",
+            code: 403,
+            description: "The project has been paused.",
+            publish: true,
+        };
         let e = Error::new(ErrorType::Custom(&PAUSED));
         assert_eq!(e.kind.name(), "project_paused");
         assert_eq!(e.status(), 403);

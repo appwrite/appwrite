@@ -3,6 +3,35 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-2-8-self-hosted",
+    "href": "/blog/post/appwrite-2-8-self-hosted",
+    "title": "Appwrite 2.8 is now available for self-hosting",
+    "description": "Appwrite 2.8 brings Monitors, Reviews and Videos from Init 5 to self-hosted servers, along with the first parts of Appwrite's move from PHP to Rust.",
+    "date": "2026-12-10",
+    "lastUpdated": "2026-12-10",
+    "timeToRead": 8,
+    "author": "chirag-aggarwal",
+    "category": "self-hosting, announcements",
+    "featured": false,
+    "cover": "/images/blog/appwrite-2-8-self-hosted/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "november-product-update-rust-mcp1-and-more",
+    "href": "/blog/post/november-product-update-rust-mcp1-and-more",
+    "title": "November product update: Rust, MCP1 and more",
+    "description": "See what's new in Appwrite: our move to Rust, MCP1, project environments, Appwrite Push, streaming responses, and more.",
+    "date": "2026-12-10",
+    "lastUpdated": "2026-12-10",
+    "timeToRead": 12,
+    "author": "aishwari",
+    "category": "products",
+    "featured": false,
+    "unlisted": false,
+    "cover": "/images/blog/november-product-update-rust-mcp1-and-more/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-init-5-recap",
     "href": "/blog/post/appwrite-init-5-recap",
     "title": "Appwrite Init 5.0 recap: Everything we shipped",
@@ -6892,13 +6921,14 @@ export const BLOG_POSTS: BlogPostMeta[] = [
   {
     "slug": "best-pagination-technique",
     "href": "/blog/post/best-pagination-technique",
-    "title": "Best database pagination technique",
-    "description": "Learn how to fix database-related performance problems using offset and cursor pagination.",
+    "title": "How does pagination work in databases? Offset vs cursor pagination",
+    "description": "Pagination returns a large result one page at a time. Learn how offset and cursor pagination work in a database, with SQL examples and a benchmark on 1 million rows.",
     "date": "2024-08-05",
-    "lastUpdated": "2026-06-29",
-    "timeToRead": 8,
+    "lastUpdated": "2026-12-09",
+    "timeToRead": 10,
     "author": "matej-baco",
     "category": "tutorials",
+    "metaTitle": "How does pagination work in databases? Offset vs cursor",
     "cover": "/images/blog/best-pagination-technique/cover.avif",
     "hasCover": true
   },

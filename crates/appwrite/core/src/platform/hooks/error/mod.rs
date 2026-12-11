@@ -5,6 +5,8 @@
 
 mod page;
 
+pub(in crate::platform) use page::Cta;
+
 use http::StatusCode;
 use php_std::json::Flags;
 use serde_json::Value;
@@ -12,16 +14,19 @@ use utopia_http::Response;
 
 use crate::VERSION;
 use crate::error::Error;
-use crate::platform::State;
 use crate::platform::context::Context;
+use crate::platform::{Hooks, State};
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
 pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     let state = &context.state;
+    let error = edition(&*state.hooks, error, utopia_database::adapter::pool::may_have_applied());
     // Routes labelled `error` show browsers the error page; SDKs send
-    // `accept: text/html` too, so only requests without `x-sdk-name`.
-    if context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty() {
+    // `accept: text/html` too, so only requests without `x-sdk-name`. An error thrown with its
+    // own view (the router's refusals) shows the page to every client.
+    let view = context.error_view.as_deref();
+    if view.is_some() || (context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty()) {
         failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)
@@ -36,6 +41,7 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
             error.status(),
             state.config.development,
             &url,
+            view.unwrap_or_default(),
         );
         Response::with_body(
             StatusCode::from_u16(error.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -45,6 +51,19 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     } else {
         failed(state, Some(context), &error);
         json(state, &error)
+    }
+}
+
+/// `error` as the edition answers it: a pool exhaustion with [`crate::platform::Hooks::pool_exhausted`]'s
+/// type and its description, where the edition has one, told whether the request
+/// `may_have_applied` a write before.
+fn edition(hooks: &dyn Hooks, error: Error, may_have_applied: bool) -> Error {
+    if !error.is_pool_exhausted() {
+        return error;
+    }
+    match hooks.pool_exhausted(may_have_applied) {
+        Some(kind) => Error { kind, message: kind.description().into(), code: kind.code(), location: error.location },
+        None => error,
     }
 }
 
@@ -58,7 +77,7 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
     // A shadow request whose long read was shed is answered as shed, and the read was counted
     // and logged ([`crate::shadow::Shadow::shed`]): the failure it led to is not reported.
-    if error.status() >= 500 && !crate::shadow::was_shed() {
+    if reported(error) && !crate::shadow::was_shed() {
         if crate::span::carries_stored_rows(context) {
             tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
         } else {
@@ -66,6 +85,12 @@ fn failed(state: &State, context: Option<&Context>, error: &Error) {
         }
         crate::span::report(state, context, error);
     }
+}
+
+/// Whether a failure is logged and reported: a server error whose type publishes
+/// (`ErrorType::publish`), as PHP's span exporters keep only what `isPublishable()`.
+fn reported(error: &Error) -> bool {
+    error.status() >= 500 && error.kind.publish()
 }
 
 fn json(state: &State, error: &Error) -> Response {
@@ -81,4 +106,53 @@ fn json(state: &State, error: &Error) -> Response {
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
         php_std::json::to_vec(&model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{CustomType, ErrorType, POOL_EXHAUSTED};
+    use crate::platform::DefaultHooks;
+
+    static UNAVAILABLE: CustomType =
+        CustomType { name: "database_unavailable", code: 503, description: "Retry.", publish: false };
+    static UNKNOWN: CustomType =
+        CustomType { name: "database_outcome_unknown", code: 503, description: "Read back.", publish: true };
+
+    struct Refusing;
+    impl Hooks for Refusing {
+        fn pool_exhausted(&self, may_have_applied: bool) -> Option<ErrorType> {
+            Some(ErrorType::Custom(if may_have_applied { &UNKNOWN } else { &UNAVAILABLE }))
+        }
+    }
+
+    /// A server error is logged and reported unless its type says `'publish' => false`; a client
+    /// error never is.
+    #[test]
+    fn only_a_published_server_error_is_reported() {
+        assert!(reported(&Error::internal("boom")));
+        assert!(reported(&Error::new(ErrorType::Custom(&UNKNOWN))));
+        assert!(!reported(&Error::new(ErrorType::Custom(&UNAVAILABLE))));
+        assert!(!reported(&Error::new(ErrorType::UserAuthMethodUnsupported)));
+        assert!(!reported(&Error::new(ErrorType::DocumentNotFound)));
+    }
+
+    /// CE answers a pool exhaustion as `general_unknown`; an edition with its own types answers
+    /// it with the one for whether the request may have applied a write, with that type's code
+    /// and description, and leaves every other error as it is.
+    #[test]
+    fn an_edition_answers_a_pool_exhaustion_with_its_own_type() {
+        let exhausted = || Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), "Pool 'p' could not provide", 500);
+        let ce = edition(&DefaultHooks, exhausted(), true);
+        assert_eq!((ce.kind.name(), ce.status(), ce.public_message()), ("general_unknown", 500, "Server Error"));
+        let read = edition(&Refusing, exhausted(), false);
+        assert_eq!((read.kind.name(), read.status(), read.public_message()), ("database_unavailable", 503, "Retry."));
+        let write = edition(&Refusing, exhausted(), true);
+        assert_eq!(
+            (write.kind.name(), write.status(), write.public_message()),
+            ("database_outcome_unknown", 503, "Read back.")
+        );
+        let other = edition(&Refusing, Error::internal("Pool 'p' could not provide"), false);
+        assert_eq!((other.kind, other.status()), (ErrorType::GeneralUnknown, 500));
+    }
 }

@@ -320,6 +320,16 @@ export type UpdateUserStatusParams = {
   reason?: string
 }
 
+/** Block or unblock a console account. */
+export function updateConsoleUserStatus(params: UpdateUserStatusParams) {
+  return sdk.forConsole.manager.updateUserStatus({
+    status: params.status,
+    userId: params.userId?.trim() || undefined,
+    email: params.email?.trim() || undefined,
+    reason: params.reason?.trim() || undefined,
+  })
+}
+
 export function useUpdateUserStatus(
   options?: Omit<
     UseMutationOptions<Models.User, unknown, UpdateUserStatusParams>,
@@ -327,14 +337,7 @@ export function useUpdateUserStatus(
   >,
 ) {
   return useMutation({
-    mutationFn: async (params: UpdateUserStatusParams) => {
-      return sdk.forConsole.manager.updateUserStatus({
-        status: params.status,
-        userId: params.userId?.trim() || undefined,
-        email: params.email?.trim() || undefined,
-        reason: params.reason?.trim() || undefined,
-      })
-    },
+    mutationFn: updateConsoleUserStatus,
     ...options,
   })
 }
@@ -352,6 +355,16 @@ type ManagerWithOrganizationStatus = Manager & {
   ): Promise<Models.Organization>
 }
 
+/** Block or unblock an organization. */
+export function updateOrganizationStatus(params: UpdateOrganizationStatusParams) {
+  const manager = sdk.forConsole.manager as ManagerWithOrganizationStatus
+  return manager.updateOrganizationStatus({
+    teamId: params.teamId.trim(),
+    status: params.status,
+    reason: params.reason?.trim() || undefined,
+  })
+}
+
 export function useUpdateOrganizationStatus(
   options?: Omit<
     UseMutationOptions<
@@ -363,14 +376,7 @@ export function useUpdateOrganizationStatus(
   >,
 ) {
   return useMutation({
-    mutationFn: async (params: UpdateOrganizationStatusParams) => {
-      const manager = sdk.forConsole.manager as ManagerWithOrganizationStatus
-      return manager.updateOrganizationStatus({
-        teamId: params.teamId.trim(),
-        status: params.status,
-        reason: params.reason?.trim() || undefined,
-      })
-    },
+    mutationFn: updateOrganizationStatus,
     ...options,
   })
 }

@@ -1,8 +1,13 @@
 //! The API's metrics, under PHP's instrument names, and its slow-request log.
 
+use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
-use std::sync::Arc;
-use std::time::Duration;
+use std::future::Future;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
@@ -39,6 +44,9 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
 #[derive(Clone)]
 pub struct HttpInstruments {
     request_duration: Histogram,
+    /// `http.server.request.pool_wait`: how long a request waited for database connections,
+    /// all its pops together. Not in PHP.
+    pool_wait: Histogram,
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
@@ -86,6 +94,10 @@ pub struct Served<'a> {
     pub request_size: usize,
     pub response_size: usize,
     pub duration: Duration,
+    /// How long it waited for database connections.
+    pub pool_wait: Duration,
+    /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
+    pub forwarded: Option<&'a str>,
 }
 
 impl HttpInstruments {
@@ -97,6 +109,7 @@ impl HttpInstruments {
                 None,
                 Some(&DURATION_BUCKETS),
             ),
+            pool_wait: telemetry.histogram("http.server.request.pool_wait", Some("s"), None, Some(&DURATION_BUCKETS)),
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
@@ -117,6 +130,7 @@ impl HttpInstruments {
         }
         attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
         self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
     }
@@ -164,6 +178,7 @@ pub fn log_if_slow(
         user_targets = user.targets,
         user_memberships = user.memberships,
         status = served.status,
+        forwarded = served.forwarded.unwrap_or(""),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -171,6 +186,7 @@ pub fn log_if_slow(
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request"
     );
 }
@@ -200,6 +216,7 @@ pub fn log_unfinished(
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request dropped unfinished"
     );
 }
@@ -257,6 +274,26 @@ impl fmt::Display for ByCall<'_> {
     }
 }
 
+/// The steps of the request's reads, as `sql_bind{count:1,ms:2,max_ms:2},sql_decode{...}`, in the
+/// order first run: writing statements' values in, waiting for their rows, turning rows into
+/// documents, resolving relationship filters, populating relationships, and casting and decoding
+/// documents (the last three include the reads they make). A step holding the thread shows here
+/// with the time it held it.
+struct ByPhase<'a>(&'a [utopia_pools::PhaseTimings]);
+
+impl fmt::Display for ByPhase<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, phase) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, phase.phase())?;
+            write!(f, "{{count:{},ms:{},max_ms:{}}}", phase.count(), millis(phase.took()), millis(phase.longest()))?;
+        }
+        Ok(())
+    }
+}
+
 /// A name, with each byte other than a letter, a digit, `_`, `-` or `.` percent-encoded.
 fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     for byte in name.bytes() {
@@ -267,6 +304,164 @@ fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
         }
     }
     Ok(())
+}
+
+/// How often [`RuntimeDelay`] measures the runtime.
+const DELAY_INTERVAL: Duration = Duration::from_millis(100);
+
+/// `runtime.task.delay` buckets, in seconds: a millisecond is the timer's resolution, seconds
+/// are a stalled runtime.
+const DELAY_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0];
+
+/// A delay from which a stall is also logged.
+const DELAY_LOGGED: Duration = Duration::from_secs(1);
+
+/// A delay from which the stall's log names the requests whose polls held a thread during it.
+const DELAY_ATTRIBUTED: Duration = Duration::from_secs(2);
+
+/// A poll of a request from which it is kept for [`RuntimeDelay`]'s log ([`HeldPolls`]).
+const POLL_KEPT: Duration = Duration::from_millis(250);
+
+/// How many of the latest long polls are kept.
+const POLLS_KEPT: usize = 16;
+
+/// One poll of a request that held its runtime thread for [`POLL_KEPT`] or longer.
+struct HeldPoll {
+    method: String,
+    path: String,
+    /// A hash of the project's ID: enough to tell two stalls' projects apart.
+    project: u64,
+    /// `first` (the request's first poll: routing, reads started before any wait), `running`,
+    /// or `finishing` (the poll that completed it: whatever ran after its last wait, building
+    /// and serialising the response included).
+    phase: &'static str,
+    held: Duration,
+    ended: Instant,
+}
+
+/// The latest long polls, newest last.
+static HELD_POLLS: Mutex<VecDeque<HeldPoll>> = Mutex::new(VecDeque::new());
+
+/// A request's future, timing each of its polls: a poll of [`POLL_KEPT`] or longer is kept
+/// for [`RuntimeDelay`] to name the request that held a thread. Two clock reads a poll.
+pub struct HeldPolls<F> {
+    inner: Pin<Box<F>>,
+    method: String,
+    path: String,
+    project: u64,
+    polls: u32,
+}
+
+impl<F> HeldPolls<F> {
+    pub fn new(inner: F, method: &str, path: &str, project: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        project.hash(&mut hasher);
+        Self {
+            inner: Box::pin(inner),
+            method: method.to_owned(),
+            path: path.to_owned(),
+            project: hasher.finish(),
+            polls: 0,
+        }
+    }
+}
+
+impl<F: Future> Future for HeldPolls<F> {
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+        let this = self.get_mut();
+        let started = Instant::now();
+        let polled = this.inner.as_mut().poll(context);
+        let held = started.elapsed();
+        this.polls = this.polls.saturating_add(1);
+        if held >= POLL_KEPT {
+            let phase = match (&polled, this.polls) {
+                (Poll::Ready(_), _) => "finishing",
+                (Poll::Pending, 1) => "first",
+                (Poll::Pending, _) => "running",
+            };
+            let poll = HeldPoll {
+                method: this.method.clone(),
+                path: this.path.clone(),
+                project: this.project,
+                phase,
+                held,
+                ended: Instant::now(),
+            };
+            let mut polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if polls.len() == POLLS_KEPT {
+                polls.pop_front();
+            }
+            polls.push_back(poll);
+        }
+        polled
+    }
+}
+
+/// The long polls that ended within `window` of now, as
+/// `GET /v1/x{project:1a2b...,phase:finishing,held_ms:2100}`, separated by `; `.
+fn held_during(window: Duration) -> String {
+    let now = Instant::now();
+    let polls = HELD_POLLS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut out = String::new();
+    for poll in polls.iter().filter(|poll| now.saturating_duration_since(poll.ended) <= window) {
+        if !out.is_empty() {
+            out.push_str("; ");
+        }
+        let _ = write!(
+            out,
+            "{} {}{{project:{:016x},phase:{},held_ms:{}}}",
+            poll.method,
+            poll.path,
+            poll.project,
+            poll.phase,
+            millis(poll.held)
+        );
+    }
+    out
+}
+
+/// Measures how long a woken task waits for a runtime thread: every [`DELAY_INTERVAL`], how much
+/// later than due a timer's task runs, as the `runtime.task.delay` histogram (seconds), and a
+/// warning from [`DELAY_LOGGED`]. A task waits when every runtime thread is busy, or one ran
+/// a long stretch without yielding: every request ready then waits as long. Dropping it stops
+/// the measurement.
+pub struct RuntimeDelay {
+    task: utopia_async::JoinHandle<()>,
+}
+
+impl RuntimeDelay {
+    /// Starts measuring on the current runtime.
+    pub fn start(telemetry: &dyn Telemetry) -> Self {
+        let delays = telemetry.histogram(
+            "runtime.task.delay",
+            Some("s"),
+            Some("How much later than due a timer's task ran"),
+            Some(&DELAY_BUCKETS),
+        );
+        let task = utopia_async::spawn(async move {
+            loop {
+                let due = std::time::Instant::now() + DELAY_INTERVAL;
+                utopia_async::sleep(DELAY_INTERVAL).await;
+                let delay = std::time::Instant::now().saturating_duration_since(due);
+                delays.record(delay.as_secs_f64(), &[]);
+                if delay >= DELAY_ATTRIBUTED {
+                    let held = held_during(delay + DELAY_INTERVAL * 2);
+                    tracing::warn!(delay_ms = millis(delay), held = %held, "runtime stalled: a ready task waited");
+                } else if delay >= DELAY_LOGGED {
+                    tracing::warn!(delay_ms = millis(delay), "runtime stalled: a ready task waited");
+                }
+            }
+        });
+        Self { task }
+    }
+}
+
+impl Drop for RuntimeDelay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -311,6 +506,8 @@ mod tests {
             request_size: 0,
             response_size: 12,
             duration: Duration::from_millis(30),
+            pool_wait: Duration::ZERO,
+            forwarded: None,
         }
     }
 
@@ -322,6 +519,7 @@ mod tests {
         instruments.ended(&served(Some("/v1/users/:userId")));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert_eq!(durations.len(), 1);
+        assert_eq!(telemetry.points(Kind::Histogram, "http.server.request.pool_wait").unwrap().len(), 1);
         let attributes: Vec<(String, String)> =
             durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
         let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
@@ -335,6 +533,61 @@ mod tests {
             .sum();
         assert_eq!(active, 0.0);
         assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
+    }
+
+    /// The delay is measured every interval, and a runtime thread held past it shows.
+    #[utopia_async::test]
+    async fn the_runtime_delay_shows_a_thread_held_without_yielding() {
+        let telemetry = MemoryTelemetry::new();
+        let probe = RuntimeDelay::start(&telemetry);
+        utopia_async::sleep(DELAY_INTERVAL * 3 + DELAY_INTERVAL / 2).await;
+        // On a single-threaded runtime, this holds the one thread the probe runs on.
+        std::thread::sleep(DELAY_INTERVAL * 2);
+        utopia_async::sleep(DELAY_INTERVAL).await;
+        drop(probe);
+        let delays: Vec<f64> =
+            telemetry.values(Kind::Histogram, "runtime.task.delay").unwrap().into_iter().map(|n| n.as_f64()).collect();
+        assert!(delays.len() >= 3, "{delays:?}");
+        assert!(delays.iter().any(|&d| d >= DELAY_INTERVAL.as_secs_f64()), "{delays:?}");
+        assert!(delays.iter().any(|&d| d < 0.05), "{delays:?}");
+    }
+
+    /// A poll held past [`POLL_KEPT`] is kept with its request, its phase and how long it held.
+    #[utopia_async::test]
+    async fn a_long_poll_names_its_request() {
+        let path = "/v1/held-polls-test";
+        let held = HeldPolls::new(
+            async {
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+                utopia_async::sleep(Duration::from_millis(1)).await;
+                std::thread::sleep(POLL_KEPT + Duration::from_millis(10));
+            },
+            "GET",
+            path,
+            "p1",
+        );
+        held.await;
+        let named = held_during(Duration::from_secs(5));
+        let mine: Vec<&str> = named.split("; ").filter(|poll| poll.contains(path)).collect();
+        assert_eq!(mine.len(), 2, "{named}");
+        assert!(mine[0].starts_with("GET /v1/held-polls-test{project:"), "{named}");
+        assert!(mine[0].contains("phase:first,held_ms:2"), "{named}");
+        assert!(mine[1].contains("phase:finishing,held_ms:2"), "{named}");
+        assert!(held_during(Duration::ZERO).split("; ").all(|poll| !poll.contains(path)), "{named}");
+    }
+
+    #[test]
+    fn each_phase_is_named_with_its_count_and_times() {
+        let ms = Duration::from_millis;
+        let phases = [
+            utopia_pools::PhaseTimings::new("sql_bind", 3, ms(15210), ms(15100)),
+            utopia_pools::PhaseTimings::new("sql_decode", 3, ms(40), ms(30)),
+        ];
+        assert_eq!(
+            ByPhase(&phases).to_string(),
+            "sql_bind{count:3,ms:15210,max_ms:15100},sql_decode{count:3,ms:40,max_ms:30}"
+        );
+        assert_eq!(ByPhase(&[]).to_string(), "");
     }
 
     #[test]

@@ -31,7 +31,7 @@ class Realtime extends MessagingAdapter
     // `functions.{functionId}` (suffixed to `functions.{functionId}.{action}`) but
     // never emits a bare `functions` channel — so subscribing to bare
     // `functions.{action}` is a silent no-op. Per-function filters
-    // (`functions.{functionId}.{action}`) are the supported form.
+    // (`functions.{functionId}.{action}`) are the supported form. `qrTokens` is the same.
     private const RESOURCE_LEAF_NAMES = [
         'documents',
         'rows',
@@ -43,6 +43,7 @@ class Realtime extends MessagingAdapter
         'memberships',
         'presences',
         'videos',
+        'qrTokens',
     ];
 
     // User events, after `users.{userId}`, that neither shape the user's roles nor
@@ -1159,6 +1160,12 @@ class Realtime extends MessagingAdapter
                     $permissionsChanged = false;
                     break;
                 }
+                break;
+            case 'qrTokens':
+                // The device waiting on a QR token is signed out, so anyone holding the token ID may listen. There is
+                // no bare `qrTokens` channel, which would show every sign-in of the project to any guest.
+                $channels[] = 'qrTokens.' . $parts[1];
+                $roles = [Role::any()->toString()];
                 break;
             case 'rules':
             case 'migrations':

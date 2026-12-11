@@ -356,8 +356,7 @@ mod tests {
         }
     }
 
-    /// The Storage writes and the file contents (download, view, preview, push) stay on PHP,
-    /// and so does the S3 API.
+    /// The Storage writes, the preview and push stay on PHP, and so does the S3 API.
     #[test]
     fn traefik_keeps_the_storage_writes_and_contents_on_php() {
         let rule = traefik_rule();
@@ -368,8 +367,6 @@ mod tests {
             ("POST", "/v1/storage/buckets/:bucketId/files"),
             ("PUT", "/v1/storage/buckets/:bucketId/files/:fileId"),
             ("DELETE", "/v1/storage/buckets/:bucketId/files/:fileId"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download"),
-            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/push"),
             ("GET", "/v1/s3"),
@@ -382,8 +379,10 @@ mod tests {
             "/v1/storage/buckets/:bucketId",
             "/v1/storage/buckets/:bucketId/files",
             "/v1/storage/buckets/:bucketId/files/:fileId",
+            "/v1/storage/buckets/:bucketId/files/:fileId/download",
+            "/v1/storage/buckets/:bucketId/files/:fileId/view",
         ] {
-            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+            assert!(rule.routes("GET", path), "GET {path} reaches Rust");
         }
     }
 

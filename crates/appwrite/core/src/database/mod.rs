@@ -11,6 +11,7 @@ pub mod collections;
 pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
@@ -47,6 +48,25 @@ pub const LIMIT_COUNT: i64 = 5000;
 /// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
 pub fn unique_id() -> String {
     utopia_database::id::unique().unwrap_or_default()
+}
+
+/// `Appwrite\Utopia\Database\Hook\UniqueId`: a nested related document a write creates
+/// without an ID, or with the `unique()` placeholder clients send, gets a generated one
+/// ([`unique_id`]).
+pub struct UniqueId;
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Nested for UniqueId {
+    async fn prepare(
+        &self,
+        _collection: &utopia_database::Collection,
+        mut document: utopia_database::Document,
+    ) -> utopia_database::Result<utopia_database::Document> {
+        if matches!(document.id(), "" | "unique()") {
+            document.put("$id", Value::from(unique_id().as_str()));
+        }
+        Ok(document)
+    }
 }
 
 /// The connections of one database server, as PHP's `pools` group holds
@@ -111,7 +131,7 @@ impl Databases {
     /// `pools` by name (`console`, `database_<name>`), the platform database
     /// under `platform_namespace` (`_console`); registers Appwrite's filters
     /// with the signatures of the `filters.php` at `filters_path`
-    /// ([`filters::FILTERS_PHP`] in CE's image).
+    /// ([`filters::FILTERS_PHP`] in CE's image), and its attribute formats ([`formats`]).
     pub fn new(
         pools: HashMap<String, Connections>,
         cache: Arc<Cache>,
@@ -121,6 +141,7 @@ impl Databases {
         timeout: std::time::Duration,
     ) -> Self {
         filters::register(filters_path);
+        formats::register();
         Self {
             pools,
             cache,
@@ -380,7 +401,7 @@ impl Databases {
     /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
     /// project keeps its collections in, `dsn` being its `database` attribute. It is configured
     /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
-    /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
+    /// relationships hook, then [`UniqueId`], which acts on writes only.
     ///
     /// `None` when the database is not on the project's database server (a dedicated
     /// database, which an edition opens with [`Databases::dedicated`]), and for the console
@@ -403,6 +424,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(Some(database))
     }
 
@@ -449,6 +471,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(database)
     }
 

@@ -80,6 +80,7 @@ export const enCatalog = {
         docs: 'Docs',
         changelog: 'Changelog',
         admin: 'Admin',
+        explorer: 'Explorer',
         cache: 'Cache',
         blocks: 'Blocks',
         generator: 'Generator',

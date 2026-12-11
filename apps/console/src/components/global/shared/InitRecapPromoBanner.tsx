@@ -21,11 +21,8 @@ import {
   useNativeOAuthPromoVisibility,
 } from '@/lib/console-banners'
 import { useT } from '@/lib/i18n/translate'
-import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
-import {
-  isConsoleBannerDismissed,
-  type UserPrefs,
-} from '@/lib/user-prefs-keys'
+import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 const INIT_RECAP_PROMO_BANNER = getConsoleBannerById(INIT_RECAP_PROMO_BANNER_ID)!
 const POSTGRES_PROMO_BANNER = getConsoleBannerById(POSTGRES_PROMO_BANNER_ID)!
@@ -38,10 +35,12 @@ export function InitRecapPromoBanner() {
   const { features } = useConsoleProfile()
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
-  const dismissBanner = useDismissConsoleBanner()
+  const dismissBanner = useLazyDismissConsoleBanner()
   const [optimisticDismissed, setOptimisticDismissed] = useState(false)
 
-  const prefs = account?.prefs as UserPrefs | undefined
+  const prefs = (
+    account as { prefs?: Record<string, unknown> } | null | undefined
+  )?.prefs
   const dismissedFromPrefs = useMemo(
     () => isConsoleBannerDismissed(prefs, INIT_RECAP_PROMO_BANNER_ID),
     [prefs],

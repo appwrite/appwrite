@@ -276,6 +276,10 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
         calls.split("},").all(|call| call.contains("{calls:") && call.contains(",ms:") && call.contains(",max_ms:")),
         "{line}"
     );
+    // The steps of its reads, named and timed.
+    let phases = line.split("phases=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    let steps: Vec<&str> = phases.split("},").map(|phase| phase.split('{').next().unwrap()).collect();
+    assert!(steps.contains(&"sql_query") && steps.contains(&"sql_decode"), "{line}");
     assert!(!line.contains(KEY), "{line}");
 
     remove_databases("slow");

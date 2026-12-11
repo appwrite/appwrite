@@ -47,6 +47,39 @@ trait StagedReads
         $this->assertSame([$ids['bob'], $ids['cy'], $ids['ada']], \array_column($afterStaged['body'][$this->getRecordResource()], '$id'), 'a cursor may be a staged row');
     }
 
+    public function testWriteWithTransactionIdInTheQueryStringIsRefused(): void
+    {
+        [$databaseId, $collectionId, $transactionId, $ids] = $this->stageReadsFixture();
+        $headers = $this->getStagedReadsHeaders();
+        $query = '?transactionId=' . $transactionId;
+        $bob = $this->getRecordUrl($databaseId, $collectionId, $ids['bob']);
+
+        $writes = [
+            'update' => $this->client->call(Client::METHOD_PATCH, $bob . $query, $headers, ['data' => ['name' => 'Bo']]),
+            'delete' => $this->client->call(Client::METHOD_DELETE, $bob . $query, $headers),
+            'create' => $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId) . $query, $headers, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => ['name' => 'Eve'],
+            ]),
+        ];
+        foreach ($writes as $name => $write) {
+            $this->assertSame(400, $write['headers']['status-code'], $name . ': ' . (\json_encode($write['body']) ?: ''));
+            $this->assertSame('general_argument_invalid', $write['body']['type'], $name);
+        }
+
+        $stored = $this->client->call(Client::METHOD_GET, $bob, $headers);
+        $this->assertSame(200, $stored['headers']['status-code'], 'the refused delete was not applied');
+        $this->assertSame('Bob', $stored['body']['name'], 'the refused update was not applied');
+
+        $staged = $this->client->call(Client::METHOD_PATCH, $bob, $headers, ['data' => ['name' => 'Bo'], 'transactionId' => $transactionId]);
+        $this->assertSame(200, $staged['headers']['status-code'], 'the body form still stages');
+        $stored = $this->client->call(Client::METHOD_GET, $bob, $headers);
+        $this->assertSame('Bob', $stored['body']['name'], 'a staged update is not applied before commit');
+
+        $both = $this->client->call(Client::METHOD_PATCH, $bob . $query, $headers, ['data' => ['name' => 'Bob'], 'transactionId' => $transactionId]);
+        $this->assertSame(200, $both['headers']['status-code'], 'a body transactionId is read even when the query string repeats it');
+    }
+
     /**
      * Stored rows Ada and Bob; staged in the transaction: Cy and Abe created, Ada renamed to Zed.
      *

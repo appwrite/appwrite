@@ -23,10 +23,10 @@ export const heSandboxesDictionary: Record<string, string> = {
 
   // Create dialog
   'Create sandbox': 'יצירת Sandbox',
-  'A live workspace you can open a terminal in, run commands in and manage files in. It is deleted after it has been idle for 15 minutes.':
-    'סביבת עבודה חיה שבה אפשר לפתוח טרמינל, להריץ פקודות ולנהל קבצים. היא נמחקת אחרי 15 דקות ללא שימוש.',
-  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are never stored or shown again.':
-    'NAME=value אחד בכל שורה. כל פקודה, תהליך וטרמינל ב-Sandbox יורשים אותם. הם אף פעם לא נשמרים ולא מוצגים שוב.',
+  'A live workspace you can open a terminal in, run commands in and manage files in. It stops after it has been idle for 15 minutes and keeps its files.':
+    'סביבת עבודה חיה שאפשר לפתוח בה טרמינל, להריץ פקודות ולנהל קבצים. היא נעצרת אחרי 15 דקות ללא פעילות ושומרת על הקבצים שלה.',
+  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.':
+    'NAME=value אחד בכל שורה. כל פקודה, תהליך וטרמינל ב-Sandbox יורשים אותם. הם נשמרים מוצפנים ולא מוצגים שוב.',
   'Use NAME=value. Names use letters, digits and underscores, cannot start with a digit or SANDBOX_.':
     'השתמשו ב-NAME=value. שמות מכילים אותיות, ספרות וקווים תחתונים, ואינם יכולים להתחיל בספרה או ב-SANDBOX_.',
   'A sandbox takes at most 100 variables.': 'Sandbox מקבל עד 100 משתנים.',
@@ -60,4 +60,25 @@ export const heSandboxesDictionary: Record<string, string> = {
   'The folder and everything in it are deleted.':
     'התיקייה וכל מה שבתוכה יימחקו.',
   'The file is deleted from the sandbox.': 'הקובץ יימחק מה-Sandbox.',
+
+  // Ports
+  Ports: 'פורטים',
+  'Servers you start in the sandbox show up here with a public preview URL.':
+    'שרתים שתפעילו ב-Sandbox יופיעו כאן עם כתובת תצוגה מקדימה ציבורית.',
+  'Previews are not available in this region.':
+    'תצוגות מקדימות אינן זמינות באזור הזה.',
+  'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
+    'עדיין שום דבר לא מאזין לפורט. הפעילו שרת בטרמינל, למשל npm run dev, והוא יופיע כאן.',
+
+  // Stop and start
+  Stopping: 'בעצירה',
+  'Saved files': 'קבצים שמורים',
+  'Sandbox stopped': 'ה-Sandbox נעצר',
+  'Sandbox started': 'ה-Sandbox הופעל',
+  'Stop sandbox': 'עצירת Sandbox',
+  'Saving files and stopping...': 'שומרים קבצים ועוצרים...',
+  'Its files are saved. Start it to open a terminal again. Processes that were running do not come back.':
+    'הקבצים שלו שמורים. הפעילו אותו כדי לפתוח שוב טרמינל. תהליכים שרצו לא חוזרים.',
+  'Its files are saved and its compute is freed. Running processes and open terminals end. Start it again to pick up where you left off.':
+    'הקבצים שלו נשמרים ומשאבי המחשוב משתחררים. תהליכים שרצים וטרמינלים פתוחים מסתיימים. הפעילו אותו שוב כדי להמשיך מאיפה שעצרתם.',
 }

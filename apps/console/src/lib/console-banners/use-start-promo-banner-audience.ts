@@ -5,7 +5,8 @@ import {
   useVisitorCountryQueryState,
   useVisitorCountryResolutionComplete,
 } from '@/hooks/use-visitor-country'
-import { organizationsQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
+import { LONG_STALE_TIME } from '@/lib/react-query/hooks/constants'
 import {
   isNonPayingConsoleCustomer,
   isStartPromoBannerCountry,
@@ -32,7 +33,19 @@ export function useStartPromoBannerAudience(): StartPromoBannerAudienceState {
   const inEligibleCountry = isStartPromoBannerCountry(countryCode)
 
   const orgQuery = useQuery({
-    ...organizationsQueryOptions(),
+    queryKey: ['organizations', 'console', getConsoleAccountQueryRevision()],
+    queryFn: async () => {
+      const { fetchOrganizations } = await import(
+        '@/lib/react-query/hooks/organizations'
+      )
+      return fetchOrganizations()
+    },
+    staleTime: LONG_STALE_TIME,
+    gcTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     enabled: isAuthenticated && resolutionComplete && inEligibleCountry,
   })
 

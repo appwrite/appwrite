@@ -119,6 +119,16 @@ pub(crate) fn document(context: &Context, api: Api, document: Document) -> Respo
     json(&content)
 }
 
+/// The document as `$response->output($document, MODEL_DOCUMENT | MODEL_ROW)` gives it to an
+/// event (`setPayload()`): filtered, copied as an array, in the latest format.
+pub(crate) fn payload(api: Api, document: Document) -> Bytes {
+    let content = content(api, document, Kind::Document);
+    Bytes::from(
+        php_std::json::encode(&php_std::Value::Array(content), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .unwrap_or_else(|_| "[]".to_owned()),
+    )
+}
+
 /// The list as `$response->dynamic(new Document(['total' => $total, <group> => $documents]),
 /// MODEL_DOCUMENT_LIST | MODEL_ROW_LIST)` answers with it: `total`, then each document as
 /// [`document`] renders it, through the client's format filters (`V21::handleList()`).

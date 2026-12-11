@@ -51,7 +51,7 @@ class Update extends DatabaseUpdate
             ))
             ->param('databaseId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Database ID.', false, ['dbForProject'])
             ->param('name', null, new Text(128), 'Database name. Max length: 128 chars.')
-            ->param('enabled', true, new Boolean(), 'Is database enabled? When set to \'disabled\', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled.', true)
+            ->param('enabled', null, new Nullable(new Boolean()), 'Is database enabled? When set to \'disabled\', users cannot access the database but Server SDKs with an API key can still read and write to the database. No data is lost when this is toggled. By default, the current setting is kept.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the database.', true)
             ->inject('response')
             ->inject('dbForProject')
