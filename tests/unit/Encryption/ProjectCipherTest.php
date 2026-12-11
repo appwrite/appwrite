@@ -54,6 +54,9 @@ final class ProjectCipherTest extends TestCase
     /** @var array<string, Database> */
     private array $databases = [];
 
+    /** @var array<string, true> Test collections created so far, by database handle */
+    private array $collections = [];
+
     protected function setUp(): void
     {
         $fixture = self::fixture();
@@ -307,7 +310,10 @@ final class ProjectCipherTest extends TestCase
     {
         $authorization = $database->getAuthorization();
 
-        if ($database->getCollection($collection)->isEmpty()) {
+        $created = \spl_object_id($database) . '/' . $collection;
+
+        if (!isset($this->collections[$created])) {
+            $this->collections[$created] = true;
             $attributes = \array_map(fn (string $key) => Attribute::string(key: $key, size: 16384, filters: ['encrypt']), self::ENCRYPTED);
             foreach (['projectInternalId', 'resourceType', 'resourceInternalId'] as $key) {
                 $attributes[] = Attribute::string(key: $key, size: 255);
