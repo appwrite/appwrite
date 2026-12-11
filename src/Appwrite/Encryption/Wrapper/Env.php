@@ -1,6 +1,6 @@
 <?php
 
-namespace Appwrite\Encryption;
+namespace Appwrite\Encryption\Wrapper;
 
 use Appwrite\Auth\EncryptionKey;
 
@@ -8,7 +8,7 @@ use Appwrite\Auth\EncryptionKey;
  * Wraps project keys with AES-256-GCM under `_APP_OPENSSL_KEY_V{version}`,
  * set to 32 random bytes in base64 (`openssl rand -base64 32`).
  */
-final class EnvWrapper implements KeyWrapper
+final class Env implements Adapter
 {
     public const string NAME = 'env';
 
