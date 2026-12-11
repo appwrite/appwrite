@@ -1,8 +1,6 @@
 import {
   createFileRoute,
   Outlet,
-  redirect,
-  isRedirect,
   useLocation,
 } from '@tanstack/react-router'
 import { NotFoundView } from '@/components/error/NotFound'
@@ -24,8 +22,8 @@ import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/share
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
 import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
+import { ProjectActivationBar } from '@/components/global/shared/ProjectActivationBar'
 import {
-  productionProjectQueryOptions,
   projectQueryOptions,
   organizationPlanQueryOptions,
   organizationQueryOptions,
@@ -44,23 +42,18 @@ import {
   useOrganizationById,
 } from '@/lib/react-query/hooks'
 import { onboardingSnapshotQueryOptions } from '@/lib/react-query/hooks/onboarding'
-import {
-  getActiveProfileFeatures,
-  getActiveProfileId,
-} from '@/lib/console-profiles'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { consoleVariablesQueryOptions } from '@/lib/react-query/hooks/console-variables'
 import { ErrorComponent } from '@/components/error/Component'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { ZeroBanner } from '@/components/global/shared/ZeroBanner'
 import { PostgresPromoBanner } from '@/components/global/shared/PostgresPromoBanner'
 import { reportConsoleAccess } from '@/lib/appwrite/console-access'
-import {
-  ensureProjectRegion,
-  registerProjectRegionFromProject,
-} from '@/lib/project-region'
+import { registerProjectRegionFromProject } from '@/lib/project-region'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 import { ProjectCliShellLayout } from '@/components/global/cli-shell/ProjectCliShellLayout'
+import { preloadProjectChrome } from '@/components/global/layout/ConsoleLayout'
 import {
   isHttpNotFoundError,
   isHttpPaymentRequiredError,
@@ -73,12 +66,6 @@ import {
 } from '@/lib/initial-loader/shell-gates'
 import { ProjectEnvironmentBanner } from '@/components/pages/projects/$projectId/shared/ProjectEnvironmentBanner'
 import { MonitorShortcutsProvider } from '@/components/pages/projects/$projectId/monitors/_components/MonitorShortcuts'
-import {
-  getActiveEnvironmentId,
-  restoreActiveEnvironment,
-  setActiveEnvironment,
-} from '@/lib/active-environment'
-import { projectEnvironmentId } from '@/lib/project-environments'
 /** Tab segment for routes under `.../tables/:tableId/<tab>` or `.../collections/:id/<tab>` */
 const DATABASE_TABLE_VIEW_TABS = new Set([
   'rows',
@@ -231,160 +218,18 @@ export const Route = createFileRoute('/_public/projects/$projectId')({
     if (typeof window === 'undefined') {
       return EMPTY_PROJECT_LAYOUT_CONTEXT
     }
-    const { projectId } = params
-    if (!projectId) {
-      return EMPTY_PROJECT_LAYOUT_CONTEXT
-    }
-
-    // Before anything is fetched: the environment the Console is in for this
-    // project decides what every project request below and in the child loaders
-    // acts on, and which cache it fills. Restored from session storage so a reload
-    // and a fresh navigation both land in the same environment.
-    restoreActiveEnvironment(projectId)
-
-    // Region lookup may fail with 402 when budget-locked; ignore and continue.
-    await ensureProjectRegion(context.queryClient, projectId).catch(() => {})
-
-    const features = getActiveProfileFeatures()
-
-    const redirectIfNested = () => {
-      const pathParts = location.pathname.split('/').filter(Boolean)
-      if (pathParts.length > 2) {
-        throw redirect({
-          to: '/projects/$projectId',
-          params: { projectId },
-          replace: true,
-        })
-      }
-    }
-
-    // Always resolve the project first. Throwing on access errors stops the
-    // rest of the match (child beforeLoad + loaders) so nested pages cannot
-    // re-fetch project.get and hang the fullscreen loader.
-    const ensureProject = () =>
-      context.queryClient.ensureQueryData(projectQueryOptions(projectId))
-    let projectData: Awaited<ReturnType<typeof ensureProject>>
-    try {
-      // The restored environment may have been deleted while this tab was
-      // elsewhere, which fails the fetch with the header set. Leave it, which
-      // drops the failed query, and load the project itself rather than carry a
-      // dead environment on every request. Other errors are handled below.
-      projectData = await ensureProject().catch((projectError: unknown) => {
-        if (
-          !getActiveEnvironmentId(projectId) ||
-          getAppwriteErrorInfo(projectError).type !==
-            'project_environment_not_found'
-        ) {
-          throw projectError
-        }
-        setActiveEnvironment(projectId, null)
-        return ensureProject()
-      })
-      registerProjectRegionFromProject(projectData)
-
-      // Inside an environment the project answers as the environment. The header
-      // names the project it belongs to before it, so that is resolved before
-      // the layout renders rather than popping in beside the environment's name.
-      if (projectEnvironmentId(projectData)) {
-        await context.queryClient
-          .ensureQueryData(productionProjectQueryOptions(projectId))
-          .catch(() => {})
-      }
-
-      // Self-hosted usage availability is a backend capability. Resolve the
-      // public Console variable before child route guards and navigation render.
-      if (getActiveProfileId() === 'self-hosted') {
-        await context.queryClient
-          .ensureQueryData(consoleVariablesQueryOptions(projectData?.region))
-          .catch(() => {})
-      }
-    } catch (error) {
-      if (isRedirect(error)) throw error
-
-      // Budget cap and unpaid invoices both block project-scoped APIs with HTTP 402.
-      // Resolve teamId via the console projects API so we can still show the lock curtain.
-      if (isHttpPaymentRequiredError(error)) {
-        if (features.billing) {
-          const teamId = await resolveProjectTeamIdFromConsole(projectId)
-          const paymentRequired = getAppwriteErrorInfo(error)
-          redirectIfNested()
-          return {
-            budgetLimitReached: true,
-            planUsageLimitReached: false,
-            budgetLimitTeamId: teamId,
-            paymentRequiredMessage: paymentRequired.message,
-            paymentRequiredType: paymentRequired.type,
-          }
-        }
-        console.warn('Failed to resolve budget limit in beforeLoad:', error)
-        return EMPTY_PROJECT_LAYOUT_CONTEXT
-      }
-
-      // 401/403/404: stop child beforeLoad/loaders so they cannot re-fetch and hang.
-      if (isHttpProjectAccessError(error)) {
-        throw error
-      }
-
-      console.warn('Failed to resolve project in beforeLoad:', error)
-      return EMPTY_PROJECT_LAYOUT_CONTEXT
-    }
-
-    const projectBlocked = hasActiveProjectBlock(projectData, projectId)
-    if (projectBlocked) {
-      redirectIfNested()
-      return {
-        ...EMPTY_PROJECT_LAYOUT_CONTEXT,
-        budgetLimitTeamId: projectData?.teamId ?? null,
-        projectBlocked: true,
-      }
-    }
-
-    if (!features.billing) {
-      return EMPTY_PROJECT_LAYOUT_CONTEXT
-    }
-
-    const teamId = projectData?.teamId
-    if (!teamId) {
-      return EMPTY_PROJECT_LAYOUT_CONTEXT
-    }
-
-    try {
-      // beforeLoad runs on every navigation inside the project, so a cached
-      // organization answers at once and refreshes in the background once it
-      // is 30 seconds old; only a cold cache waits on the request.
-      const organization = await context.queryClient
-        .ensureQueryData({
-          ...organizationQueryOptions(teamId),
-          staleTime: 30 * 1000,
-          revalidateIfStale: true,
-        })
-        .catch(() => null)
-
-      const budgetLimitReached =
-        isBudgetLimitReached(projectData) || isBudgetLimitReached(organization)
-      // Curtain only for cycle-consumed metrics. Storage/users overage must
-      // leave the project open so customers can delete resources.
-      const planUsageLimitReached =
-        !budgetLimitReached &&
-        (isProjectLockedByProjectUsage(projectData) ||
-          isProjectLockedByPlanUsage(organization))
-
-      if (budgetLimitReached || planUsageLimitReached) {
-        redirectIfNested()
-      }
-
-      return {
-        budgetLimitReached,
-        planUsageLimitReached,
-        budgetLimitTeamId: teamId,
-        paymentRequiredMessage: null,
-        paymentRequiredType: null,
-      }
-    } catch (error) {
-      if (isRedirect(error)) throw error
-      console.warn('Failed to resolve budget limit in beforeLoad:', error)
-      return EMPTY_PROJECT_LAYOUT_CONTEXT
-    }
+    // The sidebar and project header are code-split: load them with the route
+    // so they render with the page instead of popping in after it. A failed
+    // chunk falls back to the lazy path in the layout.
+    const [{ runProjectLayoutBeforeLoad }] = await Promise.all([
+      import('@/lib/projects/project-layout-before-load'),
+      preloadProjectChrome().catch(() => {}),
+    ])
+    return runProjectLayoutBeforeLoad({
+      projectId: params.projectId,
+      queryClient: context.queryClient,
+      pathname: location.pathname,
+    })
   },
   loader: async ({ params, context }): Promise<ProjectLayoutLoaderData> => {
     // Only run on client side (SDK requires browser environment)
@@ -946,6 +791,18 @@ function ProjectLayout() {
                 <OrganizationCreditsExpiryHeaderBanner
                   organizationId={teamIdForBilling}
                   suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
+                <ProjectActivationBar
+                  projectId={projectId}
+                  suppressed={
+                    isZero ||
+                    isPaused ||
+                    restoringPausedProject ||
                     skipInvoiceBanners ||
                     showFailedInvoiceBanner ||
                     showInvoiceAuthorizeBanner ||

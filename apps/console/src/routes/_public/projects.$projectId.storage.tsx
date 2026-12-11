@@ -9,7 +9,7 @@ import {
   redirectStorageFirstBucketOrPlaceholder,
   storageSidebarBucketsQueryOptions,
 } from '@/lib/storage-routes'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 import { WorkspaceLayout } from '@/components/pages/projects/$projectId/storage/_components/WorkspaceLayout'
 
 export const Route = createFileRoute('/_public/projects/$projectId/storage')({

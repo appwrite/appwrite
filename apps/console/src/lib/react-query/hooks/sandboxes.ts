@@ -16,17 +16,32 @@ import { sdk } from '@/lib/appwrite/sdk'
 import type {
   Sandbox,
   SandboxFileList,
-  SandboxImage,
   SandboxList,
   SandboxPortList,
+  SandboxStatus,
 } from '@/lib/appwrite/sandboxes'
 import { DEFAULT_STALE_TIME } from './constants'
 
-/** A sandbox is claimed from a warm pool or created cold, so poll until it settles. */
+/** A sandbox is claimed from a warm pool or created cold, and saves its files when it stops, so poll until it settles. */
 const SANDBOX_POLL_INTERVAL = 3 * 1000
 
 export function isSandboxSettling(sandbox: Pick<Sandbox, 'status'>): boolean {
-  return sandbox.status === 'creating' || sandbox.status === 'deleting'
+  return (
+    sandbox.status === 'creating' ||
+    sandbox.status === 'starting' ||
+    sandbox.status === 'stopping' ||
+    sandbox.status === 'deleting'
+  )
+}
+
+/** Status filters of the sandboxes list; each matches a set of statuses. */
+export type SandboxFilter = 'all' | 'running' | 'stopped' | 'failed'
+
+const SANDBOX_FILTER_STATUSES: Record<SandboxFilter, SandboxStatus[]> = {
+  all: [],
+  running: ['creating', 'starting', 'ready'],
+  stopped: ['stopping', 'stopped'],
+  failed: ['failed'],
 }
 
 // ============================================================================
@@ -38,13 +53,16 @@ export async function fetchSandboxes(
   projectId: string,
   page: number,
   limit: number,
+  filter: SandboxFilter = 'all',
 ): Promise<SandboxList> {
   if (!projectId) {
     return { sandboxes: [], total: 0 }
   }
 
+  const statuses = SANDBOX_FILTER_STATUSES[filter]
   return await sdk.forProject(projectId).sandboxes.list({
     queries: [
+      ...(statuses.length > 0 ? [Query.equal('status', statuses)] : []),
       Query.orderDesc('$createdAt'),
       Query.limit(limit),
       Query.offset(page * limit),
@@ -87,10 +105,11 @@ export function sandboxesQueryOptions(
   projectId: string | null | undefined,
   page: number,
   limit: number,
+  filter: SandboxFilter = 'all',
 ) {
   return queryOptions({
-    queryKey: ['sandboxes', 'project', projectId, page, limit],
-    queryFn: () => fetchSandboxes(projectId!, page, limit),
+    queryKey: ['sandboxes', 'project', projectId, page, limit, filter],
+    queryFn: () => fetchSandboxes(projectId!, page, limit, filter),
     enabled: !!projectId,
     staleTime: DEFAULT_STALE_TIME,
     retry: false,
@@ -148,7 +167,19 @@ export function sandboxPortsQueryOptions(
 ) {
   return queryOptions({
     queryKey: ['sandbox-ports', 'project', projectId, sandboxId],
-    queryFn: () => fetchSandboxPorts(projectId!, sandboxId!),
+    // Listing ports runs a command, which starts a stopped sandbox. Its idle
+    // timeout can stop it between polls, so read its status first and list
+    // only while it is ready. The status read also updates the page, which
+    // then stops polling.
+    queryFn: async ({ client }): Promise<SandboxPortList> => {
+      const sandbox = await fetchSandbox(projectId!, sandboxId!)
+      client.setQueryData(
+        sandboxQueryOptions(projectId, sandboxId).queryKey,
+        sandbox,
+      )
+      if (sandbox.status !== 'ready') return { total: 0, ports: [] }
+      return fetchSandboxPorts(projectId!, sandboxId!)
+    },
     enabled: !!projectId && !!sandboxId,
     retry: false,
     refetchOnWindowFocus: false,
@@ -165,9 +196,10 @@ export function useSandboxes(
   projectId: string | null | undefined,
   page: number,
   limit: number,
+  filter: SandboxFilter = 'all',
 ) {
   const { data, isLoading, isFetching, error } = useQuery(
-    sandboxesQueryOptions(projectId, page, limit),
+    sandboxesQueryOptions(projectId, page, limit, filter),
   )
 
   return {
@@ -241,7 +273,6 @@ export function useCreateSandbox(projectId: string | null | undefined) {
   return useMutation({
     mutationFn: (params: {
       sandboxId: string
-      image: SandboxImage
       specification?: string
       idleTimeout?: number
       variables?: Record<string, string>
@@ -249,6 +280,26 @@ export function useCreateSandbox(projectId: string | null | undefined) {
     onSuccess: async () => {
       await queryClient.refetchQueries({
         queryKey: ['sandboxes', 'project', projectId],
+      })
+    },
+  })
+}
+
+/** Stop a sandbox (`stopped`) or start it again (`ready`). */
+export function useUpdateSandboxStatus(projectId: string | null | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { sandboxId: string; status: 'stopped' | 'ready' }) =>
+      sdk.forProject(projectId!).sandboxes.updateStatus(params),
+    onSuccess: async (sandbox) => {
+      queryClient.setQueryData(
+        ['sandbox', 'project', projectId, sandbox.$id],
+        sandbox,
+      )
+      await queryClient.refetchQueries({
+        queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
       })
     },
   })

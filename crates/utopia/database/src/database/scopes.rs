@@ -218,6 +218,14 @@ impl Database {
         self.inner.toggles.rewriting.with(false, future).await
     }
 
+    /// Runs `future` with its reads allowed to select a relationship attribute's stored column,
+    /// as it is stored: the related document's id, or nothing on a side that stores none. For
+    /// the relationship hook's own reads, which skip population; a query's selects never get
+    /// here.
+    pub(crate) async fn selecting_relationship_columns<F: Future>(&self, future: F) -> F::Output {
+        self.inner.toggles.relationship_columns.with(true, future).await
+    }
+
     /// Whether query hooks rewrite reads now.
     pub(crate) fn is_rewriting(&self) -> bool {
         self.inner.toggles.rewriting.get()

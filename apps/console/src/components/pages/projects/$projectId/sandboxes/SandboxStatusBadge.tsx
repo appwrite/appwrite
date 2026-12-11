@@ -6,6 +6,9 @@ const VARIANTS = {
   creating: 'warning',
   ready: 'success',
   failed: 'error',
+  stopping: 'warning',
+  stopped: 'inactive',
+  starting: 'warning',
   deleting: 'info',
 } as const
 
@@ -15,6 +18,9 @@ export function SandboxStatusBadge({ status }: { status: SandboxStatus }) {
     creating: t('Creating'),
     ready: t('Ready'),
     failed: t('Failed'),
+    stopping: t('Stopping'),
+    stopped: t('Stopped'),
+    starting: t('Starting'),
     deleting: t('Deleting'),
   }
 

@@ -283,6 +283,43 @@ impl Database {
         Ok(Some(Prefetched { document_key, field, entry: Entry::Definition(entry), at }))
     }
 
+    /// Starts loading the cache slots a read of document `id` of `collection` without queries
+    /// loads, the collection's definition and the document, for that read to serve when it
+    /// runs later in the request's [`utopia_cache::ReadAhead`] scope. Run it under the same
+    /// settings as the read (relationships, filters), so the slots are the same. Nothing outside
+    /// a scope, in a transaction, or over a cache without versions.
+    pub async fn read_ahead_document(&self, collection: &str, id: &str) {
+        if empty(id) || !self.reads_ahead() {
+            return;
+        }
+        if collection != METADATA {
+            self.read_ahead_collection(collection).await;
+        }
+        let Ok((_, document_key, hash_key)) = self.cache_keys(collection, Some(id), &[]).await else { return };
+        let field = if collection == METADATA {
+            md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())))
+        } else {
+            md5_hex(hash_key)
+        };
+        self.cache().read_ahead(&document_key, TTL, &field);
+    }
+
+    /// [`Database::read_ahead_document`] of collection `id`'s definition alone, as a read of
+    /// the collection (a find, a count) loads it.
+    pub async fn read_ahead_collection(&self, id: &str) {
+        if empty(id) || id == METADATA || !self.reads_ahead() {
+            return;
+        }
+        let Ok((_, document_key, hash_key)) = self.cache_keys(METADATA, Some(id), &[]).await else { return };
+        let field = md5_hex(format!("{hash_key}:{}", json(&self.inner.adapter.tenant())));
+        self.cache().read_ahead(&document_key, TTL, &field);
+    }
+
+    /// Whether loads started ahead can serve this database's reads.
+    fn reads_ahead(&self) -> bool {
+        utopia_cache::ReadAhead::active() && self.cache().supports_versioning() && !self.inner.adapter.in_transaction()
+    }
+
     /// [`Database::get_document_with_epoch`] of collection `id`'s
     /// definition, serving its `prefetched` slot.
     pub(crate) fn read_definition<'a>(

@@ -23,10 +23,10 @@ export const jaSandboxesDictionary: Record<string, string> = {
 
   // Create dialog
   'Create sandbox': 'サンドボックスを作成',
-  'A live workspace you can open a terminal in, run commands in and manage files in. It is deleted after it has been idle for 15 minutes.':
-    'ターミナルを開き、コマンドを実行し、ファイルを管理できるライブのワークスペースです。15 分間使用されないと削除されます。',
-  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are never stored or shown again.':
-    '1 行に 1 つずつ NAME=value の形式で入力します。サンドボックス内のすべてのコマンド、プロセス、ターミナルに引き継がれます。保存されることはなく、再表示もされません。',
+  'A live workspace you can open a terminal in, run commands in and manage files in. It stops after it has been idle for 15 minutes and keeps its files.':
+    'ターミナルを開き、コマンドを実行し、ファイルを管理できるライブのワークスペースです。15 分間使用されないと停止し、ファイルは保持されます。',
+  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.':
+    '1 行に 1 つずつ NAME=value の形式で入力します。サンドボックス内のすべてのコマンド、プロセス、ターミナルに引き継がれます。暗号化して保存され、再表示されることはありません。',
   'Use NAME=value. Names use letters, digits and underscores, cannot start with a digit or SANDBOX_.':
     'NAME=value の形式で入力してください。名前には英字、数字、アンダースコアを使用でき、数字または SANDBOX_ で始めることはできません。',
   'A sandbox takes at most 100 variables.':
@@ -40,8 +40,6 @@ export const jaSandboxesDictionary: Record<string, string> = {
   'Sandbox deleted': 'サンドボックスを削除しました',
 
   // Detail
-  'Starting sandbox...': 'サンドボックスを起動しています...',
-  'Deleting sandbox...': 'サンドボックスを削除しています...',
   'Sandbox failed to start': 'サンドボックスの起動に失敗しました',
   'Delete it and create a new one.': '削除して、新しく作成してください。',
   "You don't have permission to run commands in sandboxes.":
@@ -71,4 +69,47 @@ export const jaSandboxesDictionary: Record<string, string> = {
     'このリージョンではプレビューを利用できません。',
   'Nothing listens on a port yet. Start a server in the terminal, for example npm run dev, and it appears here.':
     'まだどのポートでも待ち受けていません。ターミナルでサーバー（例: npm run dev）を起動すると、ここに表示されます。',
+
+  // Stop and start
+  Stopping: '停止中',
+  'Saved files': '保存済みのファイル',
+  'Sandbox stopped': 'サンドボックスを停止しました',
+  'Sandbox started': 'サンドボックスを起動しました',
+  'Stop sandbox': 'サンドボックスを停止',
+  'Its files are saved and its compute is freed. Running processes and open terminals end. Start it again to pick up where you left off.':
+    'ファイルが保存され、コンピュートリソースが解放されます。実行中のプロセスと開いているターミナルは終了します。再度起動すると、中断したところから再開できます。',
+
+  // Workspace
+  'This sandbox is stopped': 'このサンドボックスは停止しています',
+  'Its files are saved and its compute is freed. Start it to get the same workspace back. Processes that were running do not come back.':
+    'ファイルは保存され、コンピュートリソースは解放されています。起動すると同じワークスペースに戻れます。実行中だったプロセスは復元されません。',
+  'Start sandbox': 'サンドボックスを起動',
+  'Creating sandbox': 'サンドボックスを作成しています',
+  'This takes longer when no warm sandbox is free.':
+    '待機中のサンドボックスに空きがない場合は時間がかかります。',
+  'Starting sandbox': 'サンドボックスを起動しています',
+  'Restoring saved files. Larger workspaces take longer.':
+    '保存済みのファイルを復元しています。ワークスペースが大きいほど時間がかかります。',
+  'Saving files and stopping': 'ファイルを保存して停止しています',
+  'Larger workspaces take longer to save.':
+    'ワークスペースが大きいほど保存に時間がかかります。',
+  'Deleting sandbox': 'サンドボックスを削除しています',
+  'Removing its files and processes.': 'ファイルとプロセスを削除しています。',
+  'You can leave this page, it keeps going.':
+    'このページを離れても処理は続行されます。',
+  'Close terminal': 'ターミナルを閉じる',
+  'Close a terminal to open another.':
+    '別のターミナルを開くには、いずれかを閉じてください。',
+  'New preview available': '新しいプレビューを利用できます',
+  'Stops when idle for': 'アイドル時に停止するまで',
+  'Search sizes': 'サイズを検索',
+  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.':
+    'Node.js、Bun、Deno、Python、Go、Rust（mise で管理）に加え、git と Appwrite CLI がプリインストールされています。',
+  'No sizes found': 'サイズが見つかりません',
+  'Environment variables and ID': '環境変数と ID',
+  'No sandboxes match this filter':
+    'このフィルターに一致するサンドボックスはありません',
+  'Pick another status to see the rest.':
+    '別のステータスを選ぶと、ほかのサンドボックスを表示できます。',
+  Sandbox: 'サンドボックス',
 }

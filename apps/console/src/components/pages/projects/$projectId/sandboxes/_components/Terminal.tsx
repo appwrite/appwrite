@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import '@xterm/xterm/css/xterm.css'
 import type { Terminal as XTerm } from '@xterm/xterm'
 import { useTheme } from 'next-themes'
 import { RotateCcw } from 'lucide-react'
@@ -26,6 +27,8 @@ type State =
 interface TerminalProps {
   projectId: string
   sandboxId: string
+  /** Whether this terminal is the one on screen; it takes focus when it becomes so. */
+  active?: boolean
 }
 
 /**
@@ -33,7 +36,11 @@ interface TerminalProps {
  * is read by long polling from a byte offset, keystrokes are posted as input,
  * and the process is killed when the terminal closes.
  */
-export function Terminal({ projectId, sandboxId }: TerminalProps) {
+export function Terminal({
+  projectId,
+  sandboxId,
+  active = true,
+}: TerminalProps) {
   const t = useT()
   const { resolvedTheme } = useTheme()
   const containerRef = useRef<HTMLDivElement>(null)
@@ -208,23 +215,27 @@ export function Terminal({ projectId, sandboxId }: TerminalProps) {
     }
   }, [resolvedTheme])
 
+  // A hidden terminal resizes to nothing; the resize observer fits it again
+  // when it is shown, and here it takes the keyboard back.
+  useEffect(() => {
+    if (active) terminalRef.current?.focus()
+  }, [active])
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="relative h-[480px] overflow-hidden rounded-lg border border-border bg-card p-3">
-        <div ref={containerRef} className="h-full w-full" />
-        {state.kind === 'starting' && (
-          <div className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">
-            {t('Starting terminal...')}
-          </div>
-        )}
-        {state.kind === 'error' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/90 px-6 text-center">
-            <p className="text-[13px] text-destructive">{state.message}</p>
-          </div>
-        )}
-      </div>
+    <div className="relative h-full min-h-0 w-full px-3 pt-3 pb-1">
+      <div ref={containerRef} className="h-full w-full" />
+      {state.kind === 'starting' && (
+        <div className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">
+          {t('Starting terminal...')}
+        </div>
+      )}
+      {state.kind === 'error' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-card/90 px-6 text-center">
+          <p className="text-[13px] text-destructive">{state.message}</p>
+        </div>
+      )}
       {(state.kind === 'exited' || state.kind === 'error') && (
-        <div className="flex justify-end">
+        <div className="absolute end-4 bottom-4">
           <Button
             variant="outline"
             size="sm"
