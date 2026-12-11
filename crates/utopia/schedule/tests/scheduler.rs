@@ -487,6 +487,69 @@ async fn a_deposed_leader_does_not_hand_over_what_it_was_holding_back() {
     );
 }
 
+#[tokio::test]
+async fn a_slow_catch_up_keeps_its_claim_alive() {
+    let clock = clock("2026-08-18 03:00:30");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = build(&table, &store, &clock, "leader", Options { recover: Some(secs(600)), ..options(1, 0) });
+    scheduler.reconcile(false).await.unwrap();
+    step(&mut scheduler).await;
+
+    // Ten minutes are missed, and each takes 20 seconds to hand over: over three leases in all.
+    clock.advance(secs(600));
+    let handed = Arc::new(Mutex::new(0));
+    let stop = stopper();
+    scheduler
+        .run(
+            async |batch| {
+                *handed.lock().unwrap() += batch.len();
+                clock.advance(secs(20));
+                let claim = store.load().await.unwrap().unwrap();
+                assert!(claim.expires_at > clock.now(), "the claim lapsed mid catch-up");
+                stop.notify_one();
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(*handed.lock().unwrap(), 10);
+}
+
+#[tokio::test]
+async fn a_leader_deposed_mid_catch_up_stops_handing_over() {
+    let clock = clock("2026-08-18 03:00:30");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = build(&table, &store, &clock, "leader", Options { recover: Some(secs(600)), ..options(1, 0) });
+    scheduler.reconcile(false).await.unwrap();
+    step(&mut scheduler).await;
+
+    // The first hand-over of the catch-up stalls past the lease and a successor takes the claim.
+    clock.advance(secs(600));
+    let handed = Arc::new(Mutex::new(0));
+    let stop = stopper();
+    scheduler
+        .run(
+            async |batch| {
+                *handed.lock().unwrap() += batch.len();
+                clock.advance(secs(61));
+                let successor = Claim::new("successor", clock.now() + secs(300));
+                assert!(store.swap(Some("leader"), &successor).await.unwrap());
+                stop.notify_one();
+                Ok(())
+            },
+            stop.notified(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(*handed.lock().unwrap(), 1, "the successor owns the rest of the window");
+    assert_eq!(store.load().await.unwrap().unwrap().token, "successor");
+}
+
 /// A memory store's swap, which is ready at once, from a hook that cannot await.
 fn ready(swap: impl Future<Output = Result<bool, Error>>) -> bool {
     let mut swap = std::pin::pin!(swap);

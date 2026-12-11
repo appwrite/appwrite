@@ -704,7 +704,10 @@ jobs:
               cargo test --locked --manifest-path apps/worker-screenshots/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-webhooks/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-webhooks/Cargo.toml --all-targets --locked -- -D warnings &&
-              cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml
+              cargo test --locked --manifest-path apps/worker-webhooks/Cargo.toml &&
+              cargo fmt --all --check --manifest-path apps/schedule-maintenance/Cargo.toml &&
+              cargo clippy --manifest-path apps/schedule-maintenance/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/schedule-maintenance/Cargo.toml
               ;;
             tests)
               cargo nextest run --locked --workspace --exclude utopia-extension --all-features \
@@ -783,7 +786,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks apps/schedule-maintenance app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -905,6 +908,22 @@ jobs:
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
+          - name: Build and push schedule-maintenance
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/schedule-maintenance/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:schedule-maintenance-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-schedule-maintenance
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-schedule-maintenance
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-schedule-maintenance,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
       # No layer cache: a fork's GitHub Actions cache can only grow the shared
       # 10 GB quota and would evict the caches main relies on.
       - name: Prepare artifact directory
@@ -981,6 +1000,18 @@ jobs:
           file: apps/worker-webhooks/Dockerfile
           tags: appwrite-worker-webhooks-dev
           outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-webhooks.tar
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      # Nothing in the stack runs it yet, so it is built and not kept.
+      - name: Build schedule-maintenance
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/schedule-maintenance/Dockerfile
+          tags: appwrite-schedule-maintenance-dev
           build-args: |
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}

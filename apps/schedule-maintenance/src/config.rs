@@ -1,0 +1,228 @@
+//! The scheduler's configuration: what it reads from the environment, as the PHP scheduler of an
+//! install names it, and from the YAML file it is started with, if any.
+
+use std::time::Duration;
+
+use utopia_config::Secret;
+use utopia_validators::{Range, Text};
+
+/// Everything the scheduler is configured with. The README's table lists each key.
+#[derive(utopia_config::Config, Debug)]
+pub struct Config {
+    #[config]
+    pub queue: Queue,
+    #[config]
+    pub lock: Lock,
+    #[config]
+    pub redis: Redis,
+    /// Seconds in which every inactive project is maintained once: a week.
+    #[key(
+        env = "_APP_MAINTENANCE_INACTIVE_INTERVAL",
+        path = "maintenance.inactive_interval",
+        Range::new(1, i64::MAX),
+        default = 604_800
+    )]
+    pub period: i64,
+    /// What every Rust process of an install is configured with: metrics, spans and error
+    /// reporting.
+    #[config]
+    pub worker: appwrite_worker::Config,
+}
+
+/// The queue the due slots are published to.
+#[derive(utopia_config::Config, Debug)]
+pub struct Queue {
+    #[key(env = "_APP_MAINTENANCE_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-maintenance")]
+    pub name: String,
+    /// The queue's `nats://` or `redis://` DSN, or the name of a connection in `_APP_CONNECTIONS_QUEUE`.
+    #[key(env = "_APP_CONNECTIONS_QUEUE_MAINTENANCE", path = "queue.dsn")]
+    pub dsn: Option<Secret<String>>,
+    /// Shared queue connection list (`_APP_CONNECTIONS_QUEUE`, e.g. `queue=nats://...`).
+    #[key(env = "_APP_CONNECTIONS_QUEUE", path = "connections.queue")]
+    pub fallback: Option<Secret<String>>,
+}
+
+/// Where the scheduler's claim is kept.
+#[derive(utopia_config::Config, Debug)]
+pub struct Lock {
+    /// The `redis://` DSN of the lock connection, bare or as `name=dsn`.
+    #[key(env = "_APP_CONNECTIONS_LOCKS", path = "connections.locks")]
+    pub dsn: Option<Secret<String>>,
+}
+
+impl Config {
+    /// The region whose projects the published slots cover, and the one the claim is named after.
+    pub fn region(&self) -> &str {
+        self.worker.region.as_deref().filter(|region| !region.is_empty()).unwrap_or("default")
+    }
+
+    /// Queue DSN, as Appwrite Cloud resolves the maintenance publisher's: `_APP_CONNECTIONS_QUEUE_MAINTENANCE`
+    /// when it holds a DSN, else the connection it names (`queue` when empty) in
+    /// `_APP_CONNECTIONS_QUEUE`, otherwise the `_APP_REDIS_*` server.
+    pub fn queue_dsn(&self) -> String {
+        let own = self.queue.dsn.as_ref().map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
+        if own.contains("://") {
+            return own.to_owned();
+        }
+        let name = if own.is_empty() { "queue" } else { own };
+        match self.queue.fallback.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), name)) {
+            "" => self.redis.dsn(),
+            dsn => dsn.to_owned(),
+        }
+    }
+
+    /// DSN of the Redis the claim lives in, the one the PHP schedulers' `lock` pool connects to:
+    /// `_APP_CONNECTIONS_LOCKS`, otherwise the `_APP_REDIS_*` server.
+    pub fn lock_dsn(&self) -> String {
+        match self.lock.dsn.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), "lock")) {
+            "" => self.redis.dsn(),
+            dsn => dsn.to_owned(),
+        }
+    }
+
+    /// How long the claim's Redis may take to connect and to reply: the lock DSN's `connectTimeout`
+    /// and `readTimeout` in seconds, as the PHP `lock` pool reads them, otherwise
+    /// `_APP_REDIS_TIMEOUT`. A value that is not a positive number falls back too.
+    pub fn lock_timeouts(&self) -> (Duration, Duration) {
+        let seconds = |value: &str| {
+            let seconds: f64 = value.trim().parse().ok()?;
+            Duration::try_from_secs_f64(seconds).ok().filter(|timeout| !timeout.is_zero())
+        };
+        let fallback = seconds(&self.redis.timeout).unwrap_or(Redis::TIMEOUT);
+        let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
+        let param = |key: &str| seconds(std::str::from_utf8(dsn.as_ref()?.param(key).ok()??).ok()?);
+        (param("connectTimeout").unwrap_or(fallback), param("readTimeout").unwrap_or(fallback))
+    }
+}
+
+/// The Redis server of a self-hosted install (`_APP_REDIS_*`).
+#[derive(utopia_config::Config, Debug)]
+pub struct Redis {
+    #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
+    pub host: String,
+    #[key(env = "_APP_REDIS_PORT", path = "redis.port", Range::new(1, 65535), default = 6379)]
+    pub port: u64,
+    #[key(env = "_APP_REDIS_USER", path = "redis.user", default = "")]
+    pub user: String,
+    /// It has no place in a file.
+    #[key(env = "_APP_REDIS_PASS", default = "")]
+    pub pass: Secret<String>,
+    /// Seconds a connect or a reply may take, unless the lock DSN sets its own. PHP reads it as a
+    /// float, so fractions count.
+    #[key(env = "_APP_REDIS_TIMEOUT", path = "redis.timeout", Text::new(32), default = "3")]
+    pub timeout: String,
+}
+
+impl Redis {
+    /// PHP's default `_APP_REDIS_TIMEOUT`, also used when the value is not a positive number.
+    const TIMEOUT: Duration = Duration::from_secs(3);
+
+    /// The `redis://` URL, credentials percent-encoded so reserved characters stay in them.
+    pub fn dsn(&self) -> String {
+        let host = self.host.trim();
+        if host.is_empty() {
+            return String::new();
+        }
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
+        let user = self.user.trim();
+        let pass = self.pass.expose();
+        match (user.is_empty(), pass.is_empty()) {
+            (true, true) => format!("redis://{host}:{}", self.port),
+            (true, false) => format!("redis://:{}@{host}:{}", encode(pass), self.port),
+            (false, true) => format!("redis://{}@{host}:{}", encode(user), self.port),
+            (false, false) => format!("redis://{}:{}@{host}:{}", encode(user), encode(pass), self.port),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use utopia_config::{Config as _, Environment};
+
+    use super::Config;
+
+    fn load<const N: usize>(environment: [(&str, &str); N]) -> Config {
+        Config::load(&[&Environment::from_iter(environment)]).unwrap()
+    }
+
+    #[test]
+    fn a_self_hosted_install_needs_no_settings() {
+        let config = load([("", ""); 0]);
+
+        assert_eq!(config.queue.name, "v1-maintenance");
+        assert_eq!(config.period, 604_800);
+        assert_eq!(config.region(), "default");
+        assert_eq!(config.queue_dsn(), "redis://redis:6379");
+        assert_eq!(config.lock_dsn(), "redis://redis:6379");
+    }
+
+    #[test]
+    fn redis_credentials_are_encoded_into_both_dsns() {
+        let config = load([
+            ("_APP_REDIS_HOST", "cache.internal"),
+            ("_APP_REDIS_PORT", "6380"),
+            ("_APP_REDIS_USER", "app"),
+            ("_APP_REDIS_PASS", "p@ss:w/rd"),
+        ]);
+
+        assert_eq!(config.queue_dsn(), "redis://app:p%40ss%3Aw%2Frd@cache.internal:6380");
+        assert_eq!(config.lock_dsn(), config.queue_dsn());
+    }
+
+    #[test]
+    fn the_queue_is_the_maintenance_connection_or_the_shared_one() {
+        let list = "feed=redis://dragonfly:6379,queue=nats://nats:4222?backoff=30,120";
+        let queue = |own: &str| {
+            load([("_APP_CONNECTIONS_QUEUE", list), ("_APP_CONNECTIONS_QUEUE_MAINTENANCE", own)]).queue_dsn()
+        };
+
+        assert_eq!(queue(""), "nats://nats:4222?backoff=30,120");
+        assert_eq!(queue("feed"), "redis://dragonfly:6379");
+        assert_eq!(queue("maintenance=nats://nats:4222?replicas=3"), "nats://nats:4222?replicas=3");
+        assert_eq!(load([("_APP_CONNECTIONS_QUEUE_MAINTENANCE", "nats://nats:4222")]).queue_dsn(), "nats://nats:4222");
+    }
+
+    #[test]
+    fn the_claim_lives_on_the_lock_connection_whatever_the_queue_is() {
+        let config = load([
+            ("_APP_CONNECTIONS_QUEUE", "queue=nats://nats:4222"),
+            ("_APP_CONNECTIONS_LOCKS", "lock=redis://locks:6379"),
+            ("_APP_REGION", "fra"),
+        ]);
+
+        assert_eq!(config.queue_dsn(), "nats://nats:4222");
+        assert_eq!(config.lock_dsn(), "redis://locks:6379");
+        assert_eq!(config.region(), "fra");
+        assert_eq!(load([("_APP_CONNECTIONS_LOCKS", "redis://locks:6379")]).lock_dsn(), "redis://locks:6379");
+    }
+
+    #[test]
+    fn a_period_under_a_second_is_refused() {
+        for period in ["0", "-5", "soon"] {
+            let errors = Config::load(&[&Environment::from_iter([("_APP_MAINTENANCE_INACTIVE_INTERVAL", period)])]);
+            assert!(errors.unwrap_err().to_string().contains("_APP_MAINTENANCE_INACTIVE_INTERVAL"), "{period}");
+        }
+    }
+
+    #[test]
+    fn the_lock_timeouts_come_from_the_dsn_or_the_redis_timeout() {
+        let config = load([]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)));
+
+        let config = load([
+            ("_APP_REDIS_TIMEOUT", "5"),
+            ("_APP_CONNECTIONS_LOCKS", "lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0"),
+        ]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_secs(5), Duration::from_millis(500)));
+
+        let config = load([("_APP_REDIS_TIMEOUT", "0.5")]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_millis(500), Duration::from_millis(500)));
+
+        for value in ["soon", "0", "-1", "1e20", "inf", "nan"] {
+            let config = load([("_APP_REDIS_TIMEOUT", value)]);
+            assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)), "{value}");
+        }
+    }
+}

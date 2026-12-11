@@ -69,6 +69,7 @@ jobs:
           - worker-mails
           - worker-screenshots
           - worker-webhooks
+          - schedule-maintenance
         platform:
           - arch: amd64
             runner: ubuntu-24.04
@@ -150,6 +151,7 @@ jobs:
           - worker-functions
           - worker-mails
           - worker-webhooks
+          - schedule-maintenance
     env:
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
 

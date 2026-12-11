@@ -83,7 +83,7 @@ final class ComposeTest extends TestCase
     }
 
     /**
-     * Standalone Rust workers ship in their own tagged images instead of the root PHP image, so
+     * Standalone Rust apps ship in their own tagged images instead of the root PHP image, so
      * their Compose services must reference the suffixed tag without overriding the entrypoint.
      */
     public function testStandaloneWorkersUseTheirOwnImage(): void
@@ -93,7 +93,7 @@ final class ComposeTest extends TestCase
 
         $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
 
-        foreach (['worker-executions', 'worker-mails'] as $app) {
+        foreach (['worker-executions', 'worker-mails', 'schedule-maintenance'] as $app) {
             $serviceName = 'appwrite-' . $app;
 
             $this->assertArrayHasKey($serviceName, $services);
@@ -102,7 +102,7 @@ final class ComposeTest extends TestCase
             $this->assertSame(
                 '${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-' . $app,
                 $service['image'] ?? null,
-                $serviceName . ' must reference its standalone worker image'
+                $serviceName . ' must reference its standalone image'
             );
             $this->assertArrayNotHasKey(
                 'entrypoint',

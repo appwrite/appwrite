@@ -551,6 +551,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     ) -> Result<(), Error> {
         // A tick's occurrences arrive oldest first, so those sharing a moment are neighbours.
         let mut occurrences = occurrences.into_iter().peekable();
+        // The tick was elected with at least half a lease left; checking again every quarter
+        // keeps the claim alive through a catch-up that takes longer than that to hand over.
+        let mut elected_at = self.now();
         while let Some(first) = occurrences.next() {
             let due = first.due;
             let mut batch = vec![first];
@@ -558,13 +561,17 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 batch.push(next);
             }
 
-            if due > self.now() {
+            let waited = due > self.now();
+            if waited {
                 self.wait(due).await?;
+            }
 
-                // Only a waited batch can have outlived the tick's election.
+            // A wait, or a long run of slow hand-overs, can have outlived the tick's election.
+            if waited || self.now() - elected_at >= self.lease / 4 {
                 if self.elect().await?.is_none() {
                     return Ok(());
                 }
+                elected_at = self.now();
             }
 
             batch.retain(|occurrence| self.is_current(occurrence));
