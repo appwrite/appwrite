@@ -130,7 +130,7 @@ final class ProjectCipher
      */
     private static function aad(Slot $slot): string
     {
-        return self::AAD_PREFIX . '|' . $slot->projectInternalId . '|' . $slot->collection . '|' . $slot->attribute;
+        return self::AAD_PREFIX . '|' . $slot->projectInternalId . '|' . $slot->collection;
     }
 
     /**
