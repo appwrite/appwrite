@@ -153,6 +153,15 @@ return [
                 'filter' => 'token'
             ],
             [
+                'name' => '_APP_SIGNING_KEY_V2',
+                'description' => 'The next signing key, used once `_APP_SIGNING_KEY_CURRENT` is set to 2. Rotate by adding it on every server, then making it current, then raising `_APP_SIGNING_KEY_OLDEST` once tokens signed with version 1 have expired.',
+                'introduction' => '2.9.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_SIGNING_KEY_CURRENT',
                 'description' => 'Version of `_APP_SIGNING_KEY_V{version}` that signs new tokens. Rotate by adding the next version on every server, then making it current, then raising `_APP_SIGNING_KEY_OLDEST` once tokens signed with the old version have expired. Defaults to 1.',
                 'introduction' => '2.9.0',
