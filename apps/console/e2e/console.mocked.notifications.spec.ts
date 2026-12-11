@@ -164,8 +164,6 @@ type Writes = {
     alertId: string
     acknowledged: boolean
   }[]
-  /** Alerts fetched one at a time, as a deep link opens one. */
-  alerts: string[]
   /** Changes the server's prefs, as Beep does from a phone. */
   fromPhone: (beep: Record<string, unknown>) => void
   /**
@@ -200,7 +198,6 @@ async function mockApi(
     prefs: [],
     reads: [],
     acknowledgements: [],
-    alerts: [],
     held: false,
     readsWhileHeld: 0,
     fromPhone: (next) => {
@@ -289,7 +286,6 @@ async function mockApi(
     }
     const alertId = apiPath.match(/^\/alerts\/([^/]+)$/)?.[1]
     if (alertId && request.method() === 'GET') {
-      writes.alerts.push(alertId)
       return json(200, { ...ALERT, $id: alertId })
     }
     if (alertId && request.method() === 'PATCH') {
@@ -598,10 +594,11 @@ test.describe('Notification center (mocked API)', () => {
       .getByRole('button', { name: 'Bandwidth is over 80% on Production' })
       .click()
 
+    // The link names the open alert; the feed already lists it, so its drawer
+    // opens without fetching it on its own.
     await expect(page).toHaveURL(
-      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts`),
+      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts\\?alert=${ALERT_ID}`),
     )
-    await expect.poll(() => writes.alerts).toContain(ALERT_ID)
     await expect(
       page.getByRole('dialog').getByText(ALERT.name).first(),
     ).toBeVisible()

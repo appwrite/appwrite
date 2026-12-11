@@ -270,7 +270,17 @@ describe('formatting', () => {
   })
 
   test('durations use the locale units', () => {
-    expect(formatDowntime(2 * HOUR + 31 * MINUTE, 'ja')).toBe('2時間 31分')
     expect(formatDowntime(13 * MINUTE, 'he')).toBe('13 דק׳')
+    // ICU builds disagree on Japanese narrow units (`2時間` on macOS, `2h` in
+    // Bun's Linux build), so the expected units come from the runtime's data.
+    const ja = (value: number, unit: string) =>
+      new Intl.NumberFormat('ja', {
+        style: 'unit',
+        unit,
+        unitDisplay: 'narrow',
+      }).format(value)
+    expect(formatDowntime(2 * HOUR + 31 * MINUTE, 'ja')).toBe(
+      `${ja(2, 'hour')} ${ja(31, 'minute')}`,
+    )
   })
 })
