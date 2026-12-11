@@ -33,8 +33,9 @@ use Utopia\Validator\WhiteList;
  *
  * It also wraps every project key again under the master key version new
  * wraps use. That changes only the key rows: data encrypted with a project
- * key stays as it is. Never remove a master key version while a run still
- * reports project keys on it.
+ * key stays as it is. Runs without --only, or with --only=keys, count the
+ * key rows left on each older master key version: never remove a master key
+ * version while such a run still reports rows on it.
  */
 class Encryption extends Action
 {
@@ -46,11 +47,11 @@ class Encryption extends Action
     public function __construct()
     {
         $this
-            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, and re-wrap project keys with the current master key version. Never remove a master key version while a run still reports project keys on it.')
+            ->desc('Re-encrypt stored data with the current _APP_OPENSSL_KEY_CURRENT version, and re-wrap project keys with the current master key version. Project keys are handled, and counted per master key version, only without --only or with --only=keys: never remove a master key version while such a run still reports project keys on it.')
             ->param('commit', false, new Boolean(true), 'Write the re-encrypted values. Without it, only count them.', true)
             ->param('after', '', new Text(36, 0), 'Resume after this project ID, the last one a previous run reported done.', true)
             ->param('batch', 100, new Range(1, 1000), 'Documents read per query.', true)
-            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files, or only re-wrap project keys.', true)
+            ->param('only', '', new WhiteList(['', 'documents', 'files', 'keys'], true), 'Re-encrypt only stored documents or only storage files, or only re-wrap project keys. Only runs that include project keys report the ones left on older master key versions.', true)
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
