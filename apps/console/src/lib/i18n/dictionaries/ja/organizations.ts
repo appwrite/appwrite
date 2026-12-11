@@ -1378,6 +1378,11 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   Name: '名前',
   Nameserver: 'ネームサーバー',
   Nameservers: 'ネームサーバー',
+  'DNS managed by Appwrite': 'DNS は Appwrite が管理',
+  'Renews automatically': '自動更新',
+  'Auto renewal off': '自動更新オフ',
+  'Expires in {count} days': 'あと {count} 日で期限切れ',
+  'Expires tomorrow': '明日期限切れ',
   'Nameservers not pointed to Appwrite':
     'ネームサーバーが Appwrite を指していません',
   'Appwrite nameservers': 'Appwrite のネームサーバー',
