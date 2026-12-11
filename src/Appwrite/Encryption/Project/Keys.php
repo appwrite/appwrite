@@ -1,7 +1,8 @@
 <?php
 
-namespace Appwrite\Encryption;
+namespace Appwrite\Encryption\Project;
 
+use Appwrite\Encryption\Wrapper\Adapter as Wrapper;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
@@ -13,7 +14,7 @@ use Utopia\Database\Query;
  * Reads are a `getDocument` by that id, so the document cache holds the
  * wrapped rows; an unwrapped key is returned to the caller and kept nowhere.
  */
-final class ProjectKeys
+final class Keys
 {
     public const string ALGORITHM = 'aes-256-gcm';
 
@@ -25,7 +26,7 @@ final class ProjectKeys
 
     public function __construct(
         private readonly Database $dbForPlatform,
-        private readonly KeyWrapper $wrapper,
+        private readonly Wrapper $wrapper,
     ) {
     }
 

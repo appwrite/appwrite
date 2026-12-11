@@ -117,7 +117,7 @@ fn seal_with_project_key_iv(key: &[u8; 32], iv: &[u8; 12], plain: &str, aad: &[u
     (base64::engine::general_purpose::STANDARD.encode(&buffer), *iv, tag_bytes)
 }
 
-/// `EnvWrapper::wrap()`: `key` sealed with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`
+/// `Wrapper\Env::wrap()`: `key` sealed with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`
 /// and authenticated with `context`, as base64 of IV, ciphertext and tag.
 pub fn wrap_project_key(key: &[u8; 32], version: &str, context: &str) -> Result<String, String> {
     let master = master_key(version)?;
@@ -134,7 +134,7 @@ pub fn wrap_project_key(key: &[u8; 32], version: &str, context: &str) -> Result<
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-/// `EnvWrapper::master()`: `_APP_OPENSSL_KEY_V<version>`, 32 random bytes in base64.
+/// `Wrapper\Env::master()`: `_APP_OPENSSL_KEY_V<version>`, 32 random bytes in base64.
 fn master_key(version: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     env_key(version)
         .and_then(|master| base64::engine::general_purpose::STANDARD.decode(master.as_bytes()).ok())
@@ -143,9 +143,9 @@ fn master_key(version: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         .ok_or_else(|| format!("_APP_OPENSSL_KEY_V{version} must be 32 random bytes in base64."))
 }
 
-/// `EnvWrapper::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
+/// `Wrapper\Env::unwrap()`: the project key sealed in `wrapped` (base64 of IV, ciphertext and
 /// tag) with AES-256-GCM under `_APP_OPENSSL_KEY_V<version>`, set to 32 random bytes in
-/// base64, and authenticated with `context`. Fails with `EnvWrapper`'s messages.
+/// base64, and authenticated with `context`. Fails with `Wrapper\Env`'s messages.
 pub fn unwrap_project_key(wrapped: &str, version: &str, context: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     let master = master_key(version)?;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -264,7 +264,7 @@ mod tests {
 
     const VECTORS: &str = include_str!("../../../../tests/resources/encryption/project-key-vectors.json");
 
-    /// PHP's `ProjectCipher::encrypt()` and this seal give the same bytes for the same key,
+    /// PHP's `Project\Cipher::encrypt()` and this seal give the same bytes for the same key,
     /// IV, plain text and slot: every vector PHP encrypted is reproduced exactly.
     #[test]
     fn seals_every_php_vector_byte_for_byte() {

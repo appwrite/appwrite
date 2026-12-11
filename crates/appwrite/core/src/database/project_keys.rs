@@ -1,5 +1,5 @@
 //! Reading values encrypted with a project key: the key rows of `projectKeys`
-//! (`Appwrite\Encryption\ProjectKeys`) and the project that owns a stored value
+//! (`Appwrite\Encryption\Project\Keys`) and the project that owns a stored value
 //! (`Appwrite\Encryption\Slot`).
 
 use std::sync::{Arc, RwLock};
@@ -33,13 +33,13 @@ pub fn read_from(namespace: &str, open: OpenPlatform) {
 /// `Slot::CONSOLE`: the console project's internal id.
 const CONSOLE: &str = "console";
 
-/// The wrapper `EnvWrapper` names on the rows it seals.
+/// The wrapper `Wrapper\Env` names on the rows it seals.
 const ENV_WRAPPER: &str = "env";
 
-/// `ProjectCipher::METHOD`.
+/// `Project\Cipher::METHOD`.
 const METHOD: &str = "aes-256-gcm";
 
-/// `EnvWrapper`'s default master key version, the one new wraps use.
+/// `Wrapper\Env`'s default master key version, the one new wraps use.
 const WRAPPER_VERSION: &str = "3";
 
 /// The platform database's namespace and a handle to it, or why there is none.
@@ -58,7 +58,7 @@ pub fn is_empty_value(value: &str) -> bool {
     matches!(value, "" | "[]" | "{}")
 }
 
-/// The stored JSON of a value encrypted with a project key, in `ProjectCipher::encrypt()`'s field order.
+/// The stored JSON of a value encrypted with a project key, in `Project\Cipher::encrypt()`'s field order.
 #[derive(Serialize)]
 struct Stored<'a> {
     data: String,
@@ -69,7 +69,7 @@ struct Stored<'a> {
     key: String,
 }
 
-/// The `encrypt` filter's encode: `ProjectCipher::encrypt()` of `plain`, the value of `attribute`
+/// The `encrypt` filter's encode: `Project\Cipher::encrypt()` of `plain`, the value of `attribute`
 /// of `collection` in `document`, written through `database`, with the current key of the
 /// project that owns it. Fails, writing nothing, when the project cannot be told or has no
 /// usable key; never falls back to the server key.
@@ -114,7 +114,7 @@ pub async fn encrypt(
     serde_json::to_string(&stored).map_err(|e| e.to_string())
 }
 
-/// `ProjectKeys::current()`: the key version a value of `project` encrypts with, its
+/// `Project\Keys::current()`: the key version a value of `project` encrypts with, its
 /// `encryptionKeyVersion`. A project that has none yet gets version 1, created here; the console,
 /// which has no `projects` row, always writes with version 1.
 async fn current(platform: &Database, project: &str, collection: &str, document: &Document) -> Result<u64, String> {
@@ -169,7 +169,7 @@ async fn current(platform: &Database, project: &str, collection: &str, document:
     Ok(1)
 }
 
-/// `ProjectKeys::create()`, unless a concurrent write already created the version: a version is
+/// `Project\Keys::create()`, unless a concurrent write already created the version: a version is
 /// never replaced.
 async fn create_once(platform: &Database, project: &str, project_id: &str, version: u64) -> Result<(), String> {
     let key = Zeroizing::new(
@@ -196,7 +196,7 @@ async fn create_once(platform: &Database, project: &str, project_id: &str, versi
     }
 }
 
-/// `ProjectCipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
+/// `Project\Cipher::decrypt()` of the stored `fields` of `attribute` of `document`, read through
 /// `database`: the plain text of a value encrypted with the project key it names. Fails when the
 /// owning project cannot be told, the key is another project's, its row is missing or does not
 /// unwrap, or the value was encrypted for another project, collection or attribute.
@@ -259,13 +259,13 @@ pub async fn decrypt(
         .ok_or_else(|| format!("Encrypted value of {name} does not decrypt with project key {key_id}."))
 }
 
-/// `ProjectCipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
+/// `Project\Cipher::bytes()`: hex of exactly `N` bytes, so a short GCM tag is never accepted.
 fn bytes<const N: usize>(hex: &Value) -> Option<[u8; N]> {
     let hex = hex.as_str().filter(|hex| hex.len() == N * 2)?;
     hex::decode(hex).ok()?.try_into().ok()
 }
 
-/// `ProjectKeys::get()` and `ProjectCipher::key()`: the unwrapped key of `version` of the
+/// `Project\Keys::get()` and `Project\Cipher::key()`: the unwrapped key of `version` of the
 /// project `project_internal_id`.
 async fn key(platform: &Database, project_internal_id: &str, version: u64) -> Result<Zeroizing<[u8; 32]>, String> {
     let id = format!("{project_internal_id}-{version}");
