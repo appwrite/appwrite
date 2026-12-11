@@ -298,7 +298,7 @@ class Create extends Action
         $metadata = ['content_type' => $contentType];
         // A resumed upload keeps the key stored with its first chunk.
         if ($bucket->getAttribute('encryption', true)) {
-            $metadata['encryption'] = Encryption::create();
+            $metadata['encryption'] = Encryption::create($projectKeys, $project, $bucket, $fileId);
         }
         $fileKey = fn (array $envelope): Cipher => Encryption::cipher($envelope, $projectKeys, $project, $bucket, $fileId);
         $completed = false;
@@ -403,7 +403,7 @@ class Create extends Action
             }
         };
 
-        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $fileKey, $folder, $path, $permissions, $queueForEvents, $response, $user, &$finished): void {
+        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $fileKey, $folder, $path, $permissions, $project, $projectKeys, $queueForEvents, $response, $user, &$finished): void {
             $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
             $uploaded = 0;
 
@@ -568,7 +568,7 @@ class Create extends Action
                     };
 
                     if ($encrypt) {
-                        $metadata['encryption'] = Encryption::create();
+                        $metadata['encryption'] = Encryption::create($projectKeys, $project, $bucket, $fileId);
                         $cipher = $fileKey($metadata['encryption']);
                     }
 
@@ -589,7 +589,8 @@ class Create extends Action
                 $openSSLIV = null;
 
                 if ($cipher !== null) {
-                    $openSSLVersion = $metadata['encryption']['version'];
+                    // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version
+                    $openSSLVersion = $metadata['encryption']['version'] ?? null;
                     $openSSLCipher = Cipher::NAME;
                 }
 

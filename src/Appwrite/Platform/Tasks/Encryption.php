@@ -250,7 +250,9 @@ class Encryption extends Action
             $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
 
             foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                if ($file->getAttribute('openSSLCipher', '') === '') {
+                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: rotating the project key re-wraps it
+                $metadata = $file->getAttribute('metadata', []);
+                if ($file->getAttribute('openSSLCipher', '') === '' || isset($metadata['encryption']['projectKey'])) {
                     continue;
                 }
 
@@ -259,7 +261,6 @@ class Encryption extends Action
                     continue;
                 }
 
-                $metadata = $file->getAttribute('metadata', []);
                 $old = (string) $file->getAttribute('path', '');
                 $path = null;
 
@@ -274,7 +275,7 @@ class Encryption extends Action
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create();
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project, $bucket, $file->getId());
                         $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $bucket, $file->getId())->encrypt(new FileEncryption($file, $bucket, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
@@ -287,7 +288,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $version,
+                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,
                             'openSSLIV' => null,
