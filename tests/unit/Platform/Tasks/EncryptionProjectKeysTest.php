@@ -6,8 +6,8 @@ namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Platform\Tasks\Encryption;
 use Appwrite\Storage\Encryption as FileEncryption;
 use PHPUnit\Framework\TestCase;
@@ -199,7 +199,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $keyed = $this->keyed();
         $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
-        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
+        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new Keys($this->dbForPlatform, new Env()));
 
         // A value under a project key records the master key version, which is not a global key version to rotate
         $this->assertSame(0, $found);
@@ -291,7 +291,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertNull($file->getAttribute('openSSLVersion'));
         $this->assertSame('2020-01-01T00:00:00.000+00:00', $file->getUpdatedAt());
         // The stored bytes are not rewritten: the same file key opens them, now unwrapped by the project key
-        $this->assertSame('pixels', FileEncryption::cipher($envelope, new ProjectKeys($this->dbForPlatform, new EnvWrapper()), $this->project, $this->bucket, 'photo')->decrypt($stored, 0, true));
+        $this->assertSame('pixels', FileEncryption::cipher($envelope, new Keys($this->dbForPlatform, new Env()), $this->project, $this->bucket, 'photo')->decrypt($stored, 0, true));
     }
 
     public function testASecondRunHasNoFileKeyLeftToMove(): void
@@ -400,7 +400,7 @@ final class EncryptionProjectKeysTest extends TestCase
             $this->dbForPlatform,
             fn () => $this->dbForProject,
             $this->createStub(Provisioner::class),
-            new ProjectKeys($this->dbForPlatform, new EnvWrapper()),
+            new Keys($this->dbForPlatform, new Env()),
             sleep: function (int $milliseconds): void {
                 $this->pauses[] = $milliseconds;
             },

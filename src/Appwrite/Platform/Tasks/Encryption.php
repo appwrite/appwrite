@@ -4,9 +4,9 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Slot;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
@@ -85,7 +85,7 @@ class Encryption extends Action
      * @param (callable(int): void)|null $sleep Waits the given milliseconds
      * @return int How many documents, or moving onto project keys values, were found or re-encrypted
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ProjectKeys $projectKeys, ?callable $getDeviceForFiles = null, ?callable $sleep = null): int
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, string $to, int|string $pause, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, Keys $projectKeys, ?callable $getDeviceForFiles = null, ?callable $sleep = null): int
     {
         $documents = $only !== 'files';
         $files = $only !== 'documents';
@@ -102,7 +102,7 @@ class Encryption extends Action
 
         if ($moving) {
             try {
-                new EnvWrapper()->verify();
+                new Env()->verify();
             } catch (\RuntimeException $error) {
                 Console::error($error->getMessage());
                 Console::exit(1);
@@ -228,7 +228,7 @@ class Encryption extends Action
      * Give the project its first key when it has none. Safe to race another run: the key row's id is
      * fixed, so a second create fails as a duplicate, and the version is only set while it is still 0.
      */
-    private function projectKey(Database $dbForPlatform, ProjectKeys $projectKeys, Document $project, bool $commit): void
+    private function projectKey(Database $dbForPlatform, Keys $projectKeys, Document $project, bool $commit): void
     {
         if ((int) $project->getAttribute('encryptionKeyVersion', 0) > 0) {
             return;
@@ -433,7 +433,7 @@ class Encryption extends Action
      * Wrap each segmented file's key with the project key instead of the server key, returning how many keys
      * were, or in a dry run would be, wrapped again. The stored bytes stay as they are.
      */
-    private function fileKeys(Database $dbForProject, Document $project, ProjectKeys $projectKeys, bool $commit, int $batch): int
+    private function fileKeys(Database $dbForProject, Document $project, Keys $projectKeys, bool $commit, int $batch): int
     {
         $count = 0;
         $failed = 0;
@@ -525,7 +525,7 @@ class Encryption extends Action
     /**
      * Re-encrypt every file in the project's buckets stored under an older key version, returning how many there were.
      */
-    private function files(Database $dbForProject, Device $device, Document $project, ProjectKeys $projectKeys, string $version, bool $commit, int $batch): int
+    private function files(Database $dbForProject, Device $device, Document $project, Keys $projectKeys, string $version, bool $commit, int $batch): int
     {
         $count = 0;
 
