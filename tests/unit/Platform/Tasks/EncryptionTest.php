@@ -5,23 +5,30 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\Project\Keys;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Tasks\Encryption;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Generator;
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Adapter\Memory as MemoryCache;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
+use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Cipher;
 use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_V5'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -164,6 +171,32 @@ final class EncryptionTest extends TestCase
         $this->reencrypt($database);
 
         $this->assertSame('pixels', $this->download($database));
+    }
+
+    public function testKeysOnlyRewrapRunsWithoutTheDataKey(): void
+    {
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
+        \putenv('_APP_OPENSSL_KEY_V5=' . \base64_encode(\random_bytes(32)));
+        $authorization = new Authorization();
+        $authorization->disable();
+        $dbForPlatform = new Database(new Memory(), new Cache(new MemoryCache()))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization($authorization);
+        $dbForPlatform->create();
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $dbForPlatform->createCollection(Collection::create(id: 'projectKeys', attributes: $schema['attributes'], indexes: $schema['indexes']));
+        $project = new Document(['$id' => 'project7', '$sequence' => '7']);
+        $key = new Keys($dbForPlatform, new Env('5'))->create($project, 1);
+        $plain = new Keys($dbForPlatform, new Env('5'))->get($project, 1);
+        // The data key in use is not configured on this host; the master keys are
+        \putenv('_APP_OPENSSL_KEY_V2');
+
+        new Encryption()->action('true', '', 100, 'keys', $dbForPlatform, fn () => $dbForPlatform, $this->createStub(Provisioner::class));
+
+        \putenv('_APP_OPENSSL_KEY_V5');
+        $this->assertSame('3', $dbForPlatform->getDocument('projectKeys', $key->getId())->getAttribute('wrapperVersion'));
+        $this->assertSame($plain, new Keys($dbForPlatform, new Env())->get($project, 1));
     }
 
     /**
