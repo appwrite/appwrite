@@ -29,9 +29,13 @@ import { sdk } from '@/lib/appwrite/sdk'
 import {
   useProject,
   useProjectRuntimes,
+  useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
-
-
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { useFunctionWizard } from './WizardContext'
 import { FunctionDomainCard } from './_components/FunctionDomainCard'
 import { SpecificationFields } from './_components/SpecificationFields'
@@ -62,6 +66,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   const [functionName, setFunctionName] = useState('')
   const [functionId, setFunctionId] = useState<string | undefined>()
   const [runtime, setRuntime] = useState(runtimeFromSearch || '')
+  const [framework, setFramework] = useState(NO_FRAMEWORK)
   const [entrypoint, setEntrypoint] = useState('')
   const [commands, setCommands] = useState('')
   const [domain, setDomain] = useState('')
@@ -112,7 +117,39 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   }
 
   const { data: runtimesData } = useProjectRuntimes(projectId)
-  const runtimes = runtimesData?.runtimes ?? []
+  const { frameworks } = useFunctionFrameworks(projectId)
+  const selectedFramework = frameworks.find((f) => f.key === framework)
+  const allRuntimes = runtimesData?.runtimes ?? []
+  const runtimes = selectedFramework
+    ? allRuntimes.filter((r) =>
+        selectedFramework.runtimes.includes(r.$id || r.key),
+      )
+    : allRuntimes
+
+  const chooseFramework = (key: string) => {
+    setFramework(key)
+    const chosen = frameworks.find((f) => f.key === key)
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
+      const allowed = allRuntimes.find((r) =>
+        chosen.runtimes.includes(r.$id || r.key),
+      )
+      setRuntime(allowed ? allowed.$id || allowed.key : '')
+    }
+  }
 
 
   useEffect(() => {
@@ -169,6 +206,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
         commands: commands.trim() || undefined,
         buildSpecification: specification || undefined,
         runtimeSpecification: runtimeSpecification || undefined,
+        framework: selectedFramework?.key,
       })
       created = true
 
@@ -307,6 +345,11 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               placeholder={t('Auto-generated')}
             />
           </div>
+          <FrameworkSelect
+            frameworks={frameworks}
+            value={framework}
+            onChange={chooseFramework}
+          />
           <div className="space-y-2">
             <Label className="text-[13px]">{t('Runtime')}</Label>
             <Select value={runtime} onValueChange={setRuntime}>
