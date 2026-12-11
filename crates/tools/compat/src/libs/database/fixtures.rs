@@ -295,11 +295,18 @@ impl Filter for CallbackFilter {
         value: Value,
         document: &Document,
         _database: &Database,
-        _attribute: &str,
-        _collection: &str,
+        attribute: &str,
+        collection: &str,
     ) -> utopia_database::Result<Value> {
+        // As `Database::encodeAttribute()` calls it: `($value, $document, $database, $attribute, $collection)`.
         self.encode
-            .value(vec![codec::encode(&value), codec::encode_document(document), json!({"$database": true})])
+            .value(vec![
+                codec::encode(&value),
+                codec::encode_document(document),
+                json!({"$database": true}),
+                Json::String(attribute.to_owned()),
+                Json::String(collection.to_owned()),
+            ])
             .await
     }
 
@@ -309,7 +316,7 @@ impl Filter for CallbackFilter {
         document: &Document,
         _database: &Database,
         attribute: &str,
-        _collection: &str,
+        collection: &str,
     ) -> utopia_database::Result<Value> {
         self.decode
             .value(vec![
@@ -317,6 +324,7 @@ impl Filter for CallbackFilter {
                 codec::encode_document(document),
                 json!({"$database": true}),
                 Json::String(attribute.to_owned()),
+                Json::String(collection.to_owned()),
             ])
             .await
     }
