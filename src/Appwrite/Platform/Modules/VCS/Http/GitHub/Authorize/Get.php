@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Authorize;
 
 use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
@@ -69,7 +70,7 @@ class Get extends Action
         array $platform,
         User $user
     ) {
-        $signingKey = EncryptionKey::current();
+        $signingKey = SigningKey::current();
 
         if (empty($signingKey)) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');

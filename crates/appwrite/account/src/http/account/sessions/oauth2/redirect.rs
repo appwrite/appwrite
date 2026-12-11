@@ -251,7 +251,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let bound = context
         .state
         .config
-        .openssl_keys
+        .signing_keys
         .iter()
         .any(|key| hash_equals(&super::binding(&state_nonce, &user_id, key), &state_binding))
         || (state_binding.is_empty() && user.is_none());

@@ -136,7 +136,7 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_CURRENT',
-                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that signs new tokens and encrypts new data. Defaults to 1.',
+                'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that encrypts new data. It also signs new tokens until `_APP_SIGNING_KEY_V1` is set. Defaults to 1.',
                 'introduction' => '2.7.0',
                 'default' => '1',
                 'required' => false,
@@ -145,8 +145,44 @@ return [
             ],
             [
                 'name' => '_APP_OPENSSL_KEY_OLDEST',
-                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. Every configured version from this one up is accepted. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
+                'description' => 'Oldest key version still accepted when verifying tokens and signatures, such as JWTs and ephemeral API keys. Every configured version from this one up is accepted; once a signing key is set, only versions up to `_APP_OPENSSL_KEY_CURRENT` are. Raise it to retire a key. Stored data keeps decrypting with the version it records. Defaults to 1.',
                 'introduction' => '2.7.0',
+                'default' => '1',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_SIGNING_KEY_V1',
+                'description' => 'Secret that signs tokens and signatures, such as JWTs, ephemeral API keys, resource tokens and OAuth2 state. The installer generates a unique value. Tokens signed with `_APP_OPENSSL_KEY_V{version}` before it was set keep working. When it is empty, `_APP_OPENSSL_KEY_V{version}` signs tokens as before. **Keep it a secret**.',
+                'introduction' => '2.9.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => 'token'
+            ],
+            [
+                'name' => '_APP_SIGNING_KEY_V2',
+                'description' => 'The next signing key, used once `_APP_SIGNING_KEY_CURRENT` is set to 2. Rotate by adding it on every server, then making it current, then raising `_APP_SIGNING_KEY_OLDEST` once tokens signed with version 1 have expired.',
+                'introduction' => '2.9.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_SIGNING_KEY_CURRENT',
+                'description' => 'Version of `_APP_SIGNING_KEY_V{version}` that signs new tokens. Rotate by adding the next version on every server, then making it current, then raising `_APP_SIGNING_KEY_OLDEST` once tokens signed with the old version have expired. Defaults to 1.',
+                'introduction' => '2.9.0',
+                'default' => '1',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_SIGNING_KEY_OLDEST',
+                'description' => 'Oldest signing key version still accepted when verifying tokens. Every configured version from this one up is accepted, so the next key can be deployed before it becomes current. Raise it to retire a key. Defaults to 1.',
+                'introduction' => '2.9.0',
                 'default' => '1',
                 'required' => false,
                 'question' => '',

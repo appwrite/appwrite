@@ -670,7 +670,7 @@ async fn execute(
     // Mint ephemeral API key JWT (`API_KEY_EPHEMERAL . "_" . jwt`).
     let jwt_expiry = function.timeout.saturating_add(60);
     let api_key_jwt = sign_hs256(
-        &state.keys.current,
+        &state.keys.signing,
         json!({
             KEY_PURPOSE_CLAIM: KEY_PURPOSE,
             "projectId": project.id,
@@ -904,7 +904,7 @@ fn resolve_user_jwt(
     }
     let exp = unix_now().saturating_add(function.timeout.saturating_add(60) as i64);
     sign_hs256(
-        &state.keys.current,
+        &state.keys.signing,
         json!({
             "projectId": project.id,
             "userId": user.id,
