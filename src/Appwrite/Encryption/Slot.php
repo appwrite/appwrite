@@ -82,7 +82,7 @@ class Slot
             // The console's own users, and what signs them in
             'users', 'tokens', 'authenticators', 'challenges', 'sessions', 'devices', 'identities', 'memberships', 'providers' => self::CONSOLE,
             'projects' => $document->getSequence() ?? '',
-            'schedules', 'webhooks', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
+            'schedules', 'installations' => (string) $document->getAttribute('projectInternalId', ''),
             // Keys and transfers name the resource they act on; a project's are the only ones stored here
             'keys', 'transfers' => $document->getAttribute('resourceType') === RESOURCE_TYPE_PROJECTS
                 ? (string) $document->getAttribute('resourceInternalId', '')
