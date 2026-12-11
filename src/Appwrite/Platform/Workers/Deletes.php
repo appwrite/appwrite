@@ -1685,6 +1685,16 @@ class Deletes extends Action
         } finally {
             $dbForProject->setValidation(true);
         }
+
+        // Delete the project's data keys, every version, last: if the data cleanup above throws, the keys stay with the data.
+        try {
+            $this->deleteByGroup('projectKeys', [
+                Query::equal('projectInternalId', [$projectInternalId]),
+                Query::orderAsc()
+            ], $dbForPlatform);
+        } catch (Throwable $th) {
+            Console::error('Failed to delete project keys: ' . $th->getMessage());
+        }
     }
 
     private function deleteTeam(callable $getProjectDB, Document $document, Document $project): void
