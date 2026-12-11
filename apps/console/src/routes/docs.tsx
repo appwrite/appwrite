@@ -1,3 +1,4 @@
+import { markMarketingShell } from '@/styles/marketing-shell'
 import { createFileRoute, Outlet, ScriptOnce } from '@tanstack/react-router'
 import { NotFoundView } from '@/components/error/NotFound'
 import { DocsPageShell } from '@/lib/docs/DocsPageShell'
@@ -19,6 +20,7 @@ export const Route = createFileRoute('/docs')({
 })
 
 function DocsLayoutRoute() {
+  markMarketingShell()
   useSiteTools()
   return (
     <DocsPageShell>

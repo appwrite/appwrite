@@ -1,4 +1,4 @@
-@reference "../styles.css";
+@reference "./marketing.css";
 
 /* Home AI feature card mock UI */
 @keyframes ai-mock-fade-in {

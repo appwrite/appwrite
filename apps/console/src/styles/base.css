@@ -1,79 +1,12 @@
-@import 'tailwindcss';
-
-@source not "../e2e";
-@source not "../tests";
-@source not "../scripts";
-@source not "../public";
-@source not "../docs";
-@source not "../AGENTS.md";
-@source not "../README.md";
-@source not "../types-baseline.json";
-@source not "../postgresql-mysql-service-methods.md";
-@source not "./content";
-@source not "./lib/i18n/dictionaries";
-@source not "./lib/docs/references/generated";
-@source not "./components/pages/projects";
-@source not "./components/pages/organizations";
-@source not "./components/pages/account";
-@source not "./components/pages/admin";
-@source not "./components/pages/onboarding";
-@source not "./components/pages/debug";
-@source not "./components/pages/generator";
-@source not "./components/pages/blocks";
-@source not "./components/pages/agent";
-@source not "./components/global/cli-shell";
-@source not "./components/global/csv-migrations";
-@source not "./components/global/environment-copy";
-@source not "./components/global/command-center";
-@source not "./components/global/providers/agent";
-@source not "./routes/_public";
-@source not "./routes/_auth";
-@source not "./routes/_protected";
-@source not "./routes/generator";
-@source not "./components/global/api-explorer";
-@source not "./components/global/providers/AgentChat.tsx";
-@source not "./components/global/providers/AgentChatRuntime.tsx";
-@source not "./components/global/providers/DebugMenu.tsx";
-@source not "./components/global/providers/BuildNotificationsProvider.tsx";
-@source not "./components/global/providers/ConsoleRightPane.tsx";
-@source not "./components/global/providers/ConsoleRootMounts.tsx";
-@source not "./components/global/auth/SignIn.tsx";
-@source not "./components/global/auth/MFAChallenge.tsx";
-@source not "./components/global/auth/OAuth2ConsentCard.tsx";
-@source not "./components/global/auth/OAuth2OutcomeCard.tsx";
-@source not "./components/global/shared/sso";
-@source not "./components/global/shared/sso-addon";
-@source not "./components/global/shared/github-star-wizard";
-@source not "./components/pages/products";
-@source not "./components/pages/alternative-to";
-@source not "./components/pages/docs";
-@source not "./components/pages/init";
-@source not "./components/pages/secret";
-
-/* Shared files inside Console dirs imported by marketing/docs routes. */
-@source "./components/pages/organizations/$orgId/overview/_components/InitOrgPromoBanner.tsx";
-@source "./components/pages/projects/$projectId/databases/_components/database-mascot-icons.tsx";
-@source "./components/pages/projects/$projectId/firewall/_components/FirewallImpactChart.tsx";
-@source "./components/pages/projects/$projectId/firewall/_components/FirewallTrafficChart.tsx";
-@source "./components/pages/projects/$projectId/overview/chart-panel.ts";
-@source "./components/pages/projects/$projectId/sites/_components/SiteTemplateGallery.tsx";
-@source "./components/pages/init/_components/InitWordmark.tsx";
-@source "./components/pages/init/_components/InitDayCountdown.tsx";
-@source "./components/pages/init/_components/init5/Init5Storm.tsx";
-@source "./components/pages/docs/DocsRouteLink.tsx";
-@source "./components/pages/docs/DocsLeftNav.tsx";
-@source "./components/pages/docs/DocsSearchProvider.tsx";
-@source "./components/pages/products/features/_components/ProductFeaturePublicIcon.tsx";
-
 @import 'tw-animate-css';
 
-@import './fonts-aeonik-pro.css';
+@import '../fonts-aeonik-pro.css';
 
-@import './fonts-inter-latin.css';
+@import '../fonts-inter-latin.css';
 
-@import './fonts-noto-sans-hebrew.css';
+@import '../fonts-noto-sans-hebrew.css';
 
-@import "./styles/theme-tokens.css";
+@import "./theme-tokens.css";
 
 body {
   @apply m-0;

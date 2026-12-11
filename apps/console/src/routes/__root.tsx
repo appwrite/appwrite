@@ -247,6 +247,16 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
     const robotsMeta = isSearchNonIndexablePath(pathname)
       ? [NOINDEX_ROBOTS_META]
       : getSeoRobotsMetaTags(getRequestSiteOrigin())
+    const useMarketingCss =
+      getActiveProfileWithoutDebugOverride().features.marketing &&
+      !isEmbedPlayerPath(pathname) &&
+      isMarketingPage({ pathname, matches })
+    const baseUrl = import.meta.env.BASE_URL ?? '/'
+    const assetOrigin =
+      !import.meta.env.DEV &&
+      (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))
+        ? new URL(baseUrl).origin
+        : null
 
     return {
       meta: [
@@ -261,6 +271,15 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         ...robotsMeta,
       ],
       links: [
+        ...(assetOrigin
+          ? [
+              {
+                rel: 'preconnect' as const,
+                href: assetOrigin,
+                crossOrigin: 'anonymous' as const,
+              },
+            ]
+          : []),
         {
           rel: 'icon',
           href: import.meta.env.DEV ? '/logo-theme.svg' : '/logo.svg',
@@ -281,12 +300,15 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         },
         ...getHeadFontPreloads(),
         // TanStack Start dev manifest omits CSS assets (styles load only after JS).
-        // Production prerender/SSR gets stylesheet links from router.tsx → entry manifest.
+        // Production SSR/prerender emits each shell's CSS via layout route imports
+        // (`routes/_marketing.tsx` + `docs.tsx` → marketing.css; Console layouts → console-app.css).
         ...(import.meta.env.DEV
           ? [
               {
                 rel: 'stylesheet' as const,
-                href: '/src/styles.css?direct',
+                href: useMarketingCss
+                  ? '/src/styles/marketing.css?direct'
+                  : '/src/styles/console-app.css?direct',
                 type: 'text/css',
               },
             ]

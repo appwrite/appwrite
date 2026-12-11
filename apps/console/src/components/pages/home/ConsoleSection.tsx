@@ -1,5 +1,3 @@
-import { useEffect, useState } from 'react'
-import { useTheme } from 'next-themes'
 import { Link } from '@tanstack/react-router'
 import {
   ChartNoAxesColumn,
@@ -21,8 +19,6 @@ import {
   HOME_HERO_LIGHT_SRCSET,
   HOME_HERO_SIZES,
 } from './head'
-
-const LIGHT_CONSOLE_THEMES = new Set(['light', 'barbie', 'nineties', 'legacy'])
 
 const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
   {
@@ -52,13 +48,6 @@ const FEATURES: { icon: LucideIcon; title: string; description: string }[] = [
 export function ConsoleSection() {
   const t = useT()
   const { catalog } = useI18n()
-  const { resolvedTheme } = useTheme()
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-  const useLightHero =
-    mounted && Boolean(resolvedTheme && LIGHT_CONSOLE_THEMES.has(resolvedTheme))
   const homeCopy = catalog.website.home
 
   return (
@@ -156,15 +145,26 @@ export function ConsoleSection() {
             </div>
             <div className="relative z-10 aspect-[148/65] w-full overflow-hidden">
               <img
-                src={useLightHero ? HOME_HERO_LIGHT_SRC : HOME_HERO_DARK_SRC}
-                srcSet={useLightHero ? HOME_HERO_LIGHT_SRCSET : HOME_HERO_DARK_SRCSET}
+                src={HOME_HERO_LIGHT_SRC}
+                srcSet={HOME_HERO_LIGHT_SRCSET}
                 sizes={HOME_HERO_SIZES}
                 alt={homeCopy.heroImageAlt}
                 width={1920}
                 height={1234}
                 loading="lazy"
                 decoding="async"
-                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg"
+                className="block h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg dark:hidden"
+              />
+              <img
+                src={HOME_HERO_DARK_SRC}
+                srcSet={HOME_HERO_DARK_SRCSET}
+                sizes={HOME_HERO_SIZES}
+                alt={homeCopy.heroImageAlt}
+                width={1920}
+                height={1234}
+                loading="lazy"
+                decoding="async"
+                className="hidden h-full w-full rounded-t-md object-cover object-top opacity-90 sm:rounded-t-lg dark:block"
               />
             </div>
           </div>

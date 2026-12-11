@@ -1,4 +1,3 @@
-import '@/styles/console.css'
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
