@@ -1828,11 +1828,12 @@ class ClickHouse extends SQL
      * end, summed per tenant and resource type, from the base table through its
      * sort key with an event-time lookback, as the billing aggregation reads its
      * storage. A deleted resource gets no zero, so a resource counts only if its
-     * latest reading arrived within `staleAfterHours` before the window's end,
-     * the aggregation's own cutoff. A tenant with nothing that recent keeps the
-     * readings of the hour before its newest one, its last recount, which may
-     * span several inserts: what the aggregation's last hourly run before its
-     * window emptied billed, and carries forward from then on. A tenant with no reading inside
+     * latest reading's snapshot time is within `staleAfterHours` before the
+     * window's end, the aggregation's own cutoff. A tenant with nothing that
+     * recent keeps the resources of its last recount, the readings carrying its
+     * newest snapshot time however far apart their batches arrived: what the
+     * aggregation's last run before its window emptied billed, and carries
+     * forward from then on. A tenant with no reading inside
      * the lookback is absent, and its caller carries its last total forward, as
      * the aggregation does.
      *
@@ -2043,14 +2044,14 @@ class ClickHouse extends SQL
         }
         $fresh = '';
         if ($staleAfterHours !== null) {
-            $fresh = "WHERE last >= if(newest >= {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), newest - toIntervalHour(1)) ";
+            $fresh = "WHERE last >= if(newest >= {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), newest) ";
             $params['staleAfterHours'] = (string) $staleAfterHours;
         }
 
         $rows = $this->decodeRows($this->query(
             'SELECT tenant, resourceType, sum(reading) AS total FROM ('
             . 'SELECT tenant, resourceType, reading, last, max(last) OVER (PARTITION BY tenant) AS newest FROM ('
-            . "SELECT tenant, resourceType, resourceId, {$aggregate} AS reading, max(insertedAt) AS last "
+            . "SELECT tenant, resourceType, resourceId, {$aggregate} AS reading, max(time) AS last "
             . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
             . 'WHERE tenant IN {tenants:Array(String)} AND metric = {metric:String} AND resourceType IN {types:Array(String)} '
             . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} "
