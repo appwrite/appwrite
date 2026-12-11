@@ -130,26 +130,26 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 265, 268),
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 280, 283),
         sub("subQueryVariables", SubQuery::Variables, 294, 297),
-        ("encrypt", Arc::new(Encrypt(signature(path, 317, 334)))),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 357, 360),
-        search("userSearch", Search::User, 371, 387),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 394, 397),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 408, 411),
-        search("providerSearch", Search::Provider, 436, 448),
-        search("topicSearch", Search::Topic, 455, 466),
-        search("messageSearch", Search::Message, 473, 502),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 510, 513),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 525, 528),
-        sub("subQueryRenditions", SubQuery::Renditions, 540, 543),
-        sub("subQueryCaptions", SubQuery::Captions, 565, 568),
+        ("encrypt", Arc::new(Encrypt(signature(path, 318, 337)))),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 368, 371),
+        search("userSearch", Search::User, 382, 398),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 405, 408),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 419, 422),
+        search("providerSearch", Search::Provider, 447, 459),
+        search("topicSearch", Search::Topic, 466, 477),
+        search("messageSearch", Search::Message, 484, 513),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 521, 524),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 536, 539),
+        sub("subQueryRenditions", SubQuery::Renditions, 551, 554),
+        sub("subQueryCaptions", SubQuery::Captions, 576, 579),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            583,
-            586,
+            594,
+            597,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 597, 600),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 611, 614),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 608, 611),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 622, 625),
     ]
 }
 
@@ -230,7 +230,12 @@ impl Filter for Encrypt {
         if matches!(value, Value::Null) {
             return Ok(Value::Null);
         }
-        let fields = crypto::fields(&to_text(&value));
+        let stored = to_text(&value);
+        // An empty value is stored as it is, as `filters.php`'s encode writes it.
+        if matches!(stored.as_str(), "" | "[]" | "{}") {
+            return Ok(Value::from(stored.as_str()));
+        }
+        let fields = crypto::fields(&stored);
         // A value naming a project key decrypts with that key alone, or fails.
         if let Some(fields) = fields.as_ref().filter(|fields| fields.contains_key("key")) {
             return super::project_keys::decrypt(fields, database, document, attribute)
@@ -745,8 +750,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:e7e749197c20955dfb103f21922efa03";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:2fddaebf9dfb383632f06702857e6bd1";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:f55b1a49c206f28b8ed75fc84121b98f";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:028c43af3e913d008abfe14c64fb8580";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);

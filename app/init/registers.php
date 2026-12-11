@@ -1,6 +1,7 @@
 <?php
 
 use Appwrite\Database\Factory as DatabaseFactory;
+use Appwrite\Encryption\Project\KeyCache;
 use Appwrite\Extend\Exception;
 use Appwrite\GraphQL\Promises\Adapter\Swoole;
 use Appwrite\Hooks\Hooks;
@@ -316,6 +317,10 @@ $register->set('cache', function () use ($register) {
 
 // Builds the database factory every request, worker and test uses, so a host that places its databases
 // differently overrides one entry; Cloud registers its own.
+// Project key rows (wrapped) and each project's current key version, kept for the process so the encrypt filter
+// does not borrow a second platform connection inside a write's transaction (Appwrite\Encryption\Project\KeyCache)
+$register->set('projectKeysCache', fn () => new KeyCache());
+
 $register->set('databaseFactory', fn () => fn (Group $pools, Cache $cache, Authorization $authorization): DatabaseFactory => new DatabaseFactory(
     $pools,
     $cache,

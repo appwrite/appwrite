@@ -314,34 +314,45 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    function (mixed $value) {
-        $version = EncryptionKey::version();
-        $key = EncryptionKey::get($version);
-        if ($key === '') {
-            throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
+    // Encrypts with the key of the project that owns the slot. A value whose project cannot be found is never written, and never with the server key
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
+        // An empty value holds nothing to protect, as null does, and is stored as it is. Empty JSON defaults such as a new
+        // project's smtp are written before the row has the internal id its key is bound to
+        if (\in_array($value, ['', '[]', '{}'], true)) {
+            return $value;
         }
-        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
-        $tag = null;
 
-        return json_encode([
-            'data' => OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag),
-            'method' => OpenSSL::CIPHER_AES_128_GCM,
-            'iv' => \bin2hex($iv),
-            'tag' => \bin2hex($tag ?? ''),
-            'version' => $version,
-        ], JSON_UNESCAPED_SLASHES);
+        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
+        $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+        $collection = $collection !== '' ? $collection : $document->getCollection();
+
+        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
+        $wrapper = new Env();
+        $projectKeys = new Keys($dbForPlatform, $wrapper);
+
+        return (new Cipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
     },
-    function (mixed $value, Document $document, Database $database, string $attribute = '') {
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
             return;
         }
+
+        // An empty value is stored as it is (see encode)
+        if (\in_array($value, ['', '[]', '{}'], true)) {
+            return $value;
+        }
+
         $value = json_decode($value, true);
 
         // A value naming a project key opens only with that key, never with the server key
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $document->getCollection(), $attribute, $document);
+            // As in encode: a platform read may run in a transaction holding the platform's only pooled connection
+            $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
             return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
         }
