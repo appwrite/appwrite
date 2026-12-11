@@ -246,9 +246,12 @@ const PUBLIC_HTML_CACHE_HEADERS = {
   Vary: 'Accept-Encoding',
 } as const
 
-function getOnDemandStaticCacheControl(route: string, req: Request): string {
+function getOnDemandStaticCacheHeaders(
+  route: string,
+  req: Request,
+): Record<string, string> {
   if (route.startsWith('/assets/')) {
-    return 'public, max-age=31536000, immutable'
+    return { 'Cache-Control': 'public, max-age=31536000, immutable' }
   }
   if (
     route.startsWith('/images/') ||
@@ -258,14 +261,20 @@ function getOnDemandStaticCacheControl(route: string, req: Request): string {
   ) {
     try {
       if (new URL(req.url).searchParams.has('v')) {
-        return 'public, max-age=31536000, immutable'
+        return { 'Cache-Control': 'public, max-age=31536000, immutable' }
       }
     } catch {
-      // Ignore malformed URLs and fall back to the 30-day TTL.
+      // Ignore malformed URLs and fall back to the unversioned media TTLs.
     }
-    return 'public, max-age=2592000, stale-while-revalidate=86400'
+    return {
+      'Cache-Control': 'public, max-age=86400, stale-while-revalidate=86400',
+      'CDN-Cache-Control':
+        'public, s-maxage=2592000, stale-while-revalidate=86400',
+      'Cloudflare-CDN-Cache-Control':
+        'public, s-maxage=2592000, stale-while-revalidate=86400',
+    }
   }
-  return 'public, max-age=3600'
+  return { 'Cache-Control': 'public, max-age=3600' }
 }
 
 function isBlogIndexOrPaginationPath(urlPath: string): boolean {
@@ -847,7 +856,7 @@ async function initializeStaticRoutes(
               new Response(fileOnDemand, {
                 headers: {
                   'Content-Type': metadata.type,
-                  'Cache-Control': getOnDemandStaticCacheControl(route, req),
+                  ...getOnDemandStaticCacheHeaders(route, req),
                 },
               }),
             )
