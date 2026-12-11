@@ -1,10 +1,10 @@
 <?php
 
 use Appwrite\Auth\EncryptionKey;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectCipher;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Slot;
+use Appwrite\Encryption\Wrapper\Env;
 use Appwrite\Network\Platform;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Modules\Videos\Base as Videos;
@@ -354,7 +354,7 @@ Database::addFilter(
             $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
             $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
-            return (new ProjectCipher(new ProjectKeys($dbForPlatform, new EnvWrapper())))->decrypt($value, $slot);
+            return (new Cipher(new Keys($dbForPlatform, new Env())))->decrypt($value, $slot);
         }
 
         $key = EncryptionKey::get((string) $value['version']);
