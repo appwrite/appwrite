@@ -5,7 +5,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files;
 use Appwrite\Abuse\Limit;
 use Appwrite\ClamAV\Network;
 use Appwrite\ClamAV\ScanResult;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -155,7 +155,7 @@ class Create extends Action
         Authorization $authorization,
         callable $locks,
         Uploads $uploads,
-        ProjectKeys $projectKeys
+        Keys $projectKeys
     ): ?Document {
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 

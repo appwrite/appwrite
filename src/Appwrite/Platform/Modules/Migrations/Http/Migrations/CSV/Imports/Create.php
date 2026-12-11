@@ -2,7 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Migrations\Http\Migrations\CSV\Imports;
 
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Migration as MigrationMessage;
 use Appwrite\Event\Publisher\Migration as MigrationPublisher;
@@ -107,7 +107,7 @@ class Create extends Action
         Event $queueForEvents,
         MigrationPublisher $publisherForMigrations,
         Document $console,
-        ProjectKeys $projectKeys
+        Keys $projectKeys
     ): void {
         $bucket = $authorization->skip(function () use ($internalFile, $dbForPlatform, $dbForProject, $bucketId) {
             if ($internalFile) {
