@@ -2,6 +2,12 @@
 //! an intercepting adapter or read Memory's own storage (those that run on
 //! Memory and SQLite alike are in `tests/index_shrink.rs`), and the Memory
 //! versions of the stub tests that needed integer sequences.
+//! `testAOneWayFlipWhoseFailedRenameCannotBeInspectedRestoresTheChildIndexes`
+//! runs on SQLite in PHP; here it runs on Memory with schema introspection.
+//! `an_engine_error_inspecting_a_failed_rename_is_reported_and_restores_the_child_indexes`
+//! has no PHP test: it proves an engine error from the schema read is
+//! reported, as PHP's `\Error` escapes the `catch (Exception)` of
+//! `relationshipColumnsLeft()`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -14,6 +20,7 @@ use crate::adapter::memory::Memory;
 use crate::adapter::memory::store::key_text;
 use crate::adapter::{Adapter as _, Relationships as _};
 use crate::attribute::Attribute;
+use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::database::testing::{Call, Reply, block_on};
 use crate::database::testing_intercepted::Intercepted;
@@ -799,6 +806,96 @@ fn a_one_way_flip_the_adapter_refuses_to_rename_keeps_the_child_indexes() {
         let error = db.update_relationship("books", "author", flip).await.unwrap_err();
 
         assert_eq!((error.kind(), error.message()), (Kind::Refused, "Failed to update relationship 'author'"));
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
+    });
+}
+
+#[test]
+fn a_one_way_flip_whose_failed_rename_cannot_be_inspected_restores_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index(
+            "authors",
+            Index::unique("unique_name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.support(Capability::SchemaIntrospection);
+        let unreadable = Arc::new(AtomicBool::new(false));
+        let flag = unreadable.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                flag.store(true, Ordering::SeqCst);
+                Some(Reply::Error(runtime("the engine failed the rename")))
+            }
+            Call::SchemaAttributes { .. } if flag.swap(false, Ordering::SeqCst) => {
+                Some(Reply::Error(runtime("the schema could not be read")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Database, "Failed to update relationship 'author': the engine failed the rename")
+        );
+        assert_eq!(error.previous().map(Error::message), Some("the engine failed the rename"));
+        adapter.off();
+        assert!(relationship(&db, "authors", "book").await.two_way);
+        assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
+        assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
+    });
+}
+
+#[test]
+fn an_engine_error_inspecting_a_failed_rename_is_reported_and_restores_the_child_indexes() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        let one_to_one = Relationship::one_to_one("authors").key("author").two_way(true).two_way_key("book");
+        db.create_relationship("books", one_to_one).await.unwrap();
+        db.create_index(
+            "authors",
+            Index::unique("unique_name_book", ["name", "book"], Vec::new(), Vec::new()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let indexes = db.get_collection("authors").await.unwrap().indexes().unwrap().to_vec();
+        let held = engine_indexes(adapter.memory(), "authors");
+        adapter.support(Capability::SchemaIntrospection);
+        let unreadable = Arc::new(AtomicBool::new(false));
+        let flag = unreadable.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                flag.store(true, Ordering::SeqCst);
+                Some(Reply::Error(runtime("the engine failed the rename")))
+            }
+            Call::SchemaAttributes { .. } if flag.swap(false, Ordering::SeqCst) => {
+                Some(Reply::Error(Error::new(Kind::TypeError, "the schema read was given the wrong type")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("writer".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "author", flip).await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (Kind::Database, "Failed to update relationship 'author': the schema read was given the wrong type")
+        );
+        let previous = error.previous().expect("the engine error is chained");
+        assert_eq!(
+            (previous.kind(), previous.message()),
+            (Kind::TypeError, "the schema read was given the wrong type")
+        );
         adapter.off();
         assert!(relationship(&db, "authors", "book").await.two_way);
         assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());

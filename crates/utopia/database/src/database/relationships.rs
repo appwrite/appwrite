@@ -388,10 +388,9 @@ impl Database {
             match storage.update_relationship(&collection_id, &current, side, &rename).await {
                 Ok(done) => adapter_updated = done,
                 Err(error) => {
-                    let remaining = self.relationship_columns_left(&renames).await?;
                     let retried: Result<bool> = async {
-                        let remaining = match remaining {
-                            Some(r) if r.len() != renames.len() => r,
+                        let remaining = match self.relationship_columns_left(&renames).await? {
+                            Some(left) if left.len() != renames.len() => left,
                             _ => return Err(error),
                         };
                         if remaining.is_empty() {
@@ -938,6 +937,10 @@ impl Database {
     /// engine's schema under its new name and no longer under its old one,
     /// so a retry renames only what is left; `None` when a column is under
     /// both names or neither, or the schema cannot be read.
+    ///
+    /// Fails as the engine does when reading the schema raises an engine
+    /// error ([`Error::is_engine_error`]); any other failure to read it is
+    /// `None`.
     async fn relationship_columns_left(
         &self,
         renames: &[(String, String, String)],
@@ -946,6 +949,18 @@ impl Database {
             return Ok(None);
         }
 
+        match self.relationship_columns_moved(renames).await {
+            Err(error) if !error.is_engine_error() => Ok(None),
+            inspected => inspected,
+        }
+    }
+
+    /// [`Database::relationship_columns_left`] once the schema can be
+    /// inspected.
+    async fn relationship_columns_moved(
+        &self,
+        renames: &[(String, String, String)],
+    ) -> Result<Option<Vec<(String, String, String)>>> {
         let mut left = Vec::new();
         for rename in renames {
             let (renamed_collection, from, to) = rename;
