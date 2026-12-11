@@ -279,11 +279,9 @@ final class EncryptWriteTest extends TestCase
 
     private function secrets(Database $database): void
     {
-        if ($database->getCollection('secrets')->isEmpty()) {
-            $database->createCollection(Collection::create(id: 'secrets', attributes: [
-                Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
-            ]));
-        }
+        $database->createCollection(Collection::create(id: 'secrets', attributes: [
+            Attribute::string(key: 'secret', size: 16384, filters: ['encrypt']),
+        ]));
     }
 
     /**
