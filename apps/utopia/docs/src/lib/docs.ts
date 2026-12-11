@@ -136,6 +136,8 @@ export interface Index {
     /** Their median: the typical crate against its PHP package. */
     typical: number
   } | null
+  /** Stars on appwrite/appwrite when the site was built; null when GitHub did not answer. */
+  stars: number | null
 }
 
 export interface Code {
