@@ -126,6 +126,15 @@ return [
                 'filter' => ''
             ],
             [
+                'name' => '_APP_OPENSSL_KEY_V3',
+                'description' => 'Master key that wraps each project\'s own encryption key. It never encrypts data or signs tokens itself, so never set `_APP_OPENSSL_KEY_CURRENT` to 3. It must be 32 random bytes in base64 (`openssl rand -base64 32`). The installer and the upgrade command generate it when it is missing. Changing it makes the stored project keys unreadable. **Keep it a secret and have a backup for it**.',
+                'introduction' => '2.9.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_OPENSSL_KEY_CURRENT',
                 'description' => 'Version of `_APP_OPENSSL_KEY_V{version}` that signs new tokens and encrypts new data. Defaults to 1.',
                 'introduction' => '2.7.0',
