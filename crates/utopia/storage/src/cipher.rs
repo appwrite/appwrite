@@ -3,10 +3,9 @@
 
 use std::io;
 
-use aes_gcm::aead::{AeadInPlace, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce, Tag};
 use async_trait::async_trait;
 use bytes::Bytes;
+use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use sha2::{Digest, Sha256};
 
 use crate::device::{Device, Metadata, Sink};
@@ -95,13 +94,12 @@ impl Cipher {
         if wrapped.len() != NONCE + 32 + TAG {
             return Err(failed());
         }
-        let aead = Aes256Gcm::new_from_slice(&master_key(master)?).map_err(|_| failed())?;
-        let (nonce, rest) = wrapped.split_at(NONCE);
-        let (sealed, tag) = rest.split_at(32);
-        let mut key = sealed.to_vec();
-        aead.decrypt_in_place_detached(Nonce::from_slice(nonce), Self::NAME.as_bytes(), &mut key, Tag::from_slice(tag))
-            .map_err(|_| failed())?;
-        Self::new(&key)
+        let aead = aead(&master_key(master)?);
+        let (nonce, sealed) = wrapped.split_at(NONCE);
+        let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| failed())?;
+        let mut sealed = sealed.to_vec();
+        let key = aead.open_in_place(nonce, Aad::from(Self::NAME), &mut sealed).map_err(|_| failed())?;
+        Self::new(key)
     }
 
     /// This cipher's key, encrypted with `master`, to store beside the file.
@@ -109,16 +107,15 @@ impl Cipher {
     ///
     /// PHP: `wrap($master)`.
     pub fn wrap(&self, master: &[u8]) -> Result<Vec<u8>> {
-        let aead = Aes256Gcm::new_from_slice(&master_key(master)?)
-            .map_err(|_| Error::Storage("Failed to wrap the key".into()))?;
+        let aead = aead(&master_key(master)?);
         let nonce: [u8; NONCE] = random();
-        let mut sealed = self.key.to_vec();
+        let mut out = Vec::with_capacity(NONCE + self.key.len() + TAG);
+        out.extend_from_slice(&nonce);
+        out.extend_from_slice(&self.key);
         let tag = aead
-            .encrypt_in_place_detached(Nonce::from_slice(&nonce), Self::NAME.as_bytes(), &mut sealed)
+            .seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(Self::NAME), &mut out[NONCE..])
             .map_err(|_| Error::Storage("Failed to wrap the key".into()))?;
-        let mut out = nonce.to_vec();
-        out.extend_from_slice(&sealed);
-        out.extend_from_slice(&tag);
+        out.extend_from_slice(tag.as_ref());
         Ok(out)
     }
 
@@ -127,21 +124,21 @@ impl Cipher {
     ///
     /// PHP: `encrypt($data, $index, $last)`.
     pub fn encrypt(&self, data: &[u8], index: i64, last: bool) -> Result<Vec<u8>> {
-        let aead = self.aead();
+        let aead = aead(&self.key);
         let count = Self::segments(data.len() as i64);
         let mut out = Vec::with_capacity(Self::size(data.len() as i64) as usize);
         for segment in 0..count {
             let start = (segment * Self::SEGMENT) as usize;
             let end = (start + Self::SEGMENT as usize).min(data.len());
-            let mut block = data.get(start..end).unwrap_or_default().to_vec();
             let nonce: [u8; NONCE] = random();
-            let aad = aad(index + segment, last && segment == count - 1);
-            let tag = aead
-                .encrypt_in_place_detached(Nonce::from_slice(&nonce), &aad, &mut block)
-                .map_err(|_| Error::Storage(format!("Failed to encrypt segment {}", index + segment)))?;
+            let aad = Aad::from(aad(index + segment, last && segment == count - 1));
             out.extend_from_slice(&nonce);
-            out.extend_from_slice(&block);
-            out.extend_from_slice(&tag);
+            let at = out.len();
+            out.extend_from_slice(data.get(start..end).unwrap_or_default());
+            let tag = aead
+                .seal_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), aad, &mut out[at..])
+                .map_err(|_| Error::Storage(format!("Failed to encrypt segment {}", index + segment)))?;
+            out.extend_from_slice(tag.as_ref());
         }
         Ok(out)
     }
@@ -153,7 +150,7 @@ impl Cipher {
     ///
     /// PHP: `decrypt($data, $index, $last)`.
     pub fn decrypt(&self, data: &[u8], index: i64, last: bool) -> Result<Vec<u8>> {
-        let aead = self.aead();
+        let aead = aead(&self.key);
         let size = (Self::SEGMENT + Self::OVERHEAD) as usize;
         let count = data.len().div_ceil(size).max(1);
         let mut out = Vec::with_capacity(data.len());
@@ -165,17 +162,16 @@ impl Cipher {
             if block.len() < Self::OVERHEAD as usize || ((!fin || !last) && block.len() != size) {
                 return Err(Error::Storage(format!("Segment {number} is truncated")));
             }
-            let (nonce, rest) = block.split_at(NONCE);
-            let (sealed, tag) = rest.split_at(rest.len() - TAG);
-            let mut plain = sealed.to_vec();
-            aead.decrypt_in_place_detached(
-                Nonce::from_slice(nonce),
-                &aad(number, last && fin),
-                &mut plain,
-                Tag::from_slice(tag),
-            )
-            .map_err(|_| Error::Storage(format!("Segment {number} failed authentication")))?;
-            out.extend_from_slice(&plain);
+            let (nonce, sealed) = block.split_at(NONCE);
+            let failed = || Error::Storage(format!("Segment {number} failed authentication"));
+            let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| failed())?;
+            let at = out.len();
+            out.extend_from_slice(sealed);
+            let length = aead
+                .open_in_place(nonce, Aad::from(aad(number, last && fin)), &mut out[at..])
+                .map_err(|_| failed())?
+                .len();
+            out.truncate(at + length);
         }
         Ok(out)
     }
@@ -267,10 +263,10 @@ impl Cipher {
     pub fn offset(index: i64) -> i64 {
         index * (Self::SEGMENT + Self::OVERHEAD)
     }
+}
 
-    fn aead(&self) -> Aes256Gcm {
-        Aes256Gcm::new((&self.key).into())
-    }
+fn aead(key: &[u8; 32]) -> LessSafeKey {
+    LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("AES-256 keys have 32 bytes"))
 }
 
 /// `pack('CJC', VERSION, $index, $last)`: the version, the index as an
@@ -332,5 +328,22 @@ impl Sink for Segments<'_> {
         self.buffer.drain(..take);
         self.index += count;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Cipher;
+
+    #[test]
+    fn opens_a_key_and_segment_written_by_php() {
+        // Cipher::wrap("test master") and Cipher::encrypt("stored before the upgrade", 19, true) in PHP.
+        let wrapped = hex::decode("8cb8701df92b35e13c1006db55579127c75a15b8064ef1553e8b3fc8ccb2aed8197a81ef71e0f7ffebe48154a564ad4a4a633718c1c1d251d1e02724").unwrap();
+        let sealed = hex::decode("3adf0de7f93986b6d983b47f4e9953c484344998332bf3392e025614c618bbb45670cf2be8a9be9c8ebc41c8de711940173354ab15").unwrap();
+
+        let cipher = Cipher::unwrap(&wrapped, b"test master").unwrap();
+        assert_eq!(cipher.decrypt(&sealed, 19, true).unwrap(), b"stored before the upgrade");
+        assert!(cipher.decrypt(&sealed, 20, true).is_err());
+        assert!(Cipher::unwrap(&wrapped, b"another master").is_err());
     }
 }
