@@ -605,9 +605,8 @@ test.describe('Notification center (mocked API)', () => {
       .click()
 
     await expect(page).toHaveURL(
-      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts`),
+      new RegExp(`/projects/${PROJECT_ID}/monitors/alerts\\?alert=${ALERT_ID}`),
     )
-    await expect.poll(() => writes.alerts).toContain(ALERT_ID)
     await expect(
       page.getByRole('dialog').getByText(ALERT.name).first(),
     ).toBeVisible()

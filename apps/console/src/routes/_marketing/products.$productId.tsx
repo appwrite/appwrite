@@ -15,7 +15,6 @@ import {
   getMarketingFaqScript,
   getMarketingRouteHead,
 } from '@/lib/marketing/route-meta'
-import { MARKETING_SITE_TEMPLATES_PROJECT_ID } from '@/lib/sites/site-template-wizard'
 import { stringifyJsonLd } from '@/lib/seo/json-ld'
 import { pageTitle } from '@/lib/utils/page-title'
 import { translate } from '@/lib/i18n/translate'
@@ -50,10 +49,13 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
 
     if (typeof window !== 'undefined' && params.productId === 'sites') {
       const { queryClient } = context
-      const {
-        marketingSiteTemplatesQueryOptions,
-        siteFrameworksQueryOptions,
-      } = await import('@/lib/react-query/hooks/sites')
+      const [
+        { MARKETING_SITE_TEMPLATES_PROJECT_ID },
+        { marketingSiteTemplatesQueryOptions, siteFrameworksQueryOptions },
+      ] = await Promise.all([
+        import('@/lib/sites/site-template-wizard'),
+        import('@/lib/react-query/hooks/sites'),
+      ])
       await Promise.all([
         queryClient
           .ensureQueryData(

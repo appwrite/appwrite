@@ -19,8 +19,8 @@
  * ASSET_PRELOAD_MAX_SIZE (number)
  *   - Maximum file size in bytes to preload into memory
  *   - Files larger than this will be served on-demand from disk
- *   - Default: 1048576 (1MB)
- *   - Example: ASSET_PRELOAD_MAX_SIZE=1048576 (1MB)
+ *   - Default: 1572864 (1.5MB)
+ *   - Example: ASSET_PRELOAD_MAX_SIZE=1572864 (1.5MB)
  *
  * ASSET_PRELOAD_INCLUDE_PATTERNS (string)
  *   - Comma-separated list of glob patterns for files to include
@@ -500,7 +500,7 @@ if (
 
 // Preloading configuration from environment variables
 const MAX_PRELOAD_BYTES = Number(
-  process.env.ASSET_PRELOAD_MAX_SIZE ?? 1024 * 1024, // 1MB default
+  process.env.ASSET_PRELOAD_MAX_SIZE ?? 1536 * 1024, // 1.5MB default
 )
 
 // Default to hashed JS/CSS/fonts only. Without include patterns every file under

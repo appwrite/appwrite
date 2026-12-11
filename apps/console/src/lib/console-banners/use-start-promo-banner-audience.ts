@@ -21,15 +21,17 @@ export type StartPromoBannerAudienceState =
  * Start-eligible country + non-paying customers (signed-in) or eligible guests.
  * Waits for locale, account session, and (when signed in) organizations before resolving.
  */
-export function useStartPromoBannerAudience(): StartPromoBannerAudienceState {
+export function useStartPromoBannerAudience(options?: {
+  enabled?: boolean
+}): StartPromoBannerAudienceState {
   const {
     isAuthenticated,
     isFetched: accountSettled,
     isPending: accountPending,
   } = useAuth()
-  const countryCode = useVisitorCountryCode()
-  const resolutionComplete = useVisitorCountryResolutionComplete()
-  const localeQueries = useVisitorCountryQueryState()
+  const countryCode = useVisitorCountryCode(options)
+  const resolutionComplete = useVisitorCountryResolutionComplete(options)
+  const localeQueries = useVisitorCountryQueryState(options)
   const inEligibleCountry = isStartPromoBannerCountry(countryCode)
 
   const orgQuery = useQuery({

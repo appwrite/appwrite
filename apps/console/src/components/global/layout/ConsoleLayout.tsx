@@ -194,7 +194,8 @@ export function ConsoleLayout({
   const headerSectionRef = useRef<HTMLDivElement | null>(null)
 
   // Banners come and go at runtime, so columns that pin under the header read
-  // the live height instead of a hard-coded offset.
+  // the live height instead of a hard-coded offset. ResizeObserver fires
+  // after layout without forcing synchronous reflow during hydration.
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -205,16 +206,20 @@ export function ConsoleLayout({
       return
     }
 
-    const sync = () => {
-      const { height } = headerSection.getBoundingClientRect()
-      container.style.setProperty(
-        APP_HEADER_HEIGHT_VAR,
-        `${Math.round(height)}px`,
-      )
+    let lastHeight = -1
+    const applyHeight = (height: number) => {
+      const rounded = Math.round(height)
+      if (rounded === lastHeight) return
+      lastHeight = rounded
+      container.style.setProperty(APP_HEADER_HEIGHT_VAR, `${rounded}px`)
     }
 
-    sync()
-    const observer = new ResizeObserver(sync)
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      const borderHeight = entry.borderBoxSize?.[0]?.blockSize
+      applyHeight(borderHeight ?? entry.contentRect.height)
+    })
     observer.observe(headerSection)
     return () => observer.disconnect()
   }, [hasHeaderSection])
