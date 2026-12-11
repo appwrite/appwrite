@@ -128,8 +128,9 @@ final class EncryptionProjectKeysTest extends TestCase
         $keyed = $this->keyed();
         $this->unencoded($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
-        $found = new Encryption()->action('true', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class));
+        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class));
 
+        // A value under a project key records the master key version, which is not a global key version to rotate
         $this->assertSame(0, $found);
         $this->assertSame($keyed, $this->dbForProject->skipFilters(fn () => $this->dbForProject->getDocument('variables', 'keyed'))->getAttribute('value'));
     }
