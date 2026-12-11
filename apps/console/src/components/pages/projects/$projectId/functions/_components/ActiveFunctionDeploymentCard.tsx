@@ -45,6 +45,8 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { DeploymentInfo } from '@/components/global/shared/DeploymentInfo'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
+import { FrameworkIcon } from '@/components/global/shared/FrameworkIcon'
+import { useFrameworkName } from './FunctionFramework'
 import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
 import { RESOURCE_CARD_METADATA_DIVIDER_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
@@ -155,6 +157,7 @@ export function ActiveFunctionDeploymentCard({
   const queryClient = useQueryClient()
   const createDeployment = useCreateDeployment()
   const { project } = useProject(projectId)
+  const frameworkName = useFrameworkName(projectId)
   const { data: func, isLoading: functionLoading } = useProjectFunction(
     projectId,
     functionId,
@@ -537,6 +540,20 @@ export function ActiveFunctionDeploymentCard({
                 <span className="font-mono">{runtimeName}</span>
               </div>
             </div>
+
+            {func && frameworkName(func.framework) ? (
+              <div>
+                <div className="mb-1.5 text-[12px] text-muted-foreground">
+                  {t('Framework')}
+                </div>
+                <div className="flex items-center gap-1.5 text-[13px] text-foreground">
+                  <span aria-hidden>
+                    <FrameworkIcon framework={func.framework} size="sm" />
+                  </span>
+                  <span>{frameworkName(func.framework)}</span>
+                </div>
+              </div>
+            ) : null}
 
             <div>
               <div className="mb-1.5 text-[12px] text-muted-foreground">
