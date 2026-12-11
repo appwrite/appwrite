@@ -89,7 +89,12 @@ const LOADER_ROUTE_PREFIXES = [
 
 export function isInitialLoaderSkippedRoute(
   pathname: string,
-  matches?: Array<{ routeId?: string; staticData?: unknown }>,
+  matches?: Array<{
+    routeId?: string
+    status?: string
+    loaderData?: unknown
+    staticData?: unknown
+  }>,
 ): boolean {
   return (
     AUTH_LOADER_SKIP_PATHS.has(pathname) ||

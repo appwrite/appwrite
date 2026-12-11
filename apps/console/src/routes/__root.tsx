@@ -118,6 +118,7 @@ import { DevConstructionStripe } from '@/components/global/layout/DevConstructio
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
+  ROOT_HOME_ROUTE_ID,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
 
@@ -495,17 +496,24 @@ function ContextualDocumentTitle() {
 function RootAppShell({ children }: { children: React.ReactNode }) {
   // Use the rendered location, not the pending one. During `/` -> org the
   // desired path can already be the destination while the outlet is still
-  // the blank hop; wrapping that hop would flash the footer.
+  // the blank hop (and `resolvedLocation` is still undefined on initial load);
+  // wrapping that hop would flash the marketing header and footer.
   const renderedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const rootHome = useRouterState({
     select: (s) => isRootHomeMatch(s.matches),
   })
+  const unresolvedRootHop = useRouterState({
+    select: (s) =>
+      !isRootHomeMatch(s.matches) &&
+      s.matches.some((m) => m.routeId === ROOT_HOME_ROUTE_ID),
+  })
   const marketingRoute =
     rootHome || isMarketingPage({ pathname: renderedPathname })
   if (
     isEmbedPlayerPath(renderedPathname) ||
+    unresolvedRootHop ||
     (isConsoleRedirectHopPath(renderedPathname) && !rootHome)
   ) {
     return <>{children}</>
@@ -681,7 +689,9 @@ function RootInitialLoadCoordinator({
     effectiveMatches,
   )
   const needsController =
-    !embedPlayer && (showFullscreenLoader || !skipStaticLoader)
+    !embedPlayer &&
+    (showFullscreenLoader ||
+      (!skipStaticLoader && !isConsoleRedirectHopPath(pathname)))
   const initialHidden =
     needsController &&
     (showFullscreenLoader ||
