@@ -5,23 +5,30 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Platform\Tasks\Encryption;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Generator;
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Adapter\Memory as MemoryCache;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
+use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Psr7\Stream;
 use Utopia\Storage\Cipher;
 use Utopia\Storage\Device\Local;
 
 final class EncryptionTest extends TestCase
 {
-    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2'];
+    private const array VARIABLES = ['_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_V1', '_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3'];
 
     /** @var array<string, string|false> */
     private array $environment = [];
@@ -29,6 +36,8 @@ final class EncryptionTest extends TestCase
     private string $root;
 
     private Local $device;
+
+    private ProjectKeys $projectKeys;
 
     protected function setUp(): void
     {
@@ -38,8 +47,27 @@ final class EncryptionTest extends TestCase
         \putenv('_APP_OPENSSL_KEY_CURRENT=2');
         \putenv('_APP_OPENSSL_KEY_V1=first-key');
         \putenv('_APP_OPENSSL_KEY_V2=second-key');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
         $this->root = \sys_get_temp_dir() . '/encryption-test-' . \bin2hex(\random_bytes(4));
         $this->device = new Local($this->root);
+
+        $dbForKeys = (new Database(new Memory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('keys')
+            ->setAuthorization(new Authorization());
+        $dbForKeys->create();
+        $collections = Config::getParam('collections', [])['console'];
+        $dbForKeys->createCollection(Collection::create(
+            id: 'projectKeys',
+            attributes: $collections['projectKeys']['attributes'],
+            indexes: $collections['projectKeys']['indexes'],
+        ));
+        $dbForKeys->createCollection(Collection::create(
+            id: 'projects',
+            attributes: \array_values(\array_filter($collections['projects']['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
+        ));
+        $dbForKeys->getAuthorization()->skip(fn () => $dbForKeys->createDocument('projects', new Document(['$id' => 'project', 'encryptionKeyVersion' => 0])));
+        $this->projectKeys = new ProjectKeys($dbForKeys, new EnvWrapper());
     }
 
     protected function tearDown(): void
@@ -68,7 +96,7 @@ final class EncryptionTest extends TestCase
 
         // database_8 is a dedicated engine's, kept outside Appwrite's metadata, and database_9's collection is gone:
         // walking either throws `Collection not found` and ends the run before the project is done
-        new Encryption()->action('true', '', 100, 'documents', $database, fn () => $database, $provisioner);
+        new Encryption()->action('true', '', 100, 'documents', $database, fn () => $database, $provisioner, $this->projectKeys);
 
         $this->assertSame(['projects', 'databases', 'database_7'], $database->cursors);
     }
@@ -95,10 +123,9 @@ final class EncryptionTest extends TestCase
 
     public function testSegmentedFilesKeepTheirBytesAndAreReadableWithOnlyTheCurrentKey(): void
     {
-        \putenv('_APP_OPENSSL_KEY_CURRENT=1');
-        $envelope = FileEncryption::create();
-        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
-        $this->device->write($this->root . '/bucket/photo.png', new Stream(FileEncryption::cipher($envelope)->encrypt('pixels', 0, true)), 'image/png');
+        $cipher = Cipher::generate();
+        $envelope = ['key' => \base64_encode($cipher->wrap('first-key')), 'version' => '1'];
+        $this->device->write($this->root . '/bucket/photo.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
         $database = $this->bucket([
             'path' => $this->root . '/bucket/photo.png',
             'openSSLVersion' => '1',
@@ -110,6 +137,24 @@ final class EncryptionTest extends TestCase
 
         $this->assertSame('pixels', $this->download($database));
         $this->assertSame([$this->root . '/bucket/photo.png'], $this->objects());
+    }
+
+    public function testFilesWrappedByAProjectKeyAreLeftAsTheyAre(): void
+    {
+        $envelope = FileEncryption::create($this->projectKeys, $this->project(), $this->bucketDocument(), 'photo');
+        $cipher = FileEncryption::cipher($envelope, $this->projectKeys, $this->project(), $this->bucketDocument(), 'photo');
+        $this->device->write($this->root . '/bucket/photo.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
+        $database = $this->bucket([
+            'path' => $this->root . '/bucket/photo.png',
+            'openSSLVersion' => null,
+            'openSSLCipher' => Cipher::NAME,
+            'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
+        ]);
+
+        $this->reencrypt($database);
+
+        $this->assertSame([], $database->stored, 'Rotating the master key leaves a key wrapped by a project key alone');
+        $this->assertSame('pixels', $this->download($database));
     }
 
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
@@ -184,7 +229,7 @@ final class EncryptionTest extends TestCase
     private function reencrypt(CursorRecordingDatabase $database): void
     {
         // The console and the project share this double, so the file is met twice: the second visit must change nothing
-        new Encryption()->action('true', '', 100, 'files', $database, fn () => $database, $this->createStub(Provisioner::class), fn () => $this->device);
+        new Encryption()->action('true', '', 100, 'files', $database, fn () => $database, $this->createStub(Provisioner::class), $this->projectKeys, fn () => $this->device);
         \putenv('_APP_OPENSSL_KEY_V1');
     }
 
@@ -193,9 +238,25 @@ final class EncryptionTest extends TestCase
      */
     private function download(CursorRecordingDatabase $database): string
     {
-        $file = new Document($database->stored['bucket_3']['photo']);
+        $file = new Document($database->stored['bucket_3']['photo'] ?? $database->rows['bucket_3'][0]->getArrayCopy());
 
-        return new FileEncryption($file)->decrypt((string) $this->device->read($file->getAttribute('path')));
+        return new FileEncryption($file, $this->bucketDocument(), $this->project(), $this->projectKeys)->decrypt((string) $this->device->read($file->getAttribute('path')));
+    }
+
+    /**
+     * The project the doubles hold, as the task reads it.
+     */
+    private function project(): Document
+    {
+        return new Document(['$id' => 'project', '$sequence' => '1', 'encryptionKeyVersion' => 0]);
+    }
+
+    /**
+     * The bucket the doubles hold the file in.
+     */
+    private function bucketDocument(): Document
+    {
+        return new Document(['$id' => 'bucket', '$sequence' => '3']);
     }
 
     /**
@@ -217,7 +278,7 @@ final class CursorRecordingDatabase extends Database
      * @param list<string> $collections Collections with a metadata row
      * @param list<string>|null $tables Collections with a table, when not every metadata row has one
      */
-    public function __construct(private readonly array $rows, private readonly array $collections, private readonly ?array $tables = null)
+    public function __construct(public readonly array $rows, private readonly array $collections, private readonly ?array $tables = null)
     {
     }
 

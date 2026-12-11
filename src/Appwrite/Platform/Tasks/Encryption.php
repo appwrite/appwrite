@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Auth\EncryptionKey;
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -47,6 +48,7 @@ class Encryption extends Action
             ->inject('dbForPlatform')
             ->inject('getProjectDB')
             ->inject('databaseFactory')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -54,7 +56,7 @@ class Encryption extends Action
      * @param callable(Document): Database $getProjectDB
      * @param (callable(Document): Device)|null $getDeviceForFiles
      */
-    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ?callable $getDeviceForFiles = null): void
+    public function action(bool|string $commit, string $after, int|string $batch, string $only, Database $dbForPlatform, callable $getProjectDB, Provisioner $databaseFactory, ProjectKeys $projectKeys, ?callable $getDeviceForFiles = null): void
     {
         $documents = $only !== 'files';
         $files = $only !== 'documents';
@@ -82,7 +84,8 @@ class Encryption extends Action
             }
             // The console keeps buckets of its own, such as `default` for files uploaded to the console
             if ($files) {
-                $total += $this->files($dbForPlatform, $getDeviceForFiles(new Document(['$id' => 'console'])), $version, $commit, $batch);
+                $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $total += $this->files($dbForPlatform, $getDeviceForFiles($console), $console, $projectKeys, $version, $commit, $batch);
             }
             Console::log('Project console done');
         }
@@ -107,7 +110,7 @@ class Encryption extends Action
             $count = 0;
 
             if ($files) {
-                $count += $this->files($dbForProject, $getDeviceForFiles($project), $version, $commit, $batch);
+                $count += $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
             }
 
             if (!$documents) {
@@ -233,7 +236,7 @@ class Encryption extends Action
     /**
      * Re-encrypt every file in the project's buckets stored under an older key version, returning how many there were.
      */
-    private function files(Database $dbForProject, Device $device, string $version, bool $commit, int $batch): int
+    private function files(Database $dbForProject, Device $device, Document $project, ProjectKeys $projectKeys, string $version, bool $commit, int $batch): int
     {
         $count = 0;
 
@@ -247,7 +250,9 @@ class Encryption extends Action
             $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
 
             foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                if ($file->getAttribute('openSSLCipher', '') === '') {
+                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: rotating the project key re-wraps it
+                $metadata = $file->getAttribute('metadata', []);
+                if ($file->getAttribute('openSSLCipher', '') === '' || isset($metadata['encryption']['projectKey'])) {
                     continue;
                 }
 
@@ -256,7 +261,6 @@ class Encryption extends Action
                     continue;
                 }
 
-                $metadata = $file->getAttribute('metadata', []);
                 $old = (string) $file->getAttribute('path', '');
                 $path = null;
 
@@ -264,15 +268,15 @@ class Encryption extends Action
                     if ($file->getAttribute('openSSLCipher') === Cipher::NAME) {
                         // Only the file's own key is under the old version: wrap it again, the stored bytes stay as they are
                         $metadata['encryption'] = [
-                            'key' => \base64_encode(FileEncryption::cipher($metadata['encryption'] ?? throw new \RuntimeException('no file key'))->wrap(EncryptionKey::current())),
+                            'key' => \base64_encode(FileEncryption::cipher($metadata['encryption'] ?? throw new \RuntimeException('no file key'), $projectKeys, $project, $bucket, $file->getId())->wrap(EncryptionKey::current())),
                             'version' => $version,
                         ];
                         $updates = ['metadata' => $metadata, 'openSSLVersion' => $version];
                     } else {
                         // One envelope over the whole file: stored again the way uploads are stored now, under a key of
                         // its own, so a later rotation only has to wrap that key again
-                        $metadata['encryption'] = FileEncryption::create();
-                        $data = FileEncryption::cipher($metadata['encryption'])->encrypt(new FileEncryption($file)->decrypt((string) $device->read($old)), 0, true);
+                        $metadata['encryption'] = FileEncryption::create($projectKeys, $project, $bucket, $file->getId());
+                        $data = FileEncryption::cipher($metadata['encryption'], $projectKeys, $project, $bucket, $file->getId())->encrypt(new FileEncryption($file, $bucket, $project, $projectKeys)->decrypt((string) $device->read($old)), 0, true);
 
                         // Written beside the old object, not over it: until the document points here, a reader still
                         // holds the old IV and tag, and those only decrypt the old bytes. The extension stays, previews read it.
@@ -284,7 +288,7 @@ class Encryption extends Action
                             'path' => $path,
                             'metadata' => $metadata,
                             'sizeActual' => \strlen($data),
-                            'openSSLVersion' => $version,
+                            'openSSLVersion' => $metadata['encryption']['version'] ?? null,
                             'openSSLCipher' => Cipher::NAME,
                             'openSSLTag' => null,
                             'openSSLIV' => null,
