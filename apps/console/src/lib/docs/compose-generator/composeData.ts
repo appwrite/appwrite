@@ -187,6 +187,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
@@ -410,6 +413,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES
       - _APP_REDIS_HOST
@@ -480,6 +486,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -553,6 +562,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -715,6 +727,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -794,6 +809,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -972,6 +990,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -1150,6 +1171,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_EMAIL_CERTIFICATES
       - _APP_CERTIFICATES_PROVIDER
@@ -1312,6 +1336,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1375,6 +1402,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1438,6 +1468,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -1489,6 +1522,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1532,6 +1568,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EMAIL_SECURITY
       - _APP_DB_ADAPTER
       - _APP_DB_HOST
@@ -1594,6 +1633,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1664,6 +1706,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1711,6 +1756,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_EXECUTOR_SECRET
       - _APP_EXECUTOR_HOST
       - _APP_REDIS_HOST
@@ -1823,6 +1871,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_STORAGE_DEVICE
       - _APP_STORAGE_S3_ACCESS_KEY
       - _APP_STORAGE_S3_SECRET
@@ -1904,6 +1955,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -1974,6 +2028,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
@@ -2044,6 +2101,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -2130,6 +2190,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
@@ -2232,6 +2295,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_NOTIFICATIONS_PUSH_APNS
       - _APP_NOTIFICATIONS_PUSH_APNS_KEY
@@ -2291,6 +2357,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2362,6 +2431,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_DOMAIN
       - _APP_DOMAIN_TARGET_CNAME
       - _APP_DOMAIN_TARGET_AAAA
@@ -2422,6 +2494,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2478,6 +2553,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -2518,6 +2596,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -2564,6 +2645,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_OPTIONS_FORCE_HTTPS
       - _APP_DOMAIN
       - _APP_CONSOLE_DOMAIN
@@ -2609,6 +2693,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_OPENSSL_KEY_V2
       - _APP_OPENSSL_KEY_CURRENT
       - _APP_OPENSSL_KEY_OLDEST
+      - _APP_SIGNING_KEY_V1
+      - _APP_SIGNING_KEY_CURRENT
+      - _APP_SIGNING_KEY_OLDEST
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
@@ -3049,6 +3136,7 @@ export const ENV_TEMPLATE = `_APP_ENV=development
 _APP_EDITION=self-hosted
 _APP_LOCALE=en
 _APP_OPENSSL_KEY_V1=your-secret-key
+_APP_SIGNING_KEY_V1=de9cbee7e1a2c0a75d3b1a08406b3c142eab3883691b421f63a2145077c363f8
 _APP_NOTIFICATIONS_TRACKING_SECRET=your-secret-key
 _APP_NOTIFICATIONS_PUSH_APNS=mock://request-catcher-webhook:5000/mock-push
 _APP_NOTIFICATIONS_PUSH_APNS_KEY=
