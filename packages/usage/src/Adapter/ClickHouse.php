@@ -1830,8 +1830,9 @@ class ClickHouse extends SQL
      * storage. A deleted resource gets no zero, so a resource counts only if its
      * latest reading arrived within `staleAfterHours` before the window's end,
      * the aggregation's own cutoff. A tenant with nothing that recent keeps the
-     * snapshot its newest reading belongs to, which is what the aggregation
-     * carries forward once its window empties. A tenant with no reading inside
+     * readings of the hour before its newest one, its last recount, which may
+     * span several inserts: what the aggregation's last hourly run before its
+     * window emptied billed, and carries forward from then on. A tenant with no reading inside
      * the lookback is absent, and its caller carries its last total forward, as
      * the aggregation does.
      *
@@ -2042,7 +2043,7 @@ class ClickHouse extends SQL
         }
         $fresh = '';
         if ($staleAfterHours !== null) {
-            $fresh = "WHERE last >= least({toHour:DateTime('UTC')}, newest + toIntervalHour({staleAfterHours:UInt32})) - toIntervalHour({staleAfterHours:UInt32}) ";
+            $fresh = "WHERE last >= if(newest >= {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), newest - toIntervalHour(1)) ";
             $params['staleAfterHours'] = (string) $staleAfterHours;
         }
 

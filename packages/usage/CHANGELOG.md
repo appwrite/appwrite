@@ -22,9 +22,7 @@
   resource silent for `staleAfterHours` before its tenant's newest reading.
   `getMeterResourceLatest()` (Q4) and `getMeterResourceSums()` (Q5) read per
   resource from the base table's sort key with an event-time lookback. All need
-  shared tables.
-  **Create both projections in every deployment before shipping a release
-  that calls these reads.** The library doesn't create them.
+  shared tables. The README's "Meter reads" lists the projections they need.
 - Gauges carry `parentInternalId`: the parent project's internal id when the
   tenant is an environment, NULL otherwise. It is a gauge-only dimension with
   a bloom_filter skip index; events have no such column, since callers already

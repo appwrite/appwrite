@@ -360,6 +360,34 @@ $rows = $usage->findDaily('project_123', [
 ]);
 ```
 
+### Meter reads
+
+The ClickHouse adapter's `getMeterEventTotals()`, `getMeterLatestTotals()` and
+`getMeterLastNonZeroTotals()` read two projections with
+`force_optimize_projection = 1`, so on a table without them the read fails
+instead of scanning. The library doesn't create them; add and materialize both
+in every deployment before a release calls these reads:
+
+```sql
+ALTER TABLE <events table> ADD PROJECTION IF NOT EXISTS p_meter_events (
+  SELECT teamInternalId, tenant, metric, resourceType,
+         toStartOfHour(insertedAt, 'UTC') AS insertedHour,
+         toStartOfHour(time, 'UTC') AS eventHour,
+         sum(value) AS value
+  GROUP BY teamInternalId, tenant, metric, resourceType, insertedHour, eventHour
+);
+
+ALTER TABLE <gauges table> ADD PROJECTION IF NOT EXISTS p_meter_readings (
+  SELECT teamInternalId, tenant, parentInternalId, metric, resourceType, insertedAt, value
+  ORDER BY teamInternalId, metric, resourceType, insertedAt
+);
+```
+
+The per-resource and per-database reads (`getMeterPerResourceLatest()`,
+`getMeterPerResourceLastNonZero()`, `getMeterResourceLatest()`,
+`getMeterResourceSums()`) read the base table through its sort key and need no
+projection.
+
 ### Purge
 
 ```php
