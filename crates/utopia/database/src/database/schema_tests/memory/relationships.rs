@@ -8,14 +8,18 @@
 //! has no PHP test: it proves an engine error from the schema read is
 //! reported, as PHP's `\Error` escapes the `catch (Exception)` of
 //! `relationshipColumnsLeft()`.
+//! `testAFailedJunctionPurgeWhoseSchemaRenameCannotBeReversedIsAnIncompleteRollback`
+//! is ported as a failed write of the junction's second definition, the
+//! step before the purge, since a cache purge cannot be aimed at the
+//! junction because the cache sees only hashed keys.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use utopia_query::OrderDirection;
 
 use super::attributes::indexed_attributes;
-use super::{attribute_keys, collection, index_keys, memory, runtime};
+use super::{attribute_keys, collection, index_keys, lists, memory, runtime};
 use crate::adapter::memory::Memory;
 use crate::adapter::memory::store::key_text;
 use crate::adapter::{Adapter as _, Relationships as _};
@@ -607,9 +611,11 @@ async fn seed_authors(db: &Database) {
     }
 }
 
-async fn junction(db: &Database, collection: &str) -> String {
-    let sequence = db.get_collection(collection).await.unwrap().sequence().map(crate::value::to_text).unwrap();
-    format!("_{sequence}_{sequence}")
+async fn junction(db: &Database, parent: &str, child: &str) -> String {
+    let sequence = async |collection: &str| {
+        db.get_collection(collection).await.unwrap().sequence().map(crate::value::to_text).unwrap()
+    };
+    format!("_{}_{}", sequence(parent).await, sequence(child).await)
 }
 
 #[test]
@@ -629,7 +635,7 @@ fn a_two_way_self_relationship_is_created_renamed_and_deleted_on_its_one_collect
             assert_eq!(attribute_keys(&db, "books").await, ["title", key.as_str(), two_way_key.as_str()]);
             assert_eq!(relationship(&db, "books", &two_way_key).await.two_way_key.as_deref(), Some(key.as_str()));
             assert_eq!(attribute_keys(&db, "authors").await, ["name"], "the other collection is untouched");
-            let junction = junction(&db, "books").await;
+            let junction = junction(&db, "books", "books").await;
             if indexed {
                 assert_eq!(index(&db, "books", &format!("_index_{key}")).await.unwrap().attributes, [key.as_str()]);
             } else {
@@ -813,6 +819,146 @@ fn a_one_way_flip_the_adapter_refuses_to_rename_keeps_the_child_indexes() {
     });
 }
 
+fn owned_library() -> Relationship {
+    Relationship::one_to_one("authors").two_way(true).key("library").two_way_key("owner")
+}
+
+fn written_works() -> Relationship {
+    Relationship::many_to_many("authors").two_way(true).key("writers").two_way_key("works")
+}
+
+fn authors_of() -> Update {
+    Update { key: Some("authors_of".to_owned()), two_way_key: Some("written".to_owned()), ..Update::default() }
+}
+
+/// What each `updateRelationship()` call renamed, as `relationship key ->
+/// update key` (PHP's `$renames`), and fails each one after the first with
+/// `the schema rename could not be reversed`.
+fn record_rename(call: &Call, renames: &Mutex<Vec<String>>) -> Option<Reply> {
+    let Call::UpdateRelationship { relationship, update, .. } = call else {
+        return None;
+    };
+    let mut renames = renames.lock().unwrap();
+    renames.push(format!(
+        "{}->{}",
+        relationship.key.as_deref().unwrap_or_default(),
+        update.key.as_deref().unwrap_or_default()
+    ));
+    (renames.len() > 1).then(|| Reply::Error(runtime("the schema rename could not be reversed")))
+}
+
+/// The metadata write of `call`: the id of the collection written, and its
+/// definition.
+fn metadata_write(call: &Call) -> Option<(&str, &Document)> {
+    match call {
+        Call::UpdateDocument { collection, id, document, .. } if collection.id() == METADATA => {
+            Some((id.as_str(), document))
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn a_failed_index_rename_after_a_one_way_flip_undoes_exactly_the_schema_rename() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        adapter.clear_calls();
+
+        let flip = Update {
+            key: Some("shelf".to_owned()),
+            two_way_key: Some("keeper".to_owned()),
+            two_way: Some(false),
+            ..Update::default()
+        };
+        let error = db.update_relationship("books", "library", flip).await.unwrap_err();
+        assert_eq!(error.message(), "Failed to update relationship indexes for 'library': Index not found");
+
+        let some = |key: &str| Some(key.to_owned());
+        let calls: Vec<_> = adapter
+            .calls_of("updateRelationship")
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::UpdateRelationship { relationship, update, .. } => {
+                    Some((relationship.key, relationship.two_way_key, update.key, update.two_way_key, update.two_way))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                (some("library"), some("owner"), some("shelf"), some("keeper"), Some(false)),
+                (some("shelf"), some("keeper"), some("library"), some("owner"), Some(false)),
+            ],
+            "the undo reverses the forward rename with the same direction, so it moves no field the forward call left"
+        );
+        assert!(relationship(&db, "books", "library").await.two_way);
+    });
+}
+
+#[test]
+fn a_schema_rename_the_adapter_refuses_to_reverse_is_an_incomplete_rollback() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        adapter.on(move |call| {
+            (matches!(call, Call::UpdateRelationship { .. }) && counted.fetch_add(1, Ordering::SeqCst) > 0)
+                .then_some(Reply::Bool(false))
+        });
+
+        let error = db.update_relationship("books", "library", rename("shelf")).await.unwrap_err();
+
+        assert_eq!(
+            (error.kind(), error.message()),
+            (
+                Kind::Database,
+                "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Cause: Index not found"
+            )
+        );
+        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    });
+}
+
+#[test]
+fn an_index_restore_that_fails_after_a_refused_undo_is_reported_with_it() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", owned_library()).await.unwrap();
+        db.create_index("authors", Index::unique("name_owner", ["name", "owner"], Vec::new(), Vec::new()).unwrap())
+            .await
+            .unwrap();
+        db.delete_index("books", "_index_library").await.unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        adapter.on(move |call| match call {
+            Call::UpdateRelationship { .. } => {
+                (counted.fetch_add(1, Ordering::SeqCst) > 0).then_some(Reply::Bool(false))
+            }
+            Call::CreateIndex { index, .. } if index.key == "name_owner" => {
+                Some(Reply::Error(runtime("the unique index could not be rebuilt")))
+            }
+            _ => None,
+        });
+
+        let flip = Update { key: Some("shelf".to_owned()), two_way: Some(false), ..Update::default() };
+        let error = db.update_relationship("books", "library", flip).await.unwrap_err();
+
+        assert_eq!(
+            error.message(),
+            "Failed to restore relationship 'library' (rollback incomplete): Failed to rename relationship 'shelf' back to 'library' | Failed to restore the indexes of 'authors' (rollback incomplete): the unique index could not be rebuilt | Cause: Index not found"
+        );
+        let previous = error.previous().expect("the index rename failure is chained");
+        assert_eq!((previous.kind(), previous.message()), (Kind::NotFound, "Index not found"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    });
+}
+
 #[test]
 fn a_one_way_flip_whose_failed_rename_cannot_be_inspected_restores_the_child_indexes() {
     block_on(async {
@@ -900,5 +1046,132 @@ fn an_engine_error_inspecting_a_failed_rename_is_reported_and_restores_the_child
         assert!(relationship(&db, "authors", "book").await.two_way);
         assert_eq!(db.get_collection("authors").await.unwrap().indexes().unwrap(), indexes.as_slice());
         assert_eq!(engine_indexes(adapter.memory(), "authors"), held);
+    });
+}
+
+#[test]
+fn a_failed_junction_index_rename_is_an_incomplete_rollback_when_every_rollback_step_fails() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", written_works()).await.unwrap();
+        let junction = junction(&db, "books", "authors").await;
+        db.delete_index(&junction, "_index_works").await.unwrap();
+        let renames = Arc::new(Mutex::new(Vec::new()));
+        let rollbacks = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (recorded, failed) = (renames.clone(), rollbacks.clone());
+        adapter.on(move |call| {
+            if let Some(reply) = record_rename(call, &recorded) {
+                return Some(reply);
+            }
+            let rolling_back = recorded.lock().unwrap().len() > 1;
+            let step = match call {
+                Call::RenameIndex { old, new, .. } if rolling_back && new == "_index_writers" => {
+                    Some(format!("index {old}->{new}"))
+                }
+                _ => match metadata_write(call) {
+                    Some(("books", document)) if rolling_back && !lists(document, "authors_of") => {
+                        Some("books authors_of".to_owned())
+                    }
+                    Some(("authors", document)) if rolling_back && !lists(document, "written") => {
+                        Some("authors written".to_owned())
+                    }
+                    Some((id, document)) if rolling_back && id.starts_with('_') => {
+                        if !lists(document, "authors_of") {
+                            Some("junction authors_of".to_owned())
+                        } else if !lists(document, "written") {
+                            Some("junction written".to_owned())
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                },
+            };
+            let step = step?;
+            let mut failed = failed.lock().unwrap();
+            let reply = if step.starts_with("index ") {
+                runtime("the index rename could not be reversed")
+            } else {
+                runtime("the definition could not be restored")
+            };
+            if failed.last() != Some(&step) {
+                failed.push(step);
+            }
+            Some(Reply::Error(reply))
+        });
+
+        let error = db.update_relationship("books", "writers", authors_of()).await.unwrap_err();
+
+        assert_eq!(
+            error.message(),
+            "Failed to restore relationship 'writers' (rollback incomplete): the schema rename could not be reversed | Cause: Index not found"
+        );
+        assert!(error.previous().is_some_and(|previous| previous.is_a(Kind::NotFound)));
+        assert_eq!(*renames.lock().unwrap(), ["writers->authors_of", "authors_of->writers"]);
+        assert_eq!(
+            *rollbacks.lock().unwrap(),
+            [
+                "index _index_authors_of->_index_writers",
+                "books authors_of",
+                "authors written",
+                "junction authors_of",
+                "junction written"
+            ],
+            "every rollback step runs although each one fails"
+        );
+    });
+}
+
+#[test]
+fn a_failed_junction_definition_write_whose_schema_rename_cannot_be_reversed_is_an_incomplete_rollback() {
+    block_on(async {
+        let (adapter, db) = library().await;
+        db.create_relationship("books", written_works()).await.unwrap();
+        let junction = junction(&db, "books", "authors").await;
+        let renames = Arc::new(Mutex::new(Vec::new()));
+        let rolling_back = Arc::new(AtomicBool::new(false));
+        let (recorded, failed) = (renames.clone(), rolling_back.clone());
+        adapter.on(move |call| {
+            if let Some(reply) = record_rename(call, &recorded) {
+                return Some(reply);
+            }
+            match metadata_write(call) {
+                Some((id, document)) if id.starts_with('_') && lists(document, "written") => {
+                    failed.store(true, Ordering::SeqCst);
+                    Some(Reply::Error(runtime("the junction definition could not be written")))
+                }
+                Some(("books", document)) if failed.load(Ordering::SeqCst) && !lists(document, "authors_of") => {
+                    Some(Reply::Error(runtime("the definition could not be restored")))
+                }
+                _ => None,
+            }
+        });
+
+        let error = db.update_relationship("books", "writers", authors_of()).await.unwrap_err();
+
+        let cause = "Failed to persist metadata after retries for attribute metadata update 'works': the junction definition could not be written";
+        assert_eq!(
+            error.message(),
+            format!(
+                "Failed to restore relationship 'writers' (rollback incomplete): the schema rename could not be reversed | Cause: {cause}"
+            )
+        );
+        assert_eq!(error.previous().map(Error::message), Some(cause));
+        adapter.off();
+        assert_eq!(
+            *renames.lock().unwrap(),
+            ["writers->authors_of", "authors_of->writers"],
+            "the schema rename is undone once, and its failure is reported with the junction write failure as its cause"
+        );
+        let mut junction_keys = attribute_keys(&db, &junction).await;
+        junction_keys.sort();
+        assert_eq!(junction_keys, ["works", "writers"], "the junction's renamed definition is restored");
+        let authors = attribute_keys(&db, "authors").await;
+        assert!(authors.contains(&"works".to_owned()));
+        assert!(!authors.contains(&"written".to_owned()));
+        assert!(
+            attribute_keys(&db, "books").await.contains(&"authors_of".to_owned()),
+            "the one restore that failed leaves its definition; the others still run"
+        );
     });
 }

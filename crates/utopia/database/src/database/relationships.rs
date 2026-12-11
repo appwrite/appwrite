@@ -7,6 +7,7 @@
 use std::slice;
 
 use super::attributes::{rename_indexed_attribute, write_attributes, write_indexes};
+use super::indexes::Shrink;
 use super::retry::Rollback;
 use super::{Database, METADATA};
 use crate::adapter::{self, Feature, Relationships as RelationshipStorage};
@@ -29,8 +30,6 @@ enum Restore {
     RenameStoredAttribute { collection: String, key: String, new: String },
     /// `renameRelationshipIndex($collection, $key, $new)`.
     RenameRelationshipIndex { collection: String, key: String, new: String },
-    /// `$adapter->updateRelationship(...)`.
-    UpdateRelationship { collection: String, relationship: Relationship, side: RelationshipSide, update: Update },
     /// `$adapter->createRelationship(...)`.
     CreateRelationship { collection: String, relationship: Relationship },
     /// `silent(createDocument(METADATA, $junction))`.
@@ -284,8 +283,11 @@ impl Database {
     /// relationships or a failed rename, ([`crate::Kind::Duplicate`]) for a
     /// key taken, ([`crate::Kind::NotFound`]) for a missing relationship,
     /// ([`crate::Kind::Refused`]) when the adapter does not rename the
-    /// relationship's columns, and as the engine does when the indexes
-    /// cannot be shrunk.
+    /// relationship's columns, as the engine does when the indexes cannot be
+    /// shrunk, and ([`crate::Kind::Database`]) with `Failed to restore
+    /// relationship '<key>' (rollback incomplete): ...` when a later step
+    /// fails and the adapter's rename cannot be undone, chaining the
+    /// failure of that step.
     pub async fn update_relationship(&self, collection: &str, key: &str, update: Update) -> Result<Relationship> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.update_relationship(collection, key, update)).await;
@@ -438,14 +440,14 @@ impl Database {
             }
         }
 
-        let parent_after = Attribute::relationship(new_key.clone(), renamed.clone(), side)?;
-        let inverse_after =
-            Attribute::relationship(new_two_way_key.clone(), renamed.inverse(collection_id.clone()), inverse_side)?;
-
         let mut updated_attributes: Vec<(String, Attribute)> = Vec::new();
         let mut restores: Vec<Restore> = Vec::new();
 
         let replaced: Result<()> = async {
+            let parent_after = Attribute::relationship(new_key.clone(), renamed.clone(), side)?;
+            let inverse_after =
+                Attribute::relationship(new_two_way_key.clone(), renamed.inverse(collection_id.clone()), inverse_side)?;
+
             self.replace_attribute(&collection_id, key, parent_after.clone()).await?;
             updated_attributes.push((collection_id.clone(), parent_after.clone()));
             restores.push(Restore::ReplaceAttribute {
@@ -488,23 +490,12 @@ impl Database {
 
         if let Err(error) = replaced {
             self.best_effort(restores).await;
-
-            if adapter_updated {
-                self.best_effort(vec![Restore::UpdateRelationship {
-                    collection: collection_id.clone(),
-                    relationship: renamed.clone(),
-                    side,
-                    update: Update {
-                        key: Some(key.to_owned()),
-                        two_way_key: Some(old_two_way_key.clone()),
-                        two_way: Some(updated.two_way),
-                        on_delete: None,
-                    },
-                }])
-                .await;
-            }
-
-            self.restore_indexes(shrink, Some(&error)).await?;
+            let undo_failure = if adapter_updated {
+                undo_adapter_rename(storage, &collection_id, &renamed, side, key, &old_two_way_key).await
+            } else {
+                None
+            };
+            self.complete_rollback(key, undo_failure, shrink, &error).await?;
             return Err(error);
         }
 
@@ -519,21 +510,11 @@ impl Database {
         }
 
         if let Some(error) = failure {
-            if adapter_updated {
-                self.best_effort(vec![Restore::UpdateRelationship {
-                    collection: collection_id.clone(),
-                    relationship: renamed.clone(),
-                    side,
-                    update: Update {
-                        key: Some(key.to_owned()),
-                        two_way_key: Some(old_two_way_key.clone()),
-                        two_way: Some(current.two_way),
-                        on_delete: None,
-                    },
-                }])
-                .await;
-            }
-
+            let undo_failure = if adapter_updated {
+                undo_adapter_rename(storage, &collection_id, &renamed, side, key, &old_two_way_key).await
+            } else {
+                None
+            };
             self.best_effort(
                 renames_completed
                     .into_iter()
@@ -543,7 +524,7 @@ impl Database {
             )
             .await;
             self.best_effort(restores).await;
-            self.restore_indexes(shrink, Some(&error)).await?;
+            self.complete_rollback(key, undo_failure, shrink, &error).await?;
 
             return Err(Error::database(format!(
                 "Failed to update relationship indexes for '{key}': {}",
@@ -749,11 +730,6 @@ impl Database {
             Restore::RenameRelationshipIndex { collection, key, new } => {
                 self.rename_relationship_index(&collection, &key, &new).await
             }
-            Restore::UpdateRelationship { collection, relationship, side, update } => self
-                .relationship_storage()?
-                .update_relationship(&collection, &relationship, side, &update)
-                .await
-                .map(|_| ()),
             Restore::CreateRelationship { collection, relationship } => {
                 self.relationship_storage()?.create_relationship(&collection, &relationship).await.map(|_| ())
             }
@@ -976,11 +952,69 @@ impl Database {
         Ok(Some(left))
     }
 
+    /// Restores the shrunk indexes after `error` (`completeRollback()`).
+    /// When the adapter's rename could not be undone they are still
+    /// restored, and the rollback is reported incomplete.
+    ///
+    /// Fails ([`crate::Kind::Database`]) with `Failed to restore
+    /// relationship '<key>' (rollback incomplete): <undo failure>`, then
+    /// ` | <restore failure>` when the indexes could not be restored either,
+    /// then ` | Cause: <error>`, chaining `error`; otherwise as
+    /// [`Database::restore_indexes`] does.
+    async fn complete_rollback(
+        &self,
+        key: &str,
+        undo_failure: Option<Error>,
+        shrink: Shrink,
+        error: &Error,
+    ) -> Result<()> {
+        let Some(undo_failure) = undo_failure else {
+            return self.restore_indexes(shrink, Some(error)).await;
+        };
+
+        let mut message =
+            format!("Failed to restore relationship '{key}' (rollback incomplete): {}", undo_failure.message());
+        if let Err(restore_failure) = self.restore_indexes(shrink, None).await {
+            message.push_str(&format!(" | {}", restore_failure.message()));
+        }
+        message.push_str(&format!(" | Cause: {}", error.message()));
+        Err(Error::database(message).with_previous(error.clone()))
+    }
+
     /// Whether the engine's schema of `collection` has a column for `key`
     /// (`hasSchemaColumn()`).
     async fn has_schema_column(&self, collection: &str, key: &str) -> Result<bool> {
         let filtered = adapter::filter(key).to_ascii_lowercase();
         Ok(self.schema_attributes(collection).await?.iter().any(|c| c.name.to_ascii_lowercase() == filtered))
+    }
+}
+
+/// Renames the fields the adapter moved to the keys of `renamed` back to
+/// `key` and `two_way_key`, in the direction the forward rename was made in
+/// (`undoAdapterRename()`): the failure that left them moved, an adapter
+/// that does not rename them back failing ([`crate::Kind::Refused`]) with
+/// `Failed to rename relationship '<new key>' back to '<key>'`.
+async fn undo_adapter_rename(
+    storage: &dyn RelationshipStorage,
+    collection: &str,
+    renamed: &Relationship,
+    side: RelationshipSide,
+    key: &str,
+    two_way_key: &str,
+) -> Option<Error> {
+    let undo = Update {
+        key: Some(key.to_owned()),
+        two_way_key: Some(two_way_key.to_owned()),
+        two_way: Some(renamed.two_way),
+        on_delete: None,
+    };
+    match storage.update_relationship(collection, renamed, side, &undo).await {
+        Ok(true) => None,
+        Ok(false) => Some(Error::refused(format!(
+            "Failed to rename relationship '{}' back to '{key}'",
+            renamed.key.as_deref().unwrap_or_default()
+        ))),
+        Err(failure) => Some(failure),
     }
 }
 
