@@ -187,6 +187,25 @@ async function mockAppwriteApi(
       if (path === `/users/${STAFF}` && method === 'GET') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' }))
       }
+      // Cloud lists a console user's organizations only through its
+      // organizations API.
+      if (path === '/teams' && method === 'GET') {
+        return json(403, {
+          message: 'For console projects, please use the organizations API.',
+          code: 403,
+          type: 'general_access_forbidden',
+          version: '1.0',
+        })
+      }
+      if (path === '/organizations' && method === 'GET') {
+        return json(200, { total: 1, teams: [team] })
+      }
+      if (path === `/teams/${ORG}/memberships` && method === 'GET') {
+        return json(200, {
+          total: 1,
+          memberships: [{ ...owner, $id: 'membership3', userId: STAFF, userName: 'Dana Okafor' }],
+        })
+      }
       if (path === `/admin/users/${STAFF}/impersonator` && method === 'PATCH') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
       }
@@ -364,6 +383,19 @@ test.describe('admin explorer (mocked API)', () => {
       (c) => c.method === 'PATCH' && c.path === `/admin/organizations/${ORG}/memberships/membership2`,
     )
     expect(update?.body).toEqual({ roles: ['developer', 'billing'], reason: 'Ticket 4822' })
+  })
+
+  test("lists a user's organizations and roles as the user", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${STAFF}?section=organizations`, { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('cell', { name: /Personal projects/ })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'owner', exact: true })).toBeVisible()
+    const list = calls.find((c) => c.method === 'GET' && c.path === '/organizations')
+    expect(list).toMatchObject({ project: 'console', impersonate: STAFF })
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/teams')).toBe(false)
   })
 
   test('adds a user to an organization from their page', async ({ page }) => {
