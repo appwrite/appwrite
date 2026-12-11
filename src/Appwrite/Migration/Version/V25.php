@@ -88,11 +88,14 @@ class V25 extends Migration
                             Console::warning("Failed to create attribute \"prefs\" in collection {$id}: {$th->getMessage()}");
                         }
 
-                        // The project key version new values encrypt with. An existing attribute is skipped;
-                        // any other failure propagates, since without it no project can record its key.
-                        try {
-                            $this->createAttributeFromCollection($this->dbForProject, $id, 'encryptionKeyVersion');
-                        } catch (Duplicate) {
+                        // The project key version new values encrypt with. A missing collection is created whole
+                        // at startup and an existing attribute is skipped; any other failure propagates, since
+                        // without it no project can record its key.
+                        if ($this->dbForProject->findCollection($id) !== null) {
+                            try {
+                                $this->createAttributeFromCollection($this->dbForProject, $id, 'encryptionKeyVersion');
+                            } catch (Duplicate) {
+                            }
                         }
 
                         try {
