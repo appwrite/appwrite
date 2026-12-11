@@ -1534,8 +1534,10 @@ test.describe('analytics property (mocked API)', () => {
       `/projects/${PROJECT_ID}/messaging/msg-sale`,
     )
     await expect(sale).toContainText('2.4K delivered')
-    // 500 opens of the 2.4K Messaging delivered, not of the 2.0K receipts.
-    await expect(sale).toContainText('20.8%')
+    // The row's own Opened over Received (500 of 2.0K), like the card's
+    // total, not of the 2.4K Messaging delivered.
+    await expect(sale).toContainText('25.0%')
+    await expect(sale).not.toContainText('20.8%')
     await expect(push.getByText('msg-launch')).toBeVisible()
     await expect(push.getByText(/^(Black Friday sale|msg-launch)$/)).toHaveText(
       ['Black Friday sale', 'msg-launch'],
@@ -1564,10 +1566,12 @@ test.describe('analytics property (mocked API)', () => {
     ])
     await expect(rows.first()).toContainText('1 hour ago')
 
-    // Four opens on three receipts: the rate is of the 36 Messaging delivered.
+    // Four opens on three receipts: every open proves a receipt, so the rate
+    // stops at 100%, and it ignores the 36 Messaging delivered.
     const spring = rows.nth(2)
     await expect(spring).toContainText('36 delivered')
-    await expect(spring).toContainText('11.1%')
+    await expect(spring).toContainText('100.0%')
+    await expect(spring).not.toContainText('11.1%')
     await expect(push).not.toContainText('133')
 
     // The rows and "Show more" stay inside the card.
