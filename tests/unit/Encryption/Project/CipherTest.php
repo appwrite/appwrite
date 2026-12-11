@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Tests\Unit\Encryption;
+namespace Tests\Unit\Encryption\Project;
 
 use Appwrite\Database\Factory;
-use Appwrite\Encryption\EnvWrapper;
-use Appwrite\Encryption\ProjectCipher;
-use Appwrite\Encryption\ProjectKeys;
+use Appwrite\Encryption\Project\Cipher;
+use Appwrite\Encryption\Project\Keys;
 use Appwrite\Encryption\Slot;
+use Appwrite\Encryption\Wrapper\Env;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -32,9 +32,9 @@ use Utopia\Registry\Registry;
  * factory, the way a request reads them, with the project keys stored wrapped
  * in the platform database.
  */
-final class ProjectCipherTest extends TestCase
+final class CipherTest extends TestCase
 {
-    private const string FIXTURE = __DIR__ . '/../../resources/encryption/project-key-vectors.json';
+    private const string FIXTURE = __DIR__ . '/../../../resources/encryption/project-key-vectors.json';
 
     private const string HOST = 'database_db_main';
 
@@ -104,8 +104,8 @@ final class ProjectCipherTest extends TestCase
                 'wrappedKey' => $row['wrappedKey'],
                 'wrapper' => $row['wrapper'],
                 'wrapperVersion' => $row['wrapperVersion'],
-                'algorithm' => ProjectCipher::METHOD,
-                'status' => ProjectKeys::STATUS_ACTIVE,
+                'algorithm' => Cipher::METHOD,
+                'status' => Keys::STATUS_ACTIVE,
                 'retiredAt' => null,
             ])));
         }
@@ -177,12 +177,9 @@ final class ProjectCipherTest extends TestCase
         $vector = self::fixture()['vectors'][0];
         $database = $this->ownerlessDatabase();
 
-        try {
-            $read = $this->readFrom($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
-            $this->fail('A project key value was read where no project owns the row: ' . \var_export($read, true));
-        } catch (\RuntimeException $error) {
-            $this->assertStringContainsString('No owning project', $error->getMessage());
-        }
+        $error = $this->readError($database, $vector['collection'], $vector['attribute'], $vector['value'], []);
+
+        $this->assertStringContainsString('No owning project', $error->getMessage());
     }
 
     /**
@@ -202,7 +199,7 @@ final class ProjectCipherTest extends TestCase
 
     public function testAValueReadsWithTheKeyItsProjectHadWhenItWasWritten(): void
     {
-        $cipher = new ProjectCipher(new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $slot = new Slot('42', 'database_1_collection_2', 'secret');
 
         $first = $cipher->encrypt('written under version 1', $slot, 1, '3');
@@ -216,14 +213,14 @@ final class ProjectCipherTest extends TestCase
 
     public function testEncryptWritesTheFieldsOfTheFixtureFormat(): void
     {
-        $cipher = new ProjectCipher(new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $fixture = \json_decode(self::fixture()['vectors'][0]['value'], true);
 
         $first = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3'), true);
         $second = \json_decode($cipher->encrypt('same plaintext', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3'), true);
 
         $this->assertSame(\array_keys($fixture), \array_keys($first));
-        $this->assertSame(ProjectCipher::METHOD, $first['method']);
+        $this->assertSame(Cipher::METHOD, $first['method']);
         $this->assertSame(24, \strlen($first['iv']));
         $this->assertSame(32, \strlen($first['tag']));
         $this->assertSame('3', $first['version']);
@@ -241,7 +238,7 @@ final class ProjectCipherTest extends TestCase
     #[DataProvider('copies')]
     public function testAnEncryptedValueCopiedToAnotherSlotIsAnError(string $projectInternalId, string $collection, string $attribute): void
     {
-        $cipher = new ProjectCipher(new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
         $value = $cipher->encrypt('copied value', new Slot('42', 'database_1_collection_2', 'secret'), 1, '3');
         $this->assertSame('copied value', $this->storeAndRead('42', 'database_1_collection_2', 'secret', $value));
 
@@ -250,7 +247,7 @@ final class ProjectCipherTest extends TestCase
 
     public function testEncryptRefusesAMissingProjectKey(): void
     {
-        $cipher = new ProjectCipher(new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
+        $cipher = new Cipher(new Keys($this->dbForPlatform, new Env()));
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Project key 42-9 not found.');
@@ -280,13 +277,27 @@ final class ProjectCipherTest extends TestCase
     {
         [$database, $row] = $this->slotRow($projectInternalId, $collection);
 
+        $error = $this->readError($database, $collection, $attribute, $stored, $row);
+
+        // The error never carries the stored value
+        $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $error->getMessage());
+    }
+
+    /**
+     * The error a read throws. PHPUnit's own failures are RuntimeExceptions too, so the
+     * read is the only call inside the try.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function readError(Database $database, string $collection, string $attribute, string $stored, array $row): \RuntimeException
+    {
         try {
             $read = $this->readFrom($database, $collection, $attribute, $stored, $row);
-            $this->fail("A value was read from {$projectInternalId}/{$collection}.{$attribute}: " . \var_export($read, true));
         } catch (\RuntimeException $error) {
-            // The error never carries the stored value
-            $this->assertStringNotContainsString(\json_decode($stored, true)['data'], $error->getMessage());
+            return $error;
         }
+
+        $this->fail("A value was read from {$collection}.{$attribute}: " . \var_export($read, true));
     }
 
     /**
