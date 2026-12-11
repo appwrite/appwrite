@@ -79,6 +79,11 @@ final class RedactionTest extends TestCase
         $this->assertNotSame($submitted, Redaction::fingerprint($resource, new Document(['overrides' => 'ciphertext'])), 'Unreadable overrides change it');
         $this->assertSame(Redaction::fingerprint($resource, new Document()), Redaction::fingerprint($resource, new Document(['overrides' => []])), 'A deployment without overrides keeps the fingerprint it had before overrides');
         $this->assertStringNotContainsString('postgres://preview', $submitted);
+        $this->assertNotSame(
+            Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']]), 'key-one'),
+            Redaction::fingerprint($resource, new Document(['overrides' => ['DATABASE_URL' => 'postgres://preview']]), 'key-two'),
+            'Override values are hashed under the server secret',
+        );
     }
 
     public function testSecretsOfResourceWithoutVariables(): void

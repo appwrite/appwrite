@@ -33,11 +33,11 @@ final class Redaction
      * cleared in between, and the old value, which the build may still print,
      * is no longer known.
      *
-     * @param string|null $key The server secret to hash under; the current one by default
+     * @param string|null $secret The server secret to hash under; the current one by default
      */
-    public static function fingerprint(Document $resource, Document $deployment, ?string $key = null): string
+    public static function fingerprint(Document $resource, Document $deployment, ?string $secret = null): string
     {
-        $key ??= EncryptionKey::current();
+        $secret ??= EncryptionKey::current();
         $secrets = [];
         foreach ([...$resource->getAttribute('varsProject', []), ...$resource->getAttribute('vars', [])] as $variable) {
             if ($variable instanceof Document && $variable->getAttribute('secret', false) === true) {
@@ -49,8 +49,8 @@ final class Redaction
         if ($overrides === null) {
             $secrets[] = 'overrides:unreadable';
         } else {
-            foreach ($overrides as $key => $value) {
-                $secrets[] = 'override:' . $key . '@' . \hash_hmac('sha256', $value, $key);
+            foreach ($overrides as $name => $value) {
+                $secrets[] = 'override:' . $name . '@' . \hash_hmac('sha256', $value, $secret);
             }
         }
         \sort($secrets);

@@ -55,8 +55,8 @@ final class BuildRedactor
      */
     private function matches(Document $resource, Document $deployment): bool
     {
-        foreach (\array_unique([EncryptionKey::current(), ...EncryptionKey::accepted()]) as $key) {
-            if (Redaction::fingerprint($resource, $deployment, $key) === $this->fingerprint) {
+        foreach (\array_unique([EncryptionKey::current(), ...EncryptionKey::accepted()]) as $secret) {
+            if (Redaction::fingerprint($resource, $deployment, $secret) === $this->fingerprint) {
                 return true;
             }
         }
