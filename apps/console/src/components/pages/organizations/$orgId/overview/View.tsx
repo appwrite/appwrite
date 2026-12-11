@@ -82,7 +82,10 @@ import {
   buildPinnedProjectIdsPrefs,
   reorderPinnedProjectIds,
   MAX_PINNED_PROJECTS} from '@/lib/team-prefs-keys'
-import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import {
+  DOMAINS_DEFAULT_PAGE_SIZE,
+  GRID_DEFAULT_PAGE_SIZE,
+} from '@/lib/react-query/hooks/constants'
 import {
   prefetchOrganizationOverviewData,
   resolveAndPrefetchDefaultOrganization,
@@ -2213,7 +2216,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                 organizationDomainsQueryOptions(
                   nextOrgId,
                   0,
-                  GRID_DEFAULT_PAGE_SIZE,
+                  DOMAINS_DEFAULT_PAGE_SIZE,
                   undefined,
                   undefined,
                   DOMAINS_DEFAULT_SORT_BY,

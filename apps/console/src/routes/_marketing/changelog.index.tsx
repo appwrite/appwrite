@@ -3,7 +3,6 @@ import {
   MARKETING_PAGE_ROUTE_STATIC_DATA,
   marketingRouteLifetime,
 } from '@/lib/marketing/route-static-data'
-import { ChangelogSeenSync } from '@/components/pages/changelog/ChangelogSeenSync'
 import { View } from '@/components/pages/changelog/View'
 import { getChangelogEntriesPage } from '@/lib/changelog/content'
 import { CHANGELOG_DEFAULT_DESCRIPTION } from '@/lib/changelog/seo'
@@ -44,10 +43,5 @@ export const Route = createFileRoute('/_marketing/changelog/')({
 function ChangelogPage() {
   const { entries, nextPage } = Route.useLoaderData()
 
-  return (
-    <>
-      <ChangelogSeenSync />
-      <View entries={entries} nextPage={nextPage} />
-    </>
-  )
+  return <View entries={entries} nextPage={nextPage} />
 }

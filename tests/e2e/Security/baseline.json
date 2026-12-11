@@ -374,6 +374,7 @@
         "PATCH /v1/account/password",
         "PATCH /v1/account/phone",
         "PATCH /v1/account/prefs",
+        "PATCH /v1/account/receipts/:type",
         "PATCH /v1/account/sessions/:sessionId",
         "PATCH /v1/account/status",
         "PATCH /v1/account/tokens/qr/:tokenId/status",
