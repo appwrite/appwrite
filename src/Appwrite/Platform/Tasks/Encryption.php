@@ -547,7 +547,7 @@ class Encryption extends Action
     /**
      * The encrypt filter's envelope a raw value holds, or null when it is not one.
      *
-     * @return array{data: string, method: string, iv: string, tag: string, version: string|int}|null
+     * @return array{data: string, method: string, iv: string, tag: string, version: string|int, key?: mixed}|null
      */
     private function envelope(mixed $value): ?array
     {
