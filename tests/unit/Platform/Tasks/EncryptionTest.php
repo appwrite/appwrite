@@ -139,24 +139,6 @@ final class EncryptionTest extends TestCase
         $this->assertSame([$this->root . '/bucket/photo.png'], $this->objects());
     }
 
-    public function testFilesWrappedByAProjectKeyAreLeftAsTheyAre(): void
-    {
-        $envelope = FileEncryption::create($this->projectKeys, $this->project(), $this->bucketDocument(), 'photo');
-        $cipher = FileEncryption::cipher($envelope, $this->projectKeys, $this->project(), $this->bucketDocument(), 'photo');
-        $this->device->write($this->root . '/bucket/photo.png', new Stream($cipher->encrypt('pixels', 0, true)), 'image/png');
-        $database = $this->bucket([
-            'path' => $this->root . '/bucket/photo.png',
-            'openSSLVersion' => null,
-            'openSSLCipher' => Cipher::NAME,
-            'metadata' => ['content_type' => 'image/png', 'encryption' => $envelope],
-        ]);
-
-        $this->reencrypt($database);
-
-        $this->assertSame([], $database->stored, 'Rotating the master key leaves a key wrapped by a project key alone');
-        $this->assertSame('pixels', $this->download($database));
-    }
-
     public function testAFileDeletedMidRewriteLeavesNoNewObject(): void
     {
         $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));

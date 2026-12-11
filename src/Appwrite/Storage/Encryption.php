@@ -15,9 +15,9 @@ use Utopia\Storage\Exception\StorageException;
 /**
  * How a stored file is encrypted. Files written before segmented encryption
  * keep one AES-128-GCM envelope over the whole file. Segmented files have
- * their own random key, kept wrapped in the file's internal metadata: by the
- * project's key (`{key, method, projectKey}`), or, for files written before
- * project keys and for the console, by `_APP_OPENSSL_KEY_V*` (`{key, version}`).
+ * their own random key, kept wrapped in the file's internal metadata: by
+ * `_APP_OPENSSL_KEY_V*` (`{key, version}`), or by the project's key
+ * (`{key, method, projectKey}`).
  */
 final readonly class Encryption
 {
@@ -45,43 +45,20 @@ final readonly class Encryption
     }
 
     /**
-     * A new key for the file, wrapped with the project's current key, as stored in file metadata.
-     * The console has no project key, so its files' keys are wrapped with `_APP_OPENSSL_KEY_V*`.
+     * A new file key, wrapped with the current key, as stored in file metadata.
      *
-     * @return array{key: string, method: string, projectKey: string}|array{key: string, version: string}
+     * @return array{key: string, version: string}
      */
-    public static function create(ProjectKeys $projectKeys, Document $project, Document $bucket, string $fileId): array
+    public static function create(): array
     {
-        if ($project->getId() === 'console') {
-            $master = EncryptionKey::current();
-            if ($master === '') {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
-            }
-
-            return [
-                'key' => \base64_encode(Cipher::generate()->wrap($master)),
-                'version' => EncryptionKey::version(),
-            ];
-        }
-
-        try {
-            $version = $projectKeys->current($project);
-            $projectKey = $projectKeys->get($project, $version);
-        } catch (\RuntimeException $error) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Unable to load the project key: ' . $error->getMessage());
-        }
-
-        $iv = \random_bytes(self::IV_LENGTH);
-        $tag = '';
-        $wrapped = \openssl_encrypt(\random_bytes(self::KEY_LENGTH), self::METHOD, $projectKey, OPENSSL_RAW_DATA, $iv, $tag, self::context($project, $bucket, $fileId), self::TAG_LENGTH);
-        if ($wrapped === false) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to wrap the file key.');
+        $master = EncryptionKey::current();
+        if ($master === '') {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Encryption key is not configured. Please configure _APP_OPENSSL_KEY_V' . EncryptionKey::version() . ' in .env file.');
         }
 
         return [
-            'key' => \base64_encode($iv . $wrapped . $tag),
-            'method' => self::METHOD,
-            'projectKey' => $project->getSequence() . ':' . $version,
+            'key' => \base64_encode(Cipher::generate()->wrap($master)),
+            'version' => EncryptionKey::version(),
         ];
     }
 

@@ -51,12 +51,6 @@ final class ProjectKeysTest extends TestCase
             indexes: $schema['indexes'],
         ));
 
-        $projects = Config::getParam('collections', [])['console']['projects'];
-        $this->dbForPlatform->createCollection(Collection::create(
-            id: 'projects',
-            attributes: \array_values(\array_filter($projects['attributes'], fn ($attribute) => $attribute->key === 'encryptionKeyVersion')),
-        ));
-
         $this->projectKeys = new ProjectKeys($this->dbForPlatform, new EnvWrapper());
     }
 
@@ -178,53 +172,6 @@ final class ProjectKeysTest extends TestCase
         $this->expectExceptionMessage('Project key 7-1 not found.');
 
         $this->projectKeys->get($this->project('7'), 1);
-    }
-
-    public function testCurrentCreatesVersionOneOnTheFirstWriteAndRecordsIt(): void
-    {
-        $project = $this->storedProject('7');
-
-        $this->assertSame(1, $this->projectKeys->current($project));
-
-        $this->assertSame(32, \strlen($this->projectKeys->get($project, 1)));
-        $this->assertSame(1, $project->getAttribute('encryptionKeyVersion'));
-        $this->dbForPlatform->purgeCachedDocument('projects', 'project7');
-        $stored = $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->getDocument('projects', 'project7'));
-        $this->assertSame(1, $stored->getAttribute('encryptionKeyVersion'));
-    }
-
-    public function testConcurrentFirstWritesShareOneKey(): void
-    {
-        $first = $this->storedProject('7');
-        // A second request that loaded the project before the first recorded its key
-        $second = new Document($first->getArrayCopy());
-
-        $this->assertSame(1, $this->projectKeys->current($first));
-        $key = $this->projectKeys->get($first, 1);
-
-        $this->assertSame(1, $this->projectKeys->current($second));
-        $this->assertSame($key, $this->projectKeys->get($second, 1));
-    }
-
-    public function testCurrentKeepsTheRecordedVersion(): void
-    {
-        $project = new Document(['$id' => 'project7', '$sequence' => '7', 'encryptionKeyVersion' => 2]);
-
-        $this->assertSame(2, $this->projectKeys->current($project));
-        $this->assertTrue($this->row('7-1')->isEmpty(), 'No key is created');
-    }
-
-    /**
-     * A project with no key yet, as a request loads it.
-     */
-    private function storedProject(string $sequence): Document
-    {
-        $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->createDocument('projects', new Document([
-            '$id' => 'project' . $sequence,
-            'encryptionKeyVersion' => 0,
-        ])));
-
-        return new Document(['$id' => 'project' . $sequence, '$sequence' => $sequence, 'encryptionKeyVersion' => 0]);
     }
 
     private function project(string $sequence): Document
