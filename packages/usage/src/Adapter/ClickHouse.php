@@ -1976,7 +1976,7 @@ class ClickHouse extends SQL
             return [];
         }
 
-        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'toHour' => self::hour($to)];
+        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'metrics' => self::stringArray(array_values(array_unique(array_column($series, 0)))), 'toHour' => self::hour($to)];
         $lower = '';
         if ($from !== null) {
             $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
@@ -1987,7 +1987,7 @@ class ClickHouse extends SQL
             "SELECT if(parentInternalId != '', parentInternalId, tenant) AS project, metric, any(rt) AS resourceType, sum(reading) AS total FROM ("
             . "SELECT tenant, parentInternalId, metric, any(resourceType) AS rt, {$aggregate} AS reading "
             . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
-            . 'WHERE teamInternalId = {team:String} AND (metric, resourceType) IN {series:Array(Tuple(String, String))} '
+            . 'WHERE teamInternalId = {team:String} AND metric IN {metrics:Array(String)} '
             . $lower
             . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
             . 'GROUP BY tenant, parentInternalId, metric'
