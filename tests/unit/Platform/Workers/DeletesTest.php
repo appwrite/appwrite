@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Workers;
 
 use Appwrite\Deployment\Retention;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
@@ -49,11 +51,16 @@ final class DeletesTest extends TestCase
 
     private string $idle;
 
+    private string|false $masterKey;
+
     protected function setUp(): void
     {
         // Projects default smtp and oAuthProviders through the encrypt filter on every write and read.
         $this->key = \getenv('_APP_OPENSSL_KEY_V1');
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-key');
+        // Project keys are wrapped under this one.
+        $this->masterKey = \getenv('_APP_OPENSSL_KEY_V3');
+        \putenv('_APP_OPENSSL_KEY_V3=' . \base64_encode(\random_bytes(32)));
 
         // Workers run with authorization disabled, as app/worker.php sets it up.
         $authorization = new Authorization();
@@ -78,6 +85,7 @@ final class DeletesTest extends TestCase
 
     protected function tearDown(): void
     {
+        \putenv($this->masterKey === false ? '_APP_OPENSSL_KEY_V3' : '_APP_OPENSSL_KEY_V3=' . $this->masterKey);
         \putenv($this->key === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $this->key);
     }
 
@@ -543,6 +551,111 @@ final class DeletesTest extends TestCase
             executionStore: $this->createStub(ExecutionStore::class),
             queueForRealtime: $this->createStub(Realtime::class),
             locks: $locks,
+        );
+    }
+
+    public function testDeletingAProjectDeletesEveryVersionOfItsKeysAndNoOtherProjects(): void
+    {
+        $projectKeys = $this->projectKeys();
+        $deleted = new Document(['$id' => 'deleted', '$sequence' => '7']);
+        $kept = new Document(['$id' => 'kept', '$sequence' => '8']);
+        $projectKeys->create($deleted, 1);
+        $projectKeys->create($deleted, 2);
+        $projectKeys->create($kept, 1);
+        $keptKey = $projectKeys->get($kept, 1);
+        // Reading a version caches its row, so the delete has to purge it too.
+        $projectKeys->get($deleted, 1);
+
+        $this->deleteProject($deleted);
+
+        $this->assertSame(['8-1'], \array_map(
+            fn (Document $row): string => $row->getId(),
+            $this->database->find('projectKeys'),
+        ));
+        $this->assertSame($keptKey, $projectKeys->get($kept, 1));
+
+        foreach ([1, 2] as $version) {
+            try {
+                $projectKeys->get($deleted, $version);
+                $this->fail("version {$version} of the deleted project's key must not resolve");
+            } catch (\RuntimeException $error) {
+                $this->assertSame("Project key 7-{$version} not found.", $error->getMessage());
+            }
+        }
+    }
+
+    public function testDeletingAProjectWithoutKeysLeavesOtherKeysAlone(): void
+    {
+        $projectKeys = $this->projectKeys();
+        $kept = new Document(['$id' => 'kept', '$sequence' => '8']);
+        $projectKeys->create($kept, 1);
+
+        $this->deleteProject(new Document(['$id' => 'keyless', '$sequence' => '7']));
+
+        $this->assertSame(['8-1'], \array_map(
+            fn (Document $row): string => $row->getId(),
+            $this->database->find('projectKeys'),
+        ));
+        $this->assertSame(32, \strlen($projectKeys->get($kept, 1)));
+    }
+
+    private function projectKeys(): ProjectKeys
+    {
+        $schema = Config::getParam('collections', [])['console']['projectKeys'];
+        $this->database->createCollection(Collection::create(
+            id: 'projectKeys',
+            attributes: $schema['attributes'],
+            indexes: $schema['indexes'],
+        ));
+
+        return new ProjectKeys($this->database, new EnvWrapper());
+    }
+
+    /**
+     * Run the worker's project delete as the API queues it, the project row already gone.
+     */
+    private function deleteProject(Document $project): void
+    {
+        // The project's own database: the cleanup lists its databases there before it drops them.
+        $dbForProject = (new Database(new Memory(), new Cache(new MemoryCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_' . $project->getSequence())
+            ->setAuthorization($this->database->getAuthorization());
+        $dbForProject->create();
+        $schema = Config::getParam('collections', [])['projects']['databases'];
+        $dbForProject->createCollection(Collection::create(
+            id: 'databases',
+            attributes: $schema['attributes'],
+            indexes: $schema['indexes'],
+        ));
+
+        $device = $this->createStub(Device::class);
+        (new Deletes())->action(
+            message: (new Message())->setPayload((new DeleteMessage(
+                type: DELETE_TYPE_DOCUMENT,
+                document: new Document([...$project->getArrayCopy(), '$collection' => DELETE_TYPE_PROJECTS]),
+            ))->toArray()),
+            project: new Document(),
+            dbForPlatform: $this->database,
+            getProjectDB: fn () => $dbForProject,
+            getDatabasesDB: fn () => $dbForProject,
+            deviceForFiles: $device,
+            deviceForFunctions: $device,
+            deviceForSites: $device,
+            deviceForBuilds: $device,
+            deviceForVideos: $device,
+            telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
+            certificates: $this->createStub(Certificates::class),
+            executor: $this->createStub(Executor::class),
+            executionRetention: '',
+            executionsRetentionCount: 0,
+            deploymentRetention: new Retention(),
+            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForUsage: $this->createStub(UsagePublisher::class),
+            bus: new Bus(),
+            executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
         );
     }
 
