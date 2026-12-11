@@ -7,8 +7,11 @@ export function AppwriteLogo({ className }: { className?: string }) {
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setMounted(true)
-  }, [])
+    const active = resolvedTheme ?? theme
+    if (active && active !== 'dark') {
+      setMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   if (mounted && isLegacyTheme(theme, resolvedTheme)) {
     return <img src={LEGACY_LOGO_SRC} alt="Appwrite" className={className} />

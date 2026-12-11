@@ -9,6 +9,20 @@ import { StartClient } from '@tanstack/react-start/client'
 
 async function preloadInitialRouteVisuals(): Promise<void> {
   const pathname = window.location.pathname
+  if (pathname === '/docs' || pathname.startsWith('/docs/')) {
+    const { preloadDocsMarketingSiteLayout } = await import(
+      './lib/marketing/MarketingSiteLayout'
+    )
+    await preloadDocsMarketingSiteLayout()
+    return
+  }
+  if (pathname === '/' || pathname === '/home' || pathname === '/home1') {
+    const { preloadInitOrgPromoBanner } = await import(
+      './lib/marketing/MarketingSiteLayout'
+    )
+    await preloadInitOrgPromoBanner()
+    return
+  }
   if (!pathname.startsWith('/products/')) return
   const slug = pathname.slice('/products/'.length).replace(/\/+$/, '')
   if (!slug || slug.includes('/')) return
