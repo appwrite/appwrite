@@ -623,9 +623,11 @@ final class KeyTest extends TestCase
 
     public function testDecodeRefusesEphemeralKeySignedWithRetiredKey(): void
     {
-        $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST'];
+        $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_CURRENT', '_APP_OPENSSL_KEY_OLDEST', '_APP_SIGNING_KEY_V1'];
         $previous = \array_map(\getenv(...), $variables);
         $project = new Document(['$id' => 'test']);
+        // Keys signed with the encryption key, as before a signing key is configured
+        \putenv('_APP_SIGNING_KEY_V1');
         $old = self::generateKey('test', false, ['documents.read']);
 
         try {
@@ -655,6 +657,7 @@ final class KeyTest extends TestCase
         $variables = ['_APP_OPENSSL_KEY_V2', '_APP_OPENSSL_KEY_V3', '_APP_OPENSSL_KEY_CURRENT', '_APP_SIGNING_KEY_V1'];
         $previous = \array_map(\getenv(...), $variables);
         $project = new Document(['$id' => 'test']);
+        \putenv('_APP_SIGNING_KEY_V1');
         $first = self::generateKey('test', false, ['documents.read']);
 
         try {

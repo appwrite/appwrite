@@ -49,16 +49,20 @@ final class PKCETest extends TestCase
         yield 'supabase' => [Supabase::class];
     }
 
+    private string|false $signingKey = false;
+
     protected function setUp(): void
     {
         // The verifier is encrypted before it is placed in the state.
         \putenv('_APP_OPENSSL_KEY_V1=unit-test-openssl-key');
+        $this->signingKey = \getenv('_APP_SIGNING_KEY_V1');
+        \putenv('_APP_SIGNING_KEY_V1');
     }
 
     protected function tearDown(): void
     {
         \putenv('_APP_OPENSSL_KEY_V1');
-        \putenv('_APP_SIGNING_KEY_V1');
+        \putenv($this->signingKey === false ? '_APP_SIGNING_KEY_V1' : '_APP_SIGNING_KEY_V1=' . $this->signingKey);
     }
 
     /**
