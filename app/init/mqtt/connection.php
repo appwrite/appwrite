@@ -2,7 +2,7 @@
 
 use Ahc\Jwt\JWT;
 use Ahc\Jwt\JWTException;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Utopia\Database\Documents\User;
 use Utopia\Auth\Hashes\Sha;
 use Utopia\Auth\Proofs\Token;
@@ -55,7 +55,7 @@ return function (Container $container): void {
         switch ($authMethod) {
             case 'appwrite-jwt':
                 try {
-                    $payload = EncryptionKey::decode($credential);
+                    $payload = SigningKey::decode($credential);
                 } catch (JWTException) {
                     return [];
                 }
