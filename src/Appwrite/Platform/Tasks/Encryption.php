@@ -164,13 +164,14 @@ class Encryption extends Action
             $count = 0;
 
             if ($moving) {
-                $this->projectKey($dbForPlatform, $projectKeys, $project, $commit);
-
+                // The project's own row comes first: writing any of its values, or its key version, rewrites the whole row
                 if ($documents) {
                     foreach ($this->platformRows($project) as $collection => $owned) {
                         $count += $this->collection($dbForPlatform, $collection, $version, $commit, $batch, $owned, $project->getSequence());
                     }
                 }
+
+                $this->projectKey($dbForPlatform, $projectKeys, $project, $commit);
             }
 
             if ($files) {
@@ -235,6 +236,11 @@ class Encryption extends Action
 
         if (!$commit) {
             Console::log('  no project key yet, one is created with --commit');
+            return;
+        }
+
+        // Moving the project's own row already gave it a key
+        if ((int) $dbForPlatform->getDocument('projects', $project->getId())->getAttribute('encryptionKeyVersion', 0) > 0) {
             return;
         }
 
@@ -459,7 +465,13 @@ class Encryption extends Action
                     }
 
                     if (!$commit) {
-                        $count++;
+                        // Only a key that opens with its server key version would be moved
+                        try {
+                            FileEncryption::cipher($envelope, $projectKeys, $project, $bucket, $file->getId());
+                            $count++;
+                        } catch (AppwriteException) {
+                            $failed++;
+                        }
                         continue;
                     }
 
