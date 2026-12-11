@@ -94,7 +94,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         ], $totals, 'The environment\'s reading from before the parent tag is not a second series');
     }
 
-    public function testPerResourceStorageIsSummedPerResourceTypeAndAgesOutAgainstTheTenantsNewest(): void
+    public function testPerResourceStorageIsSummedPerResourceTypeAndAgesOutLikeTheAggregation(): void
     {
         $adapter = $this->meterAdapter('utopia_usage_meter_per_resource');
         $gauges = $this->resolveTableName($adapter, 'getGaugesTableName');
@@ -108,9 +108,11 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-28 10:00:00', resource: 'f3', type: 'function');
         $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 10:00:00', resource: 'b3', type: 'bucket');
         $this->gauge($adapter, $gauges, '9', 'storage', 90, '2026-11-10 10:00:00', resource: 'b4', type: 'bucket');
+        $this->gauge($adapter, $gauges, '10', 'storage', 30, '2026-11-29 20:00:00', resource: 'f4', type: 'function');
+        $this->gauge($adapter, $gauges, '10', 'storage', 25, '2026-11-30 12:00:00', resource: 'f5', type: 'function');
         $this->gauge($adapter, $gauges, '7', 'storage', 999, '2026-12-01 00:30:00', resource: 'f2', type: 'function');
 
-        $totals = $adapter->getMeterPerResourceLatest(['7', '8', '9'], 'storage', ['function', 'bucket'], new DateTimeImmutable('2026-12-01 00:00:00'), 7, 24);
+        $totals = $adapter->getMeterPerResourceLatest(['7', '8', '9', '10'], 'storage', ['function', 'bucket'], new DateTimeImmutable('2026-12-01 00:00:00'), 7, 24);
         usort($totals, static fn (array $a, array $b): int => [$a['tenant'], $a['resourceType']] <=> [$b['tenant'], $b['resourceType']]);
 
         $this->assertSame([
@@ -118,7 +120,8 @@ class ClickHouseMeterTest extends ClickHouseTestCase
             ['tenant' => '7', 'resourceType' => 'function', 'value' => 20],
             ['tenant' => '8', 'resourceType' => 'bucket', 'value' => 60],
             ['tenant' => '8', 'resourceType' => 'function', 'value' => 40],
-        ], $totals, 'Each resource\'s latest summed per type; a resource silent a day before its project\'s newest reading is gone; an idle project keeps its last snapshot; nothing inside the lookback is absent');
+            ['tenant' => '10', 'resourceType' => 'function', 'value' => 25],
+        ], $totals, 'Each resource\'s latest summed per type; a project still reporting keeps what reported in the day before the window\'s end, as the aggregation does; an idle project keeps its last snapshot; nothing inside the lookback is absent');
     }
 
     public function testAPerResourceLastNonZeroBillsADeletedProjectsResources(): void
