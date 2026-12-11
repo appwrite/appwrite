@@ -1,0 +1,267 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\Encryption;
+
+use Appwrite\Database\Factory;
+use Appwrite\Encryption\Slot;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
+use Utopia\Cache\Adapter\Memory as MemoryCache;
+use Utopia\Cache\Cache;
+use Utopia\Config\Config;
+use Utopia\Database\Adapter;
+use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Validator\Authorization;
+use Utopia\Pools\Adapter\Stack;
+use Utopia\Pools\Group;
+use Utopia\Pools\Pool;
+
+require_once __DIR__ . '/../../../src/Appwrite/Platform/Modules/Databases/Constants.php';
+
+final class SlotTest extends TestCase
+{
+    private const string HOST = 'database_db_main';
+
+    private const string PLATFORM_NAMESPACE = '_console';
+
+    private const string PROJECT_INTERNAL_ID = '7';
+
+    /**
+     * Every encrypted attribute of the platform database, a row of its collection,
+     * and the project that row belongs to. A new encrypted platform attribute fails
+     * {@see self::testEveryEncryptedPlatformAttributeHasAnOwner()} until it is listed here.
+     */
+    private const array PLATFORM_OWNERS = [
+        'projects.smtp' => [['$id' => 'project42', '$sequence' => '42'], '42'],
+        'projects.oAuthProviders' => [['$id' => 'project42', '$sequence' => '42'], '42'],
+        'schedules.data' => [['projectId' => 'project42', 'projectInternalId' => '42', 'resourceType' => 'function'], '42'],
+        'keys.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42'], '42'],
+        'transfers.secret' => [['resourceType' => 'projects', 'resourceId' => 'project42', 'resourceInternalId' => '42', 'senderType' => 'teams', 'senderInternalId' => '3'], '42'],
+        'webhooks.httpPass' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'installations.personalAccessToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'installations.personalRefreshToken' => [['projectId' => 'project42', 'projectInternalId' => '42'], '42'],
+        'users.password' => [['email' => 'admin@example.com'], Slot::CONSOLE],
+        'users.mfaRecoveryCodes' => [['email' => 'admin@example.com'], Slot::CONSOLE],
+        'tokens.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'authenticators.data' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'challenges.token' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'challenges.code' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'challenges.passkey' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'challenges.qr' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'sessions.providerAccessToken' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'sessions.providerRefreshToken' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'sessions.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'devices.secret' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'identities.providerAccessToken' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'identities.providerRefreshToken' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'identities.providerIdToken' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'identities.secrets' => [['userInternalId' => '5'], Slot::CONSOLE],
+        'memberships.secret' => [['userInternalId' => '5', 'teamInternalId' => '3'], Slot::CONSOLE],
+        'providers.credentials' => [['type' => 'email'], Slot::CONSOLE],
+    ];
+
+    private const array VARIABLES = ['_APP_DATABASE_SHARED_TABLES', '_APP_DATABASE_SHARED_NAMESPACE'];
+
+    /** @var array<string, string|false> */
+    private array $environment = [];
+
+    protected function setUp(): void
+    {
+        foreach (self::VARIABLES as $name) {
+            $this->environment[$name] = \getenv($name);
+            \putenv($name);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->environment as $name => $value) {
+            \putenv($value === false ? $name : $name . '=' . $value);
+        }
+    }
+
+    public function testTheConsoleIsTheConsoleProjectsInternalId(): void
+    {
+        $this->assertSame(Slot::CONSOLE, Config::getParam('console')['$sequence']);
+    }
+
+    public function testEveryEncryptedPlatformAttributeHasAnOwner(): void
+    {
+        $encrypted = self::encryptedAttributes('console');
+        $listed = \array_keys(self::PLATFORM_OWNERS);
+        \sort($encrypted);
+        \sort($listed);
+
+        $this->assertSame($encrypted, $listed, 'Each encrypted platform attribute needs an owning project in Slot::platformProject() and a row in PLATFORM_OWNERS.');
+    }
+
+    public static function platformOwners(): \Iterator
+    {
+        foreach (self::PLATFORM_OWNERS as $name => [$row, $project]) {
+            yield $name => [$name, $row, $project];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('platformOwners')]
+    public function testAPlatformRowBelongsToTheProjectItNames(string $name, array $row, string $project): void
+    {
+        [$collection, $attribute] = \explode('.', $name);
+
+        $slot = Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, $collection, $attribute, new Document(['$collection' => $collection, ...$row]));
+
+        $this->assertSame($project, $slot->projectInternalId);
+        $this->assertSame($collection, $slot->collection);
+        $this->assertSame($attribute, $slot->attribute);
+    }
+
+    public static function projectDatabases(): \Iterator
+    {
+        yield 'project, own tables' => [false, static fn (Factory $factory, Document $project): Database => $factory->project($project)];
+        yield 'project, shared tables' => [true, static fn (Factory $factory, Document $project): Database => $factory->project($project)];
+        yield 'legacy database, own tables' => [false, static fn (Factory $factory, Document $project): Database => $factory->tenant(new Document(['$id' => 'db1', '$sequence' => '1', 'type' => LEGACY]), $project)];
+        yield 'legacy database, shared tables' => [true, static fn (Factory $factory, Document $project): Database => $factory->tenant(new Document(['$id' => 'db1', '$sequence' => '1', 'type' => LEGACY]), $project)];
+        yield 'TablesDB database, own tables' => [false, static fn (Factory $factory, Document $project): Database => $factory->tenant(new Document(['$id' => 'db1', '$sequence' => '1', 'type' => TABLESDB]), $project)];
+        yield 'TablesDB database, shared tables' => [true, static fn (Factory $factory, Document $project): Database => $factory->tenant(new Document(['$id' => 'db1', '$sequence' => '1', 'type' => TABLESDB]), $project)];
+    }
+
+    /**
+     * Every encrypted attribute of a project's own collections, and a column a user
+     * created with encryption, belongs to the project whose database holds it.
+     *
+     * @param callable(Factory, Document): Database $handle
+     */
+    #[DataProvider('projectDatabases')]
+    public function testEveryEncryptedProjectAttributeBelongsToTheProjectOfItsDatabase(bool $sharedTables, callable $handle): void
+    {
+        if ($sharedTables) {
+            \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
+        }
+
+        $database = $handle($this->factory(), $this->project());
+        $this->assertSame($sharedTables, $database->hasSharedTables());
+
+        $names = [...self::encryptedAttributes('projects'), 'database_1_collection_2.secret'];
+
+        foreach ($names as $name) {
+            [$collection, $attribute] = \explode('.', $name);
+            $slot = Slot::of($database, self::PLATFORM_NAMESPACE, $collection, $attribute, new Document(['$collection' => $collection]));
+
+            $this->assertSame(self::PROJECT_INTERNAL_ID, $slot->projectInternalId, $name);
+        }
+    }
+
+    public function testARowCarryingItsOwnTenantBelongsToThatTenant(): void
+    {
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
+        $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
+
+        $slot = Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document(['$collection' => 'users', '$tenant' => '9']));
+
+        $this->assertSame('9', $slot->projectInternalId);
+    }
+
+    public function testARowWithoutItsOwnTenantHasNoProject(): void
+    {
+        \putenv('_APP_DATABASE_SHARED_TABLES=' . self::HOST);
+        $database = $this->factory()->project($this->project())->setTenantPerDocument(true);
+
+        $this->expectException(\RuntimeException::class);
+        Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document(['$collection' => 'users']));
+    }
+
+    public function testASharedDatabaseWithoutATenantHasNoProject(): void
+    {
+        $database = $this->factory()->setup(self::HOST);
+        $this->assertTrue($database->hasSharedTables());
+        $this->assertNull($database->getTenant());
+
+        $this->expectException(\RuntimeException::class);
+        Slot::of($database, self::PLATFORM_NAMESPACE, 'users', 'password', new Document());
+    }
+
+    public function testADatabaseWithoutANamespaceHasNoProject(): void
+    {
+        $database = (new Database(new ConnectedMemory(), new Cache(new MemoryCache())))->setNamespace('');
+
+        $this->expectException(\RuntimeException::class);
+        Slot::of($database, self::PLATFORM_NAMESPACE, 'database_1_collection_2', 'secret', new Document());
+    }
+
+    public function testAProjectNotYetStoredHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'projects', 'smtp', new Document(['$id' => 'project42', '$collection' => 'projects']));
+    }
+
+    public function testAPlatformRowThatDoesNotNameItsProjectHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'webhooks', 'httpPass', new Document(['httpPass' => 'secret']));
+    }
+
+    public function testAKeyForAResourceOtherThanAProjectHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'keys', 'secret', new Document(['resourceType' => 'teams', 'resourceInternalId' => '3']));
+    }
+
+    public function testAPlatformCollectionWithoutAnOwnerHasNoProject(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Slot::of($this->factory()->platform(), self::PLATFORM_NAMESPACE, 'certificates', 'secret', new Document(['projectInternalId' => '42']));
+    }
+
+    public function testAValueWithoutACollectionHasNoSlot(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        Slot::of($this->factory()->project($this->project()), self::PLATFORM_NAMESPACE, '', 'secret', new Document());
+    }
+
+    /**
+     * Encrypted attributes of one section of app/config/collections.php, as `collection.attribute`.
+     *
+     * @return list<string>
+     */
+    private static function encryptedAttributes(string $section): array
+    {
+        $names = [];
+
+        foreach (Config::getParam('collections', [])[$section] ?? [] as $id => $collection) {
+            foreach ($collection['attributes'] ?? [] as $attribute) {
+                if (\in_array('encrypt', $attribute->filters, true)) {
+                    $names[] = $id . '.' . $attribute->key;
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    private function factory(): Factory
+    {
+        $pools = new Group();
+
+        foreach (['console', self::HOST] as $name) {
+            $connection = new ConnectedMemory();
+            $pools->add(new Pool(new Stack(), $name, 1, static fn (): Adapter => $connection, 1.0));
+        }
+
+        return new Factory($pools, new Cache(new MemoryCache()), new Authorization());
+    }
+
+    private function project(): Document
+    {
+        return new Document([
+            '$id' => 'project7',
+            '$sequence' => self::PROJECT_INTERNAL_ID,
+            'database' => 'mysql://' . self::HOST,
+        ]);
+    }
+}
