@@ -11,6 +11,7 @@ use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 
@@ -85,7 +86,15 @@ final class EncryptFilterTest extends TestCase
 
     private function store(string $id, string $stored): void
     {
-        $this->database->skipFilters(fn () => $this->database->createDocument('secrets', new Document(['$id' => $id, 'value' => $stored])), ['encrypt']);
+        // Through the adapter: the filter's encode runs even when filters are skipped, and would encrypt the stored value again
+        $now = DateTime::now();
+        $this->database->getAdapter()->createDocument($this->database->getCollection('secrets'), new Document([
+            '$id' => $id,
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            'value' => $stored,
+        ]));
     }
 
     private function read(string $id): mixed

@@ -316,15 +316,17 @@ Database::addFilter(
     'encrypt',
     // Encrypts with the key of the project that owns the slot. A value whose project cannot be found is never written, and never with the server key
     function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
-        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
-        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-        $collection = $collection !== '' ? $collection : $document->getCollection();
-
-        // A project row not yet inserted has no internal id to bind its values to: only its empty default is stored, as it is,
-        // and ProjectKeys::createProject() encrypts it once the row has one
-        if ($value === '[]' && $collection === 'projects' && empty($document->getSequence()) && $database->getNamespace() === $dbForPlatform->getNamespace()) {
+        // An empty value holds nothing to protect, as null does, and is stored as it is. Empty JSON defaults such as a new
+        // project's smtp are written before the row has the internal id its key is bound to
+        if (\in_array($value, ['', '[]', '{}'], true)) {
             return $value;
         }
+
+        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        // A platform write may hold the platform's only pooled connection in a transaction: read its keys through it
+        $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+        $collection = $collection !== '' ? $collection : $document->getCollection();
 
         $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
         $wrapper = new EnvWrapper();
@@ -337,8 +339,8 @@ Database::addFilter(
             return;
         }
 
-        // The empty default of a project row stored before its key existed (see encode)
-        if ($value === '[]' && ($collection !== '' ? $collection : $document->getCollection()) === 'projects') {
+        // An empty value is stored as it is (see encode)
+        if (\in_array($value, ['', '[]', '{}'], true)) {
             return $value;
         }
 
@@ -348,7 +350,9 @@ Database::addFilter(
         if (\is_array($value) && \array_key_exists('key', $value)) {
             $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
             $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
-            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $document->getCollection(), $attribute, $document);
+            // As in encode: a platform read may run in a transaction holding the platform's only pooled connection
+            $dbForPlatform = $database->getNamespace() === $dbForPlatform->getNamespace() ? $database : $dbForPlatform;
+            $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection !== '' ? $collection : $document->getCollection(), $attribute, $document);
 
             return (new ProjectCipher(new ProjectKeys($dbForPlatform, new EnvWrapper())))->decrypt($value, $slot);
         }
