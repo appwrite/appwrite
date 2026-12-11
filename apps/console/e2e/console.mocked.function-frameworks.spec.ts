@@ -61,6 +61,14 @@ const EXPRESS = {
   installCommand: 'npm install',
 }
 
+const NESTJS = {
+  key: 'nestjs',
+  name: 'NestJS',
+  runtimes: ['node-22'],
+  entrypoint: 'dist/main.js',
+  installCommand: 'npm install && npm run build',
+}
+
 const FLASK = {
   key: 'flask',
   name: 'Flask',
@@ -623,6 +631,39 @@ test.describe('function framework settings (mocked API)', () => {
     await expect(
       page.getByText('Framework updated. Redeploy to apply it.'),
     ).toBeVisible()
+  })
+
+  test('swaps the old framework defaults when another framework is picked in settings', async ({
+    page,
+  }) => {
+    const calls = await mockAppwriteApi(page, {
+      frameworks: [EXPRESS, NESTJS],
+      func: { framework: 'express', entrypoint: 'src/app.js' },
+    })
+    await openRuntimeSettings(page)
+
+    await expect(frameworkSelect(page)).toHaveText('Express', {
+      timeout: 30_000,
+    })
+    await pickFramework(page, 'NestJS')
+    await page
+      .locator('div')
+      .filter({
+        has: page.getByRole('heading', { name: 'Framework', exact: true }),
+      })
+      .filter({
+        has: page.getByRole('button', { name: 'Update', exact: true }),
+      })
+      .last()
+      .getByRole('button', { name: 'Update', exact: true })
+      .click()
+
+    await expect.poll(() => calls.updates.length).toBe(1)
+    expect(calls.updates[0].postDataJSON()).toMatchObject({
+      framework: 'nestjs',
+      entrypoint: 'src/app.js',
+      commands: NESTJS.installCommand,
+    })
   })
 
   test('says no framework runs on a runtime without one', async ({ page }) => {

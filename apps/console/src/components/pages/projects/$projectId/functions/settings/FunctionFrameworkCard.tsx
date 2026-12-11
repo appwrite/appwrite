@@ -15,6 +15,7 @@ import {
   FrameworkSelect,
   NO_FRAMEWORK,
   frameworkParam,
+  nextFrameworkDefault,
 } from '../create/_components/FrameworkSelect'
 
 interface FunctionFrameworkCardProps {
@@ -44,13 +45,32 @@ export function FunctionFrameworkCard({
     mutationFn: async (value: string) => {
       if (!projectId || !functionId)
         throw new Error('Project ID and Function ID are required')
+      const previous = frameworks.find((f) => f.key === func.framework)
+      const chosen = frameworks.find((f) => f.key === value)
+      // Fields still on the old framework's defaults follow the new one; the
+      // built-in server has no defaults, so it keeps them.
+      const defaults = chosen
+        ? {
+            entrypoint: nextFrameworkDefault(
+              func.entrypoint,
+              previous?.entrypoint,
+              chosen.entrypoint,
+            ),
+            commands: nextFrameworkDefault(
+              func.commands,
+              previous?.installCommand,
+              chosen.installCommand,
+            ),
+          }
+        : {}
       // Update is a PUT: send the function's current settings with the framework,
       // or a Git connection and other settings would be reset.
-      return await sdk
-        .forProject(projectId)
-        .functions.update(
-          buildFunctionUpdateParams(func, { framework: frameworkParam(value) }),
-        )
+      return await sdk.forProject(projectId).functions.update(
+        buildFunctionUpdateParams(func, {
+          framework: frameworkParam(value),
+          ...defaults,
+        }),
+      )
     },
     onSuccess: (updated) => {
       toast.success(t('Framework updated. Redeploy to apply it.'))
