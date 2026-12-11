@@ -17,6 +17,7 @@ use Utopia\Database\Adapter;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
@@ -136,7 +137,7 @@ final class EncryptWriteTest extends TestCase
 
         $this->skip(fn () => $alpha->createDocument('secrets', new Document(['$id' => 'one', 'secret' => 'plain text'])));
         $raw = $this->skip(fn () => $alpha->skipFilters(fn () => $alpha->getDocument('secrets', 'one'), ['encrypt']))->getAttribute('secret');
-        $this->skip(fn () => $beta->skipFilters(fn () => $beta->createDocument('secrets', new Document(['$id' => 'one', 'secret' => $raw])), ['encrypt']));
+        $this->storeRaw($beta, 'secrets', ['$id' => 'one', 'secret' => $raw]);
 
         $this->expectException(\RuntimeException::class);
         $this->read($beta, 'secrets', 'one', 'secret');
@@ -252,13 +253,35 @@ final class EncryptWriteTest extends TestCase
             return \json_encode(['data' => $data, 'method' => 'aes-128-gcm', 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'version' => '1'], JSON_UNESCAPED_SLASHES);
         };
 
-        return $this->skip(fn () => $this->dbForPlatform->skipFilters(fn () => $this->dbForPlatform->createDocument('projects', new Document([
+        $this->storeRaw($this->dbForPlatform, 'projects', [
             '$id' => $id,
             'name' => $id,
             'smtp' => $legacy('[]'),
             'oAuthProviders' => $legacy('[]'),
             'encryptionKeyVersion' => 0,
-        ])), ['encrypt']))->getSequence();
+        ]);
+        $project = $this->skip(fn () => $this->dbForPlatform->getDocument('projects', $id));
+        // Read once through the filter: a seed encrypted a second time would read back as its own JSON
+        $this->assertSame([], $project->getAttribute('smtp'));
+
+        return $project->getSequence();
+    }
+
+    /**
+     * Store a row through the adapter: encode filters run even when skipped, and the column must hold exactly what is given.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function storeRaw(Database $database, string $collection, array $row): void
+    {
+        $now = DateTime::now();
+        $database->getAdapter()->createDocument($database->getCollection($collection), new Document([
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            ...$row,
+        ]));
+        $database->purgeCachedDocument($collection, $row['$id']);
     }
 
     private function projectDatabase(string $sequence): Database
