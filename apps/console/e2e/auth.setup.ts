@@ -77,18 +77,23 @@ async function reuseSession(page: Page, fallbackCookies: string) {
   }, fallbackCookies)
 
   // Distinguish an API rejection from a browser that never receives an account response.
-  let accountRequested = false
-  let networkError = ''
-  let pageError = ''
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/v1/account')) accountRequested = true
+  const network = await page.context().newCDPSession(page)
+  const accountRequests = new Set<string>()
+  let failure = ''
+  network.on('Network.requestWillBeSent', ({ requestId, request }) => {
+    if (new URL(request.url).pathname.endsWith('/account')) accountRequests.add(requestId)
   })
-  page.on('requestfailed', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/v1/account')) {
-      networkError = request.failure()?.errorText ?? 'unknown'
+  network.on('Network.loadingFailed', (event) => {
+    if (accountRequests.has(event.requestId)) {
+      failure = [
+        event.errorText,
+        event.blockedReason,
+        event.corsErrorStatus?.corsError,
+        event.corsErrorStatus?.failedParameter.match(/^[a-zA-Z0-9-]+$/)?.[0],
+      ].filter(Boolean).join(' ')
     }
   })
-  page.on('pageerror', (error) => { pageError = error.name })
+  await network.send('Network.enable')
   const [response] = await Promise.all([
     page.waitForResponse(
       (res) =>
@@ -98,7 +103,7 @@ async function reuseSession(page: Page, fallbackCookies: string) {
       { timeout: 30_000 },
     ).catch((error) => {
       throw new Error(
-        `Account setup timed out on ${new URL(page.url()).pathname}. Account request started: ${accountRequested}. Network error: ${networkError || 'none'}. Page error: ${pageError || 'none'}.`,
+        `Account setup timed out on ${new URL(page.url()).pathname}. Account request started: ${accountRequests.size > 0}. Network error: ${failure || 'none'}.`,
         { cause: error },
       )
     }),
