@@ -742,8 +742,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:e7e749197c20955dfb103f21922efa03";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:2fddaebf9dfb383632f06702857e6bd1";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);

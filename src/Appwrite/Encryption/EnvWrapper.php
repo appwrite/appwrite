@@ -24,6 +24,15 @@ final class EnvWrapper implements KeyWrapper
     {
     }
 
+    /**
+     * A configured master key, or a new one when none is set. The installer uses
+     * it so a fresh install and an upgrade both end up with a key to wrap with.
+     */
+    public static function resolve(string $master): string
+    {
+        return $master !== '' ? $master : \base64_encode(\random_bytes(self::KEY_LENGTH));
+    }
+
     public function getName(): string
     {
         return self::NAME;

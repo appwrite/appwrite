@@ -19,6 +19,7 @@ use Utopia\Database\Adapter;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Pools\Adapter\Stack;
@@ -53,6 +54,9 @@ final class ProjectCipherTest extends TestCase
 
     /** @var array<string, Database> */
     private array $databases = [];
+
+    /** @var array<string, true> Test collections created so far, by database handle */
+    private array $collections = [];
 
     protected function setUp(): void
     {
@@ -307,7 +311,10 @@ final class ProjectCipherTest extends TestCase
     {
         $authorization = $database->getAuthorization();
 
-        if ($database->getCollection($collection)->isEmpty()) {
+        $created = \spl_object_id($database) . '/' . $collection;
+
+        if (!isset($this->collections[$created])) {
+            $this->collections[$created] = true;
             $attributes = \array_map(fn (string $key) => Attribute::string(key: $key, size: 16384, filters: ['encrypt']), self::ENCRYPTED);
             foreach (['projectInternalId', 'resourceType', 'resourceInternalId'] as $key) {
                 $attributes[] = Attribute::string(key: $key, size: 255);
@@ -315,14 +322,20 @@ final class ProjectCipherTest extends TestCase
             $database->createCollection(Collection::create(id: $collection, attributes: $attributes));
         }
 
-        // Written past the filter, so the column holds exactly the stored value
-        $document = $authorization->skip(fn () => $database->skipFilters(
-            fn () => $database->createDocument($collection, new Document([$attribute => $stored, ...$row])),
-            ['encrypt'],
-        ));
-        $database->purgeCachedDocument($collection, $document->getId());
+        // Written through the adapter: encode filters run even when skipped, and the column must hold exactly the stored value
+        $id = \uniqid();
+        $now = DateTime::now();
+        $database->getAdapter()->createDocument($database->getCollection($collection), new Document([
+            '$id' => $id,
+            '$permissions' => [],
+            '$createdAt' => $now,
+            '$updatedAt' => $now,
+            $attribute => $stored,
+            ...$row,
+        ]));
+        $database->purgeCachedDocument($collection, $id);
 
-        return $authorization->skip(fn () => $database->getDocument($collection, $document->getId()))->getAttribute($attribute);
+        return $authorization->skip(fn () => $database->getDocument($collection, $id))->getAttribute($attribute);
     }
 
     private function projectDatabase(string $projectInternalId): Database
