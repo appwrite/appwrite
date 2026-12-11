@@ -12,7 +12,6 @@ use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Validator\Filename;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
-use Utopia\Database\Document;
 use Utopia\Database\Exception\NotFound as NotFoundException;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
@@ -139,9 +138,7 @@ class Update extends Action
             $permissions = $file->getPermissions();
         }
 
-        // Only what this request changes is written: the rest of the row, such as the file key in `metadata`,
-        // may have been rewritten since it was read here
-        $changes = new Document(['$permissions' => $permissions]);
+        $file->setAttribute('$permissions', $permissions);
 
         if (!is_null($name)) {
             $allowedFileExtensions = $bucket->getAttribute('allowedFileExtensions', []);
@@ -149,14 +146,14 @@ class Update extends Action
                 throw new Exception(Exception::STORAGE_FILE_TYPE_UNSUPPORTED, 'File extension not allowed');
             }
 
-            $changes->setAttribute('name', $name);
+            $file->setAttribute('name', $name);
         }
 
         try {
             if ($fileSecurity && !$valid) {
-                $file = $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $changes);
+                $file = $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $file);
             } else {
-                $file = $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $changes));
+                $file = $authorization->skip(fn () => $dbForProject->updateDocument('bucket_' . $bucket->getSequence(), $fileId, $file));
             }
         } catch (NotFoundException) {
             throw new Exception(Exception::STORAGE_BUCKET_NOT_FOUND);
