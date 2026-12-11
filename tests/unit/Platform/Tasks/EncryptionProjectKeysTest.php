@@ -370,21 +370,22 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame([250, 250], $this->pauses);
     }
 
-    public function testAnEmptyDefaultStoredBeforeTheProjectHadAKeyIsNotALegacyValue(): void
+    public function testEmptyValuesStoredAsTheyAreAreNotLegacyValues(): void
     {
-        // A new project's empty default, stored as it is until the row has an internal id
+        // The filter stores an empty value as it is, in every collection
         $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
             ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
             'smtp' => '[]',
         ]), true);
-        $this->dbForPlatform->purgeCachedDocument('projects', 'project');
+        $this->raw($this->dbForPlatform, 'webhooks', ['$id' => 'empty', 'projectInternalId' => $this->project->getSequence(), 'httpPass' => '']);
+        $this->raw($this->dbForProject, 'variables', ['$id' => 'empty', 'value' => '{}']);
 
         $this->assertSame(0, $this->move(commit: false));
         $this->assertSame(0, $this->move(commit: true));
 
-        // Recording the project's key version writes the row, and the filter then stores the default under that key
-        $this->assertSame($this->project->getSequence() . ':1', \json_decode((string) $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), true)['key'] ?? null);
-        $this->assertSame([], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
+        $this->assertSame('[]', $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'));
+        $this->assertSame('', $this->envelopeRaw($this->dbForPlatform, 'webhooks', 'empty', 'httpPass'));
+        $this->assertSame('{}', $this->envelopeRaw($this->dbForProject, 'variables', 'empty', 'value'));
     }
 
     private function move(bool $commit, int $batch = 100, int $pause = 0, string $only = 'documents'): int
