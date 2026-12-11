@@ -4,8 +4,8 @@ namespace Appwrite\Platform\Modules\Account;
 
 use Ahc\Jwt\JWT;
 use Appwrite\Auth\AuthDevice;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Bus\Events\EmailVerified;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Detector\Detector;
@@ -200,7 +200,7 @@ abstract class Base extends Action
         $oauthProvider = null;
         $oauthIdentity = null;
         try {
-            $payload = EncryptionKey::decode($secret, maxAge: 60);
+            $payload = SigningKey::decode($secret, maxAge: 60);
 
             if (empty($payload['provider'])) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);

@@ -46,7 +46,7 @@ pub(in crate::platform) async fn resolve(
         };
         // A secret `Key::decode` refuses leaves no key: the auth hook
         // answers 401 for the header.
-        let Some(key) = ApiKey::decode(&context.project, key_header, &state.config.openssl_keys, &owners) else {
+        let Some(key) = ApiKey::decode(&context.project, key_header, &state.config.signing_keys, &owners) else {
             return Ok(String::new());
         };
         let served = context.project.id != named && key.project_id == context.project.id;
