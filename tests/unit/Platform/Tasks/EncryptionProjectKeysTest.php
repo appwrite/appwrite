@@ -318,6 +318,32 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame($before, $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'photo')->getAttribute('metadata'));
     }
 
+    public function testTheProjectsOwnRowIsCountedWhenItsValuesMove(): void
+    {
+        $this->dbForPlatform->getAdapter()->updateDocument($this->dbForPlatform->getCollection('projects'), 'project', new Document([
+            ...$this->dbForPlatform->getAdapter()->getDocument($this->dbForPlatform->getCollection('projects'), 'project')->getArrayCopy(),
+            'smtp' => $this->legacy('{"enabled":true}'),
+        ]), true);
+        $this->dbForPlatform->purgeCachedDocument('projects', 'project');
+
+        $found = $this->move(commit: false);
+        $moved = $this->move(commit: true);
+
+        // Giving the project its key rewrites its row, so the row must be moved, and counted, before that
+        $this->assertSame(1, $found);
+        $this->assertSame(1, $moved);
+        $this->assertSame($this->project->getSequence() . ':1', \json_decode((string) $this->envelopeRaw($this->dbForPlatform, 'projects', 'project', 'smtp'), true)['key'] ?? null);
+        $this->assertSame(['enabled' => true], $this->dbForPlatform->getDocument('projects', 'project')->getAttribute('smtp'));
+    }
+
+    public function testADryRunDoesNotCountAFileKeyThatDoesNotOpen(): void
+    {
+        $this->file('photo', Cipher::generate(), version: '9');
+        $this->file('other', Cipher::generate());
+
+        $this->assertSame(1, $this->move(commit: false, only: 'files'));
+    }
+
     public function testPausesOnceAfterEachBatchOfFileKeys(): void
     {
         foreach (['a', 'b', 'c'] as $id) {
