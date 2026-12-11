@@ -2595,7 +2595,7 @@ final class ProjectsConsoleClientTest extends Scope
         $id = $response['body']['$id'];
 
         $auth = require(__DIR__ . '/../../../../app/config/auth.php');
-        unset($auth['passkey']); // Not exposed in these older response formats
+        unset($auth['passkey'], $auth['qr']); // Not exposed in these older response formats
         $originalEmail = uniqid() . 'user@localhost.test';
         $originalPassword = 'password';
         $originalName = 'User Name';
@@ -4313,7 +4313,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals('https://appwrite.io/new', $response['body']['url']);
         $this->assertIsBool($response['body']['tls']);
         $this->assertEquals(false, $response['body']['tls']);
-        $this->assertEquals('', $response['body']['authUsername']);
+        $this->assertEquals('username', $response['body']['authUsername']);
         $this->assertEquals('', $response['body']['authPassword']);
 
         $response = $this->client->call(Client::METHOD_GET, '/webhooks/' . $webhookId, array_merge([
@@ -4333,7 +4333,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals('https://appwrite.io/new', $response['body']['url']);
         $this->assertIsBool($response['body']['tls']);
         $this->assertEquals(false, $response['body']['tls']);
-        $this->assertEquals('', $response['body']['authUsername']);
+        $this->assertEquals('username', $response['body']['authUsername']);
         $this->assertEquals('', $response['body']['authPassword']);
 
         /**

@@ -58,6 +58,7 @@ use std::time::{Duration, Instant};
 use futures_util::FutureExt;
 
 use crate::error::{Error, Kind, Result};
+use crate::phase;
 use crate::value::Value;
 
 pub(crate) use placeholders::Dialect;
@@ -298,7 +299,7 @@ fn hex(c: u8) -> Option<u8> {
 
 /// What a value is bound to: a 1-based position (`?`) or a name (`:name`,
 /// the leading `:` optional).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Param {
     /// The `n`th `?` placeholder, from 1.
     Position(usize),
@@ -604,9 +605,13 @@ impl Connection {
     async fn run(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
         let driver = self.config.driver;
-        let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+        let standard = self.link.standard_strings();
+        let bound = phase::timed(phase::SQL_BIND, || placeholders::bind(sql, driver.dialect(), params, standard))?;
         let Some((text, values)) = bound else { return Ok(Rows::default()) };
-        match self.link.query(driver, &text, values).await {
+        let started = Instant::now();
+        let rows = self.link.query(driver, &text, values).await;
+        phase::record(phase::SQL_QUERY, started.elapsed());
+        match rows {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
