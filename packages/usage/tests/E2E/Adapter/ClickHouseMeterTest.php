@@ -105,8 +105,8 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         $this->gauge($adapter, $gauges, '7', 'storage', 15, '2026-11-30 21:00:00', resource: 'b1', type: 'bucket');
         $this->gauge($adapter, $gauges, '7', 'storage', 5, '2026-11-30 21:00:00', resource: 'b2', type: 'bucket');
         $this->gauge($adapter, $gauges, '7', 'storage', 300, '2026-11-30 21:00:00', resource: 'db1', type: 'database');
-        $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-28 10:00:00', resource: 'f3', type: 'function');
-        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 09:58:00', resource: 'b3', type: 'bucket');
+        $this->gauge($adapter, $gauges, '8', 'storage', 40, '2026-11-28 10:00:00', resource: 'f3', type: 'function', insertedAt: '2026-11-28 10:00:05');
+        $this->gauge($adapter, $gauges, '8', 'storage', 60, '2026-11-28 10:00:00', resource: 'b3', type: 'bucket', insertedAt: '2026-11-28 11:30:00');
         $this->gauge($adapter, $gauges, '9', 'storage', 90, '2026-11-10 10:00:00', resource: 'b4', type: 'bucket');
         $this->gauge($adapter, $gauges, '10', 'storage', 30, '2026-11-29 20:00:00', resource: 'f4', type: 'function');
         $this->gauge($adapter, $gauges, '10', 'storage', 25, '2026-11-30 12:00:00', resource: 'f5', type: 'function');
@@ -121,7 +121,7 @@ class ClickHouseMeterTest extends ClickHouseTestCase
             ['tenant' => '8', 'resourceType' => 'bucket', 'value' => 60],
             ['tenant' => '8', 'resourceType' => 'function', 'value' => 40],
             ['tenant' => '10', 'resourceType' => 'function', 'value' => 25],
-        ], $totals, 'Each resource\'s latest summed per type; a project still reporting keeps what reported in the day before the window\'s end, as the aggregation does; an idle project keeps its last recount, written in more than one insert; nothing inside the lookback is absent');
+        ], $totals, 'Each resource\'s latest summed per type; a project still reporting keeps what reported in the day before the window\'s end, as the aggregation does; an idle project keeps its last recount, one snapshot time flushed in batches that arrive far apart; nothing inside the lookback is absent');
     }
 
     public function testAPerResourceLastNonZeroBillsADeletedProjectsResources(): void
@@ -284,13 +284,13 @@ class ClickHouseMeterTest extends ClickHouseTestCase
         );
     }
 
-    private function gauge(ClickHouseAdapter $adapter, string $table, string $tenant, string $metric, int $value, string $at, ?string $parent = null, string $resource = '', string $ordinal = '', string $type = 'project'): void
+    private function gauge(ClickHouseAdapter $adapter, string $table, string $tenant, string $metric, int $value, string $at, ?string $parent = null, string $resource = '', string $ordinal = '', string $type = 'project', ?string $insertedAt = null): void
     {
         $this->queryRaw(
             $adapter,
             "INSERT INTO `{$this->databaseName($adapter)}`.`{$table}` (id, tenant, teamInternalId, parentInternalId, metric, value, time, insertedAt, resourceType, resourceId, ordinal) VALUES "
-            . '({id:String}, {tenant:String}, {team:String}, {parent:Nullable(String)}, {metric:String}, {value:Int64}, {at:DateTime64(3)}, {at:DateTime64(3)}, {type:String}, {resource:String}, {ordinal:String})',
-            ['id' => bin2hex(random_bytes(8)), 'tenant' => $tenant, 'team' => self::TEAM, 'parent' => $parent ?? '\\N', 'metric' => $metric, 'value' => $value, 'at' => $at, 'type' => $type, 'resource' => $resource, 'ordinal' => $ordinal],
+            . '({id:String}, {tenant:String}, {team:String}, {parent:Nullable(String)}, {metric:String}, {value:Int64}, {at:DateTime64(3)}, {inserted:DateTime64(3)}, {type:String}, {resource:String}, {ordinal:String})',
+            ['id' => bin2hex(random_bytes(8)), 'tenant' => $tenant, 'team' => self::TEAM, 'parent' => $parent ?? '\\N', 'metric' => $metric, 'value' => $value, 'at' => $at, 'inserted' => $insertedAt ?? $at, 'type' => $type, 'resource' => $resource, 'ordinal' => $ordinal],
         );
     }
 }
