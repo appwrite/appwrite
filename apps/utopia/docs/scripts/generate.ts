@@ -248,11 +248,11 @@ async function released(name: string, version: string): Promise<string | null> {
   return response?.ok ? ((await response.json()) as Json).version.created_at.slice(0, 10) : null
 }
 
-/** The stars on appwrite/appwrite, for the header's call to star it. Optional like the dates: a rate limit or an outage leaves the count off. */
-async function stars(): Promise<number | null> {
+/** The utopia-rs organization's public repositories, one per mirrored crate, for the header's link to it. Optional like the dates: a rate limit or an outage leaves the count off. */
+async function repositories(): Promise<number | null> {
   const headers = { 'User-Agent': 'utopia-docs (https://github.com/appwrite/appwrite)', Accept: 'application/vnd.github+json' }
-  const response = await fetch('https://api.github.com/repos/appwrite/appwrite', { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
-  const count = response?.ok ? ((await response.json()) as Json).stargazers_count : null
+  const response = await fetch('https://api.github.com/orgs/utopia-rs', { headers, signal: AbortSignal.timeout(5000) }).catch(() => null)
+  const count = response?.ok ? ((await response.json()) as Json).public_repos : null
   return typeof count === 'number' ? count : null
 }
 
@@ -818,7 +818,7 @@ const index: Index = {
   size: { rust: sum(summaries.flatMap((l) => (l.size.rust ? [l.size.rust] : []))), php: sum(summaries.flatMap((l) => (l.size.php ? [l.size.php] : []))) },
   classes: { rust: summaries.reduce((n, l) => n + l.classes.rust, 0), php: summaries.reduce((n, l) => n + (l.classes.php ?? 0), 0) },
   bench: null,
-  stars: await stars(),
+  repos: await repositories(),
 }
 // Every gated benchmark of the libraries with a page, pooled, so a library with many benchmarks weighs as many.
 const pooled = summaries.flatMap((l) => (l.bench ? gated(benchmarks(l.slug)!) : []))

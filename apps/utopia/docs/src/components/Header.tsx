@@ -1,5 +1,5 @@
 import { Link, getRouteApi, useMatch, useRouterState } from '@tanstack/react-router'
-import { ChevronDown, Menu as MenuIcon, Star } from 'lucide-react'
+import { BookMarked, ChevronDown, Menu as MenuIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { DiscordMark, GitHubMark, Logo } from './Logo'
 import { item, menuCategories } from './Sidebar'
@@ -81,11 +81,8 @@ function Menu() {
   )
 }
 
-/** `58.9k`, for the star count. */
-const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
-
 export function Header({ onMenu }: { onMenu: () => void }) {
-  const stars = root.useLoaderData()?.stars
+  const repos = root.useLoaderData()?.repos
   return (
     <header className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background">
       <button type="button" onClick={onMenu} className="ml-2 inline-flex size-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent lg:hidden" aria-label="Open navigation">
@@ -107,24 +104,25 @@ export function Header({ onMenu }: { onMenu: () => void }) {
         >
           <DiscordMark className="size-[17px]" />
         </a>
-        {/* The crates are written in appwrite/appwrite: the one repository to star. */}
+        {/* Every crate is mirrored to its own repository in the utopia-rs organization. */}
         <a
-          href="https://github.com/appwrite/appwrite"
+          href="https://github.com/utopia-rs"
           target="_blank"
           rel="noopener"
           className="group ml-1 inline-flex h-8 items-stretch border border-border text-[12.5px] text-sidebar-strong transition-colors hover:border-ring hover:bg-accent/40"
-          aria-label={`Star Appwrite on GitHub${stars ? `, ${stars.toLocaleString('en-US')} stars` : ''}`}
+          aria-label={`utopia-rs on GitHub${repos ? `, ${repos} repositories` : ''}`}
         >
           <span className="inline-flex items-center gap-2 px-2.5 sm:px-3">
             <GitHubMark className="size-[15px]" />
-            {/* A phone keeps the mark and the count, the shape every star button has; without a count, the word. */}
-            {stars ? null : <span className="sm:hidden">Star</span>}
-            <span className="hidden sm:inline">Star on GitHub</span>
+            {/* A phone keeps the mark and the count; without a count, the name. */}
+            {repos ? null : <span className="sm:hidden">utopia-rs</span>}
+            <span className="hidden sm:inline">utopia-rs on GitHub</span>
           </span>
-          {stars ? (
-            <span className="inline-flex items-center gap-1.5 border-l border-border px-2.5 font-mono text-[11px] text-muted-foreground tabular-nums transition-colors group-hover:border-ring group-hover:text-foreground" title={`${stars.toLocaleString('en-US')} stars`}>
-              <Star className="size-3 transition-colors group-hover:fill-highlight group-hover:text-highlight" />
-              {compact(stars)}
+          {repos ? (
+            <span className="inline-flex items-center gap-1.5 border-l border-border px-2.5 font-mono text-[11px] text-muted-foreground tabular-nums transition-colors group-hover:border-ring group-hover:text-foreground" title={`${repos} repositories`}>
+              <BookMarked className="size-3 transition-colors group-hover:text-highlight" />
+              {repos}
+              <span className="hidden sm:inline">repos</span>
             </span>
           ) : null}
         </a>
