@@ -18,7 +18,7 @@ import {
   SpecificationType,
 } from '@/lib/specifications'
 import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
-import { SpecificationTableCard } from '../../shared/SpecificationTableCard'
+import { SpecificationCard } from '../../shared/SpecificationCard'
 import { FunctionImageCard } from './FunctionImageCard'
 import { FunctionTimeoutCard } from './FunctionTimeoutCard'
 import { FunctionLoggingCard } from './FunctionLoggingCard'
@@ -139,7 +139,7 @@ export function View() {
           {
             id: 'specification',
             search: {
-              title: 'Specification',
+              title: 'Runtime specification',
               description:
                 'CPU and memory available to each function execution at runtime.',
               keywords: [
@@ -155,12 +155,11 @@ export function View() {
               ],
             },
             node: (
-              <SpecificationTableCard
-                title={t('Specification')}
+              <SpecificationCard
+                title={t('Runtime specification')}
                 description={t(
                   'CPU and memory available to each function execution at runtime.',
                 )}
-                scope="runtime-function"
                 specs={specifications}
                 selectedSlug={runtimeSpecification}
                 onSelectedSlugChange={setRuntimeSpecification}

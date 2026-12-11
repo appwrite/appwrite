@@ -402,6 +402,7 @@ export const heSharedUiDictionary: Record<string, string> = {
   'More options': 'אפשרויות נוספות',
   'My filters': 'הסינונים שלי',
   'Name, email, phone, or user ID…': 'שם, אימייל, טלפון או מזהה משתמש…',
+  '{size} is not included in your plan.': '{size} לא כלול בתוכנית שלכם.',
   'Need more resources?': 'צריכים משאבים נוספים?',
   'Higher CPU and memory are available on Enterprise.':
     'משאבי CPU וזיכרון גבוהים יותר זמינים בתוכנית Enterprise.',

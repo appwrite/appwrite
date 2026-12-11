@@ -128,7 +128,7 @@ export function View() {
     {
       id: 'specification',
       search: {
-        title: 'Specification',
+        title: 'Build specification',
         keywords: ['vcpu', 'memory', 'worker', 'profile'],
       },
       node: (

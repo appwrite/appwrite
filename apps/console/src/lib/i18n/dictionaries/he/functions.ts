@@ -516,8 +516,10 @@ export const heFunctionsDictionary: Record<string, string> = {
   'Runtime ID': 'מזהה סביבת ריצה',
   'Runtime limits': 'מגבלות זמן ריצה',
   'Runtime limits updated successfully': 'מגבלות זמן הריצה עודכנו בהצלחה',
-  'Runtime specification for your function':
-    'מפרט סביבת הריצה של הפונקציה שלכם',
+  'Build specification': 'מפרט בנייה',
+  'Runtime specification': 'מפרט סביבת ריצה',
+  'CPU and memory for building each deployment.': 'מעבד וזיכרון לבניית כל פריסה.',
+  'CPU and memory for each execution.': 'מעבד וזיכרון לכל הרצה.',
   Schedule: 'תזמון',
   'Schedule preset': 'תזמון מוכן מראש',
   'Schedule preview': 'תצוגה מקדימה של התזמון',

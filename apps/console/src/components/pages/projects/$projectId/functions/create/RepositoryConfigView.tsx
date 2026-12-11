@@ -25,6 +25,7 @@ import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { BranchSelector } from '@/components/global/shared/BranchSelector'
 import { RootDirectoryPicker } from '@/components/global/shared/RootDirectoryPicker'
 import { FunctionDomainCard } from './_components/FunctionDomainCard'
+import { SpecificationFields } from './_components/SpecificationFields'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import {
   Accordion,
@@ -55,19 +56,13 @@ import {
   useRepository,
   useProject,
   useProjectRuntimes,
-  useFunctionSpecifications,
 } from '@/lib/react-query/hooks'
-import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { VcsInstallationErrorAlert } from '@/components/global/shared/VcsInstallationError'
 import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { cn } from '@/lib/utils'
-import {
-  getFirstEnabledSpecification,
-  isSpecificationAllowedInPlan,
-  hasUnavailableSpecifications,
-  SpecificationType,
-} from '@/lib/specifications'
+
+
 import { useFunctionWizard } from './WizardContext'
 import { useT } from '@/lib/i18n/translate'
 import { useActiveEnvironmentId } from '@/lib/active-environment'
@@ -152,6 +147,7 @@ export function RepositoryConfigView({
   const domainEditedRef = useRef(false)
   const [isPublic, setIsPublic] = useState(true)
   const [specification, setSpecification] = useState('')
+  const [runtimeSpecification, setRuntimeSpecification] = useState('')
   const [isDeploying, setIsDeploying] = useState(false)
 
   const {
@@ -167,22 +163,8 @@ export function RepositoryConfigView({
   const { Icon: RepositoryProviderIcon, label: repositoryProviderLabel } =
     getVcsProvider(repository?.provider)
   const { data: runtimesData } = useProjectRuntimes(projectId)
-  const { data: specificationsData } = useFunctionSpecifications(
-    projectId,
-    SpecificationType.Builds,
-  )
   const runtimes = runtimesData?.runtimes ?? []
-  const specifications = useMemo(
-    () => specificationsData?.specifications ?? [],
-    [specificationsData],
-  )
 
-  useEffect(() => {
-    if (specifications.length > 0 && !specification) {
-      const first = getFirstEnabledSpecification(specifications)
-      if (first?.slug) setSpecification(first.slug)
-    }
-  }, [specifications, specification])
 
   const detectRuntimeMutation = useMutation({
     mutationFn: async () => {
@@ -301,6 +283,7 @@ export function RepositoryConfigView({
         providerSilentMode: silentMode,
         providerRootDirectory: rootDirectory || undefined,
         buildSpecification: specification || undefined,
+        runtimeSpecification: runtimeSpecification || undefined,
       })
       created = true
 
@@ -669,43 +652,15 @@ export function RepositoryConfigView({
             </div>
             <Switch checked={isPublic} onCheckedChange={setIsPublic} />
           </div>
-          {specifications.length > 0 && (
-            <div className="space-y-2">
-              <Label htmlFor="specification" className="text-[13px]">
-                {t('Compute')}
-              </Label>
-              <Select
-                value={specification || undefined}
-                onValueChange={setSpecification}
-              >
-                <SelectTrigger id="specification" className="h-9 text-[13px]">
-                  <SelectValue placeholder={t('Select specification')} />
-                </SelectTrigger>
-                <SelectContent>
-                  {specifications
-                    .filter((s) => s.slug?.trim())
-                    .map((spec) => (
-                      <SelectItem
-                        key={spec.slug}
-                        value={spec.slug}
-                        disabled={!isSpecificationAllowedInPlan(spec)}
-                      >
-                        {spec.cpus} CPU, {spec.memory}MB RAM
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] text-muted-foreground">
-                {t('Runtime specification for your function')}
-              </p>
-              {hasUnavailableSpecifications(specifications) && (
-                <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-repository-spec-upgrade" />{' '}
-                  {t('to unlock additional specifications.')}
-                </p>
-              )}
-            </div>
-          )}
+          <SpecificationFields
+            projectId={projectId}
+            orgId={project?.teamId}
+            analytics="function-create-repository-spec-upgrade"
+            buildSpecification={specification}
+            runtimeSpecification={runtimeSpecification}
+            onBuildSpecificationChange={setSpecification}
+            onRuntimeSpecificationChange={setRuntimeSpecification}
+          />
         </div>
       </div>
 
