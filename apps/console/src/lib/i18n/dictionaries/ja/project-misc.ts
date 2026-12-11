@@ -5046,4 +5046,49 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Connect with MCP': 'MCP で接続',
   'Copy MCP prompt': 'MCP 用プロンプトをコピー',
   'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
+  // Monitors: Uptime
+  'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
+    'エンドポイントの信頼性: 目標に対する稼働率、残りの許容ダウンタイム、インシデントが解決されるまでの速さ。',
+  'See how reliable your endpoints are': 'エンドポイントの信頼性を確認しましょう',
+  'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
+    'HTTP、DNS、TCP、SMTP のチェックを追加してください。実行が始まると、稼働率、インシデント、エラーバジェットがここに表示されます。',
+  'Create endpoint check': 'エンドポイントチェックを作成',
+  "Couldn't load uptime": '稼働状況を読み込めませんでした',
+  "We couldn't fetch the alert history. Check your connection and try again.":
+    'アラート履歴を取得できませんでした。接続を確認して、もう一度お試しください。',
+  'All endpoints are up': 'すべてのエンドポイントが稼働中です',
+  '{name} is down': '{name} がダウンしています',
+  '{count} of {total} endpoints are down':
+    '{total} 件中 {count} 件のエンドポイントがダウンしています',
+  'Waiting for the first checks': '最初のチェックを待っています',
+  'All endpoint checks are paused':
+    'すべてのエンドポイントチェックが一時停止中です',
+  '1 endpoint': '1 件のエンドポイント',
+  '{count} endpoints': '{count} 件のエンドポイント',
+  '{count} paused': '{count} 件一時停止中',
+  'Uptime target': '稼働率の目標',
+  'Meets {target} target': '目標 {target} を達成',
+  'Below {target} target': '目標 {target} を下回っています',
+  'Error budget': 'エラーバジェット',
+  '{target} target': '目標 {target}',
+  '{duration} left': '残り {duration}',
+  '{duration} over': '{duration} 超過',
+  '{used} of {allowed} allowed downtime used':
+    '許容ダウンタイム {allowed} のうち {used} を使用',
+  'No checks ran in this period': 'この期間にチェックは実行されていません',
+  Incidents: 'インシデント',
+  Downtime: 'ダウンタイム',
+  'Mean time to recover': '平均復旧時間',
+  'Longest incident': '最長のインシデント',
+  'Last incident': '直近のインシデント',
+  'Uptime of each endpoint check over the selected period. Select one to see its alerts.':
+    '選択した期間における各エンドポイントチェックの稼働率です。選択するとアラートを表示します。',
+  'Certificate expires in {count} days': '証明書の有効期限まであと {count} 日',
+  'An endpoint counts as down from the check that fired its alert until the check that resolved it. Time before a check was created is not counted, and paused checks are left out of the totals.':
+    'エンドポイントは、アラートを発生させたチェックから、それを解決したチェックまでの間ダウンとみなされます。チェック作成前の時間は含まれず、一時停止中のチェックは合計から除外されます。',
+  Up: '稼働中',
+  Degraded: '低下',
+  Outage: '障害',
+  'Down for': 'ダウン時間',
+  'Endpoints affected': '影響を受けたエンドポイント',
 }
