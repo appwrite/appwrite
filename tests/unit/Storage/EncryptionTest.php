@@ -99,6 +99,35 @@ final class EncryptionTest extends TestCase
         $this->assertSame('pixels', $this->read($file, $bucket, $project));
     }
 
+    public function testANewKeyIsWrappedByTheProjectKeyAndRoundTrips(): void
+    {
+        $project = $this->project('7');
+        $bucket = $this->bucket('3');
+
+        $envelope = Encryption::create($this->projectKeys, $project, $bucket, 'photo');
+
+        $this->assertSame(['key', 'method', 'projectKey'], \array_keys($envelope));
+        $this->assertSame('aes-256-gcm', $envelope['method']);
+        $this->assertSame('7:1', $envelope['projectKey']);
+        $this->assertFalse($this->row('7-1')->isEmpty(), 'The first write created the project key');
+        $this->assertDoesNotUnwrap($envelope, $project, $this->bucket('4'), 'photo');
+
+        $file = $this->store($this->file('photo', $envelope), Encryption::cipher($envelope, $this->projectKeys, $project, $bucket, 'photo'), 'pixels');
+
+        $this->assertSame('pixels', $this->read($file, $bucket, $project));
+    }
+
+    public function testTheConsoleKeepsTheServerKey(): void
+    {
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $envelope = Encryption::create($this->projectKeys, $console, $this->bucket('1'), 'photo');
+
+        $this->assertSame(['key', 'version'], \array_keys($envelope));
+        $this->assertSame('1', $envelope['version']);
+        $this->assertTrue($this->row('console-1')->isEmpty(), 'No project key is created for the console');
+    }
+
     public function testAKeyCopiedToAnotherBucketDoesNotUnwrap(): void
     {
         $project = $this->project('7');
