@@ -344,6 +344,21 @@ final class EncryptionProjectKeysTest extends TestCase
         $this->assertSame(1, $this->move(commit: false, only: 'files'));
     }
 
+    public function testAMalformedFileKeyEnvelopeIsLeftAndNotCounted(): void
+    {
+        $this->dbForProject->createDocument('bucket_' . $this->bucket->getSequence(), new Document([
+            '$id' => 'broken',
+            'openSSLCipher' => Cipher::NAME,
+            'openSSLVersion' => '2',
+            'metadata' => ['encryption' => ['key' => ['not', 'a', 'string'], 'version' => '2']],
+        ]));
+        $this->file('photo', Cipher::generate());
+
+        $this->assertSame(1, $this->move(commit: false, only: 'files'));
+        $this->assertSame(1, $this->move(commit: true, only: 'files'));
+        $this->assertSame(['key' => ['not', 'a', 'string'], 'version' => '2'], $this->dbForProject->getDocument('bucket_' . $this->bucket->getSequence(), 'broken')->getAttribute('metadata')['encryption']);
+    }
+
     public function testPausesOnceAfterEachBatchOfFileKeys(): void
     {
         foreach (['a', 'b', 'c'] as $id) {
