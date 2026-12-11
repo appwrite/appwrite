@@ -12,7 +12,6 @@ import type {
   Sandbox,
   SandboxExecution,
   SandboxFileList,
-  SandboxImage,
   SandboxList,
   SandboxOutput,
   SandboxPortList,
@@ -52,7 +51,6 @@ export class Sandboxes {
    */
   create(params: {
     sandboxId: string
-    image: SandboxImage
     specification?: string
     timeout?: number
     idleTimeout?: number
@@ -60,7 +58,6 @@ export class Sandboxes {
   }): Promise<Sandbox> {
     const payload: Record<string, unknown> = {
       sandboxId: params.sandboxId,
-      image: params.image,
     }
     for (const key of [
       'specification',
