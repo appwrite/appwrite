@@ -41,12 +41,13 @@ export function isBeepHeaderPromoVisible(options: {
 
 /**
  * Timing of the phone's buzz. Each burst tilts the phone to a new resting
- * angle and pulses twice; it stops after `maxBursts` so it never nags.
+ * angle and pulses twice. It buzzes `maxBursts` times as the header loads,
+ * then only on hover, so it never nags.
  */
 export const BEEP_HEADER_BUZZ = {
   firstMs: 1500,
   cycleMs: 4200,
-  maxBursts: 8,
+  maxBursts: 2,
   pulseMs: 260,
   pulseGapMs: 380,
   /** A buzz runs this long, so a hover and the timer never overlap. */

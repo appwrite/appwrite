@@ -110,10 +110,10 @@ function pulse(
 }
 
 /**
- * A tiny phone in the console header. Every few seconds it buzzes, tilts to a
- * new angle and shakes the icons beside it; after a handful of buzzes it
- * rests, and from then on buzzes only on hover. Clicking it opens the Beep
- * sheet. Loaded by `BeepHeaderPromo` only for people who will see it.
+ * A tiny phone in the console header. It buzzes a couple of times as the
+ * header loads, tilting to a new angle and shaking the icons beside it, and
+ * from then on only on hover. Clicking it opens the Beep sheet. Loaded by
+ * `BeepHeaderPromo` only for people who will see it.
  */
 export function BeepHeaderPhone({
   onShown,
@@ -207,7 +207,7 @@ export function BeepHeaderPhone({
     }
     buzzRef.current = buzz
 
-    // The timer stops after a handful of buzzes; hovering always buzzes.
+    // The timer stops after a couple of buzzes; hovering always buzzes.
     let bursts = 0
     const burst = () => {
       // Skipped buzzes don't count: wait for a tab in view and a free phone.
