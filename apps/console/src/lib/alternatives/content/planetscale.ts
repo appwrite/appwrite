@@ -33,7 +33,7 @@ export const planetscaleAlternativeContent: AlternativeContent = {
         { label: 'Point-in-time recovery', appwrite: '1 to 35 days', competitor: true },
         {
           label: 'Branching',
-          appwrite: { value: 'Snapshot branches', note: 'Short-lived, never merge back' },
+          appwrite: { value: 'Snapshot branches', note: 'Keep or expire, never merge back' },
           competitor: { value: 'Branches and deploy requests', note: 'A PlanetScale strength' },
         },
       ],
