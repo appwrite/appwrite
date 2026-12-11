@@ -7,6 +7,7 @@ use Appwrite\Database\Provisioner;
 use Appwrite\Encryption\EnvWrapper;
 use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Encryption\Slot;
+use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Storage\Encryption as FileEncryption;
 use Utopia\Config\Config;
@@ -172,9 +173,10 @@ class Encryption extends Action
                 }
             }
 
-            // TODO: re-wrap file keys under the project key with Storage\Encryption::rewrap()
-            if ($files && !$moving) {
-                $count += $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
+            if ($files) {
+                $count += $moving
+                    ? $this->fileKeys($dbForProject, $project, $projectKeys, $commit, $batch)
+                    : $this->files($dbForProject, $getDeviceForFiles($project), $project, $projectKeys, $version, $commit, $batch);
             }
 
             if (!$documents) {
@@ -419,6 +421,86 @@ class Encryption extends Action
         $owners = \array_unique($owners);
 
         return \count($owners) === 1 ? $owners[0] : null;
+    }
+
+    /**
+     * Wrap each segmented file's key with the project key instead of the server key, returning how many keys
+     * were, or in a dry run would be, wrapped again. The stored bytes stay as they are.
+     */
+    private function fileKeys(Database $dbForProject, Document $project, ProjectKeys $projectKeys, bool $commit, int $batch): int
+    {
+        $count = 0;
+        $failed = 0;
+
+        foreach ($dbForProject->cursor('buckets', batchSize: $batch) as $bucket) {
+            $collection = 'bucket_' . $bucket->getSequence();
+            // A bucket's metadata row can outlive its table; querying the table then throws `Collection not found`
+            if ($dbForProject->findCollection($collection) === null || !$dbForProject->collectionExists($collection)) {
+                continue;
+            }
+
+            $cursor = null;
+
+            do {
+                $written = 0;
+                // A key under the server key records its version; one under the project key records none
+                $queries = [Query::equal('openSSLCipher', [Cipher::NAME]), Query::isNotNull('openSSLVersion'), Query::orderAsc('$sequence'), Query::limit($batch)];
+                if ($cursor !== null) {
+                    $queries[] = Query::cursorAfter($cursor);
+                }
+
+                $files = $dbForProject->find($collection, $queries);
+
+                foreach ($files as $file) {
+                    $metadata = $file->getAttribute('metadata', []);
+                    $envelope = $metadata['encryption'] ?? null;
+                    if (!\is_array($envelope) || isset($envelope['projectKey'])) {
+                        continue;
+                    }
+
+                    if (!$commit) {
+                        $count++;
+                        continue;
+                    }
+
+                    try {
+                        $metadata['encryption'] = FileEncryption::rewrap($envelope, $projectKeys, $project, $bucket, $file->getId());
+                    } catch (AppwriteException $error) {
+                        Console::warning('  ' . $collection . '/' . $file->getId() . ': ' . $error->getMessage() . ', skipped');
+                        $failed++;
+                        continue;
+                    }
+
+                    // Only this region's cached copy is purged: a key under the server key still opens elsewhere until it expires
+                    $updated = $dbForProject->silent(fn () => $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $file->getId(), new Document([
+                        'metadata' => $metadata,
+                        'openSSLVersion' => null,
+                        '$updatedAt' => $file->getUpdatedAt(),
+                    ]))));
+
+                    if (!$updated->isEmpty()) {
+                        $count++;
+                        $written++;
+                    }
+                }
+
+                if ($written > 0 && $this->pause > 0) {
+                    ($this->sleep)($this->pause);
+                }
+
+                $cursor = \end($files) ?: null;
+            } while (\count($files) === $batch);
+        }
+
+        if ($count > 0) {
+            Console::log('  file keys: ' . $count);
+        }
+
+        if ($failed > 0) {
+            Console::warning('  file keys: ' . $failed . ' left, the key does not open with its server key version');
+        }
+
+        return $count;
     }
 
     /**
