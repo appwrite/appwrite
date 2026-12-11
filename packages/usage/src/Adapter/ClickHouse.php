@@ -1828,11 +1828,12 @@ class ClickHouse extends SQL
      * end, summed per tenant and resource type, from the base table through its
      * sort key with an event-time lookback, as the billing aggregation reads its
      * storage. A deleted resource gets no zero, so a resource counts only if its
-     * latest reading arrived within `staleAfterHours` of the tenant's newest
-     * reading of the metric: a project still reporting gets the aggregation's
-     * window, and an idle one keeps its last snapshot. A tenant with no reading
-     * inside the lookback is absent, and its caller carries its last total
-     * forward, as the aggregation does.
+     * latest reading arrived within `staleAfterHours` before the window's end,
+     * the aggregation's own cutoff. A tenant with nothing that recent keeps the
+     * snapshot its newest reading belongs to, which is what the aggregation
+     * carries forward once its window empties. A tenant with no reading inside
+     * the lookback is absent, and its caller carries its last total forward, as
+     * the aggregation does.
      *
      * @param list<string> $tenants
      * @param list<string> $resourceTypes
@@ -2011,8 +2012,8 @@ class ClickHouse extends SQL
 
     /**
      * The per-resource reads share their shape: the aggregate per resource inside,
-     * then, for the latest reading, only the resources fresh against the tenant's
-     * newest, summed per tenant and resource type outside.
+     * then, for the latest reading, only the resources inside the staleness
+     * cutoff, summed per tenant and resource type outside.
      *
      * @param list<string> $tenants
      * @param list<string> $resourceTypes
@@ -2041,7 +2042,7 @@ class ClickHouse extends SQL
         }
         $fresh = '';
         if ($staleAfterHours !== null) {
-            $fresh = 'WHERE last >= newest - toIntervalHour({staleAfterHours:UInt32}) ';
+            $fresh = "WHERE last >= least({toHour:DateTime('UTC')}, newest + toIntervalHour({staleAfterHours:UInt32})) - toIntervalHour({staleAfterHours:UInt32}) ";
             $params['staleAfterHours'] = (string) $staleAfterHours;
         }
 
