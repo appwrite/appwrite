@@ -4,6 +4,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Preview;
 
 use Appwrite\Abuse\Limit;
 use Appwrite\Autogravity\Detector as AutogravityDetector;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Storage\Config\CacheControl;
@@ -116,6 +117,7 @@ class Get extends Action
             ->inject('user')
             ->inject('cacheControlForStorage')
             ->inject('autogravity')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -144,7 +146,8 @@ class Get extends Action
         Authorization $authorization,
         User $user,
         callable $cacheControlForStorage,
-        AutogravityDetector $autogravity
+        AutogravityDetector $autogravity,
+        ProjectKeys $projectKeys
     ) {
 
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
@@ -243,7 +246,7 @@ class Get extends Action
         $downloadTime = \microtime(true) - $startTime;
 
         if (!empty($cipher)) { // Decrypt
-            $source = (new Encryption($file))->decrypt($source);
+            $source = (new Encryption($file, $bucket, $project, $projectKeys))->decrypt($source);
         }
 
         $decryptionTime = \microtime(true) - $startTime - $downloadTime;

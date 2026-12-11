@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files\Download;
 
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
@@ -73,6 +74,8 @@ class Get extends Action
             ->inject('deviceForFiles')
             ->inject('authorization')
             ->inject('user')
+            ->inject('project')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -88,6 +91,8 @@ class Get extends Action
         Device $deviceForFiles,
         Authorization $authorization,
         User $user,
+        Document $project,
+        ProjectKeys $projectKeys,
     ) {
         /* @type Document $bucket */
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
@@ -162,7 +167,7 @@ class Get extends Action
             ->setHeader('X-Content-Type-Options', 'nosniff')
             ->setContentDisposition(Response::DISPOSITION_ATTACHMENT, (string) $file->getAttribute('name', ''));
 
-        $encryption = new Encryption($file);
+        $encryption = new Encryption($file, $bucket, $project, $projectKeys);
         // Segmented files are read by range and streamed, never held whole.
         if ($encryption->isSegmented()) {
             if (!empty($rangeHeader)) {

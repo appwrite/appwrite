@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Workers;
 
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Messaging\Adapter\Mqtt;
@@ -90,6 +91,7 @@ class Messaging extends Action
             ->inject('pools')
             ->inject('adapterForSMS')
             ->inject('publicHostname')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -103,6 +105,7 @@ class Messaging extends Action
      * @param Group $pools
      * @param SMSAdapter|null $adapterForSMS
      * @param PublicHostname $publicHostname
+     * @param ProjectKeys $projectKeys
      * @return void
      * @throws \Exception
      */
@@ -115,7 +118,8 @@ class Messaging extends Action
         Telemetry $telemetry,
         Group $pools,
         ?SMSAdapter $adapterForSMS,
-        PublicHostname $publicHostname
+        PublicHostname $publicHostname,
+        ProjectKeys $projectKeys
     ): void {
         $this->telemetry = $telemetry;
         $this->pools = $pools;
@@ -156,7 +160,7 @@ class Messaging extends Action
                         throw new \Exception('Message not found: ' . $messageId);
                     }
 
-                    $this->sendExternalMessage($dbForProject, $message, $deviceForFiles, $project, $publisherForUsage, $attachmentsPath);
+                    $this->sendExternalMessage($dbForProject, $message, $deviceForFiles, $project, $projectKeys, $publisherForUsage, $attachmentsPath);
                 } catch (\Throwable $e) {
                     $this->markFailed($dbForProject, $messageId, $e);
 
@@ -205,6 +209,7 @@ class Messaging extends Action
         Document $message,
         Device $deviceForFiles,
         Document $project,
+        ProjectKeys $projectKeys,
         UsagePublisher $publisherForUsage,
         string $attachmentsPath
     ): void {
@@ -256,7 +261,7 @@ class Messaging extends Action
 
         // Hoisted out of buildMessage(), which every batch and every retry attempt calls.
         $attachments = $providerType === MESSAGE_TYPE_EMAIL
-            ? $this->prepareAttachments($dbForProject, $message, $deviceForFiles, $project, $attachmentsPath)
+            ? $this->prepareAttachments($dbForProject, $message, $deviceForFiles, $project, $projectKeys, $attachmentsPath)
             : [];
 
         /**
@@ -1471,6 +1476,7 @@ class Messaging extends Action
         Document $message,
         Device $deviceForFiles,
         Document $project,
+        ProjectKeys $projectKeys,
         string $directory
     ): array {
         $prepared = [];
@@ -1510,7 +1516,7 @@ class Messaging extends Action
                 continue;
             }
 
-            $encryption = new Encryption($file);
+            $encryption = new Encryption($file, $bucket, $project, $projectKeys);
             if ($encryption->isSegmented()) {
                 $encryption->copy($deviceForFiles, $this->getLocalDevice($project), $target, $contentType);
                 $prepared[] = new Attachment($file->getAttribute('name'), $target, $contentType);

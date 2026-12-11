@@ -6,6 +6,8 @@ namespace Tests\Unit\Platform\Tasks;
 
 use Appwrite\Database\Factory;
 use Appwrite\Database\Provisioner;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Platform\Tasks\Encryption;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Utopia\Database\Adapter\ConnectedMemory;
@@ -186,7 +188,7 @@ final class EncryptionProjectKeysTest extends TestCase
         $keyed = $this->keyed();
         $this->raw($this->dbForProject, 'variables', ['$id' => 'keyed', 'value' => $keyed]);
 
-        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class));
+        $found = new Encryption()->action('false', '', 100, 'documents', Encryption::TO_CURRENT_VERSION, 0, $this->dbForPlatform, fn () => $this->dbForProject, $this->createStub(Provisioner::class), new ProjectKeys($this->dbForPlatform, new EnvWrapper()));
 
         // A value under a project key records the master key version, which is not a global key version to rotate
         $this->assertSame(0, $found);
@@ -275,6 +277,7 @@ final class EncryptionProjectKeysTest extends TestCase
             $this->dbForPlatform,
             fn () => $this->dbForProject,
             $this->createStub(Provisioner::class),
+            new ProjectKeys($this->dbForPlatform, new EnvWrapper()),
             sleep: function (int $milliseconds): void {
                 $this->pauses[] = $milliseconds;
             },

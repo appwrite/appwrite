@@ -12,6 +12,8 @@ use Appwrite\Auth\Validator\PasswordPwned\None as PasswordPwnedNone;
 use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
+use Appwrite\Encryption\EnvWrapper;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
@@ -241,6 +243,9 @@ return function (Container $context): void {
         APP_DATABASE_QUERY_MAX_VALUES,
         ['host' => \gethostname(), 'project' => 'console']
     ), ['databaseFactory']);
+
+    // Each project's data keys, wrapped with _APP_OPENSSL_KEY_V3
+    $context->set('projectKeys', fn (Database $dbForPlatform) => new ProjectKeys($dbForPlatform, new EnvWrapper()), ['dbForPlatform']);
 
     $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
 

@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Storage\Http\Buckets\Files;
 use Appwrite\Abuse\Limit;
 use Appwrite\ClamAV\Network;
 use Appwrite\ClamAV\ScanResult;
+use Appwrite\Encryption\ProjectKeys;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\SDK\AuthType;
@@ -130,6 +131,7 @@ class Create extends Action
             ->inject('authorization')
             ->inject('locks')
             ->inject('uploads')
+            ->inject('projectKeys')
             ->callback($this->action(...));
     }
 
@@ -152,7 +154,8 @@ class Create extends Action
         Device $deviceForLocal,
         Authorization $authorization,
         callable $locks,
-        Uploads $uploads
+        Uploads $uploads,
+        ProjectKeys $projectKeys
     ): ?Document {
         $bucket = $authorization->skip(fn () => $dbForProject->getDocument('buckets', $bucketId));
 
@@ -295,8 +298,9 @@ class Create extends Action
         $metadata = ['content_type' => $contentType];
         // A resumed upload keeps the key stored with its first chunk.
         if ($bucket->getAttribute('encryption', true)) {
-            $metadata['encryption'] = Encryption::create();
+            $metadata['encryption'] = Encryption::create($projectKeys, $project, $bucket, $fileId);
         }
+        $fileKey = fn (array $envelope): Cipher => Encryption::cipher($envelope, $projectKeys, $project, $bucket, $fileId);
         $completed = false;
         $finished = null;
         // True when prepareUpload created the pending document in this request.
@@ -399,7 +403,7 @@ class Create extends Action
             }
         };
 
-        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $folder, $path, $permissions, $queueForEvents, $response, $user, &$finished): void {
+        $finalizeUpload = function (int $chunksUploaded) use ($authorization, $bucket, &$chunks, $contentRange, &$createdInRequest, $dbForProject, $deviceForFiles, $fileId, $fileName, $fileSize, &$metadata, $mergeUploadMetadata, $fileKey, $folder, $path, $permissions, $project, $projectKeys, $queueForEvents, $response, $user, &$finished): void {
             $file = $authorization->skip(fn () => $dbForProject->getDocument('bucket_' . $bucket->getSequence(), $fileId));
             $uploaded = 0;
 
@@ -443,7 +447,7 @@ class Create extends Action
                 $info = $deviceForFiles->getFileInfo($path);
 
                 // Files uploaded before segmented encryption have no key and were stored as sent.
-                $cipher = isset($metadata['encryption']) ? Encryption::cipher($metadata['encryption']) : null;
+                $cipher = isset($metadata['encryption']) ? $fileKey($metadata['encryption']) : null;
 
                 // A chunk can carry more or fewer bytes than its range announces.
                 if (!empty($contentRange) && $info->size !== ($cipher === null ? $fileSize : Cipher::size($fileSize))) {
@@ -529,7 +533,7 @@ class Create extends Action
                 // The signature describes the plaintext, in the format the device reports for it.
                 $fileHash = match (true) {
                     $cipher === null => $info->etag ?? $deviceForFiles->getFileHash($path),
-                    $chunks > 1 && $deviceForFiles->getType() === DeviceType::Local => $this->hash($deviceForFiles, $path, $fileSize, $metadata),
+                    $chunks > 1 && $deviceForFiles->getType() === DeviceType::Local => $this->hash($deviceForFiles, $path, $fileSize, $cipher),
                     default => $this->signature($metadata['digests'] ?? []),
                 };
 
@@ -564,8 +568,8 @@ class Create extends Action
                     };
 
                     if ($encrypt) {
-                        $metadata['encryption'] = Encryption::create();
-                        $cipher = Encryption::cipher($metadata['encryption']);
+                        $metadata['encryption'] = Encryption::create($projectKeys, $project, $bucket, $fileId);
+                        $cipher = $fileKey($metadata['encryption']);
                     }
 
                     if ($cipher !== null) {
@@ -585,7 +589,8 @@ class Create extends Action
                 $openSSLIV = null;
 
                 if ($cipher !== null) {
-                    $openSSLVersion = $metadata['encryption']['version'];
+                    // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version
+                    $openSSLVersion = $metadata['encryption']['version'] ?? null;
                     $openSSLCipher = Cipher::NAME;
                 }
 
@@ -681,7 +686,7 @@ class Create extends Action
         try {
             // upload() can finalize and remove chunk files itself. Keep preparation,
             // transfer and document completion under the same per-file lock.
-            $locks($lockKey, self::LOCK_TTL, function (Distributed $lock) use ($prepareUpload, $finalizeUpload, &$completed, $queueForEvents, $deviceForFiles, $deviceForLocal, $fileTmpName, $contentType, $path, $chunk, &$chunks, &$metadata): void {
+            $locks($lockKey, self::LOCK_TTL, function (Distributed $lock) use ($prepareUpload, $finalizeUpload, $fileKey, &$completed, $queueForEvents, $deviceForFiles, $deviceForLocal, $fileTmpName, $contentType, $path, $chunk, &$chunks, &$metadata): void {
                 $prepareUpload();
 
                 if ($completed) {
@@ -704,7 +709,7 @@ class Create extends Action
                 $data = $deviceForLocal->read($fileTmpName);
                 // Encrypt before the chunk reaches storage. Files resumed from before segmented encryption have no key.
                 if (isset($metadata['encryption'])) {
-                    $data = $this->encrypt(Encryption::cipher($metadata['encryption']), (string) $data, $chunk, $chunks, $metadata);
+                    $data = $this->encrypt($fileKey($metadata['encryption']), (string) $data, $chunk, $chunks, $metadata);
                 }
 
                 $chunksUploaded = $deviceForFiles->upload(
@@ -765,19 +770,11 @@ class Create extends Action
 
     /**
      * MD5 of the whole plaintext, as the local device reports for files it stores as sent. Streams one segment at a time.
-     *
-     * @param array<string, mixed> $metadata
      */
-    private function hash(Device $deviceForFiles, string $path, int $fileSize, array $metadata): string
+    private function hash(Device $deviceForFiles, string $path, int $fileSize, Cipher $cipher): string
     {
         $context = \hash_init('md5');
-        $file = new Document([
-            'path' => $path,
-            'sizeOriginal' => $fileSize,
-            'openSSLCipher' => Cipher::NAME,
-            'metadata' => $metadata,
-        ]);
-        (new Encryption($file))->stream($deviceForFiles, static fn (string $chunk) => \hash_update($context, $chunk));
+        $cipher->stream($deviceForFiles, $path, $fileSize, static fn (string $chunk) => \hash_update($context, $chunk));
 
         return \hash_final($context);
     }

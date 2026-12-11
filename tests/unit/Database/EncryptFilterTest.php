@@ -12,12 +12,12 @@ use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Validator\Authorization;
 
 /**
- * The encrypt filter writes with the current key version and records it, and reads by the recorded version, so
- * values written under an older key stay readable while new writes move to the current one.
+ * Values written with the server key record its version and read by it, so values written under an older server key
+ * stay readable until they are re-encrypted with a project key. New values are written with project keys
+ * (tests/unit/Encryption/EncryptWriteTest.php).
  */
 final class EncryptFilterTest extends TestCase
 {
@@ -39,6 +39,7 @@ final class EncryptFilterTest extends TestCase
             \putenv($name);
         }
         \putenv('_APP_OPENSSL_KEY_V1=first-key');
+        \putenv('_APP_OPENSSL_KEY_V2=second-key');
 
         $authorization = new Authorization();
         $authorization->disable();
@@ -61,43 +62,30 @@ final class EncryptFilterTest extends TestCase
         }
     }
 
-    public function testWritesWithCurrentVersion(): void
+    public function testServerKeyValuesReadByTheirRecordedVersion(): void
     {
-        \putenv('_APP_OPENSSL_KEY_V2=second-key');
-        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
+        $this->store('first', $this->legacy('first-key', '1', 'plain one'));
+        $this->store('second', $this->legacy('second-key', '2', 'plain two'));
 
-        $this->database->createDocument('secrets', new Document(['$id' => 'secret', 'value' => 'plain']));
-
-        $this->assertSame('2', $this->version('secret'));
-        $this->assertSame('plain', $this->read('secret'));
+        $this->assertSame('plain one', $this->read('first'));
+        $this->assertSame('plain two', $this->read('second'));
     }
 
-    public function testRoundTripsAcrossVersions(): void
+    /**
+     * A value as the server key wrote it before project keys: AES-128-GCM under `_APP_OPENSSL_KEY_V{version}`.
+     */
+    private function legacy(string $key, string $version, string $plain): string
     {
-        $this->database->createDocument('secrets', new Document(['$id' => 'secret', 'value' => 'plain']));
-        $this->assertSame('1', $this->version('secret'));
+        $iv = \random_bytes(12);
+        $tag = '';
+        $data = \openssl_encrypt($plain, 'aes-128-gcm', $key, 0, $iv, $tag);
 
-        \putenv('_APP_OPENSSL_KEY_V2=second-key');
-        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
-        \putenv('_APP_OPENSSL_KEY_OLDEST=2');
-
-        $this->assertSame('plain', $this->read('secret'), 'A value under the old key decrypts by its recorded version');
-
-        $this->database->updateDocument('secrets', 'secret', new Document(['value' => $this->read('secret')]));
-        $this->assertSame('2', $this->version('secret'));
-
-        \putenv('_APP_OPENSSL_KEY_V1');
-        $this->assertSame('plain', $this->read('secret'), 'A re-encrypted value no longer needs the old key');
+        return \json_encode(['data' => $data, 'method' => 'aes-128-gcm', 'iv' => \bin2hex($iv), 'tag' => \bin2hex($tag), 'version' => $version], JSON_UNESCAPED_SLASHES);
     }
 
-    public function testRefusesToEncryptWithoutCurrentKey(): void
+    private function store(string $id, string $stored): void
     {
-        \putenv('_APP_OPENSSL_KEY_CURRENT=2');
-
-        $this->expectException(DatabaseException::class);
-        $this->expectExceptionMessage('_APP_OPENSSL_KEY_V2 is not configured');
-
-        $this->database->createDocument('secrets', new Document(['$id' => 'secret', 'value' => 'plain']));
+        $this->database->skipFilters(fn () => $this->database->createDocument('secrets', new Document(['$id' => $id, 'value' => $stored])), ['encrypt']);
     }
 
     private function read(string $id): mixed
@@ -105,13 +93,5 @@ final class EncryptFilterTest extends TestCase
         $this->database->purgeCachedDocument('secrets', $id);
 
         return $this->database->getDocument('secrets', $id)->getAttribute('value');
-    }
-
-    private function version(string $id): string
-    {
-        $this->database->purgeCachedDocument('secrets', $id);
-        $raw = $this->database->skipFilters(fn () => $this->database->getDocument('secrets', $id));
-
-        return (string) (\json_decode($raw->getAttribute('value'), true)['version'] ?? '');
     }
 }

@@ -314,27 +314,34 @@ Database::addFilter(
 
 Database::addFilter(
     'encrypt',
-    function (mixed $value) {
-        $version = EncryptionKey::version();
-        $key = EncryptionKey::get($version);
-        if ($key === '') {
-            throw new \RuntimeException('_APP_OPENSSL_KEY_V' . $version . ' is not configured, refusing to encrypt.');
-        }
-        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
-        $tag = null;
+    // Encrypts with the key of the project that owns the slot. A value whose project cannot be found is never written, and never with the server key
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
+        $register = $GLOBALS['register'] ?? throw new \RuntimeException('Registry not initialized');
+        $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), new Authorization())->platform();
+        $collection = $collection !== '' ? $collection : $document->getCollection();
 
-        return json_encode([
-            'data' => OpenSSL::encrypt($value, OpenSSL::CIPHER_AES_128_GCM, $key, 0, $iv, $tag),
-            'method' => OpenSSL::CIPHER_AES_128_GCM,
-            'iv' => \bin2hex($iv),
-            'tag' => \bin2hex($tag ?? ''),
-            'version' => $version,
-        ], JSON_UNESCAPED_SLASHES);
+        // A project row not yet inserted has no internal id to bind its values to: only its empty default is stored, as it is,
+        // and ProjectKeys::createProject() encrypts it once the row has one
+        if ($value === '[]' && $collection === 'projects' && empty($document->getSequence()) && $database->getNamespace() === $dbForPlatform->getNamespace()) {
+            return $value;
+        }
+
+        $slot = Slot::of($database, $dbForPlatform->getNamespace(), $collection, $attribute, $document);
+        $wrapper = new EnvWrapper();
+        $projectKeys = new ProjectKeys($dbForPlatform, $wrapper);
+
+        return (new ProjectCipher($projectKeys))->encrypt((string) $value, $slot, $projectKeys->current($slot, $document), $wrapper->getVersion());
     },
-    function (mixed $value, Document $document, Database $database, string $attribute = '') {
+    function (mixed $value, Document $document, Database $database, string $attribute = '', string $collection = '') {
         if (is_null($value)) {
             return;
         }
+
+        // The empty default of a project row stored before its key existed (see encode)
+        if ($value === '[]' && ($collection !== '' ? $collection : $document->getCollection()) === 'projects') {
+            return $value;
+        }
+
         $value = json_decode($value, true);
 
         // A value naming a project key opens only with that key, never with the server key
