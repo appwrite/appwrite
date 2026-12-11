@@ -19,7 +19,14 @@ import { getLocalePrefetchScript } from '@/lib/locale/prefetch-locale'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { ThemeProvider, useTheme } from 'next-themes'
 import {
   applyFaviconHref,
@@ -83,7 +90,12 @@ import { PageDirectionProvider } from '@/lib/layout/page-direction'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { DynamicFavicon } from '@/components/global/shared/DynamicFavicon'
-import { useLocation, useMatches, useRouter, useRouterState } from '@tanstack/react-router'
+import {
+  useLocation,
+  useMatches,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import { useGlobalAnalyticsTracker } from '@/hooks/use-global-analytics-tracker'
 import {
   getConsoleRouteIds,
@@ -98,11 +110,7 @@ import {
   MARKETING_DOCUMENT_SCROLL_CLASS,
   setMarketingDocumentScroll,
 } from '@/lib/layout/marketing-document-scroll'
-import {
-  isConsoleAreaPath,
-  isExcludedMarketingSiteLayoutPath,
-  shouldUseMarketingDocumentScroll,
-} from '@/lib/marketing/marketing-route-shell'
+import { shouldUseMarketingDocumentScroll } from '@/lib/marketing/marketing-route-shell'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
 import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
 import { MarketingSiteLayoutGate } from '@/lib/marketing/MarketingSiteLayoutGate'
@@ -110,7 +118,6 @@ import { DevConstructionStripe } from '@/components/global/layout/DevConstructio
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
-  isRootRedirectPath,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
 
@@ -537,7 +544,7 @@ function RootFullscreenLoaderController({
 }) {
   const { isLoading, skipStaticLoader } = useInitialLoader()
   const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+    select: (s) => s.location.pathname,
   })
   const embedPlayer = isEmbedPlayerPath(pathname)
   const [clientMounted, setClientMounted] = useState(false)
@@ -564,6 +571,16 @@ function RootFullscreenLoaderController({
   }, [isLoaderVisible])
 
   useEffect(() => subscribeScreenshotMode(setScreenshotModeOpen), [])
+
+  useEffect(() => {
+    const el = shellRef.current
+    return () => {
+      if (el && !shellRevealedRef.current) {
+        el.classList.remove('pointer-events-none')
+        el.style.opacity = '1'
+      }
+    }
+  }, [shellRef])
 
   useEffect(() => {
     const el = shellRef.current
@@ -633,9 +650,7 @@ function RootFullscreenLoaderController({
   return (
     <FullscreenLoader
       isVisible={loaderVisible}
-      statusBanner={
-        clientMounted && isLoaderVisible ? statusBanner : undefined
-      }
+      statusBanner={clientMounted && isLoaderVisible ? statusBanner : undefined}
     />
   )
 }
@@ -645,13 +660,26 @@ function RootInitialLoadCoordinator({
 }: {
   children: React.ReactNode
 }) {
+  // Follow the pending navigation target (`s.location.pathname`) rather than
+  // `resolvedLocation`: clicking Console from a marketing page should arm the
+  // fullscreen loader immediately instead of waiting for chunks + loaders.
   const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+    select: (s) => s.location.pathname,
+  })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname,
   })
   const matches = useMatches()
   const { showFullscreenLoader } = useDebugOverrides()
   const embedPlayer = isEmbedPlayerPath(pathname)
-  const skipStaticLoader = isInitialLoaderSkippedRoute(pathname, matches)
+  const effectiveMatches =
+    resolvedPathname !== undefined && resolvedPathname !== pathname
+      ? undefined
+      : matches
+  const skipStaticLoader = isInitialLoaderSkippedRoute(
+    pathname,
+    effectiveMatches,
+  )
   const needsController =
     !embedPlayer && (showFullscreenLoader || !skipStaticLoader)
   const initialHidden =
@@ -762,23 +790,15 @@ const useIsomorphicLayoutEffect =
  * during dev hydration cannot clamp `window.scrollY` back to 0.
  */
 function MarketingDocumentScrollSync() {
-  const pendingPathname = useRouterState({
-    select: (s) => s.location.pathname,
-  })
+  // Match `<MarketingSiteLayoutGate>`: follow the rendered route, not the
+  // pending target, so clicking Console/Auth does not flip `html` scroll mode
+  // while the old marketing page is still mounted.
   const resolvedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const matches = useMatches()
   const { features } = useConsoleProfile()
-  const rootHome = isRootHomeMatch(matches)
-  const pendingRootUndecided =
-    isRootRedirectPath(pendingPathname) && pendingPathname !== resolvedPathname
-  const leavingMarketingShell =
-    !pendingRootUndecided &&
-    (isExcludedMarketingSiteLayoutPath(pendingPathname, { rootHome }) ||
-      isConsoleAreaPath(pendingPathname))
   const enabled =
-    !leavingMarketingShell &&
     !isEmbedPlayerPath(resolvedPathname) &&
     shouldUseMarketingDocumentScroll({
       marketingEnabled: features.marketing,
@@ -809,7 +829,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
     if (isEmbedPlayerPath(pathname)) return undefined
     return shouldUseMarketingDocumentScroll({
-      marketingEnabled: getActiveProfileWithoutDebugOverride().features.marketing,
+      marketingEnabled:
+        getActiveProfileWithoutDebugOverride().features.marketing,
       pathname,
       matches: state.matches,
     })
