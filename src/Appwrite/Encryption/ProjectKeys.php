@@ -33,11 +33,16 @@ final class ProjectKeys
      * that already exists is never replaced.
      *
      * @return Document The stored row, holding only the wrapped key
+     * @throws \InvalidArgumentException When the version is below 1; 0 means the project has no key
      * @throws \RuntimeException When the master key is unavailable
      * @throws \Utopia\Database\Exception\Duplicate When the version already exists
      */
     public function create(Document $project, int $version): Document
     {
+        if ($version < 1) {
+            throw new \InvalidArgumentException('Project key versions start at 1.');
+        }
+
         $id = $this->id($project, $version);
         $wrapped = $this->wrapper->wrap(\random_bytes(self::KEY_LENGTH), $this->context($project, $version));
 

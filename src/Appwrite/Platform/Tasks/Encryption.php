@@ -250,7 +250,7 @@ class Encryption extends Action
             $stale = [Query::isNotNull('openSSLCipher'), Query::notEqual('openSSLVersion', $version)];
 
             foreach ($dbForProject->cursor($collection, $stale, batchSize: $batch) as $file) {
-                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: rotating the project key re-wraps it
+                // A key wrapped by a project key is under no `_APP_OPENSSL_KEY_V*` version: it is never rewritten here
                 $metadata = $file->getAttribute('metadata', []);
                 if ($file->getAttribute('openSSLCipher', '') === '' || isset($metadata['encryption']['projectKey'])) {
                     continue;
