@@ -94,17 +94,34 @@ final class EnvWrapperTest extends TestCase
         $this->assertSame($key, $wrapper->unwrap($wrapped, '3', self::CONTEXT));
     }
 
-    /**
-     * @return array<string, array{0: string|null}>
-     */
-    public static function unusableMasterKeys(): array
+    public function testResolveGeneratesAMasterKeyTheWrapperAccepts(): void
     {
-        return [
-            'missing' => [null],
-            'placeholder' => ['your-secret-key'],
-            'not base64' => [\str_repeat('!', 44)],
-            'too short' => [\base64_encode(\random_bytes(16))],
-        ];
+        $master = EnvWrapper::resolve('');
+        \putenv('_APP_OPENSSL_KEY_V3=' . $master);
+        $wrapper = new EnvWrapper();
+        $key = \random_bytes(32);
+
+        $wrapper->verify();
+        $this->assertSame($key, $wrapper->unwrap($wrapper->wrap($key, self::CONTEXT), '3', self::CONTEXT));
+        $this->assertNotSame($master, EnvWrapper::resolve(''), 'Every install gets its own key');
+    }
+
+    public function testResolveKeepsAConfiguredMasterKey(): void
+    {
+        $master = \base64_encode(\random_bytes(32));
+
+        $this->assertSame($master, EnvWrapper::resolve($master));
+    }
+
+    /**
+     * @return \Iterator<string, array{0: string|null}>
+     */
+    public static function unusableMasterKeys(): \Iterator
+    {
+        yield 'missing' => [null];
+        yield 'placeholder' => ['your-secret-key'];
+        yield 'not base64' => [\str_repeat('!', 44)];
+        yield 'too short' => [\base64_encode(\random_bytes(16))];
     }
 
     #[DataProvider('unusableMasterKeys')]
