@@ -3,7 +3,7 @@
 namespace Appwrite\Utopia\Response\Model;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Utopia\Response;
 use Appwrite\Utopia\Response\Model;
 use Utopia\Database\Document;
@@ -65,7 +65,7 @@ class ResourceToken extends Model
         $expire = $document->getAttribute('expire');
 
         // Use a large but reasonable maxAge to avoid auto-exp when we set explicit exp
-        $jwt = new JWT(EncryptionKey::current(), RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY); // 10 years
+        $jwt = new JWT(SigningKey::current(), RESOURCE_TOKEN_ALGORITHM, RESOURCE_TOKEN_MAX_AGE, RESOURCE_TOKEN_LEEWAY); // 10 years
 
         $payload = [
             'tokenId' => $document->getId(),

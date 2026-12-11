@@ -9,11 +9,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import {
+  formatPushDataKeys,
+  getMessagePreview,
+  getPushDataContent,
+  isDataOnlyPush,
+} from '@/lib/messaging/message-preview'
 import { BreakdownMessage, BreakdownSkeleton } from './BreakdownPanel'
 import { formatNumber, formatPercent } from './format'
 
@@ -28,15 +35,36 @@ export const PUSH_MESSAGE_SORTS = ['newest', 'opened'] as const
 export type PushMessageSort = (typeof PUSH_MESSAGE_SORTS)[number]
 
 /**
- * Opens as a share of the devices a push reached. Devices often don't report
- * a receipt (iOS, or Android while the app isn't running), but every open
- * proves one, and Messaging's delivered count is the fuller reach when known,
- * so the rate never goes past 100%. Opens with no receipt or delivery
- * reported have no reach to measure against.
+ * Opens as a share of receipts, the same for the card's total and each
+ * message, so a row's rate is its own Opened over Received. Devices often
+ * don't report a receipt (iOS, or Android while the app isn't running), but
+ * every open proves one, so the rate never goes past 100%. Opens with no
+ * receipt reported have nothing to measure against.
  */
-export function openRate(received: number, opened: number, delivered = 0) {
-  if (received + delivered === 0) return null
-  return opened / Math.max(received, opened, delivered)
+export function openRate(received: number, opened: number) {
+  if (received === 0) return null
+  return opened / Math.max(received, opened)
+}
+
+/**
+ * What a row is called, as the Messaging list names the message: its push
+ * title, or for a data-only push the title its data carries for the app, else
+ * its data keys. Pushes from other senders, and Messaging pushes with neither,
+ * read as their ID.
+ */
+function pushMessageLabel(
+  messageId: string,
+  message: Models.Message | undefined,
+): { text: string; code: boolean; dataOnly: boolean } {
+  const preview = message ? getMessagePreview(message) : null
+  if (preview) return { text: preview, code: false, dataOnly: false }
+  if (message && isDataOnlyPush(message)) {
+    const { title } = getPushDataContent(message)
+    return title
+      ? { text: title, code: false, dataOnly: true }
+      : { text: formatPushDataKeys(message), code: true, dataOnly: true }
+  }
+  return { text: messageId, code: true, dataOnly: false }
 }
 
 /** When Messaging sent a message: delivered, else scheduled, else created. */
@@ -122,10 +150,10 @@ export function PushMessageColumns({ className }: { className?: string }) {
 }
 
 /**
- * One message: its push title (or ID, for pushes not sent by Messaging), the
- * devices that received and opened it, and the open rate. Messaging messages
- * link to their page and show how many devices Messaging delivered to, and
- * when it sent them.
+ * One message: named as Messaging lists it (or by ID, for pushes not sent by
+ * Messaging), the devices that received and opened it, and the open rate.
+ * Messaging messages link to their page and show how many devices Messaging
+ * delivered to, and when it sent them.
  */
 export function PushMessageRow({
   projectId,
@@ -137,20 +165,26 @@ export function PushMessageRow({
   message: Models.Message | undefined
 }) {
   const t = useT()
-  const title = (message?.data as { title?: string } | undefined)?.title
-  const label = title || row.messageId
-  const rate = openRate(row.received, row.opened, message?.deliveredTotal)
+  const label = pushMessageLabel(row.messageId, message)
+  const rate = openRate(row.received, row.opened)
   const cells = (
     <>
       <span className="min-w-0">
-        <span
-          className={cn(
-            'block truncate text-[12px] text-foreground',
-            !title && 'font-mono text-[11px]',
-          )}
-          title={label}
-        >
-          {label}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={cn(
+              'truncate text-[12px] text-foreground',
+              label.code && 'font-mono text-[11px]',
+            )}
+            title={label.text}
+          >
+            {label.text}
+          </span>
+          {label.dataOnly ? (
+            <Badge variant="info" className="px-1.5 py-0 text-[10px]">
+              {t('Data only')}
+            </Badge>
+          ) : null}
         </span>
         {message ? (
           <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
@@ -196,7 +230,7 @@ export function PushMessageRow({
 
 /**
  * Every message with pushes in the range, in a modal: the card's sort, and a
- * filter by title or ID. The rows are already loaded by the card.
+ * filter by name or ID. The rows are already loaded by the card.
  */
 export function PushMessagesDialog({
   open,
@@ -224,14 +258,13 @@ export function PushMessagesDialog({
   const filtered = useMemo(() => {
     const query = filter.trim().toLowerCase()
     if (!query) return messages
-    return messages.filter((row) => {
-      const title = (docs?.get(row.messageId)?.data as { title?: string })
-        ?.title
-      return (
+    return messages.filter(
+      (row) =>
         row.messageId.toLowerCase().includes(query) ||
-        !!title?.toLowerCase().includes(query)
-      )
-    })
+        pushMessageLabel(row.messageId, docs?.get(row.messageId))
+          .text.toLowerCase()
+          .includes(query),
+    )
   }, [messages, docs, filter])
 
   return (

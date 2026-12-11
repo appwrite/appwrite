@@ -36,7 +36,7 @@
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
 //! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. The
-//! request must also carry the process's key ([`key`] of `_APP_OPENSSL_KEY_V1`) in [`KEY_HEADER`], since a
+//! request must also carry the process's key ([`key`] of [`secret`]) in [`KEY_HEADER`], since a
 //! dry run's effects hold the documents it wrote, password hashes included: without it, or when
 //! the process has no key, it is a 401 and nothing runs. Then the action runs as a dry run
 //! ([`DryRun`]) and nothing is written:
@@ -196,10 +196,10 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of `_APP_OPENSSL_KEY_V1`.
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of [`secret`].
     pub fn from_env() -> Option<Arc<Shadow>> {
         (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(key(&utopia_system::env_raw("_APP_OPENSSL_KEY_V1").unwrap_or_default()))))
+            .then(|| Arc::new(Shadow::new(key(&secret(&utopia_system::env_raw)))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -390,8 +390,19 @@ pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 /// What [`key`] signs.
 const KEY_LABEL: &[u8] = b"rust-shadow";
 
+/// What [`key`] is derived from, read through `raw` (`env_raw`): the current signing key
+/// (`_APP_SIGNING_KEY_V<_APP_SIGNING_KEY_CURRENT>`) when one is configured, otherwise
+/// `_APP_OPENSSL_KEY_V1`. The key is never stored: senders derive it from the same variables.
+pub fn secret(raw: &dyn Fn(&str) -> Option<String>) -> String {
+    let version = utopia_system::env_value(raw("_APP_SIGNING_KEY_CURRENT")).unwrap_or_else(|| "1".to_owned());
+    raw(&format!("_APP_SIGNING_KEY_V{version}"))
+        .filter(|signing| !signing.is_empty())
+        .or_else(|| raw("_APP_OPENSSL_KEY_V1"))
+        .unwrap_or_default()
+}
+
 /// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
-/// (`_APP_OPENSSL_KEY_V1`), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
+/// ([`secret`]), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
 /// every process holding the secret knows it. Empty for an empty secret, which runs no dry run.
 pub fn key(secret: &str) -> String {
     use hmac::{Hmac, Mac};
@@ -1223,6 +1234,32 @@ mod tests {
         assert!(!shadow.admits(&request(&key("another-key"))));
         assert!(!Shadow::new(key("")).admits(&request("")));
     }
+
+    /// The secret is the current signing key once one is configured, and `_APP_OPENSSL_KEY_V1`
+    /// until then, whatever `_APP_OPENSSL_KEY_CURRENT` is.
+    #[test]
+    fn the_secret_is_the_signing_key_once_configured() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned())
+        };
+        let legacy = env(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_OPENSSL_KEY_V2", "second"),
+            ("_APP_OPENSSL_KEY_CURRENT", "2"),
+        ]);
+        assert_eq!(secret(&legacy), "first");
+        let signing = env(&[("_APP_OPENSSL_KEY_V1", "first"), ("_APP_SIGNING_KEY_V1", "signing-one")]);
+        assert_eq!(secret(&signing), "signing-one");
+        let rotated = env(&[
+            ("_APP_OPENSSL_KEY_V1", "first"),
+            ("_APP_SIGNING_KEY_V1", "signing-one"),
+            ("_APP_SIGNING_KEY_V2", "signing-two"),
+            ("_APP_SIGNING_KEY_CURRENT", "2"),
+        ]);
+        assert_eq!(secret(&rotated), "signing-two");
+        assert_eq!(secret(&env(&[])), "");
+    }
+
     use utopia_cache::{Cache, Memory};
 
     #[test]

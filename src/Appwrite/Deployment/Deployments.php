@@ -3,8 +3,8 @@
 namespace Appwrite\Deployment;
 
 use Ahc\Jwt\JWT;
-use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\Key;
+use Appwrite\Auth\SigningKey;
 use Appwrite\Event\Message\Build as BuildMessage;
 use Appwrite\Event\Publisher\Build as BuildPublisher;
 use Appwrite\Extend\Exception;
@@ -1077,7 +1077,7 @@ readonly class Deployments
             }
         }
 
-        $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
+        $apiKey = (new JWT(SigningKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,
             'projectId' => $project->getId(),
             'projectSequence' => $project->getSequence(),
