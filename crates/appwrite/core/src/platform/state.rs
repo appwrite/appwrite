@@ -148,6 +148,9 @@ impl State {
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);
+        if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
+            self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
+        }
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
         self.fallback = fallback(&*telemetry);
