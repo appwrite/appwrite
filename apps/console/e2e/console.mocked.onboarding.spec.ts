@@ -598,4 +598,16 @@ test('the first prompt is written for the platform picked in it', async ({
   expect(prompt).toContain('Build a blog with Remix in my Appwrite project')
   await page.getByRole('tab', { name: 'Task board' }).click()
   await expect(field).toHaveValue('Remix')
+
+  // Closing the menu with a click elsewhere leaves the field alone. The open
+  // menu hides the page from role queries and blocks its clicks, so measure
+  // first and click where a person would.
+  const heading = await page
+    .getByRole('heading', { name: 'Your first prompt' })
+    .boundingBox()
+  await page.getByRole('button', { name: 'Platform' }).click()
+  await expect(page.getByRole('menu')).toBeVisible()
+  await page.mouse.click(heading!.x + 4, heading!.y + heading!.height / 2)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(field).not.toBeFocused()
 })
