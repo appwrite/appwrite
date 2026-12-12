@@ -160,3 +160,68 @@ async fn the_files_of_a_bucket() {
     assert_eq!((&untotalled.body["total"], ids(&untotalled.body).len()), (&json!(0), 2));
     remove_databases("file-list");
 }
+
+/// A cached response must still follow the authorized document on every request.
+#[utopia_async::test]
+async fn file_archive_respects_authorization_and_replacement() {
+    use std::sync::Arc;
+    use utopia_database::{Document, Value};
+    use utopia_telemetry::{Kind, MemoryTelemetry};
+    let pools = support::pools("file-archive").await;
+    let cache = Arc::new(utopia_cache::Memory::new());
+    let (_, db) = support::seed_with_cache(&pools, cache.clone()).await;
+    for (mode, expected) in [("compare", "match"), ("serve", "hit"), ("off", "")] {
+        let url = &format!("/v1/storage/buckets/secure/files/{mode}");
+        let name = "initial.png";
+        let next = "照片.png";
+        support::file(&db, ("secure", "bucket_2"), mode, name, &support::readers(&["user:u2"]), &[]).await;
+        let metrics = Arc::new(MemoryTelemetry::new());
+        let platform = support::observed_platform(
+            &pools,
+            cache.clone(),
+            support::fake_redis(Default::default()),
+            None,
+            Arc::new(appwrite_core::platform::DefaultHooks),
+            Some((mode, metrics.clone())),
+        )
+        .await;
+        let outcome = || {
+            let points = metrics.points(Kind::Counter, "storage.file.archive").unwrap_or_default();
+            points.last().and_then(|p| p.attributes[0].1.as_str()).unwrap_or_default().to_owned()
+        };
+        for current in [name, next] {
+            if current == next {
+                db.update_document("bucket_2", mode, Document::from_pairs([("name", Value::from(next))]).unwrap())
+                    .await
+                    .unwrap();
+            }
+            let first = support::raw(&platform, "GET", url, &[BOB]).await;
+            assert_eq!(first.status, 200);
+            assert_eq!(serde_json::from_slice::<Json>(&first.body).unwrap()["name"], current);
+            let initial = outcome();
+            if mode == "off" {
+                assert!(initial.is_empty());
+            } else {
+                assert!(matches!(initial.as_str(), "unshared" | "fill"));
+            }
+            let mut filled = initial == "fill";
+            for _ in 0..4 {
+                let again = support::raw(&platform, "GET", url, &[BOB]).await;
+                assert_eq!(again.status, 200);
+                assert_eq!(again.body, first.body);
+                let result = outcome();
+                if mode == "off" || filled {
+                    assert_eq!(result, expected);
+                } else {
+                    assert!(matches!(result.as_str(), "unshared" | "fill"));
+                    filled = result == "fill";
+                }
+            }
+            assert_eq!(filled, mode != "off");
+            assert_eq!(outcome(), expected);
+            assert_eq!(get(&platform, url, &[ADA]).await.refusal(), (404, "storage_file_not_found"));
+            assert_eq!(outcome(), expected);
+        }
+    }
+    remove_databases("file-archive");
+}
