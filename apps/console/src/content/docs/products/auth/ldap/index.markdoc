@@ -128,7 +128,7 @@ Appwrite asks the directory whether the user is in the required group, so it wor
 ---
 * Email attribute
 * `mail`
-* The user's email address.
+* The user's email address. Each address in this attribute must belong to exactly one directory user. Restrict changes to directory administrators because Appwrite uses this address to link the directory entry to an existing account.
 ---
 * Name attribute
 * `cn`
