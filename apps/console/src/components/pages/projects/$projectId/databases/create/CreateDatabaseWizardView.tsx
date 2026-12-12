@@ -814,6 +814,7 @@ export function CreateDatabaseWizardView({
         specification: specId ?? undefined,
         region: project?.region,
         haReplicaCount: replicas,
+        pitrEnabled: pitr,
       })
     },
   })
@@ -914,8 +915,7 @@ export function CreateDatabaseWizardView({
     const trimmedName = name.trim()
     const showProvisioningStep = usesDedicatedCompute
     const showHaStep = replicas > 0
-    // Product APIs have no PITR mutation; never enable/wait via engine for product IDs.
-    const showPitrStep = pitr && isNativeDatabaseType(dbType)
+    const showPitrStep = pitr && usesDedicatedCompute
     const shouldCreateBackupPolicies =
       features.databaseBackups &&
       planBackupsEnabled === true &&
