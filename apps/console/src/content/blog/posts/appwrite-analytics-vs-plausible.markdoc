@@ -1,0 +1,220 @@
+---
+layout: post
+title: "Appwrite Analytics vs Plausible: features and pricing"
+metaTitle: "Appwrite Analytics vs Plausible compared"
+description: "Appwrite Analytics vs Plausible: compare cookieless tracking, free plans, AI bot visibility, mobile apps, and pricing for sites and apps."
+date: 2026-12-11
+cover: /images/blog/appwrite-analytics-vs-plausible/cover.avif
+timeToRead: 9
+author: aishwari
+category: comparisons
+featured: false
+unlisted: false
+faqs:
+  - question: "Is Appwrite Analytics a good alternative to Plausible?"
+    answer: "Yes, especially for developers. Appwrite Analytics counts visitors the same cookieless way as Plausible, with no cookies, no stored IP addresses, and visitor IDs that rotate daily. It adds a free plan with 50,000 events a month, custom event properties on every plan, labeled bot and AI agent traffic, mobile app SDKs, and analytics that live in the same project as your hosting, backend, and Firewall."
+  - question: "Does Appwrite Analytics have a free plan?"
+    answer: "Yes. The Appwrite Free plan includes one analytics property and 50,000 events a month, with 30 days of data retention. Pro includes 100,000 events per project, then $3 per additional 100,000 events. Plausible has no free cloud plan; it starts with a 30-day trial, then paid plans from $9 a month for 10,000 pageviews."
+  - question: "Is Appwrite Analytics as private as Plausible?"
+    answer: "Both follow the same cookieless model. Neither sets cookies or stores IP addresses, and both create visitor IDs from a hash with a salt that changes every day, so visitors can't be followed from one day to the next. Plausible keeps all data in the EU on European-owned infrastructure, while Appwrite stores data in your project's region."
+  - question: "How does Appwrite Analytics handle bots and AI crawlers?"
+    answer: "Appwrite labels bot traffic instead of hiding it. Your visitor count stays human, and a separate view shows AI crawlers such as GPTBot, ClaudeBot, and PerplexityBot, AI assistants such as ChatGPT User and Claude User, and other bots. You can turn an abusive bot into an Appwrite Firewall rule from the dashboard. Plausible removes bot traffic from your stats."
+  - question: "Can Appwrite Analytics track mobile apps?"
+    answer: "Yes. The Android, Apple, Flutter, and React Native SDKs include a Tracking class that records installs, updates, screen views, push notification opens, and time in the app. Servers can send events with an API key, and AI agents can be tracked with an Agent property."
+  - question: "When is Plausible the better choice?"
+    answer: "Plausible fits better if you need unlimited data history, funnels, ecommerce revenue attribution, or Google Search Console data in your dashboard, if your policy requires EU-only hosting, or if you want to self-host your analytics with Plausible Community Edition. Appwrite Analytics runs on Appwrite Cloud."
+  - question: "Can I move from Plausible to Appwrite Analytics?"
+    answer: "Yes. Create an analytics property in Appwrite, add the tracking script or SDK, and run both tools side by side while Appwrite builds up history. Appwrite does not import Plausible data today, so most teams keep Plausible running for a few weeks before switching fully."
+---
+
+**Appwrite Analytics and Plausible** are both privacy-first, cookieless web analytics tools. They count visitors the same way, without cookies or stored IP addresses, so neither needs a cookie banner for tracking. The difference is what surrounds the numbers. Plausible is a focused, standalone analytics dashboard. [Appwrite Analytics](/products/analytics) is built into Appwrite, so it adds a free plan, bot and AI agent visibility, and mobile app tracking, in the same project as your hosting, backend, and Firewall.
+
+This guide compares Appwrite Analytics vs Plausible feature by feature, with sources, so you can choose the right privacy-friendly analytics for your site or app.
+
+# Appwrite Analytics vs Plausible at a glance
+
+| Feature | Appwrite Analytics | Plausible |
+| --- | --- | --- |
+| Cookieless tracking | Yes | Yes |
+| Stores IP addresses | No | No |
+| Visitor IDs | Hashed with a daily rotating salt | Hashed with a daily rotating salt |
+| Free plan | Yes, 50,000 events a month | No, 30-day trial |
+| Paid plans | Pro from $25 per month for your whole backend, 100,000 events per project | From $9 per month for 10,000 pageviews |
+| Custom event properties | Every plan | Business plan and up |
+| Bots and AI agents | Labeled and shown, human count kept separate | Filtered out of stats |
+| Mobile apps | Android, Apple, Flutter, and React Native SDKs | Events API |
+| Server-side events | Server SDKs with an API key | Events API |
+| Funnels and revenue | Not available | Business plan and up |
+| Data history | 30 days (Free), 90 days (Pro) | No retention limit |
+| Data location | Your project's region | EU only |
+| Self-hosting | Analytics runs on Appwrite Cloud | Community Edition (AGPL) |
+| Hosting, backend, and Firewall | Same project | Not included |
+
+# What is Appwrite Analytics?
+
+[Appwrite Analytics](/docs/products/analytics) shows how people find and use your websites, mobile apps, and AI agents. It tracks who visits, where they come from, the pages or screens they view, their location and device, and your own events, such as signups and purchases.
+
+Appwrite Analytics includes:
+
+- **Cookieless tracking** with no stored IP addresses ([privacy details](/docs/products/analytics/privacy))
+- **One script tag** for websites, or the [Web SDK](/docs/products/analytics/web)
+- **No code at all** for sites hosted on [Appwrite Sites](/products/sites)
+- **Mobile SDKs** for [Android, Apple, Flutter, and React Native](/docs/products/analytics/mobile)
+- **Server-side events** from your backend ([server-side tracking](/docs/products/analytics/server-side))
+- **Bot and AI traffic** labeled by name and category ([bots and AI](/docs/products/analytics/bots))
+- **PDF and CSV exports** of any report ([export](/docs/products/analytics/export))
+
+# What is Plausible?
+
+[Plausible](https://plausible.io) is an open-source, privacy-friendly web analytics tool, built and hosted in the EU. Its main strengths are a simple one-page dashboard, a lightweight tracking script, and a long history in privacy-first analytics. Plausible offers a managed cloud service and a free, self-hosted [Community Edition](https://plausible.io/self-hosted-web-analytics) under the AGPL license.
+
+# Why Appwrite Analytics is a strong Plausible alternative
+
+Plausible set the bar for cookieless analytics, and Appwrite Analytics follows the same privacy model. Here is what Appwrite adds:
+
+- **A free plan.** Start with 50,000 events a month and no trial clock. Plausible has no free cloud plan.
+- **Custom properties on every plan.** Attach details such as plan type or button name to any event without upgrading.
+- **Bots and AI agents in plain view.** See which AI crawlers read your pages and which AI assistants send you visitors.
+- **Mobile, server, and agent tracking.** Track websites, mobile apps, backend events, and AI agents in one place.
+- **Analytics next to your stack.** Your site, backend, domain, and Firewall live in the same project.
+- **Action from the report.** Turn a country, path, or bot into a Firewall rule from the dashboard.
+
+# Appwrite Analytics vs Plausible: privacy
+
+Both tools follow the same cookieless approach, which means no cookie banner is needed for analytics.
+
+| Privacy feature | Appwrite Analytics | Plausible |
+| --- | --- | --- |
+| Cookies or browser storage | None | None |
+| Raw IP addresses | Used for location, then discarded | Used for location, then discarded |
+| Visitor identifier | Hash with a salt that changes daily | Hash with a salt rotated every 24 hours |
+| Cross-day tracking | Not possible | Not possible |
+| User agent | Stored, so bots can be labeled | Not stored |
+| Data location | Your project's region | EU, on European-owned infrastructure |
+
+Appwrite also removes query strings after reading UTM parameters, and its Web SDK respects Do Not Track by default. Sources: [Appwrite Analytics privacy](/docs/products/analytics/privacy) and the [Plausible data policy](https://plausible.io/data-policy). If your policy requires EU-only analytics, Plausible fits that requirement out of the box. If you want data in the same region as the rest of your Appwrite project, Appwrite does that by default.
+
+For a deeper look, read [how cookieless analytics works in Appwrite](/blog/post/how-cookieless-analytics-works-in-appwrite).
+
+# Appwrite Analytics vs Plausible: bots and AI traffic
+
+This is the biggest difference between the two tools.
+
+**Plausible** removes bot traffic from your stats, so you never see what the bots did.
+
+**Appwrite Analytics** keeps your visitor count human too, but labels the rest instead of hiding it:
+
+| Traffic type | Examples Appwrite labels |
+| --- | --- |
+| AI crawlers | GPTBot, ClaudeBot, PerplexityBot, OAI SearchBot, CCBot, Google Extended |
+| AI assistants | ChatGPT User, Claude User, Perplexity User |
+| Search crawlers | Googlebot and other search engines |
+| Other bots | Monitors, scrapers, and referrer spam |
+
+AI agents and crawlers are now a real share of traffic on most sites. With Appwrite, you can see which AI tools read your content, how often AI assistants send you visitors, and which scrapers to block. Read more about [AI crawlers, assistants, and referrals in Appwrite Analytics](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics).
+
+When a bot or country causes trouble, you can [turn it into a Firewall rule](/docs/products/analytics/firewall) from the same dashboard.
+
+# Appwrite Analytics vs Plausible: websites, apps, and agents
+
+| What you can track | Appwrite Analytics | Plausible |
+| --- | --- | --- |
+| Websites | Script tag or Web SDK | Script tag |
+| Sites hosted on the same platform | No code, turn on in Appwrite Sites | Not applicable |
+| Mobile apps | Native SDKs with installs, screen views, and push opens | Events API |
+| Server-side events | Server SDKs, joined to the visitor's visit | Events API |
+| AI agents | Agent property type | Not available |
+| Signed-in users | Optional Appwrite user IDs on events | Not available |
+
+Plausible is focused on websites. Appwrite Analytics covers websites, mobile apps, backends, and AI agents with one set of SDKs, which matters when your product spans more than one platform.
+
+# Appwrite Analytics vs Plausible: reports and features
+
+Plausible has a longer track record in reporting features, and it leads in a few areas:
+
+| Reporting feature | Appwrite Analytics | Plausible |
+| --- | --- | --- |
+| Visitors, pageviews, bounce rate, visit duration | Yes | Yes |
+| Sources, UTM campaigns, pages, locations, devices | Yes | Yes |
+| Custom events | Yes | Yes |
+| Custom event properties | Every plan | Business plan and up |
+| Filters and comparisons | Yes | Yes |
+| PDF and CSV export | Yes | CSV export |
+| Funnels and user journeys | No | Business plan and up |
+| Ecommerce revenue attribution | No | Business plan and up |
+| Google Search Console data | No | Yes |
+| Stats API | Analytics API | Business plan and up |
+
+If funnels or revenue tracking are central to your reporting, Plausible covers them today. For most sites that need traffic, sources, and custom events, Appwrite gives you those on every plan, including Free.
+
+# Appwrite Analytics vs Plausible: pricing
+
+**Plausible** pricing, from the [Plausible website](https://plausible.io):
+
+| Plausible plan | Price (10,000 pageviews a month) | Includes |
+| --- | --- | --- |
+| Starter | $9 per month | One site, goals and custom events |
+| Growth | $14 per month | Up to 3 sites and 3 team members |
+| Business | $19 per month | Up to 10 sites, custom properties, funnels, Stats API |
+| Enterprise | Custom | SSO, more sites, priority support |
+
+Plausible prices rise with monthly pageviews, and every plan starts with a 30-day free trial.
+
+**Appwrite Analytics** pricing, from the [limits and retention](/docs/products/analytics/limits) docs:
+
+| Appwrite plan | Events | Additional events | Properties | Data retention |
+| --- | --- | --- | --- | --- |
+| Free | 50,000 a month per organization | Not available | 1 per project | 30 days |
+| Pro | 100,000 a month per project | $3 per 100,000 | Unlimited | 90 days |
+| Enterprise | Custom | Custom | Unlimited | Custom |
+
+Appwrite Analytics is included in every Appwrite plan. The Pro plan starts at $25 per month and also covers your [hosting](/products/sites), auth, databases, storage, and functions. See [Appwrite pricing](/pricing).
+
+Plausible counts pageviews, while Appwrite counts events, which include pageviews and custom events.
+
+# When to choose Appwrite Analytics
+
+Choose Appwrite Analytics when:
+
+- You want **privacy-first analytics with a free plan**
+- You want to **see AI crawlers and AI assistant traffic**, not hide it
+- You need **custom event properties** without a higher-tier plan
+- You track **mobile apps, backends, or AI agents** as well as websites
+- Your site runs on **Appwrite Sites**, so analytics needs no code
+- You want analytics, hosting, backend, and **Firewall in one project**
+
+# When Plausible can still make sense
+
+Plausible may be the better fit when:
+
+- You need **years of history** rather than months
+- You rely on **funnels, ecommerce revenue, or Search Console** data
+- Your policy requires **EU-only hosting** on European-owned infrastructure
+- You want to **self-host** your analytics with Community Edition
+
+# How to switch from Plausible to Appwrite Analytics
+
+1. **Create an analytics property** in your Appwrite project ([quick start](/docs/products/analytics/quick-start)).
+2. **Add tracking**: one script tag, the Web SDK, or a toggle in Appwrite Sites.
+3. **Recreate your goals** as [custom events](/docs/products/analytics/custom-events).
+4. **Serve tracking from your own domain** if you proxied Plausible through your site ([own domain](/docs/products/analytics/own-domain)).
+5. **Run both tools side by side** for a few weeks, since Appwrite does not import Plausible data today.
+6. **Remove the Plausible script** once Appwrite has the history you need.
+
+For a step-by-step version with code, read [how to migrate from Plausible to Appwrite Analytics](/blog/post/migrate-from-plausible-to-appwrite-analytics).
+
+# Appwrite Analytics vs Plausible: the verdict
+
+| Choose | If you need |
+| --- | --- |
+| **Appwrite Analytics** | Free, cookieless analytics for websites, apps, and agents, with AI bot visibility, next to your hosting and backend |
+| **Plausible** | A standalone, EU-hosted dashboard with long history, funnels, revenue tracking, or self-hosting |
+
+Both tools respect your visitors' privacy. For developers who build on Appwrite, or who want to understand AI traffic and track more than one platform, Appwrite Analytics gives you more on every plan, starting free.
+
+[Start with Appwrite Analytics](https://cloud.appwrite.io) for free, or read more:
+
+- [Introducing Appwrite Analytics](/blog/post/introducing-appwrite-analytics)
+- [Appwrite vs Plausible](/alternative-to/plausible)
+- [How to migrate from Google Analytics 4 to Appwrite Analytics](/blog/post/migrate-from-google-analytics-to-appwrite-analytics)
+- [Add Appwrite Analytics to your website](/blog/post/add-appwrite-analytics-to-your-website)
