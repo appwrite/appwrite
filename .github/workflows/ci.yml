@@ -690,6 +690,9 @@ jobs:
               cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
               if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
                 awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
+              cargo fmt --all --check --manifest-path apps/task-stats-resources/Cargo.toml &&
+              cargo clippy --manifest-path apps/task-stats-resources/Cargo.toml --all-targets --locked -- -D warnings &&
+              cargo test --locked --manifest-path apps/task-stats-resources/Cargo.toml &&
               cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
               cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
               cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
@@ -783,7 +786,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
-            crates apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
+            crates apps/task-stats-resources apps/worker-executions apps/worker-functions apps/worker-mails apps/worker-screenshots apps/worker-webhooks app/config/locale/templates; then
             printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -822,6 +825,22 @@ jobs:
               build-args: |
                 DEBUG=false
                 TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
+
+          - name: Build and push task-stats-resources
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/task-stats-resources/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:task-stats-resources-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-task-stats-resources
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-task-stats-resources
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-task-stats-resources,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
                 VERSION=dev
                 ${{ steps.rust.outputs.arguments }}
 
@@ -922,6 +941,18 @@ jobs:
           build-args: |
             DEBUG=false
             TESTING=true
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      - name: Build task-stats-resources
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/task-stats-resources/Dockerfile
+          tags: appwrite-task-stats-resources-dev
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/task-stats-resources.tar
+          build-args: |
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}
 

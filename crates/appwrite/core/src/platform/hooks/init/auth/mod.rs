@@ -62,7 +62,7 @@ pub(in crate::platform) async fn auth(
     if !context.request.header_or_empty("x-appwrite-key").is_empty() && context.key.is_none() {
         return Err(Error::new(ErrorType::UserUnauthorized));
     }
-    if let Some(key) = context.key.clone() {
+    if let Some(key) = &context.key {
         if key.expired {
             return Err(Error::new(ErrorType::ProjectKeyExpired));
         }
@@ -100,7 +100,7 @@ pub(in crate::platform) async fn auth(
             key_actor = true;
         }
         if matches!(key.kind, KeyType::Standard | KeyType::Organization | KeyType::Account) {
-            let Some(stored) = key.stored.clone() else {
+            let Some(stored) = &key.stored else {
                 return Err(Error::new(ErrorType::UserUnauthorized));
             };
             let owner = if !key.project_id.is_empty() {

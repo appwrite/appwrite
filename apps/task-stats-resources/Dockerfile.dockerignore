@@ -1,0 +1,8 @@
+# Build context for apps/task-stats-resources/Dockerfile: only the root Cargo
+# manifest (inherited by crates/utopia/*), the utopia/appwrite crates, and this app.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!apps/task-stats-resources
+**/target

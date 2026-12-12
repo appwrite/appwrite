@@ -12,7 +12,7 @@ use utopia_http::Response;
 
 use appwrite_core::platform::Context;
 
-use crate::{Api, each_mut};
+use crate::Api;
 
 /// `STORED_ATTRIBUTES`: what a document that is not stored (`$id` = `''`) does not answer with.
 fn stored_attributes(api: Api) -> [&'static str; 7] {
@@ -47,12 +47,16 @@ pub(crate) fn filter(api: Api, document: &mut Document, kind: Kind) {
         }
     } else if !document.is_empty() {
         for attribute in ["$sequence", "$createdAt", "$updatedAt"] {
-            let text = document.get(attribute).map(to_text).unwrap_or_default();
+            let value = document.get(attribute);
+            if matches!(value, Some(Value::Str(s)) if s.as_str().is_some()) {
+                continue;
+            }
+            let text = value.map(to_text).unwrap_or_default();
             document.put(attribute, Value::from(text.as_str()));
         }
     }
-    each_mut(document.as_array_mut(), |value| match value {
-        Value::Array(items) => each_mut(items, |item| {
+    document.as_array_mut().for_each_value_mut(|value| match value {
+        Value::Array(items) => items.for_each_value_mut(|item| {
             if let Value::Ext(Ext::Document(related)) = item {
                 filter(api, related, Kind::Document);
             }
@@ -81,7 +85,7 @@ fn cast_sequence(content: &mut php_std::Array) {
     }
     let identified =
         |array: &php_std::Array| array.get_str("$id").is_some_and(|id| !matches!(id, php_std::Value::Null));
-    each_mut(content, |value| {
+    content.for_each_value_mut(|value| {
         let php_std::Value::Array(value) = value else {
             return;
         };
@@ -89,7 +93,7 @@ fn cast_sequence(content: &mut php_std::Array) {
             cast_sequence(value);
             return;
         }
-        each_mut(value, |item| {
+        value.for_each_value_mut(|item| {
             if let php_std::Value::Array(item) = item
                 && identified(item)
             {
@@ -102,10 +106,7 @@ fn cast_sequence(content: &mut php_std::Array) {
 /// `output($document, MODEL_DOCUMENT | MODEL_ROW)`: the filtered document, copied as an array.
 fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
     filter(api, &mut document, kind);
-    match utopia_database::value::to_plain(&Value::Array(document.array_copy())) {
-        php_std::Value::Array(content) => content,
-        _ => php_std::Array::new(),
-    }
+    document.plain_copy()
 }
 
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:

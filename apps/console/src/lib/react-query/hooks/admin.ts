@@ -16,6 +16,7 @@ import {
 import { useCallback } from 'react'
 import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   RESOURCE_KINDS,
   type ResourceKind,
@@ -802,8 +803,10 @@ export type AdminUserOrganization = {
 
 /**
  * The organizations a console user belongs to, read as that user: the Users
- * API keeps memberships from impersonators. One more call per organization
- * reads the user's roles in it.
+ * API keeps memberships from impersonators. Cloud refuses `teams.list` on the
+ * console project, so it reads them from its organizations API, as the
+ * Console's own organization list does. One more call per organization reads
+ * the user's roles in it.
  */
 export function adminUserOrganizationsQueryOptions(
   userId: string,
@@ -812,7 +815,9 @@ export function adminUserOrganizationsQueryOptions(
   return queryOptions({
     ...adminList(['user', userId, 'organizations'], paging, async (queries) => {
       const consoleAs = sdk.forConsoleAs(userId)
-      const { teams, total } = await consoleAs.teams.list({ queries })
+      const { teams, total } = getActiveProfileFeatures().billing
+        ? await consoleAs.organizations.list({ queries })
+        : await consoleAs.teams.list({ queries })
       const items = await Promise.all(
         teams.map(async (team): Promise<AdminUserOrganization> => {
           const membership = await consoleAs.teams

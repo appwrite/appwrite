@@ -82,7 +82,10 @@ import {
   buildPinnedProjectIdsPrefs,
   reorderPinnedProjectIds,
   MAX_PINNED_PROJECTS} from '@/lib/team-prefs-keys'
-import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import {
+  DOMAINS_DEFAULT_PAGE_SIZE,
+  GRID_DEFAULT_PAGE_SIZE,
+} from '@/lib/react-query/hooks/constants'
 import {
   prefetchOrganizationOverviewData,
   resolveAndPrefetchDefaultOrganization,
@@ -744,16 +747,12 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
               keywords: ['sso', 'single sign-on', 'domains', 'identity providers']},
           ]
         : []),
-      ...(features.alerts
-        ? [
-            {
-              id: 'escalations',
-              label: t('Escalations'),
-              to: '/organizations/$orgId/settings/escalations',
-              icon: BellRing,
-              keywords: ['escalation', 'alerts', 'on-call', 'monitors', 'notify']},
-          ]
-        : []),
+      {
+        id: 'escalations',
+        label: t('Escalations'),
+        to: '/organizations/$orgId/settings/escalations',
+        icon: BellRing,
+        keywords: ['escalation', 'alerts', 'on-call', 'monitors', 'notify']},
     ]
 
     const filtered = features.orgRoles
@@ -877,8 +876,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
       (settingsSubTab === 'installations' &&
         !canShowOrgInstalledAppsSettings(access, features)) ||
       (settingsSubTab === 'partners' && !features.orgApiKeys) ||
-      (settingsSubTab === 'sso' && !showSso) ||
-      (settingsSubTab === 'escalations' && !features.alerts)
+      (settingsSubTab === 'sso' && !showSso)
     ) {
       navigate({
         to: '/organizations/$orgId/settings',
@@ -2218,7 +2216,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                 organizationDomainsQueryOptions(
                   nextOrgId,
                   0,
-                  GRID_DEFAULT_PAGE_SIZE,
+                  DOMAINS_DEFAULT_PAGE_SIZE,
                   undefined,
                   undefined,
                   DOMAINS_DEFAULT_SORT_BY,

@@ -15,6 +15,7 @@ use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
 use Executor\Executor;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
 use Utopia\Bus\Bus;
@@ -390,6 +391,126 @@ final class DeletesTest extends TestCase
         }
 
         return $collection;
+    }
+
+    /**
+     * Retention deletes a deployment's row and queues its cleanup, without the delete endpoints.
+     *
+     * @param array<string, string> $attributes
+     */
+    #[DataProvider('provideDeployedResources')]
+    public function testDeletedDeploymentIsNoLongerTheLatest(string $collection, array $attributes): void
+    {
+        $schemas = Config::getParam('collections', []);
+        foreach ([
+            'sites' => $schemas['projects']['sites'],
+            'deployments' => $schemas['projects']['deployments'],
+            'variables' => $schemas['projects']['variables'],
+            'rules' => $schemas['console']['rules'],
+        ] as $id => $schema) {
+            $this->database->createCollection(Collection::create(
+                id: $id,
+                attributes: $schema['attributes'],
+                indexes: $schema['indexes'],
+            ));
+        }
+
+        $this->database->skipFilters(function () use ($collection, $attributes): void {
+            $resource = $this->database->createDocument($collection, new Document([
+                '$id' => 'resource',
+                'name' => 'resource',
+                ...$attributes,
+                'enabled' => true,
+                'live' => true,
+                'logging' => true,
+                'deploymentId' => 'active',
+            ]));
+
+            foreach (['active', 'preview', 'newest'] as $index => $id) {
+                $deployment = $this->database->createDocument('deployments', new Document([
+                    '$id' => $id,
+                    '$createdAt' => "2026-09-1{$index}T00:00:00.000+00:00",
+                    'resourceId' => $resource->getId(),
+                    'resourceInternalId' => $resource->getSequence(),
+                    'resourceType' => $collection,
+                    'type' => 'manual',
+                    'status' => 'ready',
+                ]));
+            }
+
+            $this->database->updateDocument($collection, 'resource', new Document([
+                'latestDeploymentId' => $deployment->getId(),
+                'latestDeploymentInternalId' => $deployment->getSequence(),
+                'latestDeploymentCreatedAt' => $deployment->getCreatedAt(),
+                'latestDeploymentStatus' => 'building',
+            ]));
+        });
+
+        // An older deployment leaves the latest one in place
+        $this->deleteDeployment('preview');
+        $this->assertSame('newest', $this->database->getDocument($collection, 'resource')->getAttribute('latestDeploymentId'));
+
+        // A parallel deletion left the latest one on a deployment that is gone too
+        $this->database->skipFilters(fn () => $this->database->updateDocument($collection, 'resource', new Document(['latestDeploymentId' => 'preview'])));
+
+        $active = $this->database->getDocument('deployments', 'active');
+        $this->deleteDeployment('newest');
+        $resource = $this->database->getDocument($collection, 'resource');
+        $this->assertSame('active', $resource->getAttribute('latestDeploymentId'));
+        $this->assertSame($active->getSequence(), $resource->getAttribute('latestDeploymentInternalId'));
+        $this->assertSame($active->getCreatedAt(), $resource->getAttribute('latestDeploymentCreatedAt'));
+        $this->assertSame('ready', $resource->getAttribute('latestDeploymentStatus'));
+
+        $this->deleteDeployment('active');
+        $resource = $this->database->getDocument($collection, 'resource');
+        $this->assertSame('', $resource->getAttribute('latestDeploymentId'));
+        $this->assertSame('', $resource->getAttribute('latestDeploymentInternalId'));
+        $this->assertNull($resource->getAttribute('latestDeploymentCreatedAt'));
+        $this->assertSame('', $resource->getAttribute('latestDeploymentStatus'));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, string>}>
+     */
+    public static function provideDeployedResources(): \Iterator
+    {
+        yield 'site' => ['sites', ['framework' => 'other', 'buildRuntime' => 'node-22']];
+        yield 'function' => ['functions', ['runtime' => 'node-22']];
+    }
+
+    private function deleteDeployment(string $deploymentId): void
+    {
+        $deployment = $this->database->getDocument('deployments', $deploymentId);
+        $this->database->deleteDocument('deployments', $deploymentId);
+
+        $device = $this->createStub(Device::class);
+        (new Deletes())->action(
+            message: (new Message())->setPayload((new DeleteMessage(
+                type: DELETE_TYPE_DOCUMENT,
+                document: $deployment,
+            ))->toArray()),
+            project: new Document(['$id' => 'project', '$sequence' => '1']),
+            dbForPlatform: $this->database,
+            getProjectDB: fn () => $this->database,
+            getDatabasesDB: fn () => $this->database,
+            deviceForFiles: $device,
+            deviceForFunctions: $device,
+            deviceForSites: $device,
+            deviceForBuilds: $device,
+            deviceForVideos: $device,
+            telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
+            certificates: $this->createStub(Certificates::class),
+            executor: $this->createStub(Executor::class),
+            executionRetention: '',
+            executionsRetentionCount: 0,
+            deploymentRetention: new Retention(),
+            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForUsage: $this->createStub(UsagePublisher::class),
+            bus: new Bus(),
+            executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
+        );
     }
 
     private function runMaintenance(Device $deviceForFiles, ?callable $locks = null): void

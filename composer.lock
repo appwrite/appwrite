@@ -220,8 +220,7 @@
                 "issues": "https://github.com/appwrite/runtimes/issues",
                 "source": "https://github.com/appwrite/runtimes/tree/0.20.8"
             },
-            "time": "2026-12-09T15:27:07+00:00",
-            "published-time": "2026-12-09T15:30:00+00:00"
+            "time": "2026-12-09T15:27:07+00:00"
         },
         {
             "name": "brick/math",
@@ -5025,16 +5024,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.22.1",
+            "version": "5.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
-                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
+                "reference": "0fa6b6eb916da63e6085b630124a64f33c9c6ce8",
                 "shasum": ""
             },
             "require": {
@@ -5072,9 +5071,9 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.25.0"
             },
-            "time": "2026-12-03T00:40:12+00:00"
+            "time": "2026-12-11T08:04:11+00:00"
         },
         {
             "name": "brianium/paratest",

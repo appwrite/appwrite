@@ -3,6 +3,7 @@ import interRegularUrl from '../assets/fonts/inter/inter-v8-latin-regular.woff2?
 import interSemiboldUrl from '../assets/fonts/inter/inter-v8-latin-600.woff2?url'
 import aeonikRegularUrl from '../assets/fonts/aeonik-pro/AeonikPro-Regular.woff2?url'
 import interLatinRegularUrl from '../assets/fonts/inter/inter-latin-400-normal.woff2?url'
+import debugThemesCssUrl from '@/styles/debug-themes.css?url'
 import {
   HeadContent,
   Scripts,
@@ -18,7 +19,14 @@ import { getLocalePrefetchScript } from '@/lib/locale/prefetch-locale'
 import type { QueryClient } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
 import { useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { ThemeProvider, useTheme } from 'next-themes'
 import {
   applyFaviconHref,
@@ -46,7 +54,12 @@ import {
   FULLSCREEN_LOADER_HIDE_MS,
   FullscreenLoader,
 } from '@/components/ui/loader'
-import { useInitialLoader } from '@/hooks/use-initial-loader'
+import {
+  isInitialLoaderSkippedRoute,
+  shouldShowInitialLoaderForPath,
+  useInitialLoader,
+} from '@/hooks/use-initial-loader'
+import { hasInitialLoaderCompleted } from '@/lib/initial-loader/shell-gates'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { isConsoleImpersonationActive } from '@/lib/console-impersonation'
@@ -77,7 +90,12 @@ import { PageDirectionProvider } from '@/lib/layout/page-direction'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { useAppwriteCloudStatus } from '@/lib/react-query/hooks/status'
 import { DynamicFavicon } from '@/components/global/shared/DynamicFavicon'
-import { useLocation, useMatches, useRouter, useRouterState } from '@tanstack/react-router'
+import {
+  useLocation,
+  useMatches,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router'
 import { useGlobalAnalyticsTracker } from '@/hooks/use-global-analytics-tracker'
 import {
   getConsoleRouteIds,
@@ -92,11 +110,7 @@ import {
   MARKETING_DOCUMENT_SCROLL_CLASS,
   setMarketingDocumentScroll,
 } from '@/lib/layout/marketing-document-scroll'
-import {
-  isConsoleAreaPath,
-  isExcludedMarketingSiteLayoutPath,
-  shouldUseMarketingDocumentScroll,
-} from '@/lib/marketing/marketing-route-shell'
+import { shouldUseMarketingDocumentScroll } from '@/lib/marketing/marketing-route-shell'
 import { isMarketingPage } from '@/lib/marketing/is-marketing-page'
 import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
 import { MarketingSiteLayoutGate } from '@/lib/marketing/MarketingSiteLayoutGate'
@@ -104,7 +118,7 @@ import { DevConstructionStripe } from '@/components/global/layout/DevConstructio
 import {
   isConsoleRedirectHopPath,
   isRootHomeMatch,
-  isRootRedirectPath,
+  ROOT_HOME_ROUTE_ID,
 } from '@/lib/root-guest-redirect'
 import { cn } from '@/lib/utils'
 
@@ -246,6 +260,16 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
     const robotsMeta = isSearchNonIndexablePath(pathname)
       ? [NOINDEX_ROBOTS_META]
       : getSeoRobotsMetaTags(getRequestSiteOrigin())
+    const useMarketingCss =
+      getActiveProfileWithoutDebugOverride().features.marketing &&
+      !isEmbedPlayerPath(pathname) &&
+      isMarketingPage({ pathname, matches })
+    const baseUrl = import.meta.env.BASE_URL ?? '/'
+    const assetOrigin =
+      !import.meta.env.DEV &&
+      (baseUrl.startsWith('http://') || baseUrl.startsWith('https://'))
+        ? new URL(baseUrl).origin
+        : null
 
     return {
       meta: [
@@ -260,6 +284,15 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         ...robotsMeta,
       ],
       links: [
+        ...(assetOrigin
+          ? [
+              {
+                rel: 'preconnect' as const,
+                href: assetOrigin,
+                crossOrigin: 'anonymous' as const,
+              },
+            ]
+          : []),
         {
           rel: 'icon',
           href: import.meta.env.DEV ? '/logo-theme.svg' : '/logo.svg',
@@ -280,12 +313,15 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
         },
         ...getHeadFontPreloads(),
         // TanStack Start dev manifest omits CSS assets (styles load only after JS).
-        // Production prerender/SSR gets stylesheet links from router.tsx → entry manifest.
+        // Production SSR/prerender emits each shell's CSS via layout route imports
+        // (`routes/_marketing.tsx` + `docs.tsx` → marketing.css; Console layouts → console-app.css).
         ...(import.meta.env.DEV
           ? [
               {
                 rel: 'stylesheet' as const,
-                href: '/src/styles.css?direct',
+                href: useMarketingCss
+                  ? '/src/styles/marketing.css?direct'
+                  : '/src/styles/console-app.css?direct',
                 type: 'text/css',
               },
             ]
@@ -297,6 +333,29 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
   shellComponent: RootDocument,
 })
+
+/** Load debug-only theme stylesheets on demand when a hidden debug theme is active. */
+function DebugThemeStylesLoader() {
+  const { theme, resolvedTheme } = useTheme()
+  useEffect(() => {
+    const active = theme ?? resolvedTheme
+    if (
+      !active ||
+      active === 'dark' ||
+      active === 'light' ||
+      active === 'system'
+    ) {
+      return
+    }
+    if (document.querySelector('link[data-debug-themes-css]')) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = debugThemesCssUrl
+    link.setAttribute('data-debug-themes-css', '')
+    document.head.appendChild(link)
+  }, [theme, resolvedTheme])
+  return null
+}
 
 /** Remap removed themes so old localStorage values do not leave stale classes. */
 function MigrateRemovedThemes() {
@@ -341,6 +400,18 @@ function LegacyThemeFavicon() {
  * theme script has already set the class before paint; consumers that draw by
  * theme wait for mount, as next-themes expects.
  */
+const APP_THEMES = [
+  'light',
+  'dark',
+  'crazy',
+  'stealth',
+  'premium',
+  'high-contrast',
+  'barbie',
+  'nineties',
+  'legacy',
+]
+
 function RootThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider
@@ -348,19 +419,10 @@ function RootThemeProvider({ children }: { children: React.ReactNode }) {
       defaultTheme="dark"
       enableSystem={false}
       disableTransitionOnChange
-      themes={[
-        'light',
-        'dark',
-        'crazy',
-        'stealth',
-        'premium',
-        'high-contrast',
-        'barbie',
-        'nineties',
-        'legacy',
-      ]}
+      themes={APP_THEMES}
     >
       <MigrateRemovedThemes />
+      <DebugThemeStylesLoader />
       <LegacyThemeFavicon />
       {children}
     </ThemeProvider>
@@ -434,17 +496,24 @@ function ContextualDocumentTitle() {
 function RootAppShell({ children }: { children: React.ReactNode }) {
   // Use the rendered location, not the pending one. During `/` -> org the
   // desired path can already be the destination while the outlet is still
-  // the blank hop; wrapping that hop would flash the footer.
+  // the blank hop (and `resolvedLocation` is still undefined on initial load);
+  // wrapping that hop would flash the marketing header and footer.
   const renderedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const rootHome = useRouterState({
     select: (s) => isRootHomeMatch(s.matches),
   })
+  const unresolvedRootHop = useRouterState({
+    select: (s) =>
+      !isRootHomeMatch(s.matches) &&
+      s.matches.some((m) => m.routeId === ROOT_HOME_ROUTE_ID),
+  })
   const marketingRoute =
     rootHome || isMarketingPage({ pathname: renderedPathname })
   if (
     isEmbedPlayerPath(renderedPathname) ||
+    unresolvedRootHop ||
     (isConsoleRedirectHopPath(renderedPathname) && !rootHome)
   ) {
     return <>{children}</>
@@ -476,14 +545,14 @@ function RootAppShell({ children }: { children: React.ReactNode }) {
 
 const STATUS_PAGE_URL = 'https://appwrite.online'
 
-function RootInitialLoadCoordinator({
-  children,
+function RootFullscreenLoaderController({
+  shellRef,
 }: {
-  children: React.ReactNode
+  shellRef: React.RefObject<HTMLDivElement | null>
 }) {
   const { isLoading, skipStaticLoader } = useInitialLoader()
   const pathname = useRouterState({
-    select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
+    select: (s) => s.location.pathname,
   })
   const embedPlayer = isEmbedPlayerPath(pathname)
   const [clientMounted, setClientMounted] = useState(false)
@@ -501,32 +570,48 @@ function RootInitialLoadCoordinator({
 
   const loaderVisible =
     !embedPlayer && (showFullscreenLoader || (!skipStaticLoader && isLoading))
-  const shellRef = useRef<HTMLDivElement>(null)
   const shellRevealedRef = useRef(!loaderVisible)
-  const [shellRevealed, setShellRevealed] = useState(() => !loaderVisible)
+  const isLoaderVisible = isLoading || showFullscreenLoader
 
   useEffect(() => {
+    if (!isLoaderVisible) return
     setClientMounted(true)
-  }, [])
+  }, [isLoaderVisible])
 
   useEffect(() => subscribeScreenshotMode(setScreenshotModeOpen), [])
 
   useEffect(() => {
+    const el = shellRef.current
+    return () => {
+      if (el && !shellRevealedRef.current) {
+        el.classList.remove('pointer-events-none')
+        el.style.opacity = '1'
+      }
+    }
+  }, [shellRef])
+
+  useEffect(() => {
+    const el = shellRef.current
     if (loaderVisible) {
       shellRevealedRef.current = false
-      setShellRevealed(false)
+      if (el) {
+        el.classList.add('pointer-events-none')
+        el.style.opacity = '0'
+      }
       return
     }
 
     if (shellRevealedRef.current) return
 
-    const el = shellRef.current
     const reduceMotion = window.matchMedia(
       '(prefers-reduced-motion: reduce)',
     ).matches
     if (reduceMotion || !el) {
       shellRevealedRef.current = true
-      setShellRevealed(true)
+      if (el) {
+        el.classList.remove('pointer-events-none')
+        el.style.opacity = '1'
+      }
       return
     }
 
@@ -541,15 +626,15 @@ function RootInitialLoadCoordinator({
       animation.commitStyles()
       animation.cancel()
       shellRevealedRef.current = true
-      setShellRevealed(true)
+      el.classList.remove('pointer-events-none')
+      el.style.opacity = '1'
     }
     return () => {
       cancelled = true
       animation.cancel()
     }
-  }, [loaderVisible])
+  }, [loaderVisible, shellRef])
 
-  const isLoaderVisible = isLoading || showFullscreenLoader
   const statusBanner =
     cloudStatusEnabled &&
     !screenshotModeOpen &&
@@ -571,17 +656,58 @@ function RootInitialLoadCoordinator({
       : undefined
 
   return (
+    <FullscreenLoader
+      isVisible={loaderVisible}
+      statusBanner={clientMounted && isLoaderVisible ? statusBanner : undefined}
+    />
+  )
+}
+
+function RootInitialLoadCoordinator({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  // Follow the pending navigation target (`s.location.pathname`) rather than
+  // `resolvedLocation`: clicking Console from a marketing page should arm the
+  // fullscreen loader immediately instead of waiting for chunks + loaders.
+  const pathname = useRouterState({
+    select: (s) => s.location.pathname,
+  })
+  const resolvedPathname = useRouterState({
+    select: (s) => s.resolvedLocation?.pathname,
+  })
+  const matches = useMatches()
+  const { showFullscreenLoader } = useDebugOverrides()
+  const embedPlayer = isEmbedPlayerPath(pathname)
+  const effectiveMatches =
+    resolvedPathname !== undefined && resolvedPathname !== pathname
+      ? undefined
+      : matches
+  const skipStaticLoader = isInitialLoaderSkippedRoute(
+    pathname,
+    effectiveMatches,
+  )
+  const needsController =
+    !embedPlayer &&
+    (showFullscreenLoader ||
+      (!skipStaticLoader && !isConsoleRedirectHopPath(pathname)))
+  const initialHidden =
+    needsController &&
+    (showFullscreenLoader ||
+      (shouldShowInitialLoaderForPath(pathname, skipStaticLoader) &&
+        !hasInitialLoaderCompleted()))
+  const shellRef = useRef<HTMLDivElement>(null)
+
+  return (
     <>
-      <FullscreenLoader
-        isVisible={loaderVisible}
-        statusBanner={
-          clientMounted && isLoaderVisible ? statusBanner : undefined
-        }
-      />
+      {needsController ? (
+        <RootFullscreenLoaderController shellRef={shellRef} />
+      ) : null}
       <div
         ref={shellRef}
-        className={cn(!shellRevealed && 'pointer-events-none')}
-        style={{ opacity: shellRevealed ? 1 : 0 }}
+        className={cn(initialHidden && 'pointer-events-none')}
+        style={{ opacity: initialHidden ? 0 : 1 }}
       >
         {children}
       </div>
@@ -674,23 +800,15 @@ const useIsomorphicLayoutEffect =
  * during dev hydration cannot clamp `window.scrollY` back to 0.
  */
 function MarketingDocumentScrollSync() {
-  const pendingPathname = useRouterState({
-    select: (s) => s.location.pathname,
-  })
+  // Match `<MarketingSiteLayoutGate>`: follow the rendered route, not the
+  // pending target, so clicking Console/Auth does not flip `html` scroll mode
+  // while the old marketing page is still mounted.
   const resolvedPathname = useRouterState({
     select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname,
   })
   const matches = useMatches()
   const { features } = useConsoleProfile()
-  const rootHome = isRootHomeMatch(matches)
-  const pendingRootUndecided =
-    isRootRedirectPath(pendingPathname) && pendingPathname !== resolvedPathname
-  const leavingMarketingShell =
-    !pendingRootUndecided &&
-    (isExcludedMarketingSiteLayoutPath(pendingPathname, { rootHome }) ||
-      isConsoleAreaPath(pendingPathname))
   const enabled =
-    !leavingMarketingShell &&
     !isEmbedPlayerPath(resolvedPathname) &&
     shouldUseMarketingDocumentScroll({
       marketingEnabled: features.marketing,
@@ -721,12 +839,22 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
     if (isEmbedPlayerPath(pathname)) return undefined
     return shouldUseMarketingDocumentScroll({
-      marketingEnabled: getActiveProfileWithoutDebugOverride().features.marketing,
+      marketingEnabled:
+        getActiveProfileWithoutDebugOverride().features.marketing,
       pathname,
       matches: state.matches,
     })
       ? MARKETING_DOCUMENT_SCROLL_CLASS
       : undefined
+  })
+  const [shouldPrefetchLocale] = useState(() => {
+    const state = router.state
+    const pathname = state.resolvedLocation?.pathname ?? state.location.pathname
+    if (isEmbedPlayerPath(pathname)) return false
+    const normalized = pathname.replace(/\/+$/, '') || '/'
+    if (normalized === '/pricing') return true
+    if (normalized === '/' || isRootHomeMatch(state.matches)) return false
+    return !isMarketingPage({ pathname: normalized })
   })
   return (
     <html lang="en" className={initialHtmlClassName} suppressHydrationWarning>
@@ -740,7 +868,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ScriptOnce>{getRuntimeConfigScript()}</ScriptOnce>
         <ScriptOnce>{getSsrClientIpScript()}</ScriptOnce>
         <ScriptOnce>{getSsrVisitorCountryScript()}</ScriptOnce>
-        <ScriptOnce>{getLocalePrefetchScript()}</ScriptOnce>
+        {shouldPrefetchLocale ? (
+          <ScriptOnce>{getLocalePrefetchScript()}</ScriptOnce>
+        ) : null}
         <ScriptOnce>{THEME_SCRIPT}</ScriptOnce>
         <ScriptOnce>{PRE_LAUNCH_BOOT_SCRIPT}</ScriptOnce>
         <ScriptOnce>{MARKETING_DISABLED_BOOT_SCRIPT}</ScriptOnce>

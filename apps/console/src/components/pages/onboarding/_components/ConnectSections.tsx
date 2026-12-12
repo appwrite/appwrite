@@ -193,7 +193,7 @@ export function AgentPath({
   const promptSentences = {
     launch: t(getOnboardingPromptLaunch(prompt, platform?.kind ?? 'web')),
     analytics: features.analytics ? t(prompt.analytics) : null,
-    videos: features.videos && prompt.videos ? t(prompt.videos) : null,
+    videos: prompt.videos ? t(prompt.videos) : null,
   }
   // What Copy puts on the clipboard: the framework by name, or the agent's
   // pick when "Other" was left empty.

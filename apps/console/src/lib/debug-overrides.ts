@@ -246,6 +246,14 @@ function readUserOsOverrideFromStorage(): UserOsOverride {
   return 'auto'
 }
 
+let lastSyncedMockLocaleCountry: string | null | undefined
+
+export function readMockLocaleCountryOverride(): string | null {
+  return readNullableCountryCodeFromStorage(
+    DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
+  )
+}
+
 export function loadDebugOverrides(): DebugOverrides {
   clearLegacyPreLaunchDebugOverride()
 
@@ -320,7 +328,11 @@ export function loadDebugOverrides(): DebugOverrides {
       DEBUG_OVERRIDE_KEYS.mockLocaleCountry,
     ),
   }
-  if (typeof window !== 'undefined') {
+  if (
+    typeof window !== 'undefined' &&
+    overrides.mockLocaleCountry !== lastSyncedMockLocaleCountry
+  ) {
+    lastSyncedMockLocaleCountry = overrides.mockLocaleCountry
     syncMockLocaleCountryCookie(overrides.mockLocaleCountry)
   }
   return overrides
@@ -488,19 +500,54 @@ export function getDefaultDebugOverrides(): DebugOverrides {
   }
 }
 
+function areDebugOverridesEqual(
+  a: DebugOverrides,
+  b: DebugOverrides,
+): boolean {
+  return (
+    a.showNativeAppBar === b.showNativeAppBar &&
+    a.showActivityChart === b.showActivityChart &&
+    a.showSuccessTeamCard === b.showSuccessTeamCard &&
+    a.mockCloudStatusAlert === b.mockCloudStatusAlert &&
+    a.showFullscreenLoader === b.showFullscreenLoader &&
+    a.showFunctionsLocalEditor === b.showFunctionsLocalEditor &&
+    a.showConstruction === b.showConstruction &&
+    a.mockInitCurrentDay === b.mockInitCurrentDay &&
+    a.mockInitActiveEventId === b.mockInitActiveEventId &&
+    a.mockInitTicketType === b.mockInitTicketType &&
+    a.previewInitReactionConfetti === b.previewInitReactionConfetti &&
+    a.initLowPowerAnimations === b.initLowPowerAnimations &&
+    a.userOs === b.userOs &&
+    a.unlockOnboardingLocks === b.unlockOnboardingLocks &&
+    a.previewOnboardingComplete === b.previewOnboardingComplete &&
+    a.previewCommunitySupportWizard === b.previewCommunitySupportWizard &&
+    a.pageDirection === b.pageDirection &&
+    a.language === b.language &&
+    a.mockLocaleCountry === b.mockLocaleCountry
+  )
+}
+
 export function useDebugOverrides(): DebugOverrides {
   // Do not read localStorage during useState init — that diverges from SSR and
-  // remounts the app shell (visible as a white flash).
+  // remounts the app shell (visible as a white flash). Skip the post-mount
+  // state update when stored values match defaults so hydration does not
+  // trigger a full-tree re-render for normal visitors.
   const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
   useEffect(() => {
-    setOverrides(loadDebugOverrides())
-    return subscribeToDebugOverrides(setOverrides)
+    const apply = (next: DebugOverrides) =>
+      setOverrides((prev) => (areDebugOverridesEqual(prev, next) ? prev : next))
+    apply(loadDebugOverrides())
+    return subscribeToDebugOverrides(apply)
   }, [])
   return overrides
 }
 
 export function getPageDirection(): PageDirectionOverride {
-  return loadDebugOverrides().pageDirection
+  return readStringFromStorage(
+    DEBUG_OVERRIDE_KEYS.pageDirection,
+    ['ltr', 'rtl'] as const,
+    'ltr',
+  )
 }
 
 export function isPageRtl(): boolean {

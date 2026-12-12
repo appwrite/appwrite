@@ -15,6 +15,7 @@ import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as PublicRouteImport } from './routes/_public'
 import { Route as AlternativeToDotmdRouteImport } from './routes/alternative-to[.]md'
 import { Route as AuthDotmdRouteImport } from './routes/auth[.]md'
+import { Route as BeepRouteImport } from './routes/beep'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
 import { Route as ChangelogDotmdRouteImport } from './routes/changelog[.]md'
 import { Route as DiscordRouteImport } from './routes/discord'
@@ -294,6 +295,7 @@ import { Route as PublicProjectsProjectIdMessagingIndexRouteImport } from './rou
 import { Route as PublicProjectsProjectIdMessagingMessageIdRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId'
 import { Route as PublicProjectsProjectIdMonitorsIndexRouteImport } from './routes/_public/projects.$projectId.monitors.index'
 import { Route as PublicProjectsProjectIdMonitorsAlertsRouteImport } from './routes/_public/projects.$projectId.monitors.alerts'
+import { Route as PublicProjectsProjectIdMonitorsUptimeRouteImport } from './routes/_public/projects.$projectId.monitors.uptime'
 import { Route as PublicProjectsProjectIdMonitorsMonitorIdRouteImport } from './routes/_public/projects.$projectId.monitors_.$monitorId'
 import { Route as PublicProjectsProjectIdRealtimeIndexRouteImport } from './routes/_public/projects.$projectId.realtime.index'
 import { Route as PublicProjectsProjectIdRealtimeChannelsRouteImport } from './routes/_public/projects.$projectId.realtime.channels'
@@ -589,6 +591,11 @@ const AlternativeToDotmdRoute = AlternativeToDotmdRouteImport.update({
 const AuthDotmdRoute = AuthDotmdRouteImport.update({
   id: '/auth.md',
   path: '/auth.md',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BeepRoute = BeepRouteImport.update({
+  id: '/beep',
+  path: '/beep',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BlogDotmdRoute = BlogDotmdRouteImport.update({
@@ -2118,6 +2125,12 @@ const PublicProjectsProjectIdMonitorsAlertsRoute =
   PublicProjectsProjectIdMonitorsAlertsRouteImport.update({
     id: '/alerts',
     path: '/alerts',
+    getParentRoute: () => PublicProjectsProjectIdMonitorsRoute,
+  } as any)
+const PublicProjectsProjectIdMonitorsUptimeRoute =
+  PublicProjectsProjectIdMonitorsUptimeRouteImport.update({
+    id: '/uptime',
+    path: '/uptime',
     getParentRoute: () => PublicProjectsProjectIdMonitorsRoute,
   } as any)
 const PublicProjectsProjectIdMonitorsMonitorIdRoute =
@@ -3979,6 +3992,7 @@ export interface FileRoutesByFullPath {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -4247,6 +4261,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/projects/$projectId/monitors/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren
   '/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
@@ -4532,6 +4547,7 @@ export interface FileRoutesByTo {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -4765,6 +4781,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/editor': typeof PublicProjectsProjectIdFunctionsEditorRoute
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
   '/projects/$projectId/realtime/messages': typeof PublicProjectsProjectIdRealtimeMessagesRoute
@@ -5029,6 +5046,7 @@ export interface FileRoutesById {
   '/_public': typeof PublicRouteWithChildren
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -5298,6 +5316,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/_public/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/_public/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/_public/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/_public/projects/$projectId/monitors_/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren
   '/_public/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/_public/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
@@ -5585,6 +5604,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -5853,6 +5873,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/templates'
     | '/projects/$projectId/messaging/$messageId'
     | '/projects/$projectId/monitors/alerts'
+    | '/projects/$projectId/monitors/uptime'
     | '/projects/$projectId/monitors/$monitorId'
     | '/projects/$projectId/realtime/channels'
     | '/projects/$projectId/realtime/debugger'
@@ -6138,6 +6159,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -6371,6 +6393,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/editor'
     | '/projects/$projectId/functions/templates'
     | '/projects/$projectId/monitors/alerts'
+    | '/projects/$projectId/monitors/uptime'
     | '/projects/$projectId/realtime/channels'
     | '/projects/$projectId/realtime/debugger'
     | '/projects/$projectId/realtime/messages'
@@ -6634,6 +6657,7 @@ export interface FileRouteTypes {
     | '/_public'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -6903,6 +6927,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/templates'
     | '/_public/projects/$projectId/messaging/$messageId'
     | '/_public/projects/$projectId/monitors/alerts'
+    | '/_public/projects/$projectId/monitors/uptime'
     | '/_public/projects/$projectId/monitors_/$monitorId'
     | '/_public/projects/$projectId/realtime/channels'
     | '/_public/projects/$projectId/realtime/debugger'
@@ -7192,6 +7217,7 @@ export interface RootRouteChildren {
   PublicRoute: typeof PublicRouteWithChildren
   AlternativeToDotmdRoute: typeof AlternativeToDotmdRoute
   AuthDotmdRoute: typeof AuthDotmdRoute
+  BeepRoute: typeof BeepRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
   ChangelogDotmdRoute: typeof ChangelogDotmdRoute
   DiscordRoute: typeof DiscordRoute
@@ -7289,6 +7315,13 @@ declare module '@tanstack/react-router' {
       path: '/auth.md'
       fullPath: '/auth.md'
       preLoaderRoute: typeof AuthDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/beep': {
+      id: '/beep'
+      path: '/beep'
+      fullPath: '/beep'
+      preLoaderRoute: typeof BeepRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/blog.md': {
@@ -9242,6 +9275,13 @@ declare module '@tanstack/react-router' {
       path: '/alerts'
       fullPath: '/projects/$projectId/monitors/alerts'
       preLoaderRoute: typeof PublicProjectsProjectIdMonitorsAlertsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdMonitorsRoute
+    }
+    '/_public/projects/$projectId/monitors/uptime': {
+      id: '/_public/projects/$projectId/monitors/uptime'
+      path: '/uptime'
+      fullPath: '/projects/$projectId/monitors/uptime'
+      preLoaderRoute: typeof PublicProjectsProjectIdMonitorsUptimeRouteImport
       parentRoute: typeof PublicProjectsProjectIdMonitorsRoute
     }
     '/_public/projects/$projectId/monitors_/$monitorId': {
@@ -12632,6 +12672,7 @@ const PublicProjectsProjectIdMessagingRouteWithChildren =
 
 interface PublicProjectsProjectIdMonitorsRouteChildren {
   PublicProjectsProjectIdMonitorsAlertsRoute: typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  PublicProjectsProjectIdMonitorsUptimeRoute: typeof PublicProjectsProjectIdMonitorsUptimeRoute
   PublicProjectsProjectIdMonitorsIndexRoute: typeof PublicProjectsProjectIdMonitorsIndexRoute
 }
 
@@ -12639,6 +12680,8 @@ const PublicProjectsProjectIdMonitorsRouteChildren: PublicProjectsProjectIdMonit
   {
     PublicProjectsProjectIdMonitorsAlertsRoute:
       PublicProjectsProjectIdMonitorsAlertsRoute,
+    PublicProjectsProjectIdMonitorsUptimeRoute:
+      PublicProjectsProjectIdMonitorsUptimeRoute,
     PublicProjectsProjectIdMonitorsIndexRoute:
       PublicProjectsProjectIdMonitorsIndexRoute,
   }
@@ -13442,6 +13485,7 @@ const rootRouteChildren: RootRouteChildren = {
   PublicRoute: PublicRouteWithChildren,
   AlternativeToDotmdRoute: AlternativeToDotmdRoute,
   AuthDotmdRoute: AuthDotmdRoute,
+  BeepRoute: BeepRoute,
   BlogDotmdRoute: BlogDotmdRoute,
   ChangelogDotmdRoute: ChangelogDotmdRoute,
   DiscordRoute: DiscordRoute,

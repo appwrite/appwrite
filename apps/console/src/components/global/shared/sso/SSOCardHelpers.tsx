@@ -33,6 +33,7 @@ import {
   type SSOAddonStatus,
 } from '@/lib/sso-addon'
 import type { SSOTarget } from '@/lib/sso-target'
+import { rememberAnalyticsAction } from '@/lib/analytics'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { useAnalytics } from '@/hooks/use-analytics'
 
@@ -277,6 +278,8 @@ export function useSSOAddonErrorHandler(target: SSOTarget) {
                 track(ANALYTICS_ACTIONS['sso-addon-toast-upgrade'], {
                   action: 'sso-addon-toast-upgrade',
                 })
+                // The toast's button has no tag: say what opens the page.
+                rememberAnalyticsAction('sso-addon-toast-upgrade')
                 void navigate({ to: '/upgrade', search: { orgId } })
               },
             }

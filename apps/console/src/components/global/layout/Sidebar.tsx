@@ -425,14 +425,6 @@ export function ConsoleSidebar({
               features.analytics &&
               canSeeProjectNavItem(access, features, item.id)
             )
-          if (item.id === 'monitors')
-            return (
-              features.alerts && canSeeProjectNavItem(access, features, item.id)
-            )
-          if (item.id === 'videos')
-            return (
-              features.videos && canSeeProjectNavItem(access, features, item.id)
-            )
           if (item.id === 'sandboxes')
             return (
               features.sandboxes &&

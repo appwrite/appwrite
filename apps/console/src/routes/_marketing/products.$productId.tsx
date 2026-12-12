@@ -3,8 +3,6 @@ import { ProductPageLayout } from '@/components/pages/products/ProductPageLayout
 import { isProductReleased } from '@/lib/products/availability'
 import { getProductPageFeatures } from '@/lib/products/availability-ssr'
 import { loadProductContent } from '@/lib/products/content/load'
-import { preloadProductHeroVisuals } from '@/lib/products/hero-visuals-lazy'
-import { preloadProductFeatureSections } from '@/components/pages/products/ProductFeatureSections'
 import { getProductSchema } from '@/lib/products/seo'
 import { isProductId, PRODUCT_REGISTRY } from '@/lib/products/registry'
 import {
@@ -15,7 +13,6 @@ import {
   getMarketingFaqScript,
   getMarketingRouteHead,
 } from '@/lib/marketing/route-meta'
-import { MARKETING_SITE_TEMPLATES_PROJECT_ID } from '@/lib/sites/site-template-wizard'
 import { stringifyJsonLd } from '@/lib/seo/json-ld'
 import { pageTitle } from '@/lib/utils/page-title'
 import { translate } from '@/lib/i18n/translate'
@@ -31,6 +28,13 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
     ) {
       throw notFound()
     }
+    const [
+      { preloadProductHeroVisuals },
+      { preloadProductFeatureSections },
+    ] = await Promise.all([
+      import('@/lib/products/hero-visuals-lazy'),
+      import('@/components/pages/products/ProductFeatureSections'),
+    ])
     await Promise.all([
       preloadProductHeroVisuals(params.productId),
       preloadProductFeatureSections(params.productId),
@@ -50,10 +54,13 @@ export const Route = createFileRoute('/_marketing/products/$productId')({
 
     if (typeof window !== 'undefined' && params.productId === 'sites') {
       const { queryClient } = context
-      const {
-        marketingSiteTemplatesQueryOptions,
-        siteFrameworksQueryOptions,
-      } = await import('@/lib/react-query/hooks/sites')
+      const [
+        { MARKETING_SITE_TEMPLATES_PROJECT_ID },
+        { marketingSiteTemplatesQueryOptions, siteFrameworksQueryOptions },
+      ] = await Promise.all([
+        import('@/lib/sites/site-template-wizard'),
+        import('@/lib/react-query/hooks/sites'),
+      ])
       await Promise.all([
         queryClient
           .ensureQueryData(
