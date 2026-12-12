@@ -24,7 +24,6 @@
 @source not "../components/pages/onboarding";
 @source not "../components/pages/debug";
 @source not "../components/pages/generator";
-@source not "../components/pages/blocks";
 @source not "../components/pages/agent";
 @source not "../components/global/cli-shell";
 @source not "../components/global/csv-migrations";

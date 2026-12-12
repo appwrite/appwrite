@@ -74,8 +74,6 @@ import { Route as PublicAdminRouteImport } from './routes/_public/admin'
 import { Route as PublicAgentRouteImport } from './routes/_public/agent'
 import { Route as PublicAppRouteImport } from './routes/_public/app'
 import { Route as PublicAssistantRouteImport } from './routes/_public/assistant'
-import { Route as PublicBlocksRouteImport } from './routes/_public/blocks'
-import { Route as PublicCacheRouteImport } from './routes/_public/cache'
 import { Route as PublicCompsRouteImport } from './routes/_public/comps'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
 import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
@@ -154,7 +152,6 @@ import { Route as PublicAgentAgentIdRouteImport } from './routes/_public/agent.$
 import { Route as PublicAgentAutomationsRouteImport } from './routes/_public/agent.automations'
 import { Route as PublicAgentSettingsRouteImport } from './routes/_public/agent.settings'
 import { Route as PublicAuthPreviewRouteImport } from './routes/_public/auth.preview'
-import { Route as PublicBlocksApplyRouteImport } from './routes/_public/blocks_.apply'
 import { Route as PublicDebugAuthorizeContributorPreviewRouteImport } from './routes/_public/debug.authorize-contributor-preview'
 import { Route as PublicDebugCodeEditorPreviewRouteImport } from './routes/_public/debug.code-editor-preview'
 import { Route as PublicDebugCommunityShareExamplesRouteImport } from './routes/_public/debug.community-share-examples'
@@ -890,16 +887,6 @@ const PublicAssistantRoute = PublicAssistantRouteImport.update({
   path: '/assistant',
   getParentRoute: () => PublicRoute,
 } as any)
-const PublicBlocksRoute = PublicBlocksRouteImport.update({
-  id: '/blocks',
-  path: '/blocks',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicCacheRoute = PublicCacheRouteImport.update({
-  id: '/cache',
-  path: '/cache',
-  getParentRoute: () => PublicRoute,
-} as any)
 const PublicCompsRoute = PublicCompsRouteImport.update({
   id: '/comps',
   path: '/comps',
@@ -1299,11 +1286,6 @@ const PublicAgentSettingsRoute = PublicAgentSettingsRouteImport.update({
 const PublicAuthPreviewRoute = PublicAuthPreviewRouteImport.update({
   id: '/auth/preview',
   path: '/auth/preview',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicBlocksApplyRoute = PublicBlocksApplyRouteImport.update({
-  id: '/blocks_/apply',
-  path: '/blocks/apply',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicDebugAuthorizeContributorPreviewRoute =
@@ -4050,8 +4032,6 @@ export interface FileRoutesByFullPath {
   '/agent': typeof PublicAgentRouteWithChildren
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
-  '/blocks': typeof PublicBlocksRoute
-  '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -4123,7 +4103,6 @@ export interface FileRoutesByFullPath {
   '/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/auth/preview': typeof PublicAuthPreviewRoute
-  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -4600,8 +4579,6 @@ export interface FileRoutesByTo {
   '/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
-  '/blocks': typeof PublicBlocksRoute
-  '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -4671,7 +4648,6 @@ export interface FileRoutesByTo {
   '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/auth/preview': typeof PublicAuthPreviewRoute
-  '/blocks/apply': typeof PublicBlocksApplyRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -5104,8 +5080,6 @@ export interface FileRoutesById {
   '/_public/agent': typeof PublicAgentRouteWithChildren
   '/_public/app': typeof PublicAppRoute
   '/_public/assistant': typeof PublicAssistantRoute
-  '/_public/blocks': typeof PublicBlocksRoute
-  '/_public/cache': typeof PublicCacheRoute
   '/_public/comps': typeof PublicCompsRoute
   '/_public/init': typeof PublicInitRoute
   '/_public/onboarding': typeof PublicOnboardingRoute
@@ -5178,7 +5152,6 @@ export interface FileRoutesById {
   '/_public/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/_public/agent/settings': typeof PublicAgentSettingsRouteWithChildren
   '/_public/auth/preview': typeof PublicAuthPreviewRoute
-  '/_public/blocks_/apply': typeof PublicBlocksApplyRoute
   '/_public/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
   '/_public/debug/code-editor-preview': typeof PublicDebugCodeEditorPreviewRoute
   '/_public/debug/community-share-examples': typeof PublicDebugCommunityShareExamplesRoute
@@ -5662,8 +5635,6 @@ export interface FileRouteTypes {
     | '/agent'
     | '/app'
     | '/assistant'
-    | '/blocks'
-    | '/cache'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -5735,7 +5706,6 @@ export interface FileRouteTypes {
     | '/agent/automations'
     | '/agent/settings'
     | '/auth/preview'
-    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -6212,8 +6182,6 @@ export interface FileRouteTypes {
     | '/example-protected-route'
     | '/app'
     | '/assistant'
-    | '/blocks'
-    | '/cache'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -6283,7 +6251,6 @@ export interface FileRouteTypes {
     | '/admin/threats'
     | '/agent/$agentId'
     | '/auth/preview'
-    | '/blocks/apply'
     | '/debug/authorize-contributor-preview'
     | '/debug/code-editor-preview'
     | '/debug/community-share-examples'
@@ -6715,8 +6682,6 @@ export interface FileRouteTypes {
     | '/_public/agent'
     | '/_public/app'
     | '/_public/assistant'
-    | '/_public/blocks'
-    | '/_public/cache'
     | '/_public/comps'
     | '/_public/init'
     | '/_public/onboarding'
@@ -6789,7 +6754,6 @@ export interface FileRouteTypes {
     | '/_public/agent/automations'
     | '/_public/agent/settings'
     | '/_public/auth/preview'
-    | '/_public/blocks_/apply'
     | '/_public/debug/authorize-contributor-preview'
     | '/_public/debug/code-editor-preview'
     | '/_public/debug/community-share-examples'
@@ -7730,20 +7694,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAssistantRouteImport
       parentRoute: typeof PublicRoute
     }
-    '/_public/blocks': {
-      id: '/_public/blocks'
-      path: '/blocks'
-      fullPath: '/blocks'
-      preLoaderRoute: typeof PublicBlocksRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/cache': {
-      id: '/_public/cache'
-      path: '/cache'
-      fullPath: '/cache'
-      preLoaderRoute: typeof PublicCacheRouteImport
-      parentRoute: typeof PublicRoute
-    }
     '/_public/comps': {
       id: '/_public/comps'
       path: '/comps'
@@ -8288,13 +8238,6 @@ declare module '@tanstack/react-router' {
       path: '/auth/preview'
       fullPath: '/auth/preview'
       preLoaderRoute: typeof PublicAuthPreviewRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/blocks_/apply': {
-      id: '/_public/blocks_/apply'
-      path: '/blocks/apply'
-      fullPath: '/blocks/apply'
-      preLoaderRoute: typeof PublicBlocksApplyRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/debug/authorize-contributor-preview': {
@@ -13318,8 +13261,6 @@ interface PublicRouteChildren {
   PublicAgentRoute: typeof PublicAgentRouteWithChildren
   PublicAppRoute: typeof PublicAppRoute
   PublicAssistantRoute: typeof PublicAssistantRoute
-  PublicBlocksRoute: typeof PublicBlocksRoute
-  PublicCacheRoute: typeof PublicCacheRoute
   PublicCompsRoute: typeof PublicCompsRoute
   PublicInitRoute: typeof PublicInitRoute
   PublicOnboardingRoute: typeof PublicOnboardingRoute
@@ -13327,7 +13268,6 @@ interface PublicRouteChildren {
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
   PublicAuthPreviewRoute: typeof PublicAuthPreviewRoute
-  PublicBlocksApplyRoute: typeof PublicBlocksApplyRoute
   PublicDebugAuthorizeContributorPreviewRoute: typeof PublicDebugAuthorizeContributorPreviewRoute
   PublicDebugCodeEditorPreviewRoute: typeof PublicDebugCodeEditorPreviewRoute
   PublicDebugCommunityShareExamplesRoute: typeof PublicDebugCommunityShareExamplesRoute
@@ -13361,8 +13301,6 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicAgentRoute: PublicAgentRouteWithChildren,
   PublicAppRoute: PublicAppRoute,
   PublicAssistantRoute: PublicAssistantRoute,
-  PublicBlocksRoute: PublicBlocksRoute,
-  PublicCacheRoute: PublicCacheRoute,
   PublicCompsRoute: PublicCompsRoute,
   PublicInitRoute: PublicInitRoute,
   PublicOnboardingRoute: PublicOnboardingRoute,
@@ -13370,7 +13308,6 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
   PublicAuthPreviewRoute: PublicAuthPreviewRoute,
-  PublicBlocksApplyRoute: PublicBlocksApplyRoute,
   PublicDebugAuthorizeContributorPreviewRoute:
     PublicDebugAuthorizeContributorPreviewRoute,
   PublicDebugCodeEditorPreviewRoute: PublicDebugCodeEditorPreviewRoute,

@@ -28,9 +28,7 @@ import {
   Plug2,
   ArrowUpCircle,
   ArrowLeft,
-  DatabaseZap,
   PanelsTopLeft,
-  ShieldAlert,
   TriangleAlert,
   Sparkles,
   Eye,
@@ -2324,21 +2322,7 @@ export function ConsoleHeader({
                       <DropdownMenuItem asChild>
                         <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <PanelsTopLeft className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.explorer}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <DatabaseZap className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.cache}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/blocks" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <ShieldAlert className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.blocks}</span>
+                          <span>{headerCopy.accountMenu.dashboard}</span>
                         </Link>
                       </DropdownMenuItem>
 
