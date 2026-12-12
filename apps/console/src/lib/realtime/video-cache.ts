@@ -99,6 +99,107 @@ function mergeIntoList<T extends string>(
   return merged
 }
 
+/** Merge a rendition into `video.renditions` on the get-video cache. */
+function mergeNestedOnVideo(
+  queryClient: QueryClient,
+  projectId: string,
+  videoId: string,
+  payload: Record<string, unknown>,
+  remove = false,
+): boolean {
+  let merged = false
+  queryClient.setQueryData(
+    videoKeys.detail(projectId, videoId),
+    (old: unknown) => {
+      if (!old || typeof old !== 'object') return old
+      const video = old as Record<string, unknown>
+      const renditions = video.renditions
+      if (!Array.isArray(renditions)) return old
+      const idx = renditions.findIndex(
+        (item) => (item as Record<string, unknown>).$id === payload.$id,
+      )
+      if (idx < 0) return old
+      merged = true
+      const next = [...renditions]
+      if (remove) {
+        next.splice(idx, 1)
+      } else {
+        next[idx] = { ...(next[idx] as Record<string, unknown>), ...payload }
+      }
+      return { ...video, renditions: next }
+    },
+  )
+  return merged
+}
+
+/**
+ * Merge a rendition into JWT/user playback caches: both the top-level
+ * `renditions` array and `video.renditions` stay aligned with get video.
+ */
+function mergeNestedOnUserPlayback(
+  queryClient: QueryClient,
+  projectId: string,
+  videoId: string,
+  payload: Record<string, unknown>,
+  remove = false,
+): boolean {
+  let merged = false
+  queryClient.setQueriesData(
+    {
+      queryKey: ['video-user-playback', 'project', projectId, videoId],
+      exact: false,
+    },
+    (old: unknown) => {
+      if (!old || typeof old !== 'object') return old
+      const data = old as Record<string, unknown>
+      const video =
+        data.video && typeof data.video === 'object'
+          ? (data.video as Record<string, unknown>)
+          : null
+      const top = Array.isArray(data.renditions) ? data.renditions : null
+      const nested =
+        video && Array.isArray(video.renditions) ? video.renditions : null
+      if (!top && !nested) return old
+
+      const patchList = (items: unknown[]): unknown[] | null => {
+        const idx = items.findIndex(
+          (item) => (item as Record<string, unknown>).$id === payload.$id,
+        )
+        if (idx < 0) return null
+        const next = [...items]
+        if (remove) {
+          next.splice(idx, 1)
+        } else {
+          next[idx] = { ...(next[idx] as Record<string, unknown>), ...payload }
+        }
+        return next
+      }
+
+      const nextTop = top ? patchList(top) : null
+      const nextNested = nested ? patchList(nested) : null
+      if (!nextTop && !nextNested) return old
+      merged = true
+      return {
+        ...data,
+        ...(nextTop ? { renditions: nextTop } : {}),
+        ...(video
+          ? {
+              video: {
+                ...video,
+                ...(nextNested
+                  ? { renditions: nextNested }
+                  : nextTop
+                    ? { renditions: nextTop }
+                    : {}),
+              },
+            }
+          : {}),
+      }
+    },
+  )
+  return merged
+}
+
 export function handleVideoRealtimeEvents(
   queryClient: QueryClient,
   projectId: string,
@@ -108,17 +209,39 @@ export function handleVideoRealtimeEvents(
   const rendition = findMatch(events, RENDITION_EVENT)
   if (rendition) {
     const [event, videoId] = rendition
-    const key = videoKeys.renditions(projectId, videoId)
-    const merged = payload?.$id
-      ? mergeIntoList(
-          queryClient,
-          key,
-          'renditions',
-          payload,
-          event.endsWith('.delete'),
-        )
-      : false
-    if (!merged) void queryClient.refetchQueries({ queryKey: key })
+    const remove = event.endsWith('.delete')
+    const detailKey = videoKeys.detail(projectId, videoId)
+    const playbackKey = [
+      'video-user-playback',
+      'project',
+      projectId,
+      videoId,
+    ] as const
+
+    if (!payload?.$id) {
+      void queryClient.refetchQueries({ queryKey: detailKey })
+      void queryClient.refetchQueries({ queryKey: playbackKey })
+      return
+    }
+
+    const detailMerged = mergeNestedOnVideo(
+      queryClient,
+      projectId,
+      videoId,
+      payload,
+      remove,
+    )
+    const playbackMerged = mergeNestedOnUserPlayback(
+      queryClient,
+      projectId,
+      videoId,
+      payload,
+      remove,
+    )
+    if (!detailMerged) void queryClient.refetchQueries({ queryKey: detailKey })
+    if (!playbackMerged) {
+      void queryClient.refetchQueries({ queryKey: playbackKey })
+    }
     return
   }
 

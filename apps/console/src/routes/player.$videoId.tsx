@@ -7,7 +7,6 @@ import { setProjectRegionHint } from '@/lib/appwrite/sdk'
 import {
   userPlaybackQueryOptions,
   videoQueryOptions,
-  videoRenditionsQueryOptions,
 } from '@/lib/react-query/hooks/videos'
 import { pageTitle } from '@/lib/utils/page-title'
 import { parseEmbedPlayerRegion } from '@/lib/videos/embed-player-url'
@@ -70,9 +69,6 @@ export const Route = createFileRoute('/player/$videoId')({
     }
     void queryClient
       .prefetchQuery(videoQueryOptions(projectId, videoId))
-      .catch(() => {})
-    void queryClient
-      .prefetchQuery(videoRenditionsQueryOptions(projectId, videoId))
       .catch(() => {})
   },
   component: PlayerPage,

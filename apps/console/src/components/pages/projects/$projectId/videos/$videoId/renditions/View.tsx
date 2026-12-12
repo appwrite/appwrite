@@ -190,7 +190,7 @@ export function View({ initialData }: ViewProps = {}) {
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.renditions(projectId, videoId),
+        queryKey: videoKeys.detail(projectId, videoId),
       })
       toast.success(t('Rendition queued'))
     },
@@ -223,7 +223,7 @@ export function View({ initialData }: ViewProps = {}) {
     },
     onSuccess: async (_data, renditionIds) => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.renditions(projectId, videoId),
+        queryKey: videoKeys.detail(projectId, videoId),
       })
       const count = renditionIds.length
       toast.success(
@@ -258,7 +258,7 @@ export function View({ initialData }: ViewProps = {}) {
     },
     onSuccess: async (_data, items) => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.renditions(projectId, videoId),
+        queryKey: videoKeys.detail(projectId, videoId),
       })
       toast.success(
         items.length === 1

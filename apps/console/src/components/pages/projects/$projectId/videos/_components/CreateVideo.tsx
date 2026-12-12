@@ -26,7 +26,8 @@ import {
   useVideoCodecs,
   useVideoProfiles,
   videoProfileSupportsOutput,
-  videoRenditionsQueryOptions,
+  videoQueryOptions,
+  videoRenditions,
 } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -518,12 +519,12 @@ function CreateVideoWizard({
     !!run?.video &&
     run.profiles.length > 0 &&
     (run.phase === 'running' || run.phase === 'encoding')
-  const { data: renditionsData } = useQuery({
-    ...videoRenditionsQueryOptions(projectId, run?.video?.$id),
+  const { data: encodingVideo } = useQuery({
+    ...videoQueryOptions(projectId, run?.video?.$id),
     enabled: watchRenditions,
     refetchInterval: watchRenditions ? 2000 : false,
   })
-  const liveRenditions = renditionsData?.renditions ?? []
+  const liveRenditions = videoRenditions(encodingVideo)
 
   useEffect(() => {
     if (run?.phase !== 'encoding' || !run.video || finishOnceRef.current) return

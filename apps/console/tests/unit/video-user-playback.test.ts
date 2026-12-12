@@ -9,8 +9,14 @@ const PROJECT_ID = 'project1'
 const VIDEO_ID = 'video1'
 const JWT = 'app.user.jwt'
 
-const VIDEO = { $id: VIDEO_ID, name: 'Private clip', width: 1280, height: 720 }
 const RENDITIONS = [{ $id: 'rendition1', output: 'cmaf', status: 'ready' }]
+const VIDEO = {
+  $id: VIDEO_ID,
+  name: 'Private clip',
+  width: 1280,
+  height: 720,
+  renditions: RENDITIONS,
+}
 
 type Call = { url: URL; init: RequestInit }
 
@@ -40,9 +46,6 @@ function privateVideo(url: URL, init: RequestInit = {}): Response {
     return json(404, { code: 404, type: 'video_not_found', message: '' })
   }
   if (url.pathname.endsWith(`/videos/${VIDEO_ID}`)) return json(200, VIDEO)
-  if (url.pathname.endsWith(`/videos/${VIDEO_ID}/renditions`)) {
-    return json(200, { total: RENDITIONS.length, renditions: RENDITIONS })
-  }
   return json(404, { code: 404, type: 'general_route_not_found', message: '' })
 }
 
@@ -92,15 +95,15 @@ describe('fetchUserPlayback', () => {
     expect(playback.renditions.map((rendition) => rendition.$id)).toEqual([
       'rendition1',
     ])
-    expect(calls).toHaveLength(2)
-    for (const call of calls) {
-      expect(header(call, 'X-Appwrite-JWT')).toBe(JWT)
-      expect(header(call, 'X-Appwrite-Project')).toBe(PROJECT_ID)
-      // As the app's user, never the Console: no admin mode and no cookies.
-      expect(header(call, 'X-Appwrite-Mode')).toBeUndefined()
-      expect(call.url.searchParams.get('mode')).toBeNull()
-      expect(call.init.credentials).toBe('omit')
-    }
+    // Nested renditions come from get video; no listRenditions call.
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url.pathname.endsWith(`/videos/${VIDEO_ID}`)).toBe(true)
+    expect(header(calls[0], 'X-Appwrite-JWT')).toBe(JWT)
+    expect(header(calls[0], 'X-Appwrite-Project')).toBe(PROJECT_ID)
+    // As the app's user, never the Console: no admin mode and no cookies.
+    expect(header(calls[0], 'X-Appwrite-Mode')).toBeUndefined()
+    expect(calls[0].url.searchParams.get('mode')).toBeNull()
+    expect(calls[0].init.credentials).toBe('omit')
   })
 
   test('is refused without the JWT', async () => {
@@ -118,15 +121,15 @@ describe('fetchPublicHlsPlayback', () => {
         return json(404, { code: 404, type: 'video_rendition_not_found' })
       }
       if (url.pathname.endsWith(`/videos/${VIDEO_ID}`)) return json(200, VIDEO)
-      return json(200, { total: RENDITIONS.length, renditions: RENDITIONS })
+      return json(404, { code: 404, type: 'general_route_not_found', message: '' })
     })
 
     const playback = await fetchPublicHlsPlayback(PROJECT_ID, VIDEO_ID)
 
     expect(playback?.video.$id).toBe(VIDEO_ID)
     expect(playback?.renditions).toHaveLength(1)
-    // Every request is a visitor's: no cookies, no admin mode, no JWT.
-    expect(calls).toHaveLength(3)
+    // Master playlist, then get video with nested renditions. Visitor only.
+    expect(calls).toHaveLength(2)
     for (const call of calls) {
       expect(call.init.credentials).toBe('omit')
       expect(call.url.searchParams.get('mode')).toBeNull()
