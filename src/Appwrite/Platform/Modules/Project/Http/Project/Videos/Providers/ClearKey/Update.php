@@ -36,7 +36,7 @@ class Update extends Base
             ->setHttpPath('/v1/project/videos/providers/clearkey/:providerId')
             ->desc('Update Clear Key video provider')
             ->groups(['api', 'project'])
-            ->label('scope', 'project.videos.providers.write')
+            ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].update')
             ->label('audits.event', 'project.video-provider.update')
             ->label('audits.resource', 'project.video-provider/{request.providerId}')

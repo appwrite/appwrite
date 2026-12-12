@@ -81,12 +81,12 @@ return [
             "Access to create, update, and delete the project's video encode profiles",
         "category" => "Project",
     ],
-    "project.videos.providers.read" => [
+    "project.videos.drm.providers.read" => [
         "description" =>
             "Access to read the project's video DRM providers. Their credentials are never returned",
         "category" => "Project",
     ],
-    "project.videos.providers.write" => [
+    "project.videos.drm.providers.write" => [
         "description" =>
             "Access to connect, update, and remove the project's video DRM providers",
         "category" => "Project",

@@ -32,7 +32,7 @@ class Delete extends Action
             ->setHttpPath('/v1/project/videos/providers/:providerId')
             ->desc('Delete video provider')
             ->groups(['api', 'project'])
-            ->label('scope', 'project.videos.providers.write')
+            ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].delete')
             ->label('audits.event', 'project.video-provider.delete')
             ->label('audits.resource', 'project.video-provider/{request.providerId}')

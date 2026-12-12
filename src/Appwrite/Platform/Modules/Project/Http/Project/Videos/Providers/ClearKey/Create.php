@@ -40,7 +40,7 @@ class Create extends Base
             ->setHttpPath('/v1/project/videos/providers/clearkey')
             ->desc('Create Clear Key video provider')
             ->groups(['api', 'project'])
-            ->label('scope', 'project.videos.providers.write')
+            ->label('scope', 'project.videos.drm.providers.write')
             ->label('event', 'projects.[projectId].providers.[providerId].create')
             ->label('audits.event', 'project.video-provider.create')
             ->label('audits.resource', 'project.video-provider/{response.$id}')

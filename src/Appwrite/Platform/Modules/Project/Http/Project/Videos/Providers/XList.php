@@ -36,7 +36,7 @@ class XList extends Action
             ->setHttpPath('/v1/project/videos/providers')
             ->desc('List video providers')
             ->groups(['api', 'project'])
-            ->label('scope', 'project.videos.providers.read')
+            ->label('scope', 'project.videos.drm.providers.read')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',

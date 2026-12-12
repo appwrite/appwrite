@@ -34,7 +34,7 @@ final class ProvidersCustomServerTest extends Scope
         ]);
         $this->assertSame(401, $create['headers']['status-code']);
 
-        $reader = $this->getNewKey(['project.videos.providers.read']);
+        $reader = $this->getNewKey(['project.videos.drm.providers.read']);
         $read = $this->client->call(Client::METHOD_GET, '/project/videos/providers', \array_merge($headers, ['x-appwrite-key' => $reader]));
         $this->assertSame(200, $read['headers']['status-code']);
 

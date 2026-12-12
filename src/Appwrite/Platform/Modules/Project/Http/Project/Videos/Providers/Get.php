@@ -29,7 +29,7 @@ class Get extends Action
             ->setHttpPath('/v1/project/videos/providers/:providerId')
             ->desc('Get video provider')
             ->groups(['api', 'project'])
-            ->label('scope', 'project.videos.providers.read')
+            ->label('scope', 'project.videos.drm.providers.read')
             ->label('sdk', new Method(
                 namespace: 'project',
                 group: 'providers',
