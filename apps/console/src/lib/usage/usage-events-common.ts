@@ -22,6 +22,7 @@ import {
 } from '@/lib/date-range-retention'
 import { formatLocalizedDate } from '@/lib/i18n/date-format'
 import type { DateRange } from 'react-day-picker'
+import { Query } from '@appwrite.io/console'
 import type { Models, UsageEventDimension } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
@@ -33,6 +34,7 @@ import {
 } from '@/lib/usage/usage-date-range'
 import {
   OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
+  USAGE_API_MAX_LIMIT,
   resolveUsageListOrder,
 } from '@/lib/usage/breakdown-limits'
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
@@ -400,6 +402,70 @@ export async function fetchProjectUsageMetricTotals(
     }
   }
 
+  return totals
+}
+
+/**
+ * One total per metric for each of several resources of one type, from a
+ * single listEvents request split by `resourceId`: resource ID, then metric,
+ * then total. Takes at most ten metrics, the most one request carries.
+ */
+export async function fetchProjectUsageMetricTotalsByResource(
+  projectId: string,
+  metrics: readonly string[],
+  resourceType: string,
+  resourceIds: readonly string[],
+  dateRange: DateRange | undefined,
+  logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
+): Promise<Map<string, Map<string, number>>> {
+  if (!projectId || metrics.length === 0 || resourceIds.length === 0) {
+    return new Map()
+  }
+  if (metrics.length > USAGE_EVENTS_METRICS_PER_REQUEST) {
+    throw new Error(
+      `listEvents takes at most ${USAGE_EVENTS_METRICS_PER_REQUEST} metrics`,
+    )
+  }
+
+  const { from, to } = resolveOverviewUsagePeriod(
+    dateRange,
+    DEFAULT_USAGE_CHART_INTERVAL,
+    logRetentionHours,
+  )
+
+  const groupsByMetric = await listUsageEventGroupsByMetric(projectId, {
+    metrics,
+    startAt: from.toISOString(),
+    endAt: to.toISOString(),
+    dimensions: ['resourceId'],
+    queries: [
+      Query.equal('resourceType', [resourceType]),
+      Query.equal('resourceId', [...resourceIds]),
+    ],
+    // At most one row per resource and metric.
+    limit: Math.min(resourceIds.length * metrics.length, USAGE_API_MAX_LIMIT),
+  })
+
+  return groupUsageTotalsByResource(groupsByMetric)
+}
+
+/** listEvents rows split by `resourceId`, as resource ID, then metric, then total. */
+export function groupUsageTotalsByResource(
+  groupsByMetric: ReadonlyMap<
+    string,
+    readonly Pick<Models.UsageDataPoint, 'resourceId' | 'value'>[]
+  >,
+): Map<string, Map<string, number>> {
+  const totals = new Map<string, Map<string, number>>()
+  for (const [metric, points] of groupsByMetric) {
+    for (const point of points) {
+      const resourceId = point.resourceId?.trim()
+      if (!resourceId) continue
+      const byMetric = totals.get(resourceId) ?? new Map<string, number>()
+      byMetric.set(metric, (byMetric.get(metric) ?? 0) + point.value)
+      totals.set(resourceId, byMetric)
+    }
+  }
   return totals
 }
 

@@ -137,6 +137,7 @@ import {
   fetchProjectMessagingFailedOverview,
   fetchProjectMessagingMessageDeliveries,
   fetchProjectMessagingMessageTotals,
+  fetchProjectMessagingPushProviderTotals,
   fetchProjectMessagingMessagesOverview,
   fetchProjectMessagingProviderOverview,
   fetchProjectMessagingSmsOverview,
@@ -4400,6 +4401,43 @@ export function useProjectMessagingMessageTotals(
     refetchInterval: sending ? MESSAGE_SENDING_REFETCH_MS : false,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
     enabled: !!projectId && !!message && !!channel && enabled,
+  })
+}
+
+/**
+ * Push deliveries by provider service for a page of messages, from one
+ * request keyed on the page's message IDs. Pass only the messages
+ * `hasPushDeliveries` accepts; an empty page asks for nothing.
+ */
+export function useProjectMessagingPushProviderTotals(
+  projectId: string | null | undefined,
+  messages: readonly Pick<
+    Models.Message,
+    '$id' | '$createdAt' | 'scheduledAt' | 'deliveredAt'
+  >[],
+  logRetentionHours: number,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'messaging',
+      'messages',
+      'push-providers',
+      'project',
+      projectId,
+      messages.map((message) => message.$id).join(','),
+      logRetentionHours,
+    ],
+    queryFn: () =>
+      fetchProjectMessagingPushProviderTotals(
+        projectId!,
+        messages,
+        logRetentionHours,
+      ),
+    ...usageEventsQueryOptionsBase,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && messages.length > 0 && enabled,
   })
 }
 
