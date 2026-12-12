@@ -440,7 +440,7 @@ services:
       - appwrite
       - fixtures
   webpage:
-    image: nginx:1.30-alpine@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+    image: nginx:1.30-alpine@sha256:f0727776f9401cbf050049551a438f4a5343b007220b14c9432af54a0bb9a849
     container_name: appwrite-webpage
     networks:
       fixtures:
