@@ -15,6 +15,12 @@ import {
 import { ID, Query, WafRuleAction, type Models } from '@appwrite.io/console'
 import type { FirewallRule } from '@/lib/firewall/types'
 import type { FirewallSchedulePayload } from '@/lib/firewall/schedule'
+import {
+  parseManagedRuleList,
+  withManagedRule,
+  type FirewallManagedRule,
+  type FirewallManagedRuleList,
+} from '@/lib/firewall/managed-rules'
 import { sdk } from '@/lib/appwrite/sdk'
 import { Dependencies } from './dependencies'
 import { DEFAULT_PAGE_SIZE, DEFAULT_STALE_TIME } from './constants'
@@ -516,6 +522,137 @@ export function useDeleteFirewallRule(projectId: string | null | undefined) {
       })
       queryClient.invalidateQueries({ queryKey: Dependencies.FIREWALL_RULES })
       invalidateFirewallAttackMode(queryClient, projectId)
+    },
+  })
+}
+
+/**
+ * Platform-owned rules and whether this project has them on. Null when the
+ * Cloud API has no managed rules endpoint yet (404), so the page can hide them.
+ *
+ * Called through `client.call` until the Console SDK has
+ * `waf.listManagedRules`.
+ */
+export async function fetchFirewallManagedRules(
+  projectId: string,
+): Promise<FirewallManagedRuleList | null> {
+  if (!projectId) return null
+  const { client } = sdk.forProject(projectId)
+  try {
+    const response = await client.call(
+      'get',
+      new URL(`${client.config.endpoint}/waf/managed-rules`),
+      {
+        'X-Appwrite-Project': client.config.project,
+        accept: 'application/json',
+      },
+      {},
+    )
+    return parseManagedRuleList(response)
+  } catch (error) {
+    if (isHttpNotFoundError(error)) return null
+    throw error
+  }
+}
+
+/**
+ * Turn a managed rule on or off for the project.
+ *
+ * Called through `client.call` until the Console SDK has
+ * `waf.updateManagedRule`.
+ */
+export async function updateFirewallManagedRule(
+  projectId: string,
+  ruleId: string,
+  enabled: boolean,
+): Promise<FirewallManagedRule> {
+  if (!projectId || !ruleId) {
+    throw new Error('Project ID and rule ID are required')
+  }
+  const { client } = sdk.forProject(projectId)
+  const response = await client.call(
+    'patch',
+    new URL(
+      `${client.config.endpoint}/waf/managed-rules/${encodeURIComponent(ruleId)}`,
+    ),
+    {
+      'X-Appwrite-Project': client.config.project,
+      'content-type': 'application/json',
+    },
+    { enabled },
+  )
+  const [rule] = parseManagedRuleList({ managedRules: [response] }).managedRules
+  if (!rule) throw new Error('Invalid managed rule response')
+  return rule
+}
+
+export function firewallManagedRulesQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['firewall-managed-rules', 'project', projectId],
+    queryFn: () => fetchFirewallManagedRules(projectId!),
+    enabled: !!projectId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
+ * Prefetch managed rules for the project Firewall page. A failure is left to
+ * the section's own error state instead of failing the route.
+ */
+export async function prefetchFirewallManagedRules(
+  queryClient: QueryClient,
+  projectId: string,
+) {
+  await queryClient
+    .ensureQueryData(firewallManagedRulesQueryOptions(projectId))
+    .catch(() => undefined)
+}
+
+export function useFirewallManagedRules(projectId: string | null | undefined) {
+  const { data, isLoading, error, refetch, isRefetching } = useQuery(
+    firewallManagedRulesQueryOptions(projectId),
+  )
+
+  return {
+    managedRules: data?.managedRules ?? [],
+    /** False when the API has no managed rules endpoint. */
+    isAvailable: data !== null,
+    isLoading,
+    isRefetching,
+    error,
+    refetch,
+  }
+}
+
+export function useUpdateFirewallManagedRule(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      ruleId,
+      enabled,
+    }: {
+      ruleId: string
+      enabled: boolean
+    }) => {
+      if (!projectId) throw new Error('Project ID is required')
+      return updateFirewallManagedRule(projectId, ruleId, enabled)
+    },
+    onSuccess: async (rule) => {
+      const { queryKey } = firewallManagedRulesQueryOptions(projectId)
+      queryClient.setQueryData(queryKey, (list) =>
+        list ? withManagedRule(list, rule) : list,
+      )
+      await queryClient.invalidateQueries({ queryKey })
     },
   })
 }

@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useParams } from '@tanstack/react-router'
 import { useOrganizationScopes, useProject } from '@/lib/react-query/hooks'
-import { canSeeProjectNavItem } from '@/lib/console-access-checks'
+import {
+  canSeeProjectNavItem,
+  canWriteRules,
+} from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import type { FirewallResourceSelection } from '@/lib/firewall/conditions'
@@ -9,6 +12,7 @@ import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
 import { Firewall } from './Firewall'
 import { Functions } from './Functions'
 import { Sites } from './Sites'
+import { ManagedRules } from './_components/ManagedRules'
 
 export type FirewallTab = 'api' | 'functions' | 'sites'
 
@@ -21,7 +25,8 @@ interface ViewProps {
 
 /**
  * Project Firewall page: the API's rules and traffic, and the functions and
- * sites whose own Firewall tabs hold theirs.
+ * sites whose own Firewall tabs hold theirs. Every tab ends with the managed
+ * rules, which are switched per project rather than per resource.
  */
 export function View({ tab }: ViewProps) {
   const t = useT()
@@ -34,6 +39,7 @@ export function View({ tab }: ViewProps) {
   const { access } = useOrganizationScopes(project?.teamId)
   const showFunctions = canSeeProjectNavItem(access, features, 'functions')
   const showSites = canSeeProjectNavItem(access, features, 'sites')
+  const canWrite = canWriteRules(access, features)
 
   const tabs: Tab[] = useMemo(
     () => [
@@ -99,6 +105,11 @@ export function View({ tab }: ViewProps) {
         {tab === 'sites' && (
           <Sites projectId={projectId} searchValue={searchValue} />
         )}
+        <ManagedRules
+          projectId={projectId}
+          canWrite={canWrite}
+          className="mx-auto w-full max-w-7xl px-4 pb-6 sm:px-6"
+        />
       </div>
     </div>
   )

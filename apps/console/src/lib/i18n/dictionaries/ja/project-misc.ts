@@ -323,6 +323,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Firewall rule enabled': 'Firewall ルールを有効にしました',
   'Enable rule': 'ルールを有効化',
   'Disable rule': 'ルールを無効化',
+  'Managed rules': 'マネージドルール',
+  "Appwrite maintains these rules and runs them for every project. They don't count toward your plan's rule limit or your Firewall usage.":
+    'これらのルールは Appwrite が管理し、すべてのプロジェクトで実行します。プランのルール数の上限や Firewall の使用量にはカウントされません。',
+  "Couldn't load managed rules": 'マネージドルールを読み込めませんでした',
+  'Managed rule turned on': 'マネージドルールをオンにしました',
+  'Managed rule turned off': 'マネージドルールをオフにしました',
+  'Failed to update managed rule': 'マネージドルールの更新に失敗しました',
+  'Turn off managed rule': 'マネージドルールをオフにする',
+  'While it is off, the requests it blocks reach every resource it applies to in this project.':
+    'オフの間は、このルールがブロックしていたリクエストが、このプロジェクト内の適用先のすべてのリソースに届きます。',
+  "To let only one path or one site through, keep this rule on and add a bypass rule in that site's Firewall tab instead.":
+    '特定のパスやサイトだけを通したい場合は、このルールをオンのままにして、そのサイトの Firewall タブでバイパスルールを追加してください。',
   'Rule ID copied': 'ルール ID をコピーしました',
   'Rule name copied': 'ルール名をコピーしました',
   'Link copied': 'リンクをコピーしました',

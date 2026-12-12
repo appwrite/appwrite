@@ -125,6 +125,26 @@ const API_RULE = {
   config: {},
 }
 
+const SCANNER_RULE = {
+  $id: 'managed-scanner-probes-sites',
+  name: 'Block scanner probes',
+  description:
+    'Denies requests for .php, .env and .git paths on sites, so they never start a runtime.',
+  resourceTypes: ['sites'],
+  enabled: true,
+}
+
+/** What the mocked API serves: the project's own API rules, managed rules, and scopes. */
+type MockOptions = {
+  apiRules?: (typeof API_RULE)[]
+  /**
+   * `null` answers like a Cloud without the managed rules endpoint (404);
+   * `'error'` fails the list with a 500.
+   */
+  managedRules?: (typeof SCANNER_RULE)[] | null | 'error'
+  scopes?: string[]
+}
+
 /** Rules scoped to each function and site; any other has none. */
 const RULE_COUNTS: Record<string, number> = { webhooks: 3, storefront: 1 }
 
@@ -141,8 +161,21 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** Every `/v1` call, on any region host, is answered here; the app itself is served live. */
-async function mockAppwriteApi(page: Page) {
+/**
+ * Every `/v1` call, on any region host, is answered here; the app itself is
+ * served live. Returns the bodies of managed rule updates, in order.
+ */
+async function mockAppwriteApi(page: Page, options: MockOptions = {}) {
+  const apiRules = options.apiRules ?? [API_RULE]
+  const managedRulesFail = options.managedRules === 'error'
+  const managedRules =
+    options.managedRules === undefined
+      ? [{ ...SCANNER_RULE }]
+      : Array.isArray(options.managedRules)
+        ? options.managedRules.map((rule) => ({ ...rule }))
+        : null
+  const scopes = options.scopes ?? OWNER_SCOPES
+  const managedRuleUpdates: unknown[] = []
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
   await page.route('**/*', async (route) => {
@@ -184,8 +217,26 @@ async function mockAppwriteApi(page: Page) {
               : 'sites',
             resourceId,
           }))
-        : [API_RULE]
+        : apiRules
       return json(200, { total: rules.length, rules })
+    }
+    if (managedRulesFail && apiPath === '/waf/managed-rules')
+      return json(500, {
+        message: 'Server Error',
+        code: 500,
+        type: 'general_unknown',
+        version: '1.0',
+      })
+    if (managedRules && apiPath === '/waf/managed-rules')
+      return json(200, { total: managedRules.length, managedRules })
+    const managedRule = managedRules?.find(
+      ({ $id }) => apiPath === `/waf/managed-rules/${$id}`,
+    )
+    if (managedRule && request.method() === 'PATCH') {
+      const body = request.postDataJSON() as { enabled: boolean }
+      managedRuleUpdates.push(body)
+      managedRule.enabled = body.enabled
+      return json(200, managedRule)
     }
     if (apiPath === '/usage/events' || apiPath === '/usage/gauges')
       return json(200, { interval: '1h', metrics: [] })
@@ -213,7 +264,7 @@ async function mockAppwriteApi(page: Page) {
       apiPath === '/console/scopes/project' ||
       apiPath === `/organizations/${ORGANIZATION.$id}/roles`
     )
-      return json(200, { roles: OWNER_ROLES, scopes: OWNER_SCOPES })
+      return json(200, { roles: OWNER_ROLES, scopes })
     if (apiPath === '/organizations' || apiPath === '/teams')
       return json(200, { total: 1, teams: [ORGANIZATION] })
     if (
@@ -239,6 +290,8 @@ async function mockAppwriteApi(page: Page) {
       version: '1.0',
     })
   })
+
+  return managedRuleUpdates
 }
 
 /** Pins the Cloud profile: Firewall is Cloud only. */
@@ -258,6 +311,19 @@ async function attachScreenshot(page: Page, name: string) {
   })
 }
 
+function managedRules(page: Page) {
+  return page.getByTestId('firewall-managed-rules')
+}
+
+function managedRuleRow(page: Page) {
+  return managedRules(page).getByRole('row', { name: /Block scanner probes/ })
+}
+
+/** Rows of the Functions or Sites tab's table, above the managed rules. */
+function resourceRows(page: Page) {
+  return page.getByRole('table').first().getByRole('row')
+}
+
 function tab(page: Page, name: string) {
   return page.getByRole('tab', { name, exact: true })
 }
@@ -270,14 +336,18 @@ function ruleCount(page: Page, name: string) {
 
 /** Position and size of every cell in the table body. */
 function cellBoxes(page: Page) {
-  return page.locator('tbody tr').evaluateAll((rows) =>
-    rows.map((row) =>
-      [...row.children].map((cell) => {
-        const { x, y, width, height } = cell.getBoundingClientRect()
-        return { x, y, width, height }
-      }),
-    ),
-  )
+  return page
+    .getByRole('table')
+    .first()
+    .locator('tbody tr')
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        [...row.children].map((cell) => {
+          const { x, y, width, height } = cell.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      ),
+    )
 }
 
 test.describe('firewall page (mocked API)', () => {
@@ -307,6 +377,7 @@ test.describe('firewall page (mocked API)', () => {
     await expect(tab(page, 'Functions')).toBeVisible()
     await expect(tab(page, 'Sites')).toBeVisible()
     await expect(page.getByText(API_RULE.name)).toBeVisible()
+    await expect(managedRuleRow(page)).toBeVisible()
     await attachScreenshot(page, 'firewall-api')
   })
 
@@ -320,7 +391,7 @@ test.describe('firewall page (mocked API)', () => {
       new RegExp(`/projects/${PROJECT_ID}/firewall/functions$`),
     )
     await expect(page.getByPlaceholder('Search functions...')).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(FUNCTIONS.length + 1)
+    await expect(resourceRows(page)).toHaveCount(FUNCTIONS.length + 1)
     await expect(ruleCount(page, 'Stripe webhooks')).toHaveText('3')
     await expect(ruleCount(page, 'Checkout')).toHaveText('0')
     await attachScreenshot(page, 'firewall-functions')
@@ -341,7 +412,7 @@ test.describe('firewall page (mocked API)', () => {
       new RegExp(`/projects/${PROJECT_ID}/firewall/sites$`),
     )
     await expect(page.getByPlaceholder('Search sites...')).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(SITES.length + 1)
+    await expect(resourceRows(page)).toHaveCount(SITES.length + 1)
     await expect(ruleCount(page, 'Storefront')).toHaveText('1')
     await expect(ruleCount(page, 'Docs')).toHaveText('0')
     await attachScreenshot(page, 'firewall-sites')
@@ -420,5 +491,111 @@ test.describe('firewall page (mocked API)', () => {
       new RegExp(`/projects/${PROJECT_ID}/functions/webhooks/firewall$`),
       { timeout: 30_000 },
     )
+  })
+
+  test.describe('managed rules', () => {
+    test('are listed even when the project has no rules of its own', async ({
+      page,
+    }) => {
+      await mockAppwriteApi(page, { apiRules: [] })
+      await page.goto(`/projects/${PROJECT_ID}/firewall`, {
+        waitUntil: 'domcontentloaded',
+      })
+
+      await expect(
+        page.getByRole('heading', { name: 'Managed rules' }),
+      ).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText(API_RULE.name)).toHaveCount(0)
+      const row = managedRuleRow(page)
+      await expect(row).toContainText(SCANNER_RULE.description)
+      await expect(row).toContainText('Sites')
+      await expect(row.getByRole('switch')).toBeChecked()
+      await attachScreenshot(page, 'firewall-managed-rules-no-own-rules')
+
+      // Project-wide, so every tab of the Firewall page shows them.
+      await tab(page, 'Sites').click()
+      await expect(page.getByRole('row', { name: /Storefront/ })).toBeVisible()
+      await expect(managedRuleRow(page)).toBeVisible()
+    })
+
+    test('turning one off asks first, turning it on does not', async ({
+      page,
+    }) => {
+      const updates = await mockAppwriteApi(page)
+      await page.goto(`/projects/${PROJECT_ID}/firewall`, {
+        waitUntil: 'domcontentloaded',
+      })
+      const toggle = managedRuleRow(page).getByRole('switch')
+      await expect(toggle).toBeChecked({ timeout: 30_000 })
+
+      await toggle.click()
+      const dialog = page.getByRole('dialog', { name: 'Turn off managed rule' })
+      await expect(dialog).toContainText(SCANNER_RULE.description)
+      await expect(dialog).toContainText('add a bypass rule')
+      await attachScreenshot(page, 'firewall-managed-rule-turn-off')
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(toggle).toBeChecked()
+      expect(updates).toEqual([])
+
+      await toggle.click()
+      await dialog.getByRole('button', { name: 'Turn off' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(toggle).not.toBeChecked()
+      expect(updates).toEqual([{ enabled: false }])
+
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await expect(dialog).toHaveCount(0)
+      expect(updates).toEqual([{ enabled: false }, { enabled: true }])
+    })
+
+    test('are read-only without the rules write scope', async ({ page }) => {
+      await mockAppwriteApi(page, {
+        scopes: OWNER_SCOPES.filter((scope) => scope !== 'rules.write'),
+      })
+      await page.goto(`/projects/${PROJECT_ID}/firewall`, {
+        waitUntil: 'domcontentloaded',
+      })
+
+      await expect(managedRuleRow(page).getByRole('switch')).toBeDisabled({
+        timeout: 30_000,
+      })
+    })
+
+    test('are hidden when the API has no managed rules endpoint', async ({
+      page,
+    }) => {
+      await mockAppwriteApi(page, { managedRules: null })
+      await page.goto(`/projects/${PROJECT_ID}/firewall`, {
+        waitUntil: 'domcontentloaded',
+      })
+
+      await expect(page.getByText(API_RULE.name)).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(managedRules(page)).toHaveCount(0)
+      await expect(page.getByText("Couldn't load managed rules")).toHaveCount(0)
+    })
+
+    test('show an error with a retry when the list fails', async ({ page }) => {
+      await mockAppwriteApi(page, { managedRules: 'error' })
+      await page.goto(`/projects/${PROJECT_ID}/firewall`, {
+        waitUntil: 'domcontentloaded',
+      })
+
+      await expect(page.getByText(API_RULE.name)).toBeVisible({
+        timeout: 30_000,
+      })
+      await expect(
+        managedRules(page).getByText("Couldn't load managed rules"),
+      ).toBeVisible()
+
+      await mockAppwriteApi(page)
+      await managedRules(page)
+        .getByRole('button', { name: 'Try again' })
+        .click()
+      await expect(managedRuleRow(page)).toBeVisible()
+    })
   })
 })

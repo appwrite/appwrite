@@ -494,6 +494,7 @@ export const ANALYTICS_ACTIONS = {
   'add-platform': 'Add Platform Clicked',
   'create-firewall-rule': 'Create Firewall Rule Clicked',
   'firewall-attack-mode': 'Firewall Attack Mode Clicked',
+  'firewall-managed-rule-toggle': 'Firewall Managed Rule Toggled',
   'buy-domain': 'Buy Domain Clicked',
   'add-org-domain': 'Add Org Domain Clicked',
   'create-dns-record': 'Create DNS Record Clicked',

@@ -642,6 +642,18 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Firewall rule enabled': 'כלל חומת האש הופעל',
   'Enable rule': 'הפעלת כלל',
   'Disable rule': 'השבתת כלל',
+  'Managed rules': 'כללים מנוהלים',
+  "Appwrite maintains these rules and runs them for every project. They don't count toward your plan's rule limit or your Firewall usage.":
+    'Appwrite מתחזקת את הכללים האלה ומפעילה אותם בכל פרויקט. הם לא נספרים במגבלת הכללים של התוכנית או בשימוש ב-Firewall.',
+  "Couldn't load managed rules": 'טעינת הכללים המנוהלים נכשלה',
+  'Managed rule turned on': 'הכלל המנוהל הופעל',
+  'Managed rule turned off': 'הכלל המנוהל הושבת',
+  'Failed to update managed rule': 'עדכון הכלל המנוהל נכשל',
+  'Turn off managed rule': 'השבתת כלל מנוהל',
+  'While it is off, the requests it blocks reach every resource it applies to in this project.':
+    'כל עוד הכלל מושבת, הבקשות שהוא חוסם מגיעות לכל המשאבים בפרויקט שהוא חל עליהם.',
+  "To let only one path or one site through, keep this rule on and add a bypass rule in that site's Firewall tab instead.":
+    'כדי להתיר רק נתיב אחד או אתר אחד, השאירו את הכלל פעיל והוסיפו במקום זאת כלל עקיפה בלשונית Firewall של אותו אתר.',
   'IP Address (optional)': 'כתובת IP (אופציונלי)',
   'Path (optional)': 'נתיב (אופציונלי)',
   'HTTP Method (optional)': 'מתודת HTTP (אופציונלי)',

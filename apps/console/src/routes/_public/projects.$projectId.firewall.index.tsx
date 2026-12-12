@@ -1,6 +1,9 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/firewall/View'
-import { prefetchFirewallTabData } from '@/lib/react-query/hooks'
+import {
+  prefetchFirewallManagedRules,
+  prefetchFirewallTabData,
+} from '@/lib/react-query/hooks'
 import {
   firewallTabPath,
   parseFirewallListSearch,
@@ -19,9 +22,12 @@ export const Route = createFileRoute('/_public/projects/$projectId/firewall/')({
   },
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return
-    await prefetchFirewallTabData(context.queryClient, params.projectId, {
-      resourceType: 'api',
-    })
+    await Promise.all([
+      prefetchFirewallTabData(context.queryClient, params.projectId, {
+        resourceType: 'api',
+      }),
+      prefetchFirewallManagedRules(context.queryClient, params.projectId),
+    ])
   },
   component: FirewallApiPage,
 })
