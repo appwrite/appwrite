@@ -296,6 +296,7 @@ final class TransactionStateTest extends TestCase
                 Attribute::string('documentId'),
                 Attribute::string('action', size: 32, required: true),
                 Attribute::string('data', size: 1_000_000, required: true, filters: [Filter::Json]),
+                Attribute::string('versions', size: Database::MAX_MEDIUMTEXT_BYTES, filters: [Filter::Json]),
             ],
             permissions: [Permission::create(Role::any())],
         ));
@@ -524,6 +525,92 @@ final class TransactionStateTest extends TestCase
         $pending = [$this->pending($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID)];
 
         $this->assertSame(20, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $pending)->getAttribute('total'));
+    }
+
+    public function testStoredVersionsOfRowsTheTransactionHasNotTouched(): void
+    {
+        $transaction = $this->shop();
+
+        $this->assertSame(
+            ['ada' => $this->version(self::CUSTOMERS, 'ada'), 'bob' => $this->version(self::CUSTOMERS, 'bob')],
+            $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['ada', 'bob']),
+            'rows the transaction has not touched read their committed versions',
+        );
+    }
+
+    public function testStoredVersionsLeaveOutRowsTheTransactionTouched(): void
+    {
+        $transaction = $this->shop();
+        $deleted = $this->order(15);
+        $kept = $this->order(10);
+        $this->stage($transaction, 'update', 'ada', ['name' => 'Ada Lovelace']);
+        $this->stage($transaction, 'delete', $deleted, [], self::ORDERS_INTERNAL_ID);
+        $pending = [$this->pending($transaction, 'delete', 'bob', [])];
+
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['ada']), 'a staged update already recorded the version the transaction read');
+        $this->assertSame([$kept => $this->version(self::ORDERS, $kept)], $this->state->getStoredVersions(new Document(), $transaction, self::ORDERS, [$deleted, $kept]), 'a row beside a staged delete still reads its committed version');
+        $this->assertSame(['bob' => $this->version(self::CUSTOMERS, 'bob')], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['bob']), "without the request's own operations the row is untouched");
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['bob'], $pending), 'an earlier operation of the same request touching the row counts as touched');
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['zed']), 'a row that does not exist has no version');
+    }
+
+    public function testStoredVersionsIgnoreStagedIncrementsAndDecrements(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $stored = [$order => $this->version(self::ORDERS, $order)];
+        $this->stage($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID);
+        $decrement = [$this->pending($transaction, 'decrement', $order, ['column' => 'total', 'value' => 2], self::ORDERS_INTERNAL_ID)];
+        $update = [$this->pending($transaction, 'update', $order, ['total' => 30], self::ORDERS_INTERNAL_ID)];
+
+        $this->assertSame($stored, $this->state->getStoredVersions(new Document(), $transaction, self::ORDERS, [$order]), 'a staged increment records no version, so a later write to the row still reads the committed one');
+        $this->assertSame($stored, $this->state->getStoredVersions(new Document(), $transaction, self::ORDERS, [$order], $decrement), 'a decrement earlier in the same request records no version either');
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::ORDERS, [$order], $update), 'an update after the increment records the version, so the row then counts as touched');
+    }
+
+    public function testStoredVersionsOfABulkUpsertRecordOnlyItsFirstTouchOfAnExistingRow(): void
+    {
+        $transaction = $this->shop();
+        $this->stage($transaction, 'bulkUpsert', null, [['$id' => 'ada', 'name' => 'Ada Lovelace']]);
+        $pending = [$this->pending($transaction, 'bulkUpsert', null, [['$id' => 'bob', 'name' => 'Bob Dylan']])];
+
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['ada', 'cy']), 'a row a staged bulk upsert wrote is touched, and a row that does not exist records nothing');
+        $this->assertSame(['bob' => $this->version(self::CUSTOMERS, 'bob')], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['bob', 'bob']), 'a row named twice in one bulk upsert records one version');
+        $this->assertSame([], $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['bob'], $pending), 'a bulk upsert earlier in the same request touches the row');
+    }
+
+    public function testStoredVersionsReadEveryRowWhenTheIdsExceedTheQueryValueLimit(): void
+    {
+        $transaction = $this->shop();
+        $this->store->setMaxQueryValues(1);
+
+        $this->assertSame(
+            ['ada' => $this->version(self::CUSTOMERS, 'ada'), 'bob' => $this->version(self::CUSTOMERS, 'bob')],
+            $this->state->getStoredVersions(new Document(), $transaction, self::CUSTOMERS, ['ada', 'bob']),
+            'ids beyond the query value limit are read in further chunks',
+        );
+    }
+
+    public function testIdsOfReadsTheIdOfEveryDocumentThatNamesOne(): void
+    {
+        $documents = [
+            ['$id' => 'ada', 'name' => 'Ada'],
+            new Document(['$id' => 'bob']),
+            ['name' => 'Anonymous'],
+            ['$id' => ''],
+            ['$id' => 7],
+            'not a document',
+        ];
+
+        $this->assertSame(['ada', 'bob'], TransactionState::idsOf($documents));
+    }
+
+    private function version(string $collectionId, string $documentId): string
+    {
+        $updatedAt = $this->store->getDocument($collectionId, $documentId)->getUpdatedAt();
+        $this->assertNotNull($updatedAt, 'the stored row carries its committed version');
+
+        return $updatedAt;
     }
 
     private function order(int $total): string

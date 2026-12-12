@@ -322,6 +322,17 @@ class V25 extends Migration
                     }
                     break;
 
+                case 'transactionLogs':
+                    if ($collectionType === 'projects') {
+                        try {
+                            $this->createAttributeFromCollection($this->dbForProject, $id, 'versions');
+                        } catch (Throwable $th) {
+                            Console::warning("Failed to create attribute \"versions\" in collection {$id}: {$th->getMessage()}");
+                        }
+                        $this->dbForProject->purgeCachedCollection($id);
+                    }
+                    break;
+
                 case 'databases':
                     if ($collectionType === 'projects') {
                         foreach (['status', 'description'] as $attribute) {

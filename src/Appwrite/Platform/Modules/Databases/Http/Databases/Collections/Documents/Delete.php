@@ -141,7 +141,6 @@ class Delete extends Action
             throw new Exception($this->getNotFoundException(), params: [$documentId]);
         }
 
-        // Handle transaction staging
         if ($transactionId !== null) {
             $transaction = ($isAPIKey || $isPrivilegedUser)
                 ? $authorization->skip(fn () => $dbForProject->getDocument('transactions', $transactionId))
@@ -159,7 +158,6 @@ class Delete extends Action
                 throw new Exception(Exception::TRANSACTION_EXPIRED);
             }
 
-            // Enforce max operations per transaction
             $maxBatch = $plan['databasesTransactionSize'] ?? APP_LIMIT_DATABASE_TRANSACTION;
             $existing = $transaction->getAttribute('operations', 0);
             if (($existing + 1) > $maxBatch) {
@@ -169,7 +167,6 @@ class Delete extends Action
                 );
             }
 
-            // Stage the operation in transaction logs
             $staged = new Document([
                 '$id' => Id::unique(),
                 'databaseInternalId' => $database->getSequence(),
@@ -180,11 +177,15 @@ class Delete extends Action
                 'data' => [],
             ]);
 
+            $versions = $transactionState->getStoredVersions($database, $transaction, $collectionTableId, [$documentId]);
+            if ($versions !== []) {
+                $staged->setAttribute('versions', $versions);
+            }
+
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
 
             $queueForEvents->reset();
 
-            // Return successful response without actually deleting document
             $response->noContent();
             return;
         }
