@@ -5,6 +5,8 @@ namespace Appwrite\Platform\Modules\Databases\Http\Databases;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Utopia\Cache\ListCache;
+use Appwrite\Utopia\Database\Attribute;
+use Closure;
 use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Feature\Relationships as FeatureRelationships;
 use Utopia\Database\Adapter\Feature\Spatial as FeatureSpatial;
@@ -96,6 +98,79 @@ class Action extends AppwriteAction
     protected function isCollectionDeleted(Document $collection): bool
     {
         return $collection->getAttribute('deletedAt') !== null;
+    }
+
+    /**
+     * Resolve the public or internal ID referenced by a relationship attribute.
+     */
+    protected function getRelatedCollectionId(Document $relationship): string
+    {
+        $options = $relationship->getAttribute('options', []);
+
+        return (string) (($options['relatedCollection'] ?? '') ?: $relationship->getAttribute('relatedCollection', ''));
+    }
+
+    /**
+     * Fetch an active collection/table metadata document or throw the caller's not-found exception.
+     */
+    protected function resolveActiveCollection(
+        Database $dbForProject,
+        Document $database,
+        string $collectionId,
+        string $notFoundException,
+    ): Document {
+        $collection = $dbForProject->getAuthorization()->skip(fn (): Document => $dbForProject->getDocument(
+            'database_' . $database->getSequence(),
+            $collectionId,
+        ));
+
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
+            throw new Exception($notFoundException, params: [$collectionId]);
+        }
+
+        return $collection;
+    }
+
+    /**
+     * Reject writes whose non-empty relationship fields target a missing or soft-deleted collection.
+     *
+     * @param array<string, mixed> $data
+     * @param Closure(string): Document $resolveMeta
+     * @param Closure(string, Document): Document $resolveSchema
+     */
+    protected function assertActiveRelationships(
+        array $data,
+        Document $schema,
+        Closure $resolveMeta,
+        Closure $resolveSchema,
+        string $notFoundException,
+    ): void {
+        foreach (Attribute::relationships($schema) as $key => $relationship) {
+            $value = $data[$key] ?? null;
+            if (empty($value)) {
+                continue;
+            }
+
+            $relatedId = $this->getRelatedCollectionId($relationship);
+            $meta = $resolveMeta($relatedId);
+            if ($meta->isEmpty() || $this->isCollectionDeleted($meta)) {
+                throw new Exception($notFoundException, params: [$meta->isEmpty() ? $relatedId : $meta->getId()]);
+            }
+
+            $relations = \is_array($value) && \array_is_list($value) ? $value : [$value];
+            $relatedSchema = null;
+
+            foreach ($relations as $relation) {
+                if ($relation instanceof Document) {
+                    $relation = $relation->getArrayCopy();
+                }
+
+                if (\is_array($relation) && !\array_is_list($relation)) {
+                    $relatedSchema ??= $resolveSchema($relatedId, $meta);
+                    $this->assertActiveRelationships($relation, $relatedSchema, $resolveMeta, $resolveSchema, $notFoundException);
+                }
+            }
+        }
     }
 
     /**

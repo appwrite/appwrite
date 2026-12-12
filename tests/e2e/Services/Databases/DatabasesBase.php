@@ -16879,4 +16879,223 @@ trait DatabasesBase
             $this->client->call(Client::METHOD_DELETE, $this->getApiBasePath() . '/' . $databaseId, $apiKeyHeaders);
         }
     }
+
+    public function testSoftDeleteBlocksRelationshipLinksAndTransactions(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $apiKeyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getApiBasePath(), $apiKeyHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'Soft Delete Relationships DB',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        try {
+            $authorsId = Id::unique();
+            $booksId = Id::unique();
+
+            $authors = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                $this->getContainerIdParam() => $authorsId,
+                'name' => 'Authors',
+            ]);
+            $this->assertEquals(201, $authors['headers']['status-code']);
+
+            $books = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                $this->getContainerIdParam() => $booksId,
+                'name' => 'Books',
+            ]);
+            $this->assertEquals(201, $books['headers']['status-code']);
+
+            $nameAttr = $this->createAttribute($databaseId, $authorsId, 'string', [
+                'key' => 'name',
+                'size' => 128,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $nameAttr['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $authorsId, 'name');
+
+            $titleAttr = $this->createAttribute($databaseId, $booksId, 'string', [
+                'key' => 'title',
+                'size' => 128,
+                'required' => false,
+            ]);
+            $this->assertEquals(202, $titleAttr['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $booksId, 'title');
+
+            $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $booksId, 'relationship'), $apiKeyHeaders, [
+                $this->getRelatedIdParam() => $authorsId,
+                'type' => RelationshipType::OneToOne->value,
+                'key' => 'author',
+                'twoWay' => false,
+            ]);
+            $this->assertEquals(202, $relationship['headers']['status-code']);
+            $this->waitForAttribute($databaseId, $booksId, 'author');
+
+            $authorRecordId = Id::unique();
+            $authorRecord = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $authorsId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => $authorRecordId,
+                'data' => ['name' => 'Ada'],
+            ]);
+            $this->assertEquals(201, $authorRecord['headers']['status-code']);
+
+            $bookRecordId = Id::unique();
+            $bookRecord = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $booksId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => $bookRecordId,
+                'data' => ['title' => 'Initial Book'],
+            ]);
+            $this->assertEquals(201, $bookRecord['headers']['status-code']);
+
+            // Stage two transactions before soft-deleting the related collection.
+            $txLink = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $apiKeyHeaders);
+            $this->assertEquals(201, $txLink['headers']['status-code']);
+            $txLinkId = $txLink['body']['$id'];
+
+            $stageLink = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($txLinkId) . '/operations', $apiKeyHeaders, [
+                'operations' => [[
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $booksId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'title' => 'Tx Link Book',
+                        'author' => $authorRecordId,
+                    ],
+                ]],
+            ]);
+            $this->assertEquals(201, $stageLink['headers']['status-code']);
+
+            $txNested = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $apiKeyHeaders);
+            $this->assertEquals(201, $txNested['headers']['status-code']);
+            $txNestedId = $txNested['body']['$id'];
+
+            $stageNested = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($txNestedId) . '/operations', $apiKeyHeaders, [
+                'operations' => [[
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $booksId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'title' => 'Tx Nested Book',
+                        'author' => ['name' => 'Tx Nested Author'],
+                    ],
+                ]],
+            ]);
+            $this->assertEquals(201, $stageNested['headers']['status-code']);
+
+            // Soft-delete Authors.
+            $softDeleteAuthors = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $authorsId), $apiKeyHeaders);
+            $this->assertEquals(204, $softDeleteAuthors['headers']['status-code']);
+
+            // Direct writes referencing soft-deleted Authors by ID or nested object must be rejected.
+            $createLinked = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $booksId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => [
+                    'title' => 'Linked Book',
+                    'author' => $authorRecordId,
+                ],
+            ]);
+            $this->assertEquals(404, $createLinked['headers']['status-code']);
+
+            $createNested = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $booksId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => [
+                    'title' => 'Nested Book',
+                    'author' => ['name' => 'Blocked Nested'],
+                ],
+            ]);
+            $this->assertEquals(404, $createNested['headers']['status-code']);
+
+            $updateLinked = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $booksId, $bookRecordId), $apiKeyHeaders, [
+                'data' => [
+                    'author' => $authorRecordId,
+                ],
+            ]);
+            $this->assertEquals(404, $updateLinked['headers']['status-code']);
+
+            $upsertLinked = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $booksId, $bookRecordId), $apiKeyHeaders, [
+                'data' => [
+                    'title' => 'Upserted Book',
+                    'author' => $authorRecordId,
+                ],
+            ]);
+            $this->assertEquals(404, $upsertLinked['headers']['status-code']);
+
+            // Non-relationship updates on the active container still succeed.
+            $updateTitle = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $booksId, $bookRecordId), $apiKeyHeaders, [
+                'data' => [
+                    'title' => 'Updated Title',
+                ],
+            ]);
+            $this->assertEquals(200, $updateTitle['headers']['status-code']);
+
+            // Staging via createOperations referencing soft-deleted Authors must be rejected.
+            $txBlocked = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $apiKeyHeaders);
+            $this->assertEquals(201, $txBlocked['headers']['status-code']);
+            $txBlockedId = $txBlocked['body']['$id'];
+
+            $stageBlockedLink = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($txBlockedId) . '/operations', $apiKeyHeaders, [
+                'operations' => [[
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $booksId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'title' => 'Blocked Stage Link',
+                        'author' => $authorRecordId,
+                    ],
+                ]],
+            ]);
+            $this->assertEquals(404, $stageBlockedLink['headers']['status-code']);
+
+            $stageBlockedNested = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($txBlockedId) . '/operations', $apiKeyHeaders, [
+                'operations' => [[
+                    'action' => 'create',
+                    'databaseId' => $databaseId,
+                    $this->getContainerIdParam() => $booksId,
+                    $this->getRecordIdParam() => Id::unique(),
+                    'data' => [
+                        'title' => 'Blocked Stage Nested',
+                        'author' => ['name' => 'Blocked Nested'],
+                    ],
+                ]],
+            ]);
+            $this->assertEquals(404, $stageBlockedNested['headers']['status-code']);
+
+            // Committing previously staged operations targeting soft-deleted Authors must be rejected.
+            $commitLink = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($txLinkId), $apiKeyHeaders, [
+                'commit' => true,
+            ]);
+            $this->assertEquals(404, $commitLink['headers']['status-code']);
+
+            $commitNested = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($txNestedId), $apiKeyHeaders, [
+                'commit' => true,
+            ]);
+            $this->assertEquals(404, $commitNested['headers']['status-code']);
+
+            // Restoring Authors restores relationship linking.
+            $restored = $this->client->call(Client::METHOD_PATCH, $this->getContainerUrl($databaseId, $authorsId) . '/status', $apiKeyHeaders);
+            $this->assertEquals(200, $restored['headers']['status-code']);
+
+            $createAfterRestore = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $booksId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => [
+                    'title' => 'Restored Link Book',
+                    'author' => $authorRecordId,
+                ],
+            ]);
+            $this->assertEquals(201, $createAfterRestore['headers']['status-code']);
+        } finally {
+            $this->client->call(Client::METHOD_DELETE, $this->getApiBasePath() . '/' . $databaseId, $apiKeyHeaders);
+        }
+    }
 }
