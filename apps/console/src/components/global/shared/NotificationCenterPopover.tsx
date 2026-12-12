@@ -411,8 +411,7 @@ function NotificationRow({
   const severity = severityOf(notification.type)
   const resolved = isResolvedAlert(notification)
   const { features } = useConsoleProfile()
-  const alertCtasEnabled = features.alertCtas
-  const links = alertCtasEnabled ? getNotificationLinks(notification) : []
+  const links = getNotificationLinks(notification)
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
   const menuProps = {
