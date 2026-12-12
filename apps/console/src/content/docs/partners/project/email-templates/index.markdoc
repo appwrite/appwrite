@@ -852,11 +852,13 @@ appwrite project update-email-template \
 Each email template is identified by a `templateId`. The available types map to the account management emails Appwrite sends:
 
 | Console name | Template ID | Sent when |
-|------------------|----------------|------------------------------------------------------------|
+|----------------------|-------------------|------------------------------------------------------------|
 | Verification | `verification` | A user requests email address verification. |
 | Magic URL | `magicSession` | A user signs in with a magic URL link. |
 | OTP session | `otpSession` | A user signs in with an email one-time password. |
+| OTP verification | `otpVerification` | A user verifies their email address with a one-time password. |
 | Reset password | `recovery` | A user starts the password recovery flow. |
+| OTP reset password | `otpRecovery` | A user resets their password with a one-time password. |
 | Invite user | `invitation` | A user is invited to join a team. |
 | 2FA verification | `mfaChallenge` | A user completes an email-based multi-factor challenge. |
 | Session alert | `sessionAlert` | A new session is created on a user's account. |

@@ -6,6 +6,8 @@ use Utopia\UserAgent\UserAgent;
 
 class Detector
 {
+    public const UNKNOWN = 'UNKNOWN';
+
     protected string $userAgent;
 
     protected ?UserAgent $agent = null;
@@ -78,6 +80,30 @@ class Detector
             'deviceName' => empty($device->type) ? null : $device->type,
             'deviceBrand' => empty($device->brand) ? null : $device->brand,
             'deviceModel' => empty($device->model) ? null : $device->model,
+        ];
+    }
+
+    /**
+     * Names of the requesting agent for user-facing copy, such as the client,
+     * device and operating system an authentication email reports back.
+     *
+     * A user agent can describe a part it does not name: a desktop browser
+     * carries no device brand or model, and an unrecognized client none of the
+     * three. The device is therefore named by its model, brand or type,
+     * whichever comes first, and a part with nothing at all reads as UNKNOWN.
+     *
+     * @return array{client: string, device: string, os: string}
+     */
+    public function getAgentNames(): array
+    {
+        $client = $this->getClient();
+        $device = $this->getDevice();
+        $os = $this->getOS();
+
+        return [
+            'client' => $client['clientName'] ?: self::UNKNOWN,
+            'device' => $device['deviceModel'] ?: $device['deviceBrand'] ?: $device['deviceName'] ?: self::UNKNOWN,
+            'os' => $os['osName'] ?: self::UNKNOWN,
         ];
     }
 

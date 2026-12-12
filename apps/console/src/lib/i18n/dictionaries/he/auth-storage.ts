@@ -859,7 +859,9 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'שתפו כתובת זו עם אינטגרטורים. ספריות OAuth שולפות אותה פעם אחת כדי ללמוד את נקודות הקצה של הרשאה, טוקנים ו-JWKS.',
   'Point your consent screen at the authorization URL and choose which scopes clients can request.':
     'כוונו את מסך ההסכמה לכתובת ההרשאה ובחרו אילו היקפי הרשאה לקוחות יכולים לבקש.',
+  'OTP Reset Password': 'איפוס סיסמה ב-OTP',
   'OTP Session': 'סשן OTP',
+  'OTP Verification': 'אימות OTP',
   Okta: 'Okta',
   'Organization app': 'אפליקציית ארגון',
   'Organization context is required to create or select an Appwrite app. Enter client ID and secret manually below.':
@@ -1075,6 +1077,7 @@ export const heAuthStorageDictionary: Record<string, string> = {
   Seconds: 'שניות',
   Security: 'אבטחה',
   'Security has been updated': 'האבטחה עודכנה',
+  'Security phrase': 'משפט אבטחה',
   'See whether your current settings meet widely used password guidance. Stricter policies than a standard still count as compliant.':
     'בדקו האם ההגדרות הנוכחיות שלכם עומדות בהנחיות סיסמאות נפוצות. מדיניות מחמירה יותר מהתקן עדיין נחשבת תואמת.',
   'Select Teams': 'בחירת צוותים',
@@ -1106,8 +1109,12 @@ export const heAuthStorageDictionary: Record<string, string> = {
     'שלחו אימייל אימות למשתמשים המתחברים עם אימייל וסיסמה.',
   'Send an email to users that sign in with a magic URL.':
     'שלחו אימייל למשתמשים המתחברים באמצעות Magic URL.',
+  'Send an email to users that reset their password with an OTP.':
+    'שלחו אימייל למשתמשים המאפסים את סיסמתם באמצעות OTP.',
   'Send an email to users that sign in with an email OTP.':
     'שלחו אימייל למשתמשים המתחברים באמצעות Email OTP.',
+  'Send an email to users that verify their email address with an OTP.':
+    'שלחו אימייל למשתמשים המאמתים את כתובת האימייל שלהם באמצעות OTP.',
   'Send an email to users when a new session is created.':
     'שלחו אימייל למשתמשים כאשר נוצר סשן חדש.',
   'Send an invitation email to become a member of your project.':

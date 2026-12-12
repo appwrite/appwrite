@@ -22,6 +22,7 @@ import { EmailPreview } from '@/components/global/shared/EmailPreview'
 import { CodeEditor } from '@/components/global/shared/CodeEditor'
 import { CodeBlock } from '@/components/global/shared/CodeBlock'
 import { emailTemplatePreviewDocument } from '@/lib/email-preview'
+import { EMAIL_TEMPLATE_TYPES } from '@/lib/email-templates'
 import {
   Dialog,
   DialogContent,
@@ -78,93 +79,6 @@ interface TemplatesProps {
   isSmtpEnabled: boolean
   projectId: string
 }
-
-// Email template type configuration
-const EMAIL_TEMPLATE_TYPES = [
-  {
-    type: ProjectEmailTemplateId.Verification,
-    label: 'Verification',
-    description:
-      'Send a verification email to users that sign in with their email and password.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{redirect}}', description: 'Redirect URL' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.MagicSession,
-    label: 'Magic URL',
-    description: 'Send an email to users that sign in with a magic URL.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{redirect}}', description: 'Redirect URL' },
-      { variable: '{{agentClient}}', description: 'Client name' },
-      { variable: '{{agentDevice}}', description: 'Device name' },
-      { variable: '{{agentOs}}', description: 'Operating system name' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.OtpSession,
-    label: 'OTP Session',
-    description: 'Send an email to users that sign in with an email OTP.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{otp}}', description: 'One-time password code' },
-      { variable: '{{agentClient}}', description: 'Client name' },
-      { variable: '{{agentDevice}}', description: 'Device name' },
-      { variable: '{{agentOs}}', description: 'Operating system name' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.Recovery,
-    label: 'Reset Password',
-    description: 'Send a recovery email to users that forget their password.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{redirect}}', description: 'Redirect URL' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.Invitation,
-    label: 'Invite User',
-    description: 'Send an invitation email to become a member of your project.',
-    variables: [
-      { variable: '{{team}}', description: 'Team name' },
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{redirect}}', description: 'Redirect URL' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.MfaChallenge,
-    label: '2FA Verification',
-    description: 'Send a two-factor authentication email to a user.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{otp}}', description: 'One-time password code' },
-      { variable: '{{agentClient}}', description: 'Client name' },
-      { variable: '{{agentDevice}}', description: 'Device name' },
-      { variable: '{{agentOs}}', description: 'Operating system name' },
-    ],
-  },
-  {
-    type: ProjectEmailTemplateId.SessionAlert,
-    label: 'Session Alert',
-    description: 'Send an email to users when a new session is created.',
-    variables: [
-      { variable: '{{user}}', description: 'User name' },
-      { variable: '{{project}}', description: 'Project name' },
-      { variable: '{{device}}', description: 'Device name' },
-      { variable: '{{ipAddress}}', description: 'IP address' },
-      { variable: '{{country}}', description: 'Country name' },
-    ],
-  },
-] as const
 
 export function Templates({ projectId, isSmtpEnabled }: TemplatesProps) {
   const t = useT()
