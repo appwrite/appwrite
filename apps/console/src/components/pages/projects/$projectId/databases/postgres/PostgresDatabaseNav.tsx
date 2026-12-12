@@ -2,6 +2,7 @@ import {
   Activity,
   Archive,
   Cable,
+  GitBranch,
   KeyRound,
   Settings,
   Users,
@@ -130,6 +131,15 @@ export function PostgresDatabaseNav({
           <DedicatedDatabaseSafeguardWarningIcon gaps={backupsGaps} />
         </DatabaseSidebarNavItem>
       ) : null}
+      <DatabaseSidebarNavItem
+        disabled={provisioning}
+        disabledTooltip={DEDICATED_DATABASE_PROVISIONING_RESTRICTED_MESSAGE}
+        className={navLinkClass(activeTab === 'branches')}
+        {...nav.branches()}
+      >
+        <GitBranch className="h-3.5 w-3.5 shrink-0" />
+        <span className={SECONDARY_SIDEBAR_NAV_LINK_LABEL_CLASS}>{t('Branches')}</span>
+      </DatabaseSidebarNavItem>
       {showSettings ? (
         <DatabaseSidebarNavItem
           disabled={provisioning}

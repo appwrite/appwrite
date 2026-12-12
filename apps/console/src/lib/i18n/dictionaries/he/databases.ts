@@ -2366,4 +2366,78 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Branches':
+    'Branches',
+  'Create branch':
+    'יצירת Branch',
+  'A branch is a full copy of this database. It sleeps when idle and wakes when you connect.':
+    'Branch הוא עותק מלא של מסד הנתונים. הוא נכנס למצב שינה כשאין בו פעילות ומתעורר כשמתחברים אליו.',
+  'Branch name':
+    'שם Branch',
+  'Use letters, numbers, periods, hyphens and underscores. Start and end with a letter or number.':
+    'השתמשו באותיות, מספרים, נקודות, מקפים וקווים תחתונים. התחילו וסיימו באות או במספר.',
+  'Estimated cost':
+    'עלות משוערת',
+  'Sleeping':
+    'במצב שינה',
+  'No compute while sleeping':
+    'אין חיוב על מחשוב במצב שינה',
+  'Branch creation started':
+    'יצירת ה-Branch התחילה',
+  'Failed to create branch':
+    'יצירת ה-Branch נכשלה',
+  'Branch deletion started':
+    'מחיקת ה-Branch התחילה',
+  'Failed to delete branch':
+    'מחיקת ה-Branch נכשלה',
+  'No branches yet':
+    'עדיין אין Branches',
+  'Create a branch to test schema changes or run experiments on a full copy of this database.':
+    'צרו Branch כדי לבדוק שינויי סכמה או להריץ ניסויים על עותק מלא של מסד הנתונים.',
+  'Delete branch':
+    'מחיקת Branch',
+  'Storage {price}/mo':
+    'אחסון {price} לחודש',
+  'Compute {price}/hour':
+    'מחשוב {price} לשעה',
+  'Branch compute is {price} per hour, with {included} hours included per project each month. Storage is billed per GB-month at the overage rate.':
+    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות לכל פרויקט בכל חודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Branch compute is {price} per hour, with {included} hours included across the organization each month. Storage is billed per GB-month at the overage rate.':
+    'מחשוב Branch עולה {price} לשעה, עם {included} שעות כלולות לכל הארגון בכל חודש. האחסון מחויב לפי GB לחודש בתעריף החריגה.',
+  'Could not load branches':
+    'לא ניתן לטעון את ה-Branches',
+  'Could not refresh branches':
+    'לא ניתן לרענן את ה-Branches',
+  'Branches could not be loaded.':
+    'לא ניתן היה לטעון את ה-Branches.',
+  'Delete "{name}"? This action cannot be undone.':
+    'למחוק את "{name}"? לא ניתן לבטל פעולה זו.',
+  'Creating':
+    'בתהליך יצירה',
+  'Not connectable yet':
+    'עדיין לא ניתן להתחבר',
+  'Not connectable until the branch is created':
+    'לא ניתן להתחבר עד שיצירת ה-Branch תסתיים',
+  'Branch creation is taking longer than expected':
+    'יצירת ה-Branch נמשכת יותר מהצפוי',
+  '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
+    '{names} לא הופיע ברשימה תוך {minutes} דקות. ייתכן שהיצירה עוד תסתיים, או שהיא נכשלה. בדקו שוב מאוחר יותר, או צרו את ה-Branch מחדש.',
+  'MySQL needs a running database to create a branch. Resume the database first.':
+    'MySQL צריך מסד נתונים פועל כדי ליצור Branch. חדשו קודם את מסד הנתונים.',
+  'Branches are unavailable while the database is paused':
+    'ה-Branches אינם זמינים בזמן שמסד הנתונים מושהה',
+  'You can still list, create and delete branches, but you cannot connect to them or wake them until the database is resumed. Resume it in Settings.':
+    'עדיין אפשר להציג, ליצור ולמחוק Branches, אבל אי אפשר להתחבר אליהם או להעיר אותם עד שמסד הנתונים יחודש. חדשו אותו בהגדרות.',
+  'You can still list and delete branches, but you cannot connect to them or wake them until the database is resumed. MySQL also needs a running database to create a branch. Resume it in Settings.':
+    'עדיין אפשר להציג ולמחוק Branches, אבל אי אפשר להתחבר אליהם או להעיר אותם עד שמסד הנתונים יחודש. MySQL גם צריך מסד נתונים פועל כדי ליצור Branch. חדשו אותו בהגדרות.',
+  'Branches are unavailable while the database is suspended':
+    'ה-Branches אינם זמינים בזמן שמסד הנתונים מושעה',
+  'Branches cannot be connected to or woken until the suspension is lifted.':
+    'אי אפשר להתחבר ל-Branches או להעיר אותם עד שההשעיה תוסר.',
+  'Branches cannot be created until the suspension is lifted.':
+    'אי אפשר ליצור Branches עד שההשעיה תוסר.',
+  'This database is paused. You cannot connect to the new branch until the database is resumed.':
+    'מסד נתונים זה מושהה. אי אפשר להתחבר ל-Branch החדש עד שמסד הנתונים יחודש.',
+  'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':
+    'מסד נתונים זה מושעה. אי אפשר להתחבר ל-Branch החדש עד שההשעיה תוסר.',
 }

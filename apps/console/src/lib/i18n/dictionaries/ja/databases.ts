@@ -2302,4 +2302,78 @@ export const jaDatabasesDictionary: Record<string, string> = {
     '一部の専用データベースが十分に保護されていません',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Create branch':
+    'ブランチを作成',
+  'A branch is a full copy of this database. It sleeps when idle and wakes when you connect.':
+    'ブランチはこのデータベースの完全なコピーです。アイドル状態になるとスリープし、接続すると起動します。',
+  'Branch name':
+    'ブランチ名',
+  'Use letters, numbers, periods, hyphens and underscores. Start and end with a letter or number.':
+    '英字、数字、ピリオド、ハイフン、アンダースコアを使用できます。先頭と末尾は英字または数字にしてください。',
+  'Estimated cost':
+    '推定コスト',
+  'Sleeping':
+    'スリープ中',
+  'No compute while sleeping':
+    'スリープ中はコンピュート料金なし',
+  'Branch creation started':
+    'ブランチの作成を開始しました',
+  'Failed to create branch':
+    'ブランチを作成できませんでした',
+  'Branch deletion started':
+    'ブランチの削除を開始しました',
+  'Failed to delete branch':
+    'ブランチを削除できませんでした',
+  'No branches yet':
+    'ブランチはまだありません',
+  'Create a branch to test schema changes or run experiments on a full copy of this database.':
+    'ブランチを作成すると、このデータベースの完全なコピーでスキーマ変更のテストや実験を行えます。',
+  'Delete branch':
+    'ブランチを削除',
+  'Branches':
+    'ブランチ',
+  'Storage {price}/mo':
+    'ストレージ {price}/月',
+  'Compute {price}/hour':
+    'コンピュート {price}/時間',
+  'Branch compute is {price} per hour, with {included} hours included per project each month. Storage is billed per GB-month at the overage rate.':
+    'ブランチのコンピュートは1時間あたり{price}で、プロジェクトごとに毎月{included}時間が含まれます。ストレージは超過料金で GB/月 単位で課金されます。',
+  'Branch compute is {price} per hour, with {included} hours included across the organization each month. Storage is billed per GB-month at the overage rate.':
+    'ブランチのコンピュートは1時間あたり{price}で、組織全体で毎月{included}時間が含まれます。ストレージは超過料金で GB/月 単位で課金されます。',
+  'Could not load branches':
+    'ブランチを読み込めませんでした',
+  'Could not refresh branches':
+    'ブランチを更新できませんでした',
+  'Branches could not be loaded.':
+    'ブランチを読み込めませんでした。',
+  'Delete "{name}"? This action cannot be undone.':
+    '「{name}」を削除しますか？この操作は元に戻せません。',
+  'Creating':
+    '作成中',
+  'Not connectable yet':
+    'まだ接続できません',
+  'Not connectable until the branch is created':
+    'ブランチの作成が完了するまで接続できません',
+  'Branch creation is taking longer than expected':
+    'ブランチの作成に予想以上の時間がかかっています',
+  '{names} did not appear in the list within {minutes} minutes. Creation may still finish, or it may have failed. Check again later, or create the branch again.':
+    '{names} は{minutes}分以内に一覧に表示されませんでした。作成がまだ完了する可能性も、失敗した可能性もあります。後でもう一度確認するか、ブランチを作成し直してください。',
+  'MySQL needs a running database to create a branch. Resume the database first.':
+    'MySQL でブランチを作成するには、データベースが稼働している必要があります。先にデータベースを再開してください。',
+  'Branches are unavailable while the database is paused':
+    'データベースの一時停止中はブランチを利用できません',
+  'You can still list, create and delete branches, but you cannot connect to them or wake them until the database is resumed. Resume it in Settings.':
+    'ブランチの一覧表示、作成、削除は引き続きできますが、データベースを再開するまでブランチへの接続や起動はできません。設定で再開してください。',
+  'You can still list and delete branches, but you cannot connect to them or wake them until the database is resumed. MySQL also needs a running database to create a branch. Resume it in Settings.':
+    'ブランチの一覧表示と削除は引き続きできますが、データベースを再開するまでブランチへの接続や起動はできません。また、MySQL でブランチを作成するにはデータベースが稼働している必要があります。設定で再開してください。',
+  'Branches are unavailable while the database is suspended':
+    'データベースの利用停止中はブランチを利用できません',
+  'Branches cannot be connected to or woken until the suspension is lifted.':
+    '利用停止が解除されるまで、ブランチへの接続や起動はできません。',
+  'Branches cannot be created until the suspension is lifted.':
+    '利用停止が解除されるまで、ブランチは作成できません。',
+  'This database is paused. You cannot connect to the new branch until the database is resumed.':
+    'このデータベースは一時停止中です。データベースを再開するまで、新しいブランチには接続できません。',
+  'This database is suspended. You cannot connect to the new branch until the suspension is lifted.':
+    'このデータベースは利用停止中です。利用停止が解除されるまで、新しいブランチには接続できません。',
 }

@@ -1915,6 +1915,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Near limit': 'קרוב למגבלה',
   'Limit reached': 'הגעת למגבלה',
   'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
+  'Database branch hours': 'שעות Branches של מסדי נתונים',
+  'Hours database branches ran this billing period. Your plan includes {included} hours per project, then {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית. התוכנית שלך כוללת {included} שעות לכל פרויקט, ולאחר מכן {price} לשעה.',
+  'Hours database branches ran this billing period. Your plan includes {included} hours across the organization, then {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית. התוכנית שלך כוללת {included} שעות לכל הארגון, ולאחר מכן {price} לשעה.',
+  'Hours database branches ran this billing period, at {price} per hour.': 'שעות הפעולה של Branches של מסדי נתונים בתקופת החיוב הנוכחית, בעלות של {price} לשעה.',
+  '{hours} hours beyond the allowance, estimated at {cost}.': '{hours} שעות מעבר למכסה, בעלות משוערת של {cost}.',
+  'Hours database branches in this project ran this billing period. The plan allowance applies to the whole organization.': 'שעות הפעולה של Branches של מסדי נתונים בפרויקט זה בתקופת החיוב הנוכחית. מכסת התוכנית חלה על הארגון כולו.',
   // Upgrade checkout
   'Buying for a business': 'רכישה עבור עסק',
   'Add your tax ID to every invoice for this organization.': 'הוסיפו את מספר זיהוי המס לכל חשבונית של הארגון.',

@@ -450,6 +450,7 @@ import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteImp
 import { Route as PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRouteImport } from './routes/_public/projects.$projectId.databases.$dbKind.$databaseId.visualizer'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdIndexRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.index'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.backups'
+import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.branches'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.connect'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.connections'
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.monitor'
@@ -459,6 +460,7 @@ import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdSqlRouteImport 
 import { Route as PublicProjectsProjectIdDatabasesMysqlDatabaseIdVisualizerRouteImport } from './routes/_public/projects.$projectId.databases.mysql.$databaseId.visualizer'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdIndexRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.index'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.backups'
+import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.branches'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.connect'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.connections'
 import { Route as PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRouteImport } from './routes/_public/projects.$projectId.databases.postgres.$databaseId.enums'
@@ -3063,6 +3065,12 @@ const PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute =
     path: '/backups',
     getParentRoute: () => PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute,
   } as any)
+const PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute =
+  PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRouteImport.update({
+    id: '/branches',
+    path: '/branches',
+    getParentRoute: () => PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute,
+  } as any)
 const PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute =
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRouteImport.update({
     id: '/connect',
@@ -3116,6 +3124,13 @@ const PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute =
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRouteImport.update({
     id: '/backups',
     path: '/backups',
+    getParentRoute: () =>
+      PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute,
+  } as any)
+const PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute =
+  PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRouteImport.update({
+    id: '/branches',
+    path: '/branches',
     getParentRoute: () =>
       PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute,
   } as any)
@@ -4424,6 +4439,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
   '/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/mysql/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute
   '/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
   '/projects/$projectId/databases/mysql/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRoute
@@ -4432,6 +4448,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/databases/mysql/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSqlRoute
   '/projects/$projectId/databases/mysql/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdVisualizerRoute
   '/projects/$projectId/databases/postgres/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/postgres/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute
   '/projects/$projectId/databases/postgres/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute
   '/projects/$projectId/databases/postgres/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute
   '/projects/$projectId/databases/postgres/$databaseId/enums': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRoute
@@ -4924,6 +4941,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
   '/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/mysql/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute
   '/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
   '/projects/$projectId/databases/mysql/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRoute
@@ -4931,6 +4949,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/databases/mysql/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSqlRoute
   '/projects/$projectId/databases/mysql/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdVisualizerRoute
   '/projects/$projectId/databases/postgres/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute
+  '/projects/$projectId/databases/postgres/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute
   '/projects/$projectId/databases/postgres/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute
   '/projects/$projectId/databases/postgres/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute
   '/projects/$projectId/databases/postgres/$databaseId/enums': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRoute
@@ -5479,6 +5498,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdTablesRouteWithChildren
   '/_public/projects/$projectId/databases/$dbKind/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesDbKindDatabaseIdVisualizerRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
+  '/_public/projects/$projectId/databases/mysql/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/monitor': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRoute
@@ -5487,6 +5507,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/databases/mysql/$databaseId/sql': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdSqlRoute
   '/_public/projects/$projectId/databases/mysql/$databaseId/visualizer': typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdVisualizerRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/backups': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute
+  '/_public/projects/$projectId/databases/postgres/$databaseId/branches': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/connect': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/connections': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute
   '/_public/projects/$projectId/databases/postgres/$databaseId/enums': typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRoute
@@ -6036,6 +6057,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
     | '/projects/$projectId/databases/mysql/$databaseId/backups'
+    | '/projects/$projectId/databases/mysql/$databaseId/branches'
     | '/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/projects/$projectId/databases/mysql/$databaseId/connections'
     | '/projects/$projectId/databases/mysql/$databaseId/monitor'
@@ -6044,6 +6066,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/mysql/$databaseId/sql'
     | '/projects/$projectId/databases/mysql/$databaseId/visualizer'
     | '/projects/$projectId/databases/postgres/$databaseId/backups'
+    | '/projects/$projectId/databases/postgres/$databaseId/branches'
     | '/projects/$projectId/databases/postgres/$databaseId/connect'
     | '/projects/$projectId/databases/postgres/$databaseId/connections'
     | '/projects/$projectId/databases/postgres/$databaseId/enums'
@@ -6536,6 +6559,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
     | '/projects/$projectId/databases/mysql/$databaseId/backups'
+    | '/projects/$projectId/databases/mysql/$databaseId/branches'
     | '/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/projects/$projectId/databases/mysql/$databaseId/connections'
     | '/projects/$projectId/databases/mysql/$databaseId/monitor'
@@ -6543,6 +6567,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/databases/mysql/$databaseId/sql'
     | '/projects/$projectId/databases/mysql/$databaseId/visualizer'
     | '/projects/$projectId/databases/postgres/$databaseId/backups'
+    | '/projects/$projectId/databases/postgres/$databaseId/branches'
     | '/projects/$projectId/databases/postgres/$databaseId/connect'
     | '/projects/$projectId/databases/postgres/$databaseId/connections'
     | '/projects/$projectId/databases/postgres/$databaseId/enums'
@@ -7090,6 +7115,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/tables'
     | '/_public/projects/$projectId/databases/$dbKind/$databaseId/visualizer'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/backups'
+    | '/_public/projects/$projectId/databases/mysql/$databaseId/branches'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/connect'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/connections'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/monitor'
@@ -7098,6 +7124,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/databases/mysql/$databaseId/sql'
     | '/_public/projects/$projectId/databases/mysql/$databaseId/visualizer'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/backups'
+    | '/_public/projects/$projectId/databases/postgres/$databaseId/branches'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/connect'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/connections'
     | '/_public/projects/$projectId/databases/postgres/$databaseId/enums'
@@ -10362,6 +10389,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute
     }
+    '/_public/projects/$projectId/databases/mysql/$databaseId/branches': {
+      id: '/_public/projects/$projectId/databases/mysql/$databaseId/branches'
+      path: '/branches'
+      fullPath: '/projects/$projectId/databases/mysql/$databaseId/branches'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdRoute
+    }
     '/_public/projects/$projectId/databases/mysql/$databaseId/connect': {
       id: '/_public/projects/$projectId/databases/mysql/$databaseId/connect'
       path: '/connect'
@@ -10423,6 +10457,13 @@ declare module '@tanstack/react-router' {
       path: '/backups'
       fullPath: '/projects/$projectId/databases/postgres/$databaseId/backups'
       preLoaderRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute
+    }
+    '/_public/projects/$projectId/databases/postgres/$databaseId/branches': {
+      id: '/_public/projects/$projectId/databases/postgres/$databaseId/branches'
+      path: '/branches'
+      fullPath: '/projects/$projectId/databases/postgres/$databaseId/branches'
+      preLoaderRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRouteImport
       parentRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdRoute
     }
     '/_public/projects/$projectId/databases/postgres/$databaseId/connect': {
@@ -12186,6 +12227,7 @@ const PublicProjectsProjectIdDatabasesMysqlDatabaseIdTablesTableIdRouteWithChild
 
 interface PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteChildren {
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute
+  PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute
   PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRoute: typeof PublicProjectsProjectIdDatabasesMysqlDatabaseIdMonitorRoute
@@ -12201,6 +12243,8 @@ const PublicProjectsProjectIdDatabasesMysqlDatabaseIdRouteChildren: PublicProjec
   {
     PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute:
       PublicProjectsProjectIdDatabasesMysqlDatabaseIdBackupsRoute,
+    PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute:
+      PublicProjectsProjectIdDatabasesMysqlDatabaseIdBranchesRoute,
     PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute:
       PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectRoute,
     PublicProjectsProjectIdDatabasesMysqlDatabaseIdConnectionsRoute:
@@ -12291,6 +12335,7 @@ const PublicProjectsProjectIdDatabasesPostgresDatabaseIdTablesTableIdRouteWithCh
 
 interface PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteChildren {
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute
+  PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute
   PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRoute: typeof PublicProjectsProjectIdDatabasesPostgresDatabaseIdEnumsRoute
@@ -12308,6 +12353,8 @@ const PublicProjectsProjectIdDatabasesPostgresDatabaseIdRouteChildren: PublicPro
   {
     PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute:
       PublicProjectsProjectIdDatabasesPostgresDatabaseIdBackupsRoute,
+    PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute:
+      PublicProjectsProjectIdDatabasesPostgresDatabaseIdBranchesRoute,
     PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute:
       PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectRoute,
     PublicProjectsProjectIdDatabasesPostgresDatabaseIdConnectionsRoute:

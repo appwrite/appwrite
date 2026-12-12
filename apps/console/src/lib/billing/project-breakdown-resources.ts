@@ -8,6 +8,10 @@ import {
   getBillingStorageBreakdownFromResources,
   type BillingStorageBreakdownSegment,
 } from '@/lib/billing/billing-storage-breakdown'
+import {
+  DATABASE_BRANCH_HOURS_RESOURCE,
+  DATABASE_BRANCH_HOURS_RESOURCE_ID,
+} from '@/lib/billing/database-branch-hours'
 
 export type BillingProjectResourceFormat = 'bytes' | 'number' | 'sms'
 
@@ -291,6 +295,7 @@ const BASE_PROJECT_RESOURCES: Record<string, BillingProjectResourceMapping> = {
     planKey: 'reviewCredits',
     category: 'reviews',
   },
+  [DATABASE_BRANCH_HOURS_RESOURCE_ID]: DATABASE_BRANCH_HOURS_RESOURCE,
 }
 
 /** Display order for resources within each billing category. */
@@ -310,6 +315,7 @@ export const BILLING_PROJECT_RESOURCE_ID_ORDER: string[] = [
   'realtimeMessages',
   'realtimeBandwidth',
   'reviewCredits',
+  DATABASE_BRANCH_HOURS_RESOURCE_ID,
 ]
 
 function formatDedicatedDbEngineLabel(engine: string): string {
