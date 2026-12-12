@@ -28,7 +28,7 @@ At this stage, we assume that you have already installed Appwrite. If not, you c
 | `_APP_SMTP_USERNAME`            | SMTP server user name.                                                                                               | Empty                    |
 | `_APP_SMTP_PASSWORD`            | SMTP server user password.                                                                                           | Empty                    |
 | `_APP_SYSTEM_EMAIL_ADDRESS`     | Configured sender email address, seen by recipients.                                                                  | "noreply@appwrite.io"    |
-| `_APP_RESEND_API_KEY`           | **version >= 3.0.0** Resend API key. When set, Appwrite sends its own emails through Resend instead of the SMTP server.                    | Empty                    |
+| `_APP_RESEND_API_KEY`           | **version >= 2.8.0** Resend API key. When set, Appwrite sends its own emails through Resend instead of the SMTP server.                    | Empty                    |
 
 Here's a sample configuration if you're using SendGrid as your SMTP provider:
 
@@ -45,7 +45,7 @@ When using SendGrid, the SMTP username should be set to the literal string "apik
 
 ## Resend {% #resend %}
 
-**version >= 3.0.0** Instead of an SMTP server, you can send Appwrite's emails through [Resend](https://resend.com). Create an API key in Resend, verify the domain of your sender address, and set:
+**version >= 2.8.0** Instead of an SMTP server, you can send Appwrite's emails through [Resend](https://resend.com). Create an API key in Resend, verify the domain of your sender address, and set:
 
 ```sh
 _APP_RESEND_API_KEY=YOUR-RESEND-API-KEY

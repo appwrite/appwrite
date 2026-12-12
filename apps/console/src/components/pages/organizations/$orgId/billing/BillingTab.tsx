@@ -29,7 +29,6 @@ import {
   useOrganizationBillingInvoicePresence,
   isOrganizationBillingReadonlyStatus,
 } from '@/lib/react-query/hooks'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { RetryPayment } from './RetryPayment'
 
@@ -38,7 +37,6 @@ export function BillingTab() {
   const params = useParams({ strict: false })
   const navigate = useNavigate()
   const orgId = params.orgId as string | undefined
-  const alertsEnabled = useConsoleProfile().features.alerts
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [isBackupPaymentMethod, setIsBackupPaymentMethod] = useState(false)
@@ -301,12 +299,7 @@ export function BillingTab() {
           title: 'Billing alerts',
           keywords: ['alerts', 'threshold', 'notification', 'usage', 'email'],
         },
-        node: (
-          <BillingAlertsSection
-            orgId={orgId}
-            recipientsEnabled={alertsEnabled}
-          />
-        ),
+        node: <BillingAlertsSection orgId={orgId} />,
       },
       {
         id: 'available-credits',
@@ -340,7 +333,6 @@ export function BillingTab() {
     orgBillingReadonly,
     failedInvoice,
     orgId,
-    alertsEnabled,
     t,
   ])
 

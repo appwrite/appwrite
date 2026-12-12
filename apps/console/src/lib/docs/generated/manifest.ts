@@ -378,7 +378,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 31
+    "readingTimeMinutes": 33
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -392,7 +392,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Code reviews",
     "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",
@@ -441,7 +441,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Installation",
     "description": "Step-by-step guide to install Appwrite using Docker. Learn how to set up a self-hosted Appwrite instance with Docker Compose on any operating system.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 11
   },
   {
     "slug": "advanced/self-hosting/mcp",
@@ -560,7 +560,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Updates and migrations",
     "description": "Keep your self-hosted Appwrite instance up-to-date. Learn how to perform updates, manage versions, and ensure your self-hosted Appwrite stays current.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 5
   },
   {
     "slug": "apis",

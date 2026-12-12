@@ -59,6 +59,7 @@ use Appwrite\Utopia\Response\Filters\V27 as ResponseV27;
 use Appwrite\Utopia\Response\Filters\V28 as ResponseV28;
 use Appwrite\Utopia\Response\Filters\V29 as ResponseV29;
 use Appwrite\Utopia\Response\Filters\V30 as ResponseV30;
+use Appwrite\Utopia\Response\Filters\V31 as ResponseV31;
 use Appwrite\Utopia\View;
 use Executor\Exception\Timeout as ExecutorTimeout;
 use Executor\Executor;
@@ -682,20 +683,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             };
             $source = $deployment->getAttribute('buildPath', '');
 
-            $startCommand = $runtime['startCommand'];
-            if ($type === 'site') {
-                $frameworks = Config::getParam('frameworks', []);
-                $framework = $frameworks[$resource->getAttribute('framework', '')] ?? null;
-
-                if (!is_null($framework)) {
-                    $adapter = ($framework['adapters'] ?? [])[$deployment->getAttribute('adapter', '')] ?? null;
-                    if (!is_null($adapter) && isset($adapter['startCommand'])) {
-                        $startCommand = $adapter['startCommand'];
-                    }
-                }
-            }
-
-            $startCommand = Deployments::startCommand($deployment, $startCommand);
+            $startCommand = Deployments::startCommand($deployment, Deployments::defaultStartCommand($resource, $deployment, $runtime));
 
             $runtimeEntrypoint = match ($version) {
                 'v2' => '',
@@ -1098,8 +1086,7 @@ Http::init()
                 $request->addFilter(new RequestV19());
             }
             if (version_compare($requestFormat, '1.8.0', '<')) {
-                $dbForProject = $getProjectDB($project);
-                $request->addFilter(new RequestV20($dbForProject, $params));
+                $request->addFilter(new RequestV20(fn (): Database => $getProjectDB($project), $params));
             }
             if (version_compare($requestFormat, '1.9.0', '<')) {
                 $request->addFilter(new RequestV21());
@@ -1122,11 +1109,11 @@ Http::init()
             if (version_compare($requestFormat, '2.0.0', '<')) {
                 $request->addFilter(new RequestV27());
             }
-            if (version_compare($requestFormat, '3.0.0', '<')) {
+            if (version_compare($requestFormat, '2.8.0', '<')) {
                 $request->addFilter(new RequestV28());
             }
         }
-        if (!$requestFormat || version_compare($requestFormat, '3.0.0', '>=')) {
+        if (!$requestFormat || version_compare($requestFormat, '2.8.0', '>=')) {
             $request->addFilter(new RequestV28());
         }
 
@@ -1152,7 +1139,10 @@ Http::init()
          */
         $responseFormat = $request->getHeaderLine('x-appwrite-response-format', System::getEnv('_APP_SYSTEM_RESPONSE_FORMAT', ''));
         if ($responseFormat) {
-            if (version_compare($responseFormat, '3.0.0', '<')) {
+            if (version_compare($responseFormat, '2.9.0', '<')) {
+                $response->addFilter(new ResponseV31());
+            }
+            if (version_compare($responseFormat, '2.8.0', '<')) {
                 $response->addFilter(new ResponseV30());
             }
             if (version_compare($responseFormat, '2.4.0', '<')) {

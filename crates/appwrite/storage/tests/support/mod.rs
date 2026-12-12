@@ -422,7 +422,7 @@ async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool
 }
 
 /// Creates file `id` named `name` in the bucket `(id, collection)`.
-async fn file(
+pub async fn file(
     db: &Database,
     (bucket_id, collection): (&str, &str),
     id: &str,
@@ -450,7 +450,14 @@ async fn file(
 
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
-    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    seed_with_cache(pools, Arc::new(Memory::new())).await
+}
+
+pub async fn seed_with_cache(
+    pools: &HashMap<String, Connections>,
+    adapter: Arc<dyn DynAdapter>,
+) -> (Database, Database) {
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(adapter));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
@@ -530,12 +537,24 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    observed_platform(pools, cache, redis_port, shadow, hooks, None).await
+}
+
+pub async fn observed_platform(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    archive: Option<(&str, Arc<utopia_telemetry::MemoryTelemetry>)>,
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_key = OPENSSL_KEY.to_owned();
+    config.openssl_key_v1 = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
@@ -547,7 +566,13 @@ pub async fn platform_with(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    if let Some((mode, _)) = &archive {
+        config.storage_file_archive = Some((*mode).to_owned());
+    }
+    let mut state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    if let Some((_, telemetry)) = archive {
+        state = state.with_telemetry(telemetry);
+    }
     Platform::new(Arc::new(state)).module(&appwrite_storage::Storage)
 }
 
@@ -582,8 +607,29 @@ impl Answer {
     }
 }
 
-/// `method target` in project `p1` (another one when `headers` names it).
-pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+/// A response as sent: its status, headers (a repeated one joined by `, `) and body.
+pub struct Raw {
+    pub status: u16,
+    pub headers: HashMap<String, String>,
+    pub body: Bytes,
+}
+
+impl Raw {
+    pub fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map(String::as_str).unwrap_or_default()
+    }
+
+    /// The JSON body's `type`, for an error.
+    pub fn kind(&self) -> String {
+        serde_json::from_slice::<Json>(&self.body)
+            .ok()
+            .and_then(|b| b["type"].as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+}
+
+/// `method target` in project `p1` (another one when `headers` names it), its body as sent.
+pub async fn raw(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Raw {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -606,7 +652,13 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
             .or_insert_with(|| value.to_owned());
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
-    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers: response_headers }
+    Raw { status, headers: response_headers, body }
+}
+
+/// `method target` in project `p1` (another one when `headers` names it).
+pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    let Raw { status, headers, body } = raw(platform, method, target, headers).await;
+    Answer { status, body: serde_json::from_slice(&body).unwrap_or_default(), headers }
 }
 
 /// `GET target` in project `p1`.

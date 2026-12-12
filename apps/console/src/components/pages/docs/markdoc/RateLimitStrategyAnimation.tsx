@@ -1,7 +1,9 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import { FIREWALL_PASSED_CHART_COLOR } from '@/lib/firewall/actions'
+
+// Emerald-500 used by the firewall charts for passed traffic (matches FIREWALL_PASSED_CHART_COLOR).
+const FIREWALL_PASSED_CHART_COLOR = '#10b981'
 
 // Amber used by the firewall charts for the rate limit action.
 const LIMITED_COLOR = '#f59e0b'

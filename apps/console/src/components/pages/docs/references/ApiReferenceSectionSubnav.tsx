@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, Menu } from 'lucide-react'
-import { ApiExplorerPlatformToggle } from '@/components/global/api-explorer'
+import { ApiExplorerPlatformToggle } from '@/components/global/api-explorer/ApiExplorerPlatformToggle'
 import {
   Accordion,
   AccordionContent,
@@ -52,10 +52,10 @@ import {
   docsSidebarNavLinkClassName,
 } from '@/lib/docs/nav-styles'
 import { SECONDARY_SIDEBAR_WIDTH_CLASS } from '@/lib/layout/secondary-sidebar-nav'
-import {
-  REFERENCE_SECTION_SUBNAV_DESKTOP_CLASS,
-} from './explorer-styles'
 import { cn } from '@/lib/utils'
+
+/** Min layout width before pinning the API references section subnav beside global docs nav. */
+const REFERENCE_SECTION_SUBNAV_DESKTOP_CLASS = '@[1280px]:flex'
 import { DocsRouteLink } from '../DocsRouteLink'
 import { ApiReferenceSidebarSelectors } from './ApiReferenceSelectors'
 import { ApiReferenceOpenApiSpecDownloadFooter } from './ApiReferenceOpenApiSpecDownloadFooter'

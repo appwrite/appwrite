@@ -15,15 +15,16 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { AuthFlowHeaderIcon } from '@/components/global/auth/AuthFlowHeaderIcon'
-import { captureExceptionWithContext } from '@/components/global/providers/SentryContext'
-import { extractRouteContext } from '@/lib/sentry/report-error'
+import {
+  captureExceptionWithContext,
+  extractRouteContext,
+} from '@/lib/sentry/report-error'
 import {
   formatError,
   formatResourceNotFoundError,
 } from '@/lib/utils/error-formatting'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { toast } from 'sonner'
 import { useConfirmedOffline } from '@/lib/network-connectivity'
 import {
   forceReloadForStaleChunk,
@@ -80,14 +81,18 @@ export function ErrorComponent({
   // A missing user/team/etc. inside a live project is not a missing project.
   const resourceNotFound = formatResourceNotFoundError(error)
 
+  // An API error names its cause, so only `project_not_found` is a missing
+  // project. A 404 without a type is a route this server does not serve.
+  const isApiError = typeof errorCode === 'number'
   const isProjectNotFound =
     isProjectRoute &&
     !resourceNotFound &&
-    (error.name === 'NotFoundError' ||
-      errorCode === 404 ||
-      lowerMessage.includes('not found') ||
-      lowerMessage.includes('404') ||
-      lowerMessage.includes('does not exist'))
+    (isApiError
+      ? errorWithCode.type === 'project_not_found'
+      : error.name === 'NotFoundError' ||
+        lowerMessage.includes('not found') ||
+        lowerMessage.includes('404') ||
+        lowerMessage.includes('does not exist'))
 
   const isProjectAccessDenied =
     isProjectRoute &&
@@ -309,6 +314,7 @@ export function ErrorComponent({
 
     await navigator.clipboard.writeText(errorText)
     setCopied(true)
+    const { toast } = await import('sonner')
     toast.success(t('Error details copied to clipboard'))
     setTimeout(() => setCopied(false), 2000)
   }

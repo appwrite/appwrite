@@ -6,26 +6,14 @@
 
 // The pure entry loads Stripe.js when billing first asks for it; the default
 // entry injects it on import, which put it on every page.
-import type { Stripe } from '@stripe/stripe-js'
+import type { Appearance, Stripe } from '@stripe/stripe-js'
 import { loadStripe } from '@stripe/stripe-js/pure'
 import { getRuntimeConfig } from '@/lib/runtime-config'
+import { StripePaymentError } from '@/lib/utils/stripe-error'
+
+export { StripePaymentError }
 
 let stripePromise: Promise<Stripe | null> | null = null
-
-/**
- * A payment failure that keeps a stable cause (Stripe's decline or error code,
- * or our own for states Stripe reports without one) next to the message the
- * user sees, so analytics can count failures by cause without the message.
- */
-export class StripePaymentError extends Error {
-  readonly code: string
-
-  constructor(message: string, code: string) {
-    super(message)
-    this.name = 'StripePaymentError'
-    this.code = code
-  }
-}
 
 /** The most specific cause Stripe gives: decline code, then error code, then type. */
 export function getStripeErrorCode(error: {
@@ -113,6 +101,80 @@ export function getStripeAppearance(theme: string | undefined): {
  */
 export function getStripeAppearanceFromTheme(theme: string | undefined) {
   return getStripeAppearance(theme)
+}
+
+/**
+ * The Payment Element dressed as the Console's own inputs (36px high, 14px
+ * text, 13px labels), for a card form that sits among other Console fields.
+ * Stripe renders in an iframe and cannot read our CSS variables, so the
+ * colours repeat the theme's card, input and ring tokens.
+ */
+export function getStripeEmbeddedAppearance(
+  theme: string | undefined,
+): Appearance {
+  const isDark = !theme || theme === 'dark' || theme === 'system'
+  const colors = isDark
+    ? {
+        background: '#222226',
+        text: '#fafafa',
+        muted: '#9f9fa9',
+        border: '#2d2d31',
+        ring: '#52525c',
+        danger: '#f87171',
+      }
+    : {
+        background: '#ffffff',
+        text: '#09090b',
+        muted: '#71717b',
+        border: '#e4e4e7',
+        ring: '#d4d4d8',
+        danger: '#dc2626',
+      }
+
+  return {
+    theme: isDark ? 'night' : 'stripe',
+    labels: 'above',
+    variables: {
+      colorPrimary: colors.text,
+      colorBackground: colors.background,
+      colorText: colors.text,
+      colorTextSecondary: colors.muted,
+      colorTextPlaceholder: colors.muted,
+      colorDanger: colors.danger,
+      fontFamily:
+        '-apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+      fontSizeBase: '14px',
+      spacingUnit: '4px',
+      gridRowSpacing: '16px',
+      gridColumnSpacing: '12px',
+      borderRadius: '8px',
+    },
+    rules: {
+      '.Label': {
+        fontSize: '13px',
+        fontWeight: '500',
+        color: colors.text,
+        marginBottom: '8px',
+      },
+      '.Input': {
+        padding: '8px 12px',
+        fontSize: '14px',
+        lineHeight: '18px',
+        border: `1px solid ${colors.border}`,
+        boxShadow: 'none',
+      },
+      '.Input:focus': {
+        borderColor: colors.ring,
+        boxShadow: `0 0 0 3px ${colors.ring}80`,
+      },
+      '.Input--invalid': {
+        borderColor: colors.danger,
+        boxShadow: 'none',
+      },
+      '.Error': { fontSize: '12px' },
+      '.TermsText': { fontSize: '12px', color: colors.muted },
+    },
+  }
 }
 
 /**

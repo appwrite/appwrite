@@ -60,6 +60,17 @@ const HOP: [&str; 12] = [
     "x-debug-speed",
 ];
 
+/// Whether PHP serves `request` when this process declines it: a live process with an
+/// endpoint, and a request that did not come from a fallback.
+pub fn serves(state: &crate::platform::State, request: &Request) -> bool {
+    !state.is_shadow() && state.config.fallback.is_some() && !request.has_header(MARKER)
+}
+
+/// Left in the extensions of PHP's answer to a declined request: the reason it was declined, so
+/// the slow-request log tells the time PHP took from this process's own.
+#[derive(Debug, Clone)]
+pub struct Forwarded(pub String);
+
 /// What became of a declined request (`fallback.requests`'s `outcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
@@ -118,8 +129,10 @@ impl Fallback {
         match self.send(request, start).await {
             Ok(mut response) => {
                 self.count(Outcome::Forwarded, route);
+                let forwarded = Forwarded(reason.to_owned());
                 // The route and project the metrics name stay this process's.
                 *response.extensions_mut() = std::mem::take(declined.extensions_mut());
+                response.extensions_mut().insert(forwarded);
                 response
             }
             Err(error) => {

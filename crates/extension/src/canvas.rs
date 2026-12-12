@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use crate::libraries::Library;
 use ext_php_rs::binary::Binary;
+use ext_php_rs::binary_slice::BinarySlice;
 use ext_php_rs::exception::PhpException;
 use ext_php_rs::flags::ClassFlags;
 use ext_php_rs::prelude::*;
@@ -241,6 +242,13 @@ impl Canvas {
                 self.0.encode(format, quality)
             });
         encoded.map(Binary::from).map_err(thrown)
+    }
+
+    /// `stripMetadata(string $data): string`: removes metadata without re-encoding pixels,
+    /// keeping the ICC colour profile and orientation.
+    #[php(name = "stripMetadata")]
+    pub fn strip_metadata(data: BinarySlice<u8>) -> PhpResult<Binary<u8>> {
+        utopia_image::strip_metadata(&data).map(Binary::from).map_err(thrown)
     }
 }
 

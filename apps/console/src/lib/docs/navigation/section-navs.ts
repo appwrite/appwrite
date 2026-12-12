@@ -3,8 +3,6 @@ import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
-import { isMonitorsDocsEnabled } from '../monitors-docs-feature'
-import { isVideosDocsEnabled } from '../videos-docs-feature'
 import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
 import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
 import type { DocsNavGroup, DocsNavTree } from '../types'
@@ -65,13 +63,6 @@ export function getAllDocsSectionNavs(): DocsSectionNavConfig[] {
             }
           : config,
       )
-  }
-
-  if (!isVideosDocsEnabled()) {
-    configs = configs.filter((config) => config.prefix !== 'products/videos')
-  }
-  if (!isMonitorsDocsEnabled()) {
-    configs = configs.filter((config) => config.prefix !== 'products/monitors')
   }
 
   if (!isBeepDocsEnabled()) {

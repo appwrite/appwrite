@@ -7,8 +7,9 @@ import { AlertsFiredChart } from '@/components/pages/projects/$projectId/monitor
 import { pageTitle } from '@/lib/utils/page-title'
 
 /**
- * `?alert=` opens that alert, as alert emails link to it. Links from before
- * monitors (`?rule=`, `?metric=`) belong to the Monitors page.
+ * `?alert=` is the alert whose drawer is open, so a link to it can be shared
+ * and alert emails open it. Links from before monitors (`?rule=`, `?metric=`)
+ * belong to the Monitors page.
  */
 const searchSchema = z.object({
   alert: z.string().optional().catch(undefined),
@@ -53,15 +54,18 @@ function AlertsPage() {
   const search = Route.useSearch()
   const navigate = useNavigate()
 
-  // Drop the query once it has been acted on, so a refresh does not reopen it.
-  const clearSearch = useCallback(() => {
-    void navigate({
-      to: '/projects/$projectId/monitors/alerts',
-      params: { projectId },
-      search: {},
-      replace: true,
-    })
-  }, [navigate, projectId])
+  // Opening and closing an alert rewrite the link in place, not the history.
+  const onOpenAlertChange = useCallback(
+    (alert: string | undefined) => {
+      void navigate({
+        to: '/projects/$projectId/monitors/alerts',
+        params: { projectId },
+        search: alert ? { alert } : {},
+        replace: true,
+      })
+    },
+    [navigate, projectId],
+  )
 
   return (
     <div className="space-y-6">
@@ -69,7 +73,7 @@ function AlertsPage() {
       <AlertHistory
         projectId={projectId}
         openAlertId={search.alert}
-        onOpenAlertConsumed={clearSearch}
+        onOpenAlertChange={onOpenAlertChange}
       />
     </div>
   )

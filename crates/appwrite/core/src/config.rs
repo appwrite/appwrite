@@ -254,13 +254,23 @@ pub struct Config {
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
+    /// A geo service to ask where IPs are in place of the embedded database. No environment
+    /// variable sets it: a test's fake service does.
     pub geo_endpoint: Option<String>,
+    /// `_APP_GEO_SECRET`: the secret of that service and of an edition's ([`ProjectPhase::geo_secret`]).
+    ///
+    /// [`ProjectPhase::geo_secret`]: crate::platform::ProjectPhase::geo_secret
     pub geo_secret: Option<String>,
     pub assets: PathBuf,
     /// `APP_STORAGE_CACHE`: the response cache's files (`app-<projectId>/<key>`).
     pub storage_cache: PathBuf,
+    /// Optional process-local getFile archive. Only compare and serve enable it.
+    pub storage_file_archive: Option<String>,
     pub port: u16,
     pub db_pool_size: usize,
+    /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
+    /// default: at 16 to 64 commands in flight, more connections cost more CPU per command than
+    /// they save in latency.
     pub redis_connections: usize,
     pub statement_timeout: Duration,
     /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
@@ -322,10 +332,21 @@ pub struct Config {
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
+    /// `_APP_DOMAIN_FUNCTIONS_FALLBACK`, a list: the router serves only one level below each.
+    pub functions_fallback_domains: Vec<String>,
+    /// `_APP_OPTIONS_ROUTER_PROTECTION=enabled`: a host that is neither the platform's nor a
+    /// rule's is refused.
+    pub router_protection: bool,
     /// The ClickHouse the executions are kept in (`executionStore`, `app/init/resources.php`):
     /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
     /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
     pub executions_dsn: String,
+}
+
+/// The entries of a comma-separated list of domains as `general.php` reads them: `explode(',')`
+/// without trimming, and what `empty()` holds empty (`""` and `"0"`) skipped.
+fn domain_list(value: &str) -> Vec<String> {
+    value.split(',').filter(|d| !d.is_empty() && *d != "0").map(str::to_owned).collect()
 }
 
 /// `executionStore`'s DSN, from the variables PHP reads for it.
@@ -417,7 +438,6 @@ impl Config {
         let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
         let databases = databases(main, projects.as_deref());
 
-        let cpus = cpus();
         Self {
             development: env_or("_APP_ENV", "production") == "development",
             version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
@@ -463,14 +483,15 @@ impl Config {
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
-            geo_endpoint: env("_APP_GEO_ENDPOINT"),
+            geo_endpoint: None,
             geo_secret: env("_APP_GEO_SECRET"),
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
+            storage_file_archive: env("_APP_STORAGE_FILE_ARCHIVE"),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
-            redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
+            redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", 1).max(1) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
@@ -506,13 +527,13 @@ impl Config {
                 ("embeddings", env_or("_APP_EMBEDDING", "enabled") == "enabled"),
             ],
             queue_certificates: env_or("_APP_CERTIFICATES_QUEUE_NAME", "v1-certificates").into_owned(),
-            // `explode(',')` without trimming, empty entries skipped.
+            // `explode(',')` without trimming, `empty()` entries skipped.
             appwrite_domains: ["_APP_DOMAIN_FUNCTIONS_FALLBACK", "_APP_DOMAIN_FUNCTIONS", "_APP_DOMAIN_SITES"]
                 .iter()
-                .flat_map(|name| {
-                    env_or(name, "").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect::<Vec<_>>()
-                })
+                .flat_map(|name| domain_list(&env_or(name, "")))
                 .collect(),
+            functions_fallback_domains: domain_list(&env_or("_APP_DOMAIN_FUNCTIONS_FALLBACK", "")),
+            router_protection: env_or("_APP_OPTIONS_ROUTER_PROTECTION", "disabled") == "enabled",
             executions_dsn: executions_dsn(),
             domain,
             console_domain,

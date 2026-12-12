@@ -2,7 +2,9 @@ import { Analytics, Client, Tracking } from 'appwrite'
 
 const ENDPOINT = 'https://fra.cloud.appwrite.io/v1'
 const PROJECT_ID = 'utopia'
-const TRACKING_ID = '6ad00d04001941a324da'
+const TRACKING_ID = 'utopia-rs'
+// The property accepts events from these origins only, so a local server or a branch preview sends nothing.
+const HOSTS = ['utopia-rs.dev', 'utopia-docs.appwrite.network']
 
 let client: Client | undefined
 let tracking: Tracking | undefined
@@ -21,6 +23,7 @@ export function getAppwriteClient() {
 /** Start automatic analytics once per session (respects Do Not Track by default). */
 export function initAnalyticsTracking() {
   if (typeof window === 'undefined' || tracking) return tracking
+  if (!HOSTS.includes(location.hostname)) return undefined
   tracking = new Tracking(new Analytics(getAppwriteClient()), TRACKING_ID)
   // Every event the SDK sends (pageviews, scroll, engagement, outbound, downloads) reports
   // `currentPageUrl()`, which is `location.href`. Report the page without its query and fragment,

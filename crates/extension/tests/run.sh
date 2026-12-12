@@ -33,6 +33,9 @@ diff "$tests/query-handlers.expected" "$output/query-handlers.txt"
 php -d opcache.enable_cli=1 "$tests/query-handlers.php" > "$output/query-handlers.opcache.txt"
 diff "$tests/query-handlers.expected" "$output/query-handlers.opcache.txt"
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php packages/image/tests
+# Geo has no package and never had a PHP class: its answers, with opcache off and on.
+php "$tests/geo.php" > /dev/null
+php -d opcache.enable_cli=1 "$tests/geo.php" > /dev/null
 
 for library in $libraries; do
     echo "== $library" >&2

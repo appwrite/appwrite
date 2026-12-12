@@ -16,6 +16,7 @@ use Appwrite\Platform\Installer\Server as InstallerServer;
 use Appwrite\Platform\Installer\Validator\AppDomain;
 use Appwrite\Utopia\View;
 use Swoole\Coroutine;
+use Utopia\Analytics\Adapter\Appwrite as Analytics;
 use Utopia\Auth\Proofs\Password;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
@@ -58,6 +59,8 @@ class Install extends Action
     private const string APPWRITE_API_URL = 'http://appwrite';
     private const string PROJECT = 'console';
     private const string INSTALLATIONS_URL = 'https://cloud.appwrite.io/v1/growth/installations';
+    private const string ANALYTICS_PROJECT = 'self-hosted';
+    private const string ANALYTICS_PROPERTY = 'installs';
 
     protected bool $isUpgrade = false;
     protected bool $migrate = false;
@@ -1122,6 +1125,14 @@ class Install extends Action
                         'X-Appwrite-Project' => self::PROJECT,
                     ],
                 ));
+        } catch (\Throwable) {
+            // tracking shouldn't block installation
+        }
+
+        try {
+            (new Analytics(self::ANALYTICS_PROJECT, self::ANALYTICS_PROPERTY))
+                ->setUserAgent($report->userAgent())
+                ->createEvent($report->event());
         } catch (\Throwable) {
             // tracking shouldn't block installation
         }

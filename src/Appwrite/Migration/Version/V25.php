@@ -7,6 +7,7 @@ use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
 use Appwrite\Migration\Migration;
+use Appwrite\OpenSSL\OpenSSL;
 use Exception;
 use Throwable;
 use Utopia\Console\Console;
@@ -237,6 +238,11 @@ class V25 extends Migration
                     } catch (Throwable $th) {
                         Console::warning("Failed to create attribute \"passkey\" in collection {$id}: {$th->getMessage()}");
                     }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'qr');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"qr\" in collection {$id}: {$th->getMessage()}");
+                    }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
@@ -363,6 +369,7 @@ class V25 extends Migration
                         }
                         if ($id === 'functions') {
                             $attributes[] = 'interval';
+                            $attributes[] = 'framework';
                         }
                         try {
                             $this->createAttributesFromCollection($this->dbForProject, $id, $attributes);
@@ -525,7 +532,7 @@ class V25 extends Migration
                         Console::warning('Failed to create attributes "' . \implode(', ', $attributes) . "\" in collection {$id}: {$th->getMessage()}");
                     }
 
-                    // Added in 3.0.0 for account switching: the device a session belongs to.
+                    // Added in 2.8.0 for account switching: the device a session belongs to.
                     $deviceAttributes = ['deviceInternalId', 'deviceId'];
                     try {
                         $this->createAttributesFromCollection($this->dbForProject, $id, $deviceAttributes);
@@ -543,7 +550,7 @@ class V25 extends Migration
                     break;
 
                 case 'devices':
-                    // Added in 3.0.0 for account switching.
+                    // Added in 2.8.0 for account switching.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
@@ -1063,10 +1070,30 @@ class V25 extends Migration
      * The collections migrateDocument() changes: keep the two in step. Reading only these spares
      * large installs a pass over every execution, session and log on each upgrade.
      */
-    private const array DOCUMENT_COLLECTIONS = ['monitors', 'monitorAlerts', 'keys', 'functions', 'sites', 'migrations'];
+    private const array DOCUMENT_COLLECTIONS = ['projects', 'monitors', 'monitorAlerts', 'keys', 'functions', 'sites', 'migrations'];
 
     protected function migrateDocument(Document $document): Document
     {
+        if ($document->getCollection() === 'projects') {
+            // Before 1.9 each provider secret was encrypted on its own; 1.9 stores it as a plain string.
+            $providers = $document->getAttribute('oAuthProviders', []);
+            foreach ($providers as $key => $secret) {
+                if (!\str_ends_with($key, 'Secret') || !\is_array($secret) || !isset($secret['version'])) {
+                    continue;
+                }
+
+                $decrypted = OpenSSL::decrypt($secret['data'], $secret['method'], System::getEnv('_APP_OPENSSL_KEY_V' . $secret['version']), 0, \hex2bin($secret['iv']), \hex2bin($secret['tag']));
+                if ($decrypted === false) {
+                    Console::warning("Failed to decrypt \"{$key}\" of project {$document->getId()}");
+                    continue;
+                }
+                $providers[$key] = $decrypted;
+            }
+            $document->setAttribute('oAuthProviders', $providers);
+
+            return $document;
+        }
+
         // A column added to existing rows leaves them null, not at its default.
         if (\in_array($document->getCollection(), ['monitors', 'monitorAlerts'], true)) {
             if (empty($document->getAttribute('severity'))) {

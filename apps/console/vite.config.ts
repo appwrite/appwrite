@@ -28,6 +28,10 @@ const decimalJsLightShim = path.resolve(
   'src/lib/shims/decimal-js-light.ts',
 )
 const decimalJsShim = path.resolve(projectRoot, 'src/lib/shims/decimal-js.ts')
+const nextThemesShim = path.resolve(
+  projectRoot,
+  'src/lib/shims/next-themes.tsx',
+)
 const coverLucideIconNodesPath = path
   .resolve(projectRoot, 'src/lib/cover-generator/lucide-icon-nodes.ts')
   .replaceAll('\\', '/')
@@ -113,7 +117,10 @@ function coverLucideIconsPlugin() {
   }
 }
 
-async function copyPublicDirFast(publicDir: string, outDir: string): Promise<void> {
+async function copyPublicDirFast(
+  publicDir: string,
+  outDir: string,
+): Promise<void> {
   if (!existsSync(publicDir)) return
   await mkdir(outDir, { recursive: true })
 
@@ -231,28 +238,66 @@ function getTanstackStartSitesOptions() {
 }
 
 /**
- * Marketing and docs loaders read content (blog, changelog, integrations,
- * docs manifests). Left in the route file, that content loads with the route
- * tree on every page, console pages included, so it ships in the chunk with
- * the route's component. Console loaders stay in the route tree, where they
- * start fetching the moment a link is clicked. `/` stays too: its loader sends
- * signed-in users to the console and must not wait on the homepage chunk.
+ * Ship every route's loader with its component chunk instead of keeping 400+
+ * route loaders inside `routeTree.gen`. Otherwise every marketing, blog, and
+ * docs page downloads hundreds of Console route-loader chunks at boot.
+ * `/` stays in the route tree so signed-in users redirect to the console
+ * without waiting on the homepage chunk.
  */
-function splitContentRouteLoaders({
+const ROUTE_TREE_EXCLUDED_LAYOUTS = new Set([
+  '__root.tsx',
+  '_marketing.tsx',
+  'docs.tsx',
+  '_public.tsx',
+  '_auth.tsx',
+  '_protected.tsx',
+  'generator.tsx',
+  'domains.continue.tsx',
+  'transfer.tsx',
+  'player.$videoId.tsx',
+])
+
+function isClientRouteTreeStub(id: string): boolean {
+  const normalized = id.replaceAll('\\', '/')
+  const marker = '/src/routes/'
+  const idx = normalized.indexOf(marker)
+  if (idx === -1 || normalized.includes('?')) return false
+  const rel = normalized.slice(idx + marker.length)
+  if (ROUTE_TREE_EXCLUDED_LAYOUTS.has(rel)) return false
+  return rel.endsWith('.tsx') || rel.endsWith('.ts')
+}
+
+function splitRouteLoaders({
   routeId,
 }: {
   routeId: string
 }):
   | Array<
-      Array<'loader' | 'component' | 'errorComponent' | 'notFoundComponent'>
+      Array<
+        | 'loader'
+        | 'component'
+        | 'pendingComponent'
+        | 'errorComponent'
+        | 'notFoundComponent'
+      >
     >
   | undefined {
-  const isContentRoute =
-    (routeId.startsWith('/_marketing/') && routeId !== '/_marketing/') ||
-    routeId === '/docs' ||
-    routeId.startsWith('/docs/')
-  if (!isContentRoute) return undefined
-  return [['loader', 'component'], ['errorComponent'], ['notFoundComponent']]
+  if (routeId === '__root__') return undefined
+  // Keep `/` loader in the route tree so signed-in users redirect to the
+  // console without waiting on a chunk, while splitting the homepage component
+  // so non-homepage routes never download HomeView at boot.
+  if (routeId === '/_marketing/') {
+    return [
+      ['component', 'pendingComponent'],
+      ['errorComponent'],
+      ['notFoundComponent'],
+    ]
+  }
+  return [
+    ['loader', 'component', 'pendingComponent'],
+    ['errorComponent'],
+    ['notFoundComponent'],
+  ]
 }
 
 function getTanstackStartCloudOptions() {
@@ -293,7 +338,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       tanstackStart({
         router: {
           basepath: '/',
-          codeSplittingOptions: { splitBehavior: splitContentRouteLoaders },
+          codeSplittingOptions: { splitBehavior: splitRouteLoaders },
         },
         ...(isSitesBuild
           ? getTanstackStartSitesOptions()
@@ -329,6 +374,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         {
           find: /^decimal\.js$/,
           replacement: decimalJsShim,
+        },
+        {
+          find: /^next-themes$/,
+          replacement: nextThemesShim,
         },
       ],
     },
@@ -401,10 +450,36 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       port: 4173,
       host: '::',
     },
+    environments: {
+      client: {
+        build: {
+          rolldownOptions: {
+            output: {
+              // Merge non-split route definition stubs (and their route-tree-only
+              // dependencies) into one chunk instead of emitting 250+ tiny route
+              // files that every page downloads at boot.
+              advancedChunks: {
+                groups: [
+                  {
+                    name: 'route-tree',
+                    test: isClientRouteTreeStub,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    },
     build: {
       outDir: 'dist',
       copyPublicDir: false,
       reportCompressedSize: false,
+      // Keep Vite's dynamic-import modulepreload enabled so SPA route clicks
+      // (Console, Auth, Databases, Storage) download their transitive chunks
+      // in 1 parallel RTT instead of chasing a 5–6 hop serial waterfall. Skip
+      // the legacy modulepreload polyfill (all supported browsers implement it).
+      modulePreload: { polyfill: false },
       sourcemap: isSitesBuild
         ? false
         : process.env.SENTRY_AUTH_TOKEN

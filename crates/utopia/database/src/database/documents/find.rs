@@ -12,6 +12,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Instant;
 
 use utopia_query::schema::IndexType;
 use utopia_query::{CursorDirection, Method, OrderDirection, Value as QValue};
@@ -25,10 +26,12 @@ use crate::adapter::Find;
 use crate::aggregation::Aggregation;
 use crate::capability::Capability;
 use crate::collection::{Collection, DOCUMENT_SECURITY};
+use crate::cooperative::Pace;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
 use crate::event::{Domain, Event};
 use crate::permission::PermissionType;
+use crate::phase;
 use crate::query::{ParsedQuery, Query};
 use crate::validator::query::aggregate::Aggregate;
 use crate::validator::query::joined::collection::Collection as JoinedCollection;
@@ -86,9 +89,20 @@ impl Database {
     ) -> BoxFuture<'a, Result<Vec<Document>>> {
         Box::pin(async move {
             let definition = self.silent(self.get_collection(collection)).await?;
-            let queries = self.rewrite_queries(Event::DocumentFind, &definition, queries).await?;
-            self.fetch(&definition, queries, for_permission, false).await
+            self.find_in(&definition, queries, for_permission).await
         })
+    }
+
+    /// [`Database::find`] of a collection whose definition the caller has
+    /// already read, which it does not read again.
+    pub(crate) async fn find_in(
+        &self,
+        definition: &Collection,
+        queries: Vec<Query>,
+        for_permission: PermissionType,
+    ) -> Result<Vec<Document>> {
+        let queries = self.rewrite_queries(Event::DocumentFind, definition, queries).await?;
+        self.fetch(definition, queries, for_permission, false).await
     }
 
     /// What [`Database::find`] and [`Database::aggregate`] share
@@ -298,7 +312,14 @@ impl Database {
         // Relationship filters become subqueries; `None` means no document
         // can match.
         let converted = match &hook {
-            Some(h) if !is_aggregation => h.convert_queries(&relationships, queries, Some(collection)).await?,
+            Some(h) if !is_aggregation => {
+                let started = Instant::now();
+                let converted = h.convert_queries(&relationships, queries, Some(collection)).await;
+                if !relationships.is_empty() {
+                    phase::record(phase::RELATIONSHIP_FILTERS, started.elapsed());
+                }
+                converted?
+            }
             _ => Some(queries),
         };
 
@@ -430,7 +451,8 @@ impl Database {
             && (selects.is_empty() || !nested.is_empty())
             && !results.is_empty()
         {
-            results = self
+            let started = Instant::now();
+            let populated = self
                 .silent(hook.populate_selected(
                     results,
                     collection,
@@ -438,13 +460,18 @@ impl Database {
                     nested,
                     Some(!selects.is_empty()),
                 ))
-                .await?;
+                .await;
+            phase::record(phase::POPULATE, started.elapsed());
+            results = populated?;
         }
 
+        let started = Instant::now();
         let collection_id = collection.id();
         let custom_type = self.document_type(collection_id).is_some();
         let mut nodes = Vec::with_capacity(results.len());
+        let mut pace = Pace::new();
         for node in self.cast_after(collection, results)? {
+            pace.step().await;
             let mut node = self.casting(collection, node)?;
             if !node.is_empty() {
                 node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
@@ -468,6 +495,7 @@ impl Database {
         }
 
         let mut results = self.decorate_documents(Event::DocumentFind, collection, nodes).await?;
+        phase::record(phase::DOCUMENTS, started.elapsed());
 
         if collection_id == METADATA {
             results =

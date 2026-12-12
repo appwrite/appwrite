@@ -193,7 +193,7 @@ export function AgentPath({
   const promptSentences = {
     launch: t(getOnboardingPromptLaunch(prompt, platform?.kind ?? 'web')),
     analytics: features.analytics ? t(prompt.analytics) : null,
-    videos: features.videos && prompt.videos ? t(prompt.videos) : null,
+    videos: prompt.videos ? t(prompt.videos) : null,
   }
   // What Copy puts on the clipboard: the framework by name, or the agent's
   // pick when "Other" was left empty.
@@ -216,7 +216,8 @@ export function AgentPath({
 
   const consentsQuery = useQuery({
     ...accountConsentsQueryOptions(),
-    enabled: simulatedConnected === null,
+    // Consents are Cloud only, so profiles without the Agents page have no status.
+    enabled: features.agents && simulatedConnected === null,
     // Poll while waiting, so the status flips as soon as the agent signs in.
     refetchInterval: (query) =>
       hasAccountMcpAgentConnected(query.state.data) ? false : 5000,
@@ -247,7 +248,7 @@ export function AgentPath({
         description={t(
           'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.',
         )}
-        aside={<McpStatus connected={connected} />}
+        aside={features.agents ? <McpStatus connected={connected} /> : null}
       >
         <ConnectCodeExample
           code={tool.code}

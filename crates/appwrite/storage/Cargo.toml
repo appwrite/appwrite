@@ -10,18 +10,32 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+async-trait.workspace = true
+base64.workspace = true
 bytes.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 http.workspace = true
+libc.workspace = true
 php-std.workspace = true
+rkyv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+utopia-async.workspace = true
+utopia-compression = { workspace = true, default-features = false, features = ["zlib", "zstd"] }
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-dsn.workspace = true
 utopia-http.workspace = true
+utopia-storage = { workspace = true, features = ["s3"] }
+utopia-system.workspace = true
+utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
 http-body-util.workspace = true
-serde_json.workspace = true
 tower.workspace = true
-utopia-async.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true

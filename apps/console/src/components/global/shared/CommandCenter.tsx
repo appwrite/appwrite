@@ -242,7 +242,6 @@ const RESOURCE_SEARCH_SPECS: ResourceSearchSpec[] = [
     icon: VIDEOS_PRODUCT_ICON,
     availableScopes: ['project'],
     available: (access, features) =>
-      Boolean(features.videos) &&
       canSeeProjectNavItem(access, features, 'videos'),
   },
   {
@@ -845,7 +844,7 @@ export function CommandCenter({
       kinds.add('topic')
       kinds.add('provider')
     }
-    if (features.videos && canSeeProjectNavItem(access, features, 'videos')) {
+    if (canSeeProjectNavItem(access, features, 'videos')) {
       kinds.add('video')
     }
     kinds.add('user')

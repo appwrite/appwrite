@@ -188,6 +188,12 @@ impl<X: Extension> WeakArray<X> {
     pub fn is(&self, array: &Array<X>) -> bool {
         matches!((&self.repr, &array.repr), (Some(w), Some(a)) if std::ptr::eq(w.as_ptr(), Arc::as_ptr(a)))
     }
+
+    /// Whether an array still holds the elements this handle was taken from.
+    /// Never for an array taken when new and empty.
+    pub fn is_alive(&self) -> bool {
+        self.repr.as_ref().is_some_and(|w| w.strong_count() > 0)
+    }
 }
 
 impl<X: Extension> fmt::Debug for WeakArray<X> {
@@ -874,6 +880,17 @@ impl<X: Extension> Array<X> {
         self.iter().map(|(_, v)| v)
     }
 
+    /// Visits the values mutably in insertion order. Keys and the next free index are preserved.
+    pub fn for_each_value_mut(&mut self, f: impl FnMut(&mut Value<X>)) {
+        if self.is_empty() {
+            return;
+        }
+        match self.repr_mut() {
+            Repr::Packed(values) => values.iter_mut().for_each(f),
+            Repr::Hash { map, .. } => map.for_each_value(f),
+        }
+    }
+
     /// The keys in order.
     pub fn keys(&self) -> impl ExactSizeIterator<Item = KeyRef<'_>> {
         self.iter().map(|(k, _)| k)
@@ -1254,6 +1271,33 @@ mod tests {
             deep = [Value::Array(deep)].into_iter().collect();
         }
         drop(deep);
+    }
+
+    #[test]
+    fn visiting_values_keeps_keys_and_leaves_shared_copies_untouched() {
+        let packed: A = [Value::Int(3), Value::Int(7)].into_iter().collect();
+        let mut mixed = packed.clone();
+        mixed.remove(&ArrayKey::Int(0));
+        mixed.set("key".into(), Value::Int(11));
+        mixed.set(ArrayKey::Int(20), Value::Null);
+        mixed.remove(&ArrayKey::Int(20));
+
+        for original in [A::new(), packed, mixed] {
+            let mut changed = original.clone();
+            let before: Vec<_> = original.values().cloned().collect();
+            let mut seen = Vec::new();
+            changed.for_each_value_mut(|value| {
+                seen.push(std::mem::replace(value, Value::Bool(true)));
+            });
+            assert_eq!(seen, before);
+            assert_eq!(original.values().cloned().collect::<Vec<_>>(), before);
+            assert!(changed.values().all(|value| *value == Value::Bool(true)));
+            assert_eq!(keys(&changed), keys(&original));
+            let mut reference = original;
+            reference.push(Value::Null).unwrap();
+            changed.push(Value::Null).unwrap();
+            assert_eq!(keys(&changed), keys(&reference));
+        }
     }
 
     #[test]

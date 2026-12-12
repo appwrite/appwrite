@@ -1187,7 +1187,7 @@ These flags do not grant backend permissions. Curl cannot call this browser API.
 - When ready for a new default for everyone, change `getInitMockCurrentDayDefault()` to the day you want unlocked.
   **Debug mode:** When debug menu is open (type `pink`, case-insensitive), use Console profile submenu to override the env-selected profile. Override is stored in localStorage and takes precedence until "Use env var" is selected.
 
-**Feature flags:** Use `useConsoleProfile()` or `getActiveProfileFeatures()` for flags that still vary by profile or env (e.g. `features.billing`, `features.compliance`, `features.databaseBackups`, `features.databaseSpecifications`, `features.nativeDbsMongo`, `features.accountApplications`, `features.agent`, `features.notifications`, `features.cookieBanner`). Prefer adding a flag over a bare profile check: every cloud/self-hosted difference should be a row in the debug Compare profiles table. Cloud-only surfaces that shipped during Init (domains, marketplace, firewall, storage S3, OAuth2 server, OAuth apps, dedicated/product/native Postgres and MySQL databases) no longer have profile flags; gate them with `isCloudProfile()` from `@/lib/console-profiles` or helpers such as `isCloudDedicatedDatabasesEnabled()` from `@/lib/database-routes`.
+**Feature flags:** Use `useConsoleProfile()` or `getActiveProfileFeatures()` for flags that still vary by profile or env (e.g. `features.billing`, `features.compliance`, `features.databaseBackups`, `features.databaseSpecifications`, `features.nativeDbsMongo`, `features.accountApplications`, `features.agent`, `features.cookieBanner`). Prefer adding a flag over a bare profile check: every cloud/self-hosted difference should be a row in the debug Compare profiles table. Cloud-only surfaces that shipped during Init (domains, marketplace, firewall, storage S3, OAuth2 server, OAuth apps, dedicated/product/native Postgres and MySQL databases) no longer have profile flags; gate them with `isCloudProfile()` from `@/lib/console-profiles` or helpers such as `isCloudDedicatedDatabasesEnabled()` from `@/lib/database-routes`.
 
 **Feature-driven keys:** Each remaining flag must map to a single, specific feature. Do not use generic or grouped flags (e.g. `orgCloudSettings`, `databaseCloudFeatures`). Split into explicit flags per feature (e.g. `compliance`, `orgApiKeys` for org settings; `databaseBackups`, `databasePitrRestore`, `nativeDbsMongo` for database).
 
@@ -1353,6 +1353,7 @@ Product analytics uses Plausible and must stay privacy-friendly. Most interactio
 - **Keep manual tracking low-cardinality**: Manual event props should be booleans, counts, fixed enums, route templates, resource types, steps, results, or error names. Avoid labels or arbitrary strings from the UI.
 - **Track important outcomes manually**: For create/update/delete flows, track success and API failure when automatic form/click tracking is not enough.
 - **Avoid duplicates**: When a component has richer explicit tracking for a click or form, add `data-analytics-track="manual"` to the generic DOM element so the root tracker skips it.
+- **Say what opened a page**: the root tracker remembers every click (the catalog id, or `untagged` for a control without one) and every back/forward step (`history`), newest first, so a page can report its `source` (the upgrade page does). A control tracked by hand that opens a page, such as a toast action, calls `rememberAnalyticsAction('<its-id>')` in its handler.
 
 ### Automatic event names
 
@@ -1382,6 +1383,10 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
 - `Experiment Exposed`: once per session when an account can see a running A/B test. Props: `action` (`experiment-exposed`), `experiment`, `variant`. Tests live in `AB_TESTS` (`src/lib/ab-tests.ts`); Debug → A/B tests lists them and picks a variant for this browser
+- `Project Activated`: a project the Console saw idle received its first non-Console request in this session (the project activation bar). Props: `via` (`sdk` for a `client.ping()`, `mcp` for Appwrite MCP, `request` for anything else), `cta` (the bar's last button used first: `sdk`, `mcp`, `prompt` for the copied MCP prompt, or `none`)
+- `Project Activation Bar Shown`: the activation bar's waiting state was on screen, once per project per page load. Props: `age` (time since the project was created: `under-1h`, `under-1d`, `under-7d`, `over-7d`), `mcpConnected` (the MCP button read Copy MCP prompt). The bar's buttons use catalog clicks: `Project Activation SDK Connect Clicked`, `Project Activation MCP Connect Clicked`, `Project Activation MCP Prompt Copied`, `Project Activation Snoozed`, `Project Activation Dismissed`
+- `Project Activation MCP Connected`: a coding agent signed in to Appwrite MCP while the activation bar was on screen. Props: `cta` (the bar's last button used: `sdk`, `mcp`, `prompt`, or `none`)
+- `Project Activation Prompt Copy Failed`: the browser refused to put the MCP prompt on the clipboard
 - `Wizard Opened`
 - `Wizard Option Selected`
 - `Overview Quick Start Clicked`, `Overview Resource Create Clicked`, `Overview Resource Opened`, `Overview Resource View All Clicked`: project dashboard cards. Props: `resource` (service id), `placement` (`header`, `filler`, `empty-card`), `action`, `option` (quick start id such as `postgres`, `git-import`, `node`)

@@ -1,7 +1,7 @@
 /**
  * Manual Create View
  *
- * Create a function and upload a .tar.gz file as the first deployment.
+ * Create a function and upload a .tar or .tar.gz file as the first deployment.
  * No Git connection.
  */
 
@@ -30,7 +30,13 @@ import {
   useProject,
   useProjectRuntimes,
   useFunctionSpecifications,
+  useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import {
   getFirstEnabledSpecification,
@@ -67,6 +73,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   const [functionName, setFunctionName] = useState('')
   const [functionId, setFunctionId] = useState<string | undefined>()
   const [runtime, setRuntime] = useState(runtimeFromSearch || '')
+  const [framework, setFramework] = useState(NO_FRAMEWORK)
   const [entrypoint, setEntrypoint] = useState('')
   const [commands, setCommands] = useState('')
   const [domain, setDomain] = useState('')
@@ -84,7 +91,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
     const selected = files?.[0]
     if (!selected) return
     if (!isDeploymentArchive(selected)) {
-      toast.error(t('Only .tar.gz files are supported'))
+      toast.error(t('Only .tar and .tar.gz files are supported'))
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
@@ -120,7 +127,39 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
     projectId,
     SpecificationType.Builds,
   )
-  const runtimes = runtimesData?.runtimes ?? []
+  const { frameworks } = useFunctionFrameworks(projectId)
+  const selectedFramework = frameworks.find((f) => f.key === framework)
+  const allRuntimes = runtimesData?.runtimes ?? []
+  const runtimes = selectedFramework
+    ? allRuntimes.filter((r) =>
+        selectedFramework.runtimes.includes(r.$id || r.key),
+      )
+    : allRuntimes
+
+  const chooseFramework = (key: string) => {
+    setFramework(key)
+    const chosen = frameworks.find((f) => f.key === key)
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
+      const allowed = allRuntimes.find((r) =>
+        chosen.runtimes.includes(r.$id || r.key),
+      )
+      setRuntime(allowed ? allowed.$id || allowed.key : '')
+    }
+  }
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -155,7 +194,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
       return
     }
     if (!file) {
-      toast.error(t('Please upload a .tar.gz file'))
+      toast.error(t('Please upload a .tar or .tar.gz file'))
       return
     }
 
@@ -186,6 +225,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
         entrypoint: entrypoint.trim() || undefined,
         commands: commands.trim() || undefined,
         buildSpecification: specification || undefined,
+        framework: selectedFramework?.key,
       })
       created = true
 
@@ -324,6 +364,11 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               placeholder={t('Auto-generated')}
             />
           </div>
+          <FrameworkSelect
+            frameworks={frameworks}
+            value={framework}
+            onChange={chooseFramework}
+          />
           <div className="space-y-2">
             <Label className="text-[13px]">{t('Runtime')}</Label>
             <Select value={runtime} onValueChange={setRuntime}>
@@ -408,7 +453,10 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-manual-spec-upgrade" />{' '}
+                  <UpgradePlanLink
+                    orgId={project?.teamId}
+                    analytics="function-create-manual-spec-upgrade"
+                  />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}
@@ -433,7 +481,9 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
             {t('Upload code')}
           </h3>
           <p className="text-[12px] text-muted-foreground mt-1">
-            {t('Upload a .tar.gz archive containing your function code')}
+            {t(
+              'Upload a .tar or .tar.gz archive containing your function code',
+            )}
           </p>
         </div>
         <div className="border-t border-border" />

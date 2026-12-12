@@ -1758,16 +1758,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Activate deployment after build': 'הפעלת הפריסה לאחר הבנייה',
   'Deployment docs': 'דוקומנטציית פריסות',
   Back: 'חזרה',
-  'Only .tar.gz files are allowed.': 'מותרים רק קובצי ‎.tar.gz.',
+  'Only .tar and .tar.gz files are allowed.':
+    'מותרים רק קובצי ‎.tar ו-‎.tar.gz.',
   'Deployment created successfully': 'הפריסה נוצרה בהצלחה',
-  'Please select a .tar.gz file.': 'בחרו קובץ ‎.tar.gz.',
+  'Please select a .tar or .tar.gz file.': 'בחרו קובץ ‎.tar או ‎.tar.gz.',
   'Create manual deployment': 'יצירת פריסה ידנית',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'העלו ארכיון ‎.tar.gz של הקוד שלכם. גודל הקובץ המקסימלי הוא',
-  'Upload a .tar.gz archive of your code.':
-    'העלו ארכיון ‎.tar.gz של הקוד שלכם.',
-  'Drop a .tar.gz file here or click to browse':
-    'גררו קובץ ‎.tar.gz לכאן או לחצו לעיון',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'העלו ארכיון ‎.tar או ‎.tar.gz של הקוד שלכם. גודל הקובץ המקסימלי הוא',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'העלו ארכיון ‎.tar או ‎.tar.gz של הקוד שלכם.',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    'גררו קובץ ‎.tar או ‎.tar.gz לכאן או לחצו לעיון',
   'Uploading…': 'מעלה…',
   Redeploy: 'פריסה מחדש',
   Timeout: 'Timeout',
@@ -2034,6 +2035,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נדרש עבור apply. לעולם אל תבצעו commit לסודות ב-Git.',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'השם אחרי TF_VAR_ חייב להתאים למשתנה (בדרך כלל באותיות קטנות). קובצי .env אינם נטענים.',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'ניהול Appwrite עם Terraform',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'עכשיו אפשר להשתמש בספק ה-Terraform שלנו כדי לנהל את הפרויקט הזה כקוד. הגדירו מסדי נתונים, אחסון, פונקציות ואתרים בקובצי Terraform.',
+  'Set up Terraform':
+    'הגדרת Terraform',
+  'Read docs':
+    'קריאת התיעוד',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform טוען את terraform.tfvars ליד קובצי ה-.tf אוטומטית. הוסיפו *.tfvars ל-.gitignore.',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -4264,6 +4274,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'מוניטור מותאם אישית',
   'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
   'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
+  'Monitor uptime': 'ניטור זמינות',
+  'Verify the domain to monitor its uptime.':
+    'אמתו את הדומיין כדי לנטר את הזמינות שלו.',
   'Add a domain to check its uptime.':
     'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
   Uptime: 'זמינות',
@@ -4923,4 +4936,62 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Release {version}': 'גרסה {version}',
   'Show releases': 'הצגת הגרסאות',
   'Hide releases': 'הסתרת הגרסאות',
+  // Project activation bar (project header)
+  'Project activation': 'הפעלת הפרויקט',
+  'Project created': 'הפרויקט נוצר',
+  'Hide for 24 hours': 'הסתרה ל-24 שעות',
+  'First request received.': 'הבקשה הראשונה התקבלה.',
+  'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
+  'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
+  'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  'Your project is live.': 'הפרויקט שלכם באוויר.',
+  'Waiting for your first request.': 'ממתינים לבקשה הראשונה שלכם.',
+  'Connect with an SDK': 'חיבור עם SDK',
+  'Connect with MCP': 'חיבור עם MCP',
+  'Copy MCP prompt': 'העתקת פרומפט ל-MCP',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'הסוכן שלכם מחובר ל-Appwrite MCP. הדביקו בו את הפרומפט הזה כדי לבנות את האפליקציה הראשונה שלכם.',
+  // Monitors: Uptime
+  'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
+    'עד כמה נקודות הקצה שלכם היו אמינות: זמינות מול היעד, זמן ההשבתה שעוד מותר, וכמה מהר נפתרו תקריות.',
+  'See how reliable your endpoints are': 'ראו עד כמה נקודות הקצה שלכם אמינות',
+  'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
+    'הוסיפו בדיקת HTTP, DNS, TCP או SMTP. הזמינות, התקריות ותקציב השגיאות שלה יופיעו כאן מיד כשתרוץ.',
+  'Create endpoint check': 'יצירת בדיקת נקודת קצה',
+  "Couldn't load uptime": 'לא ניתן לטעון את נתוני הזמינות',
+  "We couldn't fetch the alert history. Check your connection and try again.":
+    'לא הצלחנו לטעון את היסטוריית ההתראות. בדקו את החיבור ונסו שוב.',
+  'All endpoints are up': 'כל נקודות הקצה זמינות',
+  '{name} is down': '{name} לא זמין',
+  '{count} of {total} endpoints are down':
+    '{count} מתוך {total} נקודות קצה לא זמינות',
+  'Waiting for the first checks': 'ממתין לבדיקות הראשונות',
+  'All endpoint checks are paused': 'כל הבדיקות של נקודות הקצה מושהות',
+  '1 endpoint': 'נקודת קצה אחת',
+  '{count} endpoints': '{count} נקודות קצה',
+  '{count} paused': '{count} מושהות',
+  'Uptime target': 'יעד זמינות',
+  'Meets {target} target': 'עומד ביעד {target}',
+  'Below {target} target': 'מתחת ליעד {target}',
+  'Error budget': 'תקציב שגיאות',
+  '{target} target': 'יעד {target}',
+  '{duration} left': 'נותרו {duration}',
+  '{duration} over': 'חריגה של {duration}',
+  '{used} of {allowed} allowed downtime used':
+    'נוצלו {used} מתוך {allowed} של זמן השבתה מותר',
+  'No checks ran in this period': 'לא רצו בדיקות בתקופה הזו',
+  Incidents: 'תקריות',
+  Downtime: 'זמן השבתה',
+  'Mean time to recover': 'זמן התאוששות ממוצע',
+  'Longest incident': 'התקרית הארוכה ביותר',
+  'Last incident': 'תקרית אחרונה',
+  'Uptime of each endpoint check over the selected period. Select one to see its alerts.':
+    'הזמינות של כל בדיקת נקודת קצה בתקופה שנבחרה. בחרו אחת כדי לראות את ההתראות שלה.',
+  'Certificate expires in {count} days': 'התעודה תפוג בעוד {count} ימים',
+  'An endpoint counts as down from the check that fired its alert until the check that resolved it. Time before a check was created is not counted, and paused checks are left out of the totals.':
+    'נקודת קצה נחשבת לא זמינה מהבדיקה שהפעילה את ההתראה שלה ועד הבדיקה שסגרה אותה. הזמן שלפני יצירת הבדיקה אינו נספר, ובדיקות מושהות אינן נכללות בסיכומים.',
+  Up: 'זמין',
+  Degraded: 'מוגבל',
+  Outage: 'השבתה',
+  'Down for': 'לא זמין במשך',
+  'Endpoints affected': 'נקודות קצה שנפגעו',
 }

@@ -1,14 +1,15 @@
 //! The Storage service (`src/Appwrite/Platform/Modules/Storage`).
 //!
-//! Its metadata reads: the buckets, a bucket, a bucket's files and a file.
-//! Every route keeps the PHP contract: path, parameters and validators (in
-//! declaration order), groups, scopes, labels, status codes and response
-//! models. A file read checks the bucket as PHP does: disabled buckets are
-//! not found but for a key or a privileged user, and the bucket's read
-//! permission, or each file's under file security, decides what is read.
+//! Its metadata reads (the buckets, a bucket, a bucket's files and a file)
+//! and a file's contents as a download or a view. Every route keeps the PHP
+//! contract: path, parameters and validators (in declaration order), groups,
+//! scopes, labels, status codes, headers and response models. A file read
+//! checks the bucket as PHP does: disabled buckets are not found but for a
+//! key or a privileged user, and the bucket's read permission, or each
+//! file's under file security, decides what is read; a download or view
+//! also takes a resource token (`?token=`) for the file.
 //!
-//! The writes and the file contents (download, view, preview, push) stay on
-//! PHP.
+//! The writes, the preview (image transformations) and push stay on PHP.
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
@@ -20,8 +21,10 @@ const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
 const FILES_READ: &[&str] = &["files.read"];
 
-/// `resourceType` = `RESOURCE_TYPE_BUCKETS`.
-const LABELS: Labels = Labels { resource_type: Some("buckets"), ..Labels::NONE };
+/// `resourceType` = `RESOURCE_TYPE_BUCKETS`; the bucket and file reads start while the request
+/// is authenticated ([`read_ahead`]).
+const LABELS: Labels =
+    Labels { resource_type: Some("buckets"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
 /// A Storage route: `METHOD "path"`, then its labels by name (`usage`:
 /// `usage.resource`, empty for none). No Storage read has an alias, an
@@ -51,8 +54,15 @@ macro_rules! route {
     };
 }
 
+mod device;
+mod file_archive;
 mod http;
+mod mimes;
 mod model;
+mod read_ahead;
+
+pub use device::{Credentials, Settings, UPLOADS};
+pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};
 
 impl Module for Storage {
     fn name(&self) -> &'static str {
@@ -79,6 +89,8 @@ mod tests {
             ("GET", "/v1/storage/buckets", "listBuckets", "listBuckets"),
             ("GET", "/v1/storage/buckets/:bucketId/files/:fileId", "getFile", "getFile"),
             ("GET", "/v1/storage/buckets/:bucketId/files", "listFiles", "listFiles"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download", "getFileDownload", "getFileDownload"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view", "getFileView", "getFileView"),
         ];
         assert_eq!(routes, expected);
     }

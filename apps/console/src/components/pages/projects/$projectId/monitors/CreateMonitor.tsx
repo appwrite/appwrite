@@ -45,6 +45,7 @@ import {
   monitorInputFromForm,
   type RuleForm,
 } from './RuleFields'
+import { rememberAnalyticsAction } from '@/lib/analytics'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
 import { useAnalytics } from '@/hooks/use-analytics'
 
@@ -206,6 +207,8 @@ export function CreateMonitor({
                 track(ANALYTICS_ACTIONS['monitor-limit-toast-upgrade'], {
                   action: 'monitor-limit-toast-upgrade',
                 })
+                // The toast's button has no tag: say what opens the page.
+                rememberAnalyticsAction('monitor-limit-toast-upgrade')
                 void navigate({ to: '/upgrade', search: { orgId } })
               },
             },
