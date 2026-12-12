@@ -350,6 +350,7 @@ class Exception extends \Exception
     public const string WEBHOOK_NOT_FOUND = 'webhook_not_found';
     public const string WEBHOOK_ALREADY_EXISTS = 'webhook_already_exists';
     public const string WEBHOOK_DELIVERY_FAILED = 'webhook_delivery_failed';
+    public const string WEBHOOK_UPDATE_CONFLICT = 'webhook_update_conflict';
 
     /** Monitors */
     public const string MONITOR_NOT_FOUND = 'monitor_not_found';
