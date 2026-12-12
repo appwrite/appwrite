@@ -3,6 +3,7 @@ import {
   COOKIE_CONSENT_STORAGE_KEY,
   COOKIE_CONSENT_VERSION,
 } from '../../src/lib/cookie-consent/constants'
+import { proxyConsoleOrigin } from './console-origin'
 
 const ACCEPT_ALL = 'Accept all'
 const SKIP_COMMUNITY_SUPPORT = /Skip for now/i
@@ -126,6 +127,7 @@ export async function acceptCookieBannerIfPresent(page: Page): Promise<void> {
 }
 
 export async function newE2ePage(context: BrowserContext): Promise<Page> {
+  await proxyConsoleOrigin(context)
   await seedAcceptedCookieConsent(context)
   const page = await context.newPage()
   await installCommunitySupportWizardHandler(page)

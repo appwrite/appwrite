@@ -68,7 +68,7 @@ async function setupDatabaseSuite(
 }
 
 export const tablesdbTest = base.extend<
-  Record<string, never>,
+  object,
   { tablesdbSuite: DatabaseSuite }
 >({
   tablesdbSuite: [
@@ -80,7 +80,7 @@ export const tablesdbTest = base.extend<
 })
 
 export const documentsdbTest = base.extend<
-  Record<string, never>,
+  object,
   { documentsdbSuite: DatabaseSuite }
 >({
   documentsdbSuite: [
@@ -92,7 +92,7 @@ export const documentsdbTest = base.extend<
 })
 
 export const vectorsdbTest = base.extend<
-  Record<string, never>,
+  object,
   { vectorsdbSuite: DatabaseSuite }
 >({
   vectorsdbSuite: [
