@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Workers;
 
 use Appwrite\Deployment\Retention;
+use Appwrite\Event\Event;
 use Appwrite\Event\Message\Delete as DeleteMessage;
+use Appwrite\Event\Publisher\Database as DatabasePublisher;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store as ExecutionStore;
 use Appwrite\Messaging\Adapter\Mqtt;
+use Appwrite\Platform\Modules\Databases\Workers\Databases as DatabasesWorker;
 use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
 use Executor\Executor;
@@ -30,6 +33,8 @@ use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
 use Utopia\Queue\Message;
+use Utopia\Queue\Publisher\Synchronous as SynchronousPublisher;
+use Utopia\Queue\Queue;
 use Utopia\Schedule\Clock\Test as TestClock;
 use Utopia\Schedule\Scheduler;
 use Utopia\Storage\Device;
@@ -462,6 +467,215 @@ final class DeletesTest extends TestCase
             'schedule' => '* * * * *',
             'active' => true,
         ]));
+    }
+
+    public function testMaintenanceEnqueuesExpiredSoftDeletedCollections(): void
+    {
+        $seeded = $this->seedSoftDeleteDatabases();
+        $published = [];
+
+        $this->runMaintenanceWithDatabasePublisher($this->recordingDatabasePublisher($published));
+
+        $this->assertCount(1, $published);
+        $this->assertSame(DATABASE_TYPE_DELETE_COLLECTION, $published[0]['type']);
+        $this->assertSame('db1', $published[0]['database']['$id']);
+        $this->assertSame('expired', $published[0]['table']['$id']);
+        $this->assertSame($seeded['expired']->getSequence(), $published[0]['table']['$sequence']);
+    }
+
+    public function testMaintenanceAndDatabasesWorkerEndToEndPurgeOfExpiredCollection(): void
+    {
+        $seeded = $this->seedSoftDeleteDatabases(withPhysicalCollections: true);
+        $databaseTable = $seeded['databaseTable'];
+        $active = $seeded['active'];
+        $recent = $seeded['recent'];
+        $expired = $seeded['expired'];
+
+        $published = [];
+        $this->runMaintenanceWithDatabasePublisher($this->recordingDatabasePublisher($published));
+
+        $this->assertCount(1, $published);
+
+        (new DatabasesWorker())->action(
+            message: (new Message([
+                'pid' => 'pid',
+                'queue' => 'v1-databases',
+                'timestamp' => \time(),
+                'payload' => $published[0],
+            ])),
+            project: new Document(['$id' => 'project', '$sequence' => '1']),
+            dbForPlatform: $this->database,
+            dbForProject: $this->database,
+            getDatabasesDB: fn () => $this->database,
+            queueForRealtime: $this->createStub(Realtime::class),
+        );
+
+        $this->assertTrue($this->database->getDocument($databaseTable, 'expired')->isEmpty());
+        $this->assertNull($this->database->findCollection($databaseTable . '_collection_' . $expired->getSequence()));
+
+        $this->assertFalse($this->database->getDocument($databaseTable, 'active')->isEmpty());
+        $this->assertInstanceOf(Collection::class, $this->database->findCollection($databaseTable . '_collection_' . $active->getSequence()));
+        $this->assertFalse($this->database->getDocument($databaseTable, 'recent')->isEmpty());
+        $this->assertInstanceOf(Collection::class, $this->database->findCollection($databaseTable . '_collection_' . $recent->getSequence()));
+    }
+
+    /**
+     * @return array{databaseTable: string, active: Document, recent: Document, expired: Document}
+     */
+    private function seedSoftDeleteDatabases(bool $withPhysicalCollections = false): array
+    {
+        $collections = Config::getParam('collections', []);
+        foreach (['targets', 'sessions', 'tokens', 'challenges', 'transactions', 'transactionLogs', 'presenceLogs', 'pushLedger', 'sites', 'deployments', 'migrations', 'rules', 'videosRenditions', 'videosCaptions', 'buckets', 'databases', 'attributes', 'indexes'] as $id) {
+            $schema = $collections['console'][$id] ?? $collections['projects'][$id];
+            $this->database->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+
+        $databaseDoc = $this->database->createDocument('databases', new Document([
+            '$id' => 'db1',
+            'name' => 'DB 1',
+            'enabled' => true,
+        ]));
+
+        $databaseTable = 'database_' . $databaseDoc->getSequence();
+        $collectionsSchema = $collections['databases']['collections'];
+        $this->database->createCollection(Collection::create(
+            id: $databaseTable,
+            attributes: $collectionsSchema['attributes'],
+            indexes: $collectionsSchema['indexes'],
+        ));
+
+        $active = $this->database->createDocument($databaseTable, new Document([
+            '$id' => 'active',
+            'databaseInternalId' => (string) $databaseDoc->getSequence(),
+            'databaseId' => $databaseDoc->getId(),
+            'name' => 'Active',
+            'enabled' => true,
+            'documentSecurity' => false,
+            'deletedAt' => null,
+        ]));
+        $recent = $this->database->createDocument($databaseTable, new Document([
+            '$id' => 'recent',
+            'databaseInternalId' => (string) $databaseDoc->getSequence(),
+            'databaseId' => $databaseDoc->getId(),
+            'name' => 'Recent',
+            'enabled' => true,
+            'documentSecurity' => false,
+            'deletedAt' => DateTime::format(new \DateTime('-60 seconds')),
+        ]));
+        $expired = $this->database->createDocument($databaseTable, new Document([
+            '$id' => 'expired',
+            'databaseInternalId' => (string) $databaseDoc->getSequence(),
+            'databaseId' => $databaseDoc->getId(),
+            'name' => 'Expired',
+            'enabled' => true,
+            'documentSecurity' => false,
+            'deletedAt' => DateTime::format(new \DateTime('-600 seconds')),
+        ]));
+
+        if ($withPhysicalCollections) {
+            foreach ([$active, $recent, $expired] as $collection) {
+                $this->database->createCollection(Collection::create(
+                    id: $databaseTable . '_collection_' . $collection->getSequence(),
+                ));
+            }
+        }
+
+        return [
+            'databaseTable' => $databaseTable,
+            'active' => $active,
+            'recent' => $recent,
+            'expired' => $expired,
+        ];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $published
+     */
+    private function recordingDatabasePublisher(array &$published): DatabasePublisher
+    {
+        $recorder = new class ($published) implements SynchronousPublisher {
+            /**
+             * @param list<array<string, mixed>> $published
+             */
+            public function __construct(public array &$published)
+            {
+            }
+
+            public function publish(Queue $queue, array $payload): bool
+            {
+                $this->published[] = $payload;
+                return true;
+            }
+
+            public function publishMany(Queue $queue, array $payloads): bool
+            {
+                foreach ($payloads as $payload) {
+                    $this->published[] = $payload;
+                }
+                return true;
+            }
+
+            public function retry(Queue $queue, ?int $limit = null): void
+            {
+            }
+
+            public function getQueueSize(Queue $queue, bool $failedJobs = false): int
+            {
+                return 0;
+            }
+
+            public function getQueueAge(Queue $queue): int
+            {
+                return 0;
+            }
+
+            public function getFailedCount(Queue $queue): int
+            {
+                return 0;
+            }
+        };
+
+        return new DatabasePublisher($recorder, new Queue(Event::DATABASE_QUEUE_NAME));
+    }
+
+    private function runMaintenanceWithDatabasePublisher(DatabasePublisher $publisher): void
+    {
+        $previous = \getenv('_APP_DATABASE_DELETE_GRACE_PERIOD');
+        \putenv('_APP_DATABASE_DELETE_GRACE_PERIOD=300');
+
+        try {
+            $project = new Document(['$id' => 'project', '$sequence' => '1']);
+            (new Deletes())->action(
+                message: (new Message())->setPayload([
+                    'type' => DELETE_TYPE_MAINTENANCE,
+                    'project' => ['$id' => $project->getId(), '$sequence' => $project->getSequence()],
+                ]),
+                project: $project,
+                dbForPlatform: $this->database,
+                getProjectDB: fn () => $this->database,
+                getDatabasesDB: fn () => $this->database,
+                deviceForFiles: $this->createStub(Device::class),
+                deviceForFunctions: $this->createStub(Device::class),
+                deviceForSites: $this->createStub(Device::class),
+                deviceForBuilds: $this->createStub(Device::class),
+                deviceForVideos: $this->createStub(Device::class),
+                telemetry: new NoTelemetry(),
+                mqtt: $this->mqtt(),
+                certificates: $this->createStub(Certificates::class),
+                executor: $this->createStub(Executor::class),
+                executionRetention: DateTime::format(new \DateTime('-14 days')),
+                executionsRetentionCount: 0,
+                deploymentRetention: new Retention(),
+                publisherForDeletes: $this->createStub(DeletePublisher::class),
+                publisherForUsage: $this->createStub(UsagePublisher::class),
+                bus: new Bus(),
+                executionStore: $this->createStub(ExecutionStore::class),
+                queueForRealtime: $this->createStub(Realtime::class),
+                publisherForDatabase: $publisher,
+            );
+        } finally {
+            \putenv($previous === false ? '_APP_DATABASE_DELETE_GRACE_PERIOD' : '_APP_DATABASE_DELETE_GRACE_PERIOD=' . $previous);
+        }
     }
 }
 

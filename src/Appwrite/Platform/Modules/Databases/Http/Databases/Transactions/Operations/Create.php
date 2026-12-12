@@ -142,7 +142,7 @@ class Create extends Action
             $collection = $collections[$database->getId()][$operation[$this->getGroupId()]] ??=
                 $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $operation[$this->getGroupId()]));
 
-            if ($collection->isEmpty() || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
+            if ($collection->isEmpty() || $this->isCollectionDeleted($collection) || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
                 throw new Exception($this->getParentNotFoundException(), params: [$operation[$this->getGroupId()]]);
             }
 

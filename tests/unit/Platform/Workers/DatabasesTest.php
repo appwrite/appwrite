@@ -9,8 +9,10 @@ use Appwrite\Platform\Modules\Databases\Workers\Databases;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Attribute;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception as DatabaseException;
+use Utopia\Database\Exception\NotFound;
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
@@ -203,6 +205,127 @@ final class DatabasesTest extends TestCase
             'key' => 'title_key',
             'status' => 'deleting',
         ], [], $dbForProject, $dbForDatabases);
+    }
+
+    public function testPurgeCollectionSkipsRestoredCollection(): void
+    {
+        $collection = new Document(['$id' => 'proof', '$sequence' => '1', 'deletedAt' => null]);
+
+        $dbForProject = $this->createMock(Database::class);
+        $dbForProject->method('getDocument')->with('database_30360', 'proof')->willReturn($collection);
+        $dbForProject->expects($this->never())->method('deleteDocument');
+
+        $dbForDatabases = $this->createMock(Database::class);
+        $dbForDatabases->expects($this->never())->method('deleteCollection');
+
+        $this->process(DATABASE_TYPE_DELETE_COLLECTION, [], [], $dbForProject, $dbForDatabases);
+    }
+
+    public function testPurgeCollectionSkipsCollectionWithinGracePeriod(): void
+    {
+        $previous = \getenv('_APP_DATABASE_DELETE_GRACE_PERIOD');
+        \putenv('_APP_DATABASE_DELETE_GRACE_PERIOD=300');
+
+        try {
+            $collection = new Document([
+                '$id' => 'proof',
+                '$sequence' => '1',
+                'deletedAt' => DateTime::format(new \DateTime('-60 seconds')),
+            ]);
+
+            $dbForProject = $this->createMock(Database::class);
+            $dbForProject->method('getDocument')->with('database_30360', 'proof')->willReturn($collection);
+            $dbForProject->expects($this->never())->method('deleteDocument');
+
+            $dbForDatabases = $this->createMock(Database::class);
+            $dbForDatabases->expects($this->never())->method('deleteCollection');
+
+            $this->process(DATABASE_TYPE_DELETE_COLLECTION, [], ['deletedAt' => $collection->getAttribute('deletedAt')], $dbForProject, $dbForDatabases);
+        } finally {
+            \putenv($previous === false ? '_APP_DATABASE_DELETE_GRACE_PERIOD' : '_APP_DATABASE_DELETE_GRACE_PERIOD=' . $previous);
+        }
+    }
+
+    public function testPurgeCollectionHardDeletesExpiredCollection(): void
+    {
+        $previous = \getenv('_APP_DATABASE_DELETE_GRACE_PERIOD');
+        \putenv('_APP_DATABASE_DELETE_GRACE_PERIOD=300');
+
+        try {
+            $deletedAt = DateTime::format(new \DateTime('-600 seconds'));
+            $collection = new Document([
+                '$id' => 'proof',
+                '$sequence' => '1',
+                'deletedAt' => $deletedAt,
+            ]);
+
+            $dbForProject = $this->createMock(Database::class);
+            $dbForProject->method('getDocument')->with('database_30360', 'proof')->willReturn($collection);
+            $dbForProject->method('deleteDocuments')->willReturn(0);
+            $dbForProject->expects($this->once())
+                ->method('deleteDocument')
+                ->with('database_30360', 'proof')
+                ->willReturn(true);
+
+            $dbForDatabases = $this->createMock(Database::class);
+            $dbForDatabases->expects($this->once())
+                ->method('deleteCollection')
+                ->with(self::PHYSICAL_COLLECTION);
+
+            $this->process(DATABASE_TYPE_DELETE_COLLECTION, [], ['deletedAt' => $deletedAt], $dbForProject, $dbForDatabases);
+        } finally {
+            \putenv($previous === false ? '_APP_DATABASE_DELETE_GRACE_PERIOD' : '_APP_DATABASE_DELETE_GRACE_PERIOD=' . $previous);
+        }
+    }
+
+    public function testPurgeCollectionDeletesPhysicalTableWhenMetadataAlreadyRemoved(): void
+    {
+        $dbForProject = $this->createMock(Database::class);
+        $dbForProject->method('getDocument')->with('database_30360', 'proof')->willReturn(new Document());
+        $dbForProject->method('deleteDocuments')->willReturn(0);
+        $dbForProject->expects($this->never())->method('deleteDocument');
+
+        $dbForDatabases = $this->createMock(Database::class);
+        $dbForDatabases->expects($this->once())
+            ->method('deleteCollection')
+            ->with(self::PHYSICAL_COLLECTION);
+
+        $this->process(DATABASE_TYPE_DELETE_COLLECTION, [], [], $dbForProject, $dbForDatabases);
+    }
+
+    public function testPurgeCollectionIsIdempotentWhenPhysicalTableAlreadyDropped(): void
+    {
+        $previous = \getenv('_APP_DATABASE_DELETE_GRACE_PERIOD');
+        \putenv('_APP_DATABASE_DELETE_GRACE_PERIOD=300');
+
+        try {
+            $deletedAt = DateTime::format(new \DateTime('-600 seconds'));
+            $collection = new Document([
+                '$id' => 'proof',
+                '$sequence' => '1',
+                'deletedAt' => $deletedAt,
+            ]);
+
+            $dbForProject = $this->createMock(Database::class);
+            $dbForProject->method('getDocument')->with('database_30360', 'proof')->willReturn($collection);
+            $dbForProject->expects($this->exactly(3))
+                ->method('deleteDocuments')
+                ->willReturn(0);
+            $dbForProject->expects($this->once())
+                ->method('deleteDocument')
+                ->with('database_30360', 'proof')
+                ->willReturn(true);
+
+            $dbForDatabases = $this->createMock(Database::class);
+            $dbForDatabases->expects($this->once())
+                ->method('deleteCollection')
+                ->with(self::PHYSICAL_COLLECTION)
+                ->willThrowException(new NotFound('Collection not found'));
+
+            $this->process(DATABASE_TYPE_DELETE_COLLECTION, [], ['deletedAt' => $deletedAt], $dbForProject, $dbForDatabases);
+        } finally {
+            \putenv($previous === false ? '_APP_DATABASE_DELETE_GRACE_PERIOD' : '_APP_DATABASE_DELETE_GRACE_PERIOD=' . $previous);
+        }
     }
 
     /**

@@ -75,7 +75,7 @@ final class Joins implements Queries
 
     private function isJoinable(Document $related): bool
     {
-        if ($related->isEmpty()) {
+        if ($related->isEmpty() || $related->getAttribute('deletedAt') !== null) {
             return false;
         }
 

@@ -316,10 +316,17 @@ class V25 extends Migration
 
                         foreach ($this->documentsIterator($id) as $database) {
                             $databaseTable = 'database_' . $database->getSequence();
+                            foreach (['description', 'deletedAt'] as $attribute) {
+                                try {
+                                    $this->createAttributeFromCollection($this->dbForProject, $databaseTable, $attribute, 'collections');
+                                } catch (Throwable $th) {
+                                    Console::warning("Failed to create attribute \"{$attribute}\" in collection {$databaseTable}: {$th->getMessage()}");
+                                }
+                            }
                             try {
-                                $this->createAttributeFromCollection($this->dbForProject, $databaseTable, 'description', 'collections');
+                                $this->createIndexFromCollection($this->dbForProject, $databaseTable, '_key_deletedAt', 'collections');
                             } catch (Throwable $th) {
-                                Console::warning("Failed to create attribute \"description\" in collection {$databaseTable}: {$th->getMessage()}");
+                                Console::warning("Failed to create index \"_key_deletedAt\" in collection {$databaseTable}: {$th->getMessage()}");
                             }
                             $this->dbForProject->purgeCachedCollection($databaseTable);
                         }

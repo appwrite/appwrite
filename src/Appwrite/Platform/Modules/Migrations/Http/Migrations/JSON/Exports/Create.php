@@ -111,7 +111,7 @@ class Create extends Action
         }
 
         $collection = $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId));
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $collection->getAttribute('deletedAt') !== null) {
             throw new Exception(Exception::COLLECTION_NOT_FOUND);
         }
 

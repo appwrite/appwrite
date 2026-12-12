@@ -356,7 +356,7 @@ abstract class Action extends DatabasesAction
 
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
 
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -380,7 +380,7 @@ abstract class Action extends DatabasesAction
         if ($type === ColumnType::Relationship->value) {
             $options['side'] = RelationshipSide::Parent->value;
             $relatedCollection = $dbForProject->getDocument('database_' . $db->getSequence(), $options['relatedCollection'] ?? '');
-            if ($relatedCollection->isEmpty()) {
+            if ($relatedCollection->isEmpty() || $this->isCollectionDeleted($relatedCollection)) {
                 $parent = $this->isCollectionsAPI() ? 'collection' : 'table';
                 throw new Exception($this->getParentNotFoundException(), "The related $parent was not found.");
             }
@@ -546,7 +546,7 @@ abstract class Action extends DatabasesAction
 
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
 
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -666,6 +666,14 @@ abstract class Action extends DatabasesAction
             $options = \array_filter($options, fn (mixed $option): bool => $option !== null);
             $primaryDocumentOptions = \array_merge($attribute->getAttribute('options', []), $options);
             $attribute->setAttribute('options', $primaryDocumentOptions);
+            $relatedCollection = null;
+            if ($primaryDocumentOptions['twoWay']) {
+                $relatedCollection = $dbForProject->getDocument('database_' . $db->getSequence(), $primaryDocumentOptions['relatedCollection']);
+                if ($relatedCollection->isEmpty() || $this->isCollectionDeleted($relatedCollection)) {
+                    $parent = $this->isCollectionsAPI() ? 'collection' : 'table';
+                    throw new Exception($this->getParentNotFoundException(), "The related $parent was not found.");
+                }
+            }
             try {
                 $dbForDatabases->updateRelationship(
                     collection: $collectionId,
@@ -686,8 +694,6 @@ abstract class Action extends DatabasesAction
             }
 
             if ($primaryDocumentOptions['twoWay']) {
-                $relatedCollection = $dbForProject->getDocument('database_' . $db->getSequence(), $primaryDocumentOptions['relatedCollection']);
-
                 $relatedAttribute = $dbForProject->getDocument('attributes', $db->getSequence() . '_' . $relatedCollection->getSequence() . '_' . $primaryDocumentOptions['twoWayKey']);
 
                 if (!empty($newKey) && $newKey !== $key) {

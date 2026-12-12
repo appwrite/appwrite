@@ -2156,6 +2156,15 @@ return [
                 'required' => false,
                 'question' => '',
                 'filter' => ''
+            ],
+            [
+                'name' => '_APP_DATABASE_DELETE_GRACE_PERIOD',
+                'description' => 'Grace period (in seconds) before soft-deleted database collections and tables are permanently purged by maintenance. Set to 0 to purge immediately on the next maintenance sweep. The default value is 300 seconds (5 minutes).',
+                'introduction' => '2.7.3',
+                'default' => '300',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
             ]
         ],
     ],

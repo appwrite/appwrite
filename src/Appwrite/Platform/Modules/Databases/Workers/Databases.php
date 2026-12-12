@@ -27,6 +27,7 @@ use Utopia\Query\Schema\ColumnType;
 use Utopia\Query\Schema\IndexType;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
+use Utopia\System\System;
 
 class Databases extends Action
 {
@@ -104,7 +105,7 @@ class Databases extends Action
 
         match (\strval($type)) {
             DATABASE_TYPE_DELETE_DATABASE => $this->deleteDatabase($database, $dbForProject, $dbForDatabases),
-            DATABASE_TYPE_DELETE_COLLECTION => $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases),
+            DATABASE_TYPE_DELETE_COLLECTION => $this->purgeCollection($database, $collection, $dbForProject, $dbForDatabases),
             DATABASE_TYPE_CREATE_ATTRIBUTE => $this->createAttribute($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_DELETE_ATTRIBUTE => $this->deleteAttribute($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
             DATABASE_TYPE_CREATE_INDEX => $this->createIndex($database, $collection, $document, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime),
@@ -599,6 +600,52 @@ class Databases extends Action
     }
 
     /**
+     * Hard-purge a collection or table when deleted permanently or past its soft-delete grace period.
+     */
+    protected function purgeCollection(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
+    {
+        if ($collection->isEmpty()) {
+            throw new Exception('Missing collection/table');
+        }
+
+        $databaseKey = 'database_' . $database->getSequence();
+        $current = $dbForProject->getDocument($databaseKey, $collection->getId());
+
+        if (!$current->isEmpty()) {
+            $deletedAt = $current->getAttribute('deletedAt');
+            if ($deletedAt === null) {
+                Span::add('skipped', 'restored');
+                return;
+            }
+
+            $graceEnv = System::getEnv('_APP_DATABASE_DELETE_GRACE_PERIOD', (string) DATABASE_COLLECTION_DELETE_GRACE_PERIOD);
+            $gracePeriod = \max(0, (int) ($graceEnv !== '' ? $graceEnv : DATABASE_COLLECTION_DELETE_GRACE_PERIOD));
+            $deletedAtTimestamp = \strtotime((string) $deletedAt);
+            if ($deletedAtTimestamp !== false && ($deletedAtTimestamp + $gracePeriod) > \time()) {
+                Span::add('skipped', 'grace_period');
+                return;
+            }
+
+            $this->deleteCollection($database, $current, $dbForProject, $dbForDatabases);
+
+            try {
+                $dbForProject->deleteDocument($databaseKey, $current->getId());
+            } catch (NotFound) {
+                Span::add('skipped', 'metadata_already_deleted');
+            }
+            $dbForProject->purgeCachedDocument($databaseKey, $current->getId());
+            $dbForProject->purgeCachedCollection($databaseKey);
+            return;
+        }
+
+        try {
+            $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases);
+        } catch (NotFound) {
+            Span::add('skipped', 'already_deleted');
+        }
+    }
+
+    /**
      * @param Document $database
      * @param Document $collection
      * @param Database $dbForProject
@@ -621,7 +668,11 @@ class Databases extends Action
         $collectionInternalId = $collection->getSequence();
         $databaseInternalId = $database->getSequence();
 
-        $dbForDatabases->deleteCollection('database_' . $databaseInternalId . '_collection_' . $collection->getSequence());
+        try {
+            $dbForDatabases->deleteCollection('database_' . $databaseInternalId . '_collection_' . $collection->getSequence());
+        } catch (NotFound) {
+            Span::add('skipped', 'physical_already_deleted');
+        }
 
         /**
          * Related collections relating to current collection

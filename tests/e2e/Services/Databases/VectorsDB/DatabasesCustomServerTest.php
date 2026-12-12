@@ -1107,4 +1107,83 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertEquals($newCustomUpdatedAt, $final['body']['$updatedAt'], 'UpdatedAt should reflect the latest custom timestamp');
     }
 
+    public function testSoftDeleteAndRestoreCollection(): void
+    {
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $databaseId = Id::unique();
+        $db = $this->client->call(Client::METHOD_POST, '/vectorsdb', $headers, [
+            'databaseId' => $databaseId,
+            'name' => 'Soft Delete Vector DB',
+        ]);
+        $this->assertEquals(201, $db['headers']['status-code']);
+
+        $collectionId = Id::unique();
+        $col = $this->client->call(Client::METHOD_POST, "/vectorsdb/{$databaseId}/collections", $headers, [
+            'collectionId' => $collectionId,
+            'name' => 'Soft Delete Vectors',
+            'dimension' => 4,
+            'permissions' => [Permission::read(Role::any())],
+        ]);
+        $this->assertEquals(201, $col['headers']['status-code']);
+
+        $documentId = Id::unique();
+        $doc = $this->client->call(Client::METHOD_POST, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents", $headers, [
+            'documentId' => $documentId,
+            'data' => [
+                'embeddings' => [1.0, 0.0, 0.0, 0.0],
+                'metadata' => ['tag' => 'preserved'],
+            ],
+        ]);
+        $this->assertEquals(201, $doc['headers']['status-code']);
+
+        $softDeleted = $this->client->call(Client::METHOD_DELETE, "/vectorsdb/{$databaseId}/collections/{$collectionId}", $headers);
+        $this->assertEquals(204, $softDeleted['headers']['status-code']);
+
+        $getDeleted = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections/{$collectionId}", $headers);
+        $this->assertEquals(404, $getDeleted['headers']['status-code']);
+
+        $listDeleted = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections", $headers);
+        $this->assertEquals(200, $listDeleted['headers']['status-code']);
+        $this->assertNotContains($collectionId, \array_column($listDeleted['body']['collections'], '$id'));
+
+        $updateDeleted = $this->client->call(Client::METHOD_PUT, "/vectorsdb/{$databaseId}/collections/{$collectionId}", $headers, [
+            'name' => 'Should Fail',
+            'dimension' => 4,
+        ]);
+        $this->assertEquals(404, $updateDeleted['headers']['status-code']);
+
+        $duplicateCreate = $this->client->call(Client::METHOD_POST, "/vectorsdb/{$databaseId}/collections", $headers, [
+            'collectionId' => $collectionId,
+            'name' => 'Duplicate Should Fail',
+            'dimension' => 4,
+        ]);
+        $this->assertEquals(409, $duplicateCreate['headers']['status-code']);
+
+        $doubleSoftDelete = $this->client->call(Client::METHOD_DELETE, "/vectorsdb/{$databaseId}/collections/{$collectionId}", $headers);
+        $this->assertEquals(404, $doubleSoftDelete['headers']['status-code']);
+
+        $restored = $this->client->call(Client::METHOD_PATCH, "/vectorsdb/{$databaseId}/collections/{$collectionId}/status", $headers);
+        $this->assertEquals(200, $restored['headers']['status-code']);
+        $this->assertEquals($collectionId, $restored['body']['$id']);
+
+        $restoreActive = $this->client->call(Client::METHOD_PATCH, "/vectorsdb/{$databaseId}/collections/{$collectionId}/status", $headers);
+        $this->assertEquals(400, $restoreActive['headers']['status-code']);
+
+        $getRestoredDoc = $this->client->call(Client::METHOD_GET, "/vectorsdb/{$databaseId}/collections/{$collectionId}/documents/{$documentId}", $headers);
+        $this->assertEquals(200, $getRestoredDoc['headers']['status-code']);
+        $this->assertSame('preserved', $getRestoredDoc['body']['metadata']['tag']);
+
+        $forceDeleted = $this->client->call(Client::METHOD_DELETE, "/vectorsdb/{$databaseId}/collections/{$collectionId}?force=true", $headers);
+        $this->assertEquals(204, $forceDeleted['headers']['status-code']);
+
+        $restoreForceDeleted = $this->client->call(Client::METHOD_PATCH, "/vectorsdb/{$databaseId}/collections/{$collectionId}/status", $headers);
+        $this->assertEquals(404, $restoreForceDeleted['headers']['status-code']);
+
+        $this->client->call(Client::METHOD_DELETE, "/vectorsdb/{$databaseId}", $headers);
+    }
 }

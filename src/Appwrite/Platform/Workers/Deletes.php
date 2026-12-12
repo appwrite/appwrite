@@ -9,8 +9,10 @@ use Appwrite\Deletes\Targets;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
+use Appwrite\Event\Message\Database as DatabaseMessage;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Usage;
+use Appwrite\Event\Publisher\Database as DatabasePublisher;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
@@ -98,7 +100,8 @@ class Deletes extends Action
             ->inject('bus')
             ->inject('executionStore')
             ->inject('queueForRealtime')
-            ->inject('locks');
+            ->inject('locks')
+            ->inject('publisherForDatabase');
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -134,6 +137,7 @@ class Deletes extends Action
         Store $executionStore,
         Realtime $queueForRealtime,
         callable $locks,
+        DatabasePublisher $publisherForDatabase,
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -172,6 +176,7 @@ class Deletes extends Action
             $executionStore,
             $queueForRealtime,
             $locks,
+            $publisherForDatabase,
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -270,6 +275,7 @@ class Deletes extends Action
         Store $executionStore,
         Realtime $queueForRealtime,
         ?callable $locks = null,
+        ?DatabasePublisher $publisherForDatabase = null,
     ): void {
         $payload = $message->getPayload();
 
@@ -416,6 +422,7 @@ class Deletes extends Action
                 $this->updateProcessingMigrations($project, $getProjectDB);
                 $this->abortStaleRenditions($project, $getProjectDB, $telemetry);
                 $this->abortStaleCaptions($project, $getProjectDB, $telemetry);
+                $this->deleteExpiredCollections($project, $getProjectDB, $publisherForDatabase);
                 break;
             case DELETE_TYPE_REPORT:
                 $this->deleteReport($dbForPlatform, $project, $document);
@@ -2851,5 +2858,52 @@ class Deletes extends Action
                 metrics: $usage->getMetrics(),
             ));
         }
+    }
+
+    private function deleteExpiredCollections(Document $project, callable $getProjectDB, ?DatabasePublisher $publisherForDatabase): void
+    {
+        if ($publisherForDatabase === null) {
+            return;
+        }
+
+        Console::info('Delete expired collections');
+
+        $dbForProject = $getProjectDB($project);
+        if ($dbForProject->getCollection('databases')->isEmpty()) {
+            return;
+        }
+
+        $graceEnv = System::getEnv('_APP_DATABASE_DELETE_GRACE_PERIOD', (string) DATABASE_COLLECTION_DELETE_GRACE_PERIOD);
+        $gracePeriod = \max(0, (int) ($graceEnv !== '' ? $graceEnv : DATABASE_COLLECTION_DELETE_GRACE_PERIOD));
+        $cutoff = DateTime::format((new \DateTime())->setTimestamp(\time() - $gracePeriod));
+
+        $this->listByGroup('databases', [], $dbForProject, function (Document $database) use ($project, $dbForProject, $publisherForDatabase, $cutoff): void {
+            $databaseKey = 'database_' . $database->getSequence();
+            if ($dbForProject->getCollection($databaseKey)->isEmpty()) {
+                return;
+            }
+
+            try {
+                $this->listByGroup(
+                    $databaseKey,
+                    [
+                        Query::isNotNull('deletedAt'),
+                        Query::lessThanEqual('deletedAt', $cutoff),
+                    ],
+                    $dbForProject,
+                    function (Document $collection) use ($project, $database, $publisherForDatabase): void {
+                        $publisherForDatabase->enqueue(new DatabaseMessage(
+                            project: $project,
+                            type: DATABASE_TYPE_DELETE_COLLECTION,
+                            database: $database,
+                            collection: $collection,
+                            table: $collection,
+                        ));
+                    }
+                );
+            } catch (Throwable $th) {
+                Console::error("Failed to delete expired collections for database {$database->getId()}: " . $th->getMessage());
+            }
+        });
     }
 }

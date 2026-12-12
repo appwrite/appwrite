@@ -102,12 +102,14 @@ class XList extends Action
             $collectionIdId = $cursor->getValue();
             $cursorDocument = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionIdId);
 
-            if ($cursorDocument->isEmpty()) {
+            if ($cursorDocument->isEmpty() || $this->isCollectionDeleted($cursorDocument)) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, ucfirst($this->getContext()) . " '$collectionIdId' for the 'cursor' value not found.");
             }
 
             $cursor->setValue($cursorDocument);
         }
+
+        $queries[] = Query::isNull('deletedAt');
 
         try {
             $collections = $dbForProject->find('database_' . $database->getSequence(), $queries);

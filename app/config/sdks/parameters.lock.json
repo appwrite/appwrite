@@ -1627,7 +1627,8 @@
         ],
         "databases.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "databases.deleteDocument": [
             "databaseId",
@@ -1755,6 +1756,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "databases.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "databases.updateDatetimeAttribute": [
             "databaseId",
@@ -2006,7 +2011,8 @@
         ],
         "documentsDB.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "documentsDB.deleteDocument": [
             "databaseId",
@@ -2103,6 +2109,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "documentsDB.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "documentsDB.updateDocument": [
             "databaseId",
@@ -4403,7 +4413,8 @@
         ],
         "tablesDB.deleteTable": [
             "databaseId",
-            "tableId"
+            "tableId",
+            "force"
         ],
         "tablesDB.deleteTransaction": [
             "transactionId"
@@ -4651,6 +4662,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "tablesDB.updateTableStatus": [
+            "databaseId",
+            "tableId"
         ],
         "tablesDB.updateTextColumn": [
             "databaseId",
@@ -5189,7 +5204,8 @@
         ],
         "vectorsDB.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "vectorsDB.deleteDocument": [
             "databaseId",
@@ -5277,6 +5293,10 @@
             "documentSecurity",
             "enabled",
             "description"
+        ],
+        "vectorsDB.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "vectorsDB.updateDocument": [
             "databaseId",
@@ -6061,7 +6081,8 @@
         ],
         "databases.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "databases.deleteDocument": [
             "databaseId",
@@ -6189,6 +6210,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "databases.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "databases.updateDatetimeAttribute": [
             "databaseId",
@@ -6444,7 +6469,8 @@
         ],
         "documentsDB.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "documentsDB.deleteDocument": [
             "databaseId",
@@ -6541,6 +6567,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "documentsDB.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "documentsDB.updateDocument": [
             "databaseId",
@@ -8749,7 +8779,8 @@
         ],
         "tablesDB.deleteTable": [
             "databaseId",
-            "tableId"
+            "tableId",
+            "force"
         ],
         "tablesDB.deleteTransaction": [
             "transactionId"
@@ -8997,6 +9028,10 @@
             "enabled",
             "purge",
             "description"
+        ],
+        "tablesDB.updateTableStatus": [
+            "databaseId",
+            "tableId"
         ],
         "tablesDB.updateTextColumn": [
             "databaseId",
@@ -9453,7 +9488,8 @@
         ],
         "vectorsDB.deleteCollection": [
             "databaseId",
-            "collectionId"
+            "collectionId",
+            "force"
         ],
         "vectorsDB.deleteDocument": [
             "databaseId",
@@ -9541,6 +9577,10 @@
             "documentSecurity",
             "enabled",
             "description"
+        ],
+        "vectorsDB.updateCollectionStatus": [
+            "databaseId",
+            "collectionId"
         ],
         "vectorsDB.updateDocument": [
             "databaseId",

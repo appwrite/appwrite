@@ -16710,4 +16710,173 @@ trait DatabasesBase
         );
         $this->assertEquals(200, $refetched['headers']['status-code']);
     }
+
+    public function testSoftDeleteAndRestoreCollection(): void
+    {
+        $apiKeyHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $database = $this->client->call(Client::METHOD_POST, $this->getApiBasePath(), $apiKeyHeaders, [
+            'databaseId' => Id::unique(),
+            'name' => 'Soft Delete DB',
+        ]);
+        $this->assertEquals(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        try {
+            $collectionId = Id::unique();
+            $otherId = Id::unique();
+
+            $created = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                $this->getContainerIdParam() => $collectionId,
+                'name' => 'Soft Delete Items',
+                'permissions' => [
+                    Permission::read(Role::any()),
+                    Permission::write(Role::any()),
+                ],
+            ]);
+            $this->assertEquals(201, $created['headers']['status-code']);
+
+            $other = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                $this->getContainerIdParam() => $otherId,
+                'name' => 'Surviving Items',
+            ]);
+            $this->assertEquals(201, $other['headers']['status-code']);
+
+            if ($this->getSupportForAttributes()) {
+                $attr = $this->createAttribute($databaseId, $collectionId, 'string', [
+                    'key' => 'title',
+                    'size' => 128,
+                    'required' => false,
+                ]);
+                $this->assertEquals(202, $attr['headers']['status-code']);
+                $this->waitForAttribute($databaseId, $collectionId, 'title');
+            }
+
+            $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => Id::unique(),
+                'data' => [
+                    'title' => 'Preserved',
+                ],
+            ]);
+            $this->assertEquals(201, $record['headers']['status-code']);
+            $recordId = $record['body']['$id'];
+
+            $listBefore = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId), $apiKeyHeaders);
+            $this->assertEquals(200, $listBefore['headers']['status-code']);
+            $totalBefore = $listBefore['body']['total'];
+
+            // Soft delete (default force=false) hides the container while retaining data during grace period.
+            $softDeleted = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(204, $softDeleted['headers']['status-code']);
+
+            $getAfterSoftDelete = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(404, $getAfterSoftDelete['headers']['status-code']);
+
+            $listAfterSoftDelete = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId), $apiKeyHeaders);
+            $this->assertEquals(200, $listAfterSoftDelete['headers']['status-code']);
+            $this->assertEquals($totalBefore - 1, $listAfterSoftDelete['body']['total']);
+            $listedIds = \array_column($listAfterSoftDelete['body'][$this->getContainerResource()], '$id');
+            $this->assertNotContains($collectionId, $listedIds);
+            $this->assertContains($otherId, $listedIds);
+
+            $cursorList = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                'queries' => [Query::cursorAfter(new Document(['$id' => $collectionId]))->toString()],
+            ]);
+            $this->assertEquals(400, $cursorList['headers']['status-code']);
+
+            $updateSoftDeleted = $this->client->call(Client::METHOD_PUT, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders, [
+                'name' => 'Should Fail',
+            ]);
+            $this->assertEquals(404, $updateSoftDeleted['headers']['status-code']);
+
+            $duplicateCreate = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $apiKeyHeaders, [
+                $this->getContainerIdParam() => $collectionId,
+                'name' => 'Duplicate Should Fail',
+            ]);
+            $this->assertEquals(409, $duplicateCreate['headers']['status-code']);
+
+            $doubleSoftDelete = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(404, $doubleSoftDelete['headers']['status-code']);
+
+            $getRecordAfterSoftDelete = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $recordId), $apiKeyHeaders);
+            $this->assertEquals(404, $getRecordAfterSoftDelete['headers']['status-code']);
+
+            $listIndexesAfterSoftDelete = $this->client->call(Client::METHOD_GET, $this->getIndexUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(404, $listIndexesAfterSoftDelete['headers']['status-code']);
+
+            if ($this->getSupportForAttributes()) {
+                $listSchemaAfterSoftDelete = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $collectionId), $apiKeyHeaders);
+                $this->assertEquals(404, $listSchemaAfterSoftDelete['headers']['status-code']);
+            }
+
+            // Restore via PATCH .../status within the grace period.
+            $restored = $this->client->call(Client::METHOD_PATCH, $this->getContainerUrl($databaseId, $collectionId) . '/status', $apiKeyHeaders);
+            $this->assertEquals(200, $restored['headers']['status-code']);
+            $this->assertEquals($collectionId, $restored['body']['$id']);
+
+            $getRestored = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(200, $getRestored['headers']['status-code']);
+
+            $listRestored = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId), $apiKeyHeaders);
+            $this->assertEquals(200, $listRestored['headers']['status-code']);
+            $this->assertEquals($totalBefore, $listRestored['body']['total']);
+            $this->assertContains($collectionId, \array_column($listRestored['body'][$this->getContainerResource()], '$id'));
+
+            $getRestoredRecord = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $recordId), $apiKeyHeaders);
+            $this->assertEquals(200, $getRestoredRecord['headers']['status-code']);
+            $this->assertSame('Preserved', $getRestoredRecord['body']['title']);
+
+            // Restoring an already active container is rejected as invalid state.
+            $restoreActive = $this->client->call(Client::METHOD_PATCH, $this->getContainerUrl($databaseId, $collectionId) . '/status', $apiKeyHeaders);
+            $this->assertEquals(400, $restoreActive['headers']['status-code']);
+
+            // Staging a transaction before soft-delete must fail on commit once soft-deleted.
+            $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $apiKeyHeaders);
+            $this->assertEquals(201, $transaction['headers']['status-code']);
+            $transactionId = $transaction['body']['$id'];
+
+            $stagedId = Id::unique();
+            $staged = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $apiKeyHeaders, [
+                $this->getRecordIdParam() => $stagedId,
+                'data' => [
+                    'title' => 'Should Not Commit',
+                ],
+                'transactionId' => $transactionId,
+            ]);
+            $this->assertEquals(201, $staged['headers']['status-code']);
+
+            // Re-soft-delete then test commit rejection, restore, and force=true hard-delete.
+            $resoftDeleted = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(204, $resoftDeleted['headers']['status-code']);
+
+            $commitSoftDeleted = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $apiKeyHeaders, [
+                'commit' => true,
+            ]);
+            $this->assertEquals(404, $commitSoftDeleted['headers']['status-code']);
+
+            $restoredAgain = $this->client->call(Client::METHOD_PATCH, $this->getContainerUrl($databaseId, $collectionId) . '/status', $apiKeyHeaders);
+            $this->assertEquals(200, $restoredAgain['headers']['status-code']);
+
+            $stagedRecord = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $stagedId), $apiKeyHeaders);
+            $this->assertEquals(404, $stagedRecord['headers']['status-code']);
+
+            $forceDeleted = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $collectionId) . '?force=true', $apiKeyHeaders);
+            $this->assertEquals(204, $forceDeleted['headers']['status-code']);
+
+            $getForceDeleted = $this->client->call(Client::METHOD_GET, $this->getContainerUrl($databaseId, $collectionId), $apiKeyHeaders);
+            $this->assertEquals(404, $getForceDeleted['headers']['status-code']);
+
+            $restoreForceDeleted = $this->client->call(Client::METHOD_PATCH, $this->getContainerUrl($databaseId, $collectionId) . '/status', $apiKeyHeaders);
+            $this->assertEquals(404, $restoreForceDeleted['headers']['status-code']);
+
+            $cleanupOther = $this->client->call(Client::METHOD_DELETE, $this->getContainerUrl($databaseId, $otherId) . '?force=true', $apiKeyHeaders);
+            $this->assertEquals(204, $cleanupOther['headers']['status-code']);
+        } finally {
+            $this->client->call(Client::METHOD_DELETE, $this->getApiBasePath() . '/' . $databaseId, $apiKeyHeaders);
+        }
+    }
 }

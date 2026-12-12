@@ -90,6 +90,15 @@ class Action extends AppwriteAction
     }
 
     /**
+     * A collection or table carrying a non-null `deletedAt` timestamp is in its
+     * soft-delete grace window and must behave as deleted to standard callers.
+     */
+    protected function isCollectionDeleted(Document $collection): bool
+    {
+        return $collection->getAttribute('deletedAt') !== null;
+    }
+
+    /**
      * Legacy and TablesDB also match a missing type so list and get agree when
      * V25 did not backfill a preexisting row.
      *

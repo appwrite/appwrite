@@ -85,7 +85,7 @@ class Update extends CollectionAction
         }
 
         $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getNotFoundException());
         }
 

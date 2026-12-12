@@ -20,6 +20,7 @@ return [
             Attribute::string(key: 'attributes', size: 1000000, filters: ['subQueryAttributes']),
             Attribute::string(key: 'indexes', size: 1000000, filters: ['subQueryIndexes']),
             Attribute::string(key: 'search', size: 16384),
+            Attribute::datetime(key: 'deletedAt'),
         ],
         'defaultAttributes' => [
             Attribute::object(key: 'metadata', default: []),
@@ -29,6 +30,7 @@ return [
             Index::key(key: '_key_name', attributes: ['name'], lengths: [256], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_enabled', attributes: ['enabled'], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_documentSecurity', attributes: ['documentSecurity'], orders: [OrderDirection::Asc]),
+            Index::key(key: '_key_deletedAt', attributes: ['deletedAt'], orders: [OrderDirection::Asc]),
         ],
         'defaultIndexes' => [
             Index::object(key: '_key_metadata', attribute: 'metadata'),

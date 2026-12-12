@@ -113,7 +113,7 @@ class Upsert extends Action
         }
 
         $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -212,7 +212,8 @@ class Upsert extends Action
         } catch (DuplicateException $e) {
             throw $this->getBatchDuplicateException($dbForDatabases, $collectionTableId, $documents, $e);
         } catch (NotFoundException $e) {
-            if ($dbForProject->getDocument('database_' . $database->getSequence(), $collectionId)->isEmpty()) {
+            $currentCollection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
+            if ($currentCollection->isEmpty() || $this->isCollectionDeleted($currentCollection)) {
                 throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
             }
             // The table exists, so a column the write's schema listed was deleted or renamed before the write ran

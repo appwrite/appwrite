@@ -72,7 +72,7 @@ class Get extends Action
 
         $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
 
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getNotFoundException(), params: [$collectionId]);
         }
 

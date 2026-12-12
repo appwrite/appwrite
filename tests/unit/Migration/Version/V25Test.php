@@ -644,4 +644,79 @@ final class V25Test extends TestCase
         $this->assertEqualsWithDelta(\time() + 20 * 24 * 60 * 60, \strtotime($expiry), 120);
         $this->assertEmpty($database->getDocument('certificates', \md5($gone))->getAttribute('expireDate'));
     }
+
+    public function testAddsDeletedAtToExistingDatabaseCollections(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+
+        $collections = Config::getParam('collections', []);
+        $databasesCollection = $collections['projects']['databases'];
+        $collectionsSchema = $collections['databases']['collections'];
+
+        $database->createCollection(Collection::create(
+            id: 'databases',
+            attributes: $databasesCollection['attributes'],
+            indexes: $databasesCollection['indexes'],
+        ));
+
+        $dbDoc = $database->createDocument('databases', new Document([
+            '$id' => 'db1',
+            'name' => 'DB 1',
+            'enabled' => true,
+        ]));
+        $databaseTable = 'database_' . $dbDoc->getSequence();
+
+        $database->createCollection(Collection::create(
+            id: $databaseTable,
+            attributes: \array_values(\array_filter(
+                $collectionsSchema['attributes'],
+                static fn (Attribute $attribute): bool => $attribute->key !== 'deletedAt'
+            )),
+            indexes: \array_values(\array_filter(
+                $collectionsSchema['indexes'],
+                static fn (Index $index): bool => $index->key !== '_key_deletedAt'
+            )),
+        ));
+
+        $migration = new class ($database, $databasesCollection, $collectionsSchema) extends V25 {
+            public function __construct(Database $database, array $databasesCollection, array $collectionsSchema)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'proj1', '$sequence' => '1']);
+                $this->collections = [
+                    'projects' => [
+                        'databases' => $databasesCollection,
+                    ],
+                    'databases' => [
+                        'collections' => $collectionsSchema,
+                    ],
+                ];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $migrated = $database->getCollection($databaseTable);
+        $this->assertContains('deletedAt', \array_map(
+            static fn (Attribute $attribute): string => $attribute->key,
+            $migrated->attributes(),
+        ));
+        $this->assertContains('_key_deletedAt', \array_map(
+            static fn (Index $index): string => $index->key,
+            $migrated->indexes(),
+        ));
+    }
 }

@@ -248,6 +248,19 @@ class Update extends Action
                     }
 
                     if (!isset($collections[$collectionId])) {
+                        $collectionMeta = $authorization->skip(fn () => $dbForProject->skipFilters(
+                            fn () => $dbForProject->findOne('database_' . $databaseInternalId, [
+                                Query::equal('$sequence', [$collectionInternalId]),
+                            ]),
+                            APP_COLLECTIONS_SUBQUERIES
+                        ));
+                        if ($collectionMeta->isEmpty() || $this->isCollectionDeleted($collectionMeta)) {
+                            throw new Exception(
+                                $this->getParentNotFoundException(),
+                                params: [$collectionMeta->isEmpty() ? (string) $collectionInternalId : $collectionMeta->getId()]
+                            );
+                        }
+
                         $collections[$collectionId] = $authorization->skip(
                             fn () => $dbForDatabases->getCollection($collectionId)
                         );

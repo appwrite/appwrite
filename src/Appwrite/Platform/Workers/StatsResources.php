@@ -217,11 +217,11 @@ class StatsResources extends Action
 
             try {
                 $dbForDatabases = $getDatabasesDB($database);
-                $collections = $dbForProject->count('database_' . $databaseSequence);
+                $collections = $dbForProject->count('database_' . $databaseSequence, [Query::isNull('deletedAt')]);
 
                 $documents = 0;
                 $storage = 0;
-                $this->foreachDocument($dbForProject, 'database_' . $databaseSequence, [], function (Document $collection) use ($dbForDatabases, $databaseSequence, &$documents, &$storage): void {
+                $this->foreachDocument($dbForProject, 'database_' . $databaseSequence, [Query::isNull('deletedAt')], function (Document $collection) use ($dbForDatabases, $databaseSequence, &$documents, &$storage): void {
                     $data = 'database_' . $databaseSequence . '_collection_' . $collection->getSequence();
                     $documents += $this->countDocuments($dbForDatabases, $data);
                     $storage += $dbForDatabases->getSizeOfCollection($data);

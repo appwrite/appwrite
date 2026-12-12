@@ -125,6 +125,25 @@ final class JoinsTest extends TestCase
         $this->assertSame('database_1_collection_5', $this->rewriteJoin('disabled')->getAttribute(), 'API keys and privileged users read every collection of their project');
     }
 
+    public function testJoinOfASoftDeletedCollectionIsNotFound(): void
+    {
+        $refusal = $this->refusal('softDeleted');
+
+        $this->assertSame(Exception::COLLECTION_NOT_FOUND, $refusal->getType());
+        $this->assertSame(404, $refusal->getCode());
+    }
+
+    #[DataProvider('privilegedRoles')]
+    public function testPrivilegedCallerCannotJoinASoftDeletedCollection(string $role): void
+    {
+        $this->authorization->addRole($role);
+
+        $refusal = $this->refusal('softDeleted');
+
+        $this->assertSame(Exception::COLLECTION_NOT_FOUND, $refusal->getType());
+        $this->assertSame(404, $refusal->getCode());
+    }
+
     /**
      * @return Iterator<string, array{string}>
      */
@@ -414,6 +433,7 @@ final class JoinsTest extends TestCase
             self::collection('disabled', '5', [Permission::read(Role::any())], documentSecurity: true, enabled: false),
             self::collection('database_1_collection_2', '6', [Permission::read(Role::any())], documentSecurity: false),
             self::collection('database_1_collection_8', '7', [Permission::read(Role::any())], documentSecurity: false),
+            self::collection('softDeleted', '8', [Permission::read(Role::any())], documentSecurity: false, deletedAt: '2026-01-01T00:00:00.000+00:00'),
         ]], $record) extends Database {
             /**
              * @param  array<string, list<Document>>  $registries
@@ -461,7 +481,7 @@ final class JoinsTest extends TestCase
     /**
      * @param  list<string>  $permissions
      */
-    private static function collection(string $id, string $sequence, array $permissions, bool $documentSecurity, bool $enabled = true): Document
+    private static function collection(string $id, string $sequence, array $permissions, bool $documentSecurity, bool $enabled = true, ?string $deletedAt = null): Document
     {
         return new Document([
             '$id' => $id,
@@ -469,6 +489,7 @@ final class JoinsTest extends TestCase
             '$permissions' => $permissions,
             'enabled' => $enabled,
             'documentSecurity' => $documentSecurity,
+            'deletedAt' => $deletedAt,
         ]);
     }
 }
