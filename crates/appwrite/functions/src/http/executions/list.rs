@@ -34,6 +34,26 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let (function, roles) = function(context).await?;
     let project = context.project.id.clone();
     let store = &context.state.executions;
+    let observe = |stage: &'static str, error: Option<&Error>| {
+        let Some(counter) = &context.state.execution_list_reads else { return };
+        if context.request.method() != "GET" {
+            return;
+        }
+        // Classify only the existing ClickHouse HTTP error. Never export its contents.
+        let outcome = match error {
+            None => "ok",
+            Some(e)
+                if e.message.starts_with("ClickHouse execution query failed: HTTP ")
+                    && e.message.contains("MEMORY_LIMIT_EXCEEDED") =>
+            {
+                "memory_signature"
+            }
+            Some(_) => "other_error",
+        };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            counter.add(1, &[("stage", stage.into()), ("outcome", outcome.into())]);
+        }));
+    };
 
     queries.push(resource_internal_id(&function));
     queries.push(Query::equal("resourceType", ["functions"]));
@@ -41,7 +61,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let cursor = match cursor_id(&queries)? {
         None => None,
         Some(id) => {
-            let cursor = store.get(&project, &id, roles.as_deref()).await?;
+            let result = store.get(&project, &id, roles.as_deref()).await;
+            observe("cursor", result.as_ref().err());
+            let cursor = result?;
             if cursor.is_empty() {
                 return Err(Error::with_message(
                     ErrorType::GeneralCursorNotFound,
@@ -76,8 +98,16 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
 
     let filters = Query::group_by_type(&queries)?.filters;
-    let mut executions = store.find(&project, &queries, cursor.as_ref(), roles.as_deref()).await?;
-    let total = if include_total { store.count(&project, &filters, LIMIT_COUNT, roles.as_deref()).await? } else { 0 };
+    let page = store.find(&project, &queries, cursor.as_ref(), roles.as_deref()).await;
+    observe("page", page.as_ref().err());
+    let mut executions = page?;
+    let total = if include_total {
+        let count = store.count(&project, &filters, LIMIT_COUNT, roles.as_deref()).await;
+        observe("count", count.as_ref().err());
+        count?
+    } else {
+        0
+    };
 
     if requested.iter().all(|status| status == "failed") {
         for execution in &mut executions {
