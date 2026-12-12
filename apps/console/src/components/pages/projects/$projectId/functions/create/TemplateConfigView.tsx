@@ -285,6 +285,13 @@ export function TemplateConfigView({
 
     setIsDeploying(true)
     const projectSdk = sdk.forProject(projectId)
+    const reservedIds = ['create', 'editor', 'templates']
+if (functionId && reservedIds.includes(functionId.trim().toLowerCase())) {
+  toast.error(t('Function ID cannot be a reserved route name'))
+  setIsDeploying(false)
+  return
+}
+
     const finalFunctionId = (functionId?.trim() || ID.unique()) as string
     const domainTrimmed = domain.toLowerCase().trim()
 
