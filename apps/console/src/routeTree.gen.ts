@@ -82,6 +82,7 @@ import { Route as PublicOnboardingRouteImport } from './routes/_public/onboardin
 import { Route as PublicResetRouteImport } from './routes/_public/reset'
 import { Route as PublicSalesRouteImport } from './routes/_public/sales'
 import { Route as PublicUpgradeRouteImport } from './routes/_public/upgrade'
+import { Route as PublicWafRulesRouteImport } from './routes/_public/waf-rules'
 import { Route as BlogLlmsDottxtRouteImport } from './routes/blog.llms[.]txt'
 import { Route as CliInstallDotps1RouteImport } from './routes/cli.install[.]ps1'
 import { Route as CliInstallDotshRouteImport } from './routes/cli.install[.]sh'
@@ -928,6 +929,11 @@ const PublicSalesRoute = PublicSalesRouteImport.update({
 const PublicUpgradeRoute = PublicUpgradeRouteImport.update({
   id: '/upgrade',
   path: '/upgrade',
+  getParentRoute: () => PublicRoute,
+} as any)
+const PublicWafRulesRoute = PublicWafRulesRouteImport.update({
+  id: '/waf-rules',
+  path: '/waf-rules',
   getParentRoute: () => PublicRoute,
 } as any)
 const BlogLlmsDottxtRoute = BlogLlmsDottxtRouteImport.update({
@@ -4058,6 +4064,7 @@ export interface FileRoutesByFullPath {
   '/reset': typeof PublicResetRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
+  '/waf-rules': typeof PublicWafRulesRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
   '/cli/install.ps1': typeof CliInstallDotps1Route
   '/cli/install.sh': typeof CliInstallDotshRoute
@@ -4608,6 +4615,7 @@ export interface FileRoutesByTo {
   '/reset': typeof PublicResetRoute
   '/sales': typeof PublicSalesRoute
   '/upgrade': typeof PublicUpgradeRoute
+  '/waf-rules': typeof PublicWafRulesRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
   '/cli/install.ps1': typeof CliInstallDotps1Route
   '/cli/install.sh': typeof CliInstallDotshRoute
@@ -5112,6 +5120,7 @@ export interface FileRoutesById {
   '/_public/reset': typeof PublicResetRoute
   '/_public/sales': typeof PublicSalesRoute
   '/_public/upgrade': typeof PublicUpgradeRoute
+  '/_public/waf-rules': typeof PublicWafRulesRoute
   '/blog/llms.txt': typeof BlogLlmsDottxtRoute
   '/cli/install.ps1': typeof CliInstallDotps1Route
   '/cli/install.sh': typeof CliInstallDotshRoute
@@ -5670,6 +5679,7 @@ export interface FileRouteTypes {
     | '/reset'
     | '/sales'
     | '/upgrade'
+    | '/waf-rules'
     | '/blog/llms.txt'
     | '/cli/install.ps1'
     | '/cli/install.sh'
@@ -6220,6 +6230,7 @@ export interface FileRouteTypes {
     | '/reset'
     | '/sales'
     | '/upgrade'
+    | '/waf-rules'
     | '/blog/llms.txt'
     | '/cli/install.ps1'
     | '/cli/install.sh'
@@ -6723,6 +6734,7 @@ export interface FileRouteTypes {
     | '/_public/reset'
     | '/_public/sales'
     | '/_public/upgrade'
+    | '/_public/waf-rules'
     | '/blog/llms.txt'
     | '/cli/install.ps1'
     | '/cli/install.sh'
@@ -7784,6 +7796,13 @@ declare module '@tanstack/react-router' {
       path: '/upgrade'
       fullPath: '/upgrade'
       preLoaderRoute: typeof PublicUpgradeRouteImport
+      parentRoute: typeof PublicRoute
+    }
+    '/_public/waf-rules': {
+      id: '/_public/waf-rules'
+      path: '/waf-rules'
+      fullPath: '/waf-rules'
+      preLoaderRoute: typeof PublicWafRulesRouteImport
       parentRoute: typeof PublicRoute
     }
     '/blog/llms.txt': {
@@ -13326,6 +13345,7 @@ interface PublicRouteChildren {
   PublicResetRoute: typeof PublicResetRoute
   PublicSalesRoute: typeof PublicSalesRoute
   PublicUpgradeRoute: typeof PublicUpgradeRoute
+  PublicWafRulesRoute: typeof PublicWafRulesRoute
   PublicAuthPreviewRoute: typeof PublicAuthPreviewRoute
   PublicBlocksApplyRoute: typeof PublicBlocksApplyRoute
   PublicDebugAuthorizeContributorPreviewRoute: typeof PublicDebugAuthorizeContributorPreviewRoute
@@ -13369,6 +13389,7 @@ const PublicRouteChildren: PublicRouteChildren = {
   PublicResetRoute: PublicResetRoute,
   PublicSalesRoute: PublicSalesRoute,
   PublicUpgradeRoute: PublicUpgradeRoute,
+  PublicWafRulesRoute: PublicWafRulesRoute,
   PublicAuthPreviewRoute: PublicAuthPreviewRoute,
   PublicBlocksApplyRoute: PublicBlocksApplyRoute,
   PublicDebugAuthorizeContributorPreviewRoute:

@@ -2344,6 +2344,16 @@ export function ConsoleHeader({
 
                       <DropdownMenuItem asChild>
                         <Link
+                          to="/waf-rules"
+                          className={ACCOUNT_MENU_ITEM_CLASS}
+                        >
+                          <Shield className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.wafRules}</span>
+                        </Link>
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem asChild>
+                        <Link
                           to="/generator"
                           className={ACCOUNT_MENU_ITEM_CLASS}
                         >

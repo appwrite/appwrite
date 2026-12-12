@@ -11,9 +11,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2, X } from 'lucide-react'
 import {
   FIREWALL_HTTP_METHODS,
+  acceptsMultipleValues,
   createEmptyConditionDraft,
   defaultOperatorForAttribute,
   getOperatorsForAttribute,
@@ -104,6 +105,11 @@ interface ConditionsBuilderProps {
   actionReadOnly?: boolean
   /** Extra fields under the Then action (rate limit / redirect). */
   actionExtras?: ReactNode
+  /**
+   * Whether premium geo attributes can be picked. Leave unset to read it from
+   * the current project's Premium Geo DB addon.
+   */
+  premiumGeoEnabled?: boolean
   className?: string
 }
 
@@ -459,6 +465,101 @@ function ConditionValueInput({
   }
 }
 
+/**
+ * The value inputs of one condition. Operators the firewall checks against
+ * every value get one input per value (kept one per line in the draft) and an
+ * "Add value" button; every other operator edits a single value.
+ */
+function ConditionValues({
+  attribute,
+  operator,
+  value,
+  disabled,
+  pathPlaceholder,
+  onChange,
+}: {
+  attribute: FirewallConditionAttribute
+  operator: FirewallConditionOperator
+  value: string
+  disabled?: boolean
+  pathPlaceholder: string
+  onChange: (value: string) => void
+}) {
+  const t = useT()
+  const lines = value.split('\n')
+
+  if (!acceptsMultipleValues(operator) || isSecondsAttribute(attribute)) {
+    return (
+      <ConditionValueInput
+        attribute={attribute}
+        operator={operator}
+        value={lines[0] ?? ''}
+        disabled={disabled}
+        pathPlaceholder={pathPlaceholder}
+        onChange={onChange}
+      />
+    )
+  }
+
+  const setLine = (index: number, next: string) =>
+    onChange(lines.map((line, i) => (i === index ? next : line)).join('\n'))
+  const removeLine = (index: number) =>
+    onChange(lines.filter((_, i) => i !== index).join('\n'))
+  const matchesNone = operator === 'notEqual' || operator === 'notContains'
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {lines.map((line, index) => (
+        <div key={index} className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ConditionValueInput
+              attribute={attribute}
+              operator={operator}
+              value={line}
+              disabled={disabled}
+              pathPlaceholder={pathPlaceholder}
+              onChange={(next) => setLine(index, next)}
+            />
+          </div>
+          {lines.length > 1 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground"
+              disabled={disabled}
+              onClick={() => removeLine(index)}
+              aria-label={t('Remove value')}
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          ) : null}
+        </div>
+      ))}
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-[12px] text-muted-foreground hover:text-foreground"
+          disabled={disabled}
+          onClick={() => onChange(`${value}\n`)}
+        >
+          <Plus className="h-3 w-3" />
+          {t('Add value')}
+        </Button>
+        {lines.length > 1 ? (
+          <span className="text-[12px] text-muted-foreground">
+            {matchesNone
+              ? t('Matches when none of these values match')
+              : t('Matches any of these values')}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 export function ConditionsBuilder({
   conditions,
   onChange,
@@ -468,6 +569,7 @@ export function ConditionsBuilder({
   onActionChange,
   actionReadOnly = false,
   actionExtras,
+  premiumGeoEnabled: premiumGeoEnabledOverride,
   className,
 }: ConditionsBuilderProps) {
   const t = useT()
@@ -481,12 +583,15 @@ export function ConditionsBuilder({
   const params = useParams({ strict: false })
   const projectId = params.projectId as string | undefined
   const { addons } = useProjectAddons(
-    features.billing ? (projectId ?? null) : null,
+    features.billing && premiumGeoEnabledOverride === undefined
+      ? (projectId ?? null)
+      : null,
   )
   const premiumGeoEnabled =
-    !features.billing ||
-    findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
-      'active'
+    premiumGeoEnabledOverride ??
+    (!features.billing ||
+      findActiveOrPendingAddon(addons, ADDON_KEY_PREMIUM_GEO_DB)?.status ===
+        'active')
 
   const updateAt = (index: number, patch: Partial<FirewallConditionDraft>) => {
     // Functional update so rapid typing never applies against a stale conditions array.
@@ -601,20 +706,20 @@ export function ConditionsBuilder({
                       </div>
 
                       {isDynamicKeyAttribute(condition.attribute) ? (
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="min-w-0 flex-1">
-                            <ConditionKeyInput
-                              attribute={condition.attribute}
-                              value={condition.key ?? ''}
-                              disabled={disabled}
-                              onChange={(nextKey) =>
-                                updateAt(index, { key: nextKey })
-                              }
-                            />
-                          </div>
+                        // The key (e.g. a header name) gets its own row: beside a
+                        // multi-value list it was squeezed and misaligned.
+                        <div className="flex min-w-0 flex-col gap-2">
+                          <ConditionKeyInput
+                            attribute={condition.attribute}
+                            value={condition.key ?? ''}
+                            disabled={disabled}
+                            onChange={(nextKey) =>
+                              updateAt(index, { key: nextKey })
+                            }
+                          />
                           {isNoValueOperator(condition.operator) ? null : (
-                            <div className="min-w-0 flex-1">
-                              <ConditionValueInput
+                            <div className="min-w-0">
+                              <ConditionValues
                                 attribute={condition.attribute}
                                 operator={condition.operator}
                                 value={condition.value}
@@ -628,7 +733,7 @@ export function ConditionsBuilder({
                           )}
                         </div>
                       ) : isNoValueOperator(condition.operator) ? null : (
-                        <ConditionValueInput
+                        <ConditionValues
                           attribute={condition.attribute}
                           operator={condition.operator}
                           value={condition.value}

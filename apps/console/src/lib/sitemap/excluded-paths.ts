@@ -17,6 +17,7 @@ export const SITEMAP_EXCLUDED_EXACT_PATHS = [
   '/comps',
   '/blocks',
   '/cache',
+  '/waf-rules',
   '/domains/continue',
   '/llms/txt',
   '/llms-full/txt',

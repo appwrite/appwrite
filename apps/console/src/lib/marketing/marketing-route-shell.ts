@@ -18,6 +18,8 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'account',
   'admin',
   'blocks',
+  'cache',
+  'waf-rules',
   'impersonate',
   'init',
   'generator',

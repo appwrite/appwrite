@@ -83,6 +83,7 @@ export const enCatalog = {
         explorer: 'Explorer',
         cache: 'Cache',
         blocks: 'Blocks',
+        wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'Impersonate',
         hideHolidayDecorations: 'Hide holiday decorations',

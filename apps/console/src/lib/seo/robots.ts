@@ -38,6 +38,7 @@ const CONSOLE_PATHS = [
   '/comps',
   '/blocks',
   '/cache',
+  '/waf-rules',
 ] as const
 
 function userAgentBlock(userAgent: string): string {
