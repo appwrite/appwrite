@@ -71,6 +71,11 @@ use Utopia\VCS\Adapter\Git;
  */
 readonly class Deployments
 {
+    private const array EXPLAINED_REFUSALS = [
+        Exception::VARIABLE_INVALID_KEY,
+        Exception::DEPLOYMENT_OVERRIDES_UNREADABLE,
+    ];
+
     public function __construct(
         private Jobs $jobs,
         protected Database $dbForProject,
@@ -382,10 +387,7 @@ readonly class Deployments
         try {
             $this->jobs->create(...static::payload($this->project, $resource, $deployment, $this->platform, $timeout, $source));
         } catch (\Throwable $error) {
-            // A refused variable key is the owner's to fix, so the build log
-            // carries the actual reason; anything else stays a generic
-            // internal error.
-            $buildLogs = $error instanceof Exception && $error->getType() === Exception::VARIABLE_INVALID_KEY
+            $buildLogs = $error instanceof Exception && \in_array($error->getType(), self::EXPLAINED_REFUSALS, true)
                 ? "\n" . $error->getMessage() . "\n"
                 : "\nAn internal error occurred while building. Please try again, and contact support if the problem persists.\n";
 
@@ -684,7 +686,7 @@ readonly class Deployments
                 'resourceId' => $resource->getId(),
                 'resourceType' => $resource->getCollection(),
                 // Lets the log worker notice a secret that changed before it read them
-                'secrets' => Redaction::fingerprint($resource),
+                'secrets' => Redaction::fingerprint($resource, $deployment),
             ],
             // The orchestrator expects environment as a string->string map.
             'environment' => \array_map('strval', $env),
@@ -1076,6 +1078,8 @@ readonly class Deployments
                 );
             }
         }
+
+        $vars = Overrides::merge($vars, $deployment);
 
         $apiKey = (new JWT(EncryptionKey::current(), 'HS256', $timeout, 0))->encode([
             Key::PURPOSE_CLAIM => Key::PURPOSE,

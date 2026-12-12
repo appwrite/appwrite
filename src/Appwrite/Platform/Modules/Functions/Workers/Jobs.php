@@ -8,6 +8,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Detection;
 use Appwrite\Deployment\GitAction;
 use Appwrite\Deployment\Output;
+use Appwrite\Deployment\Overrides;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Func as FunctionMessage;
 use Appwrite\Event\Message\Jobs as JobsMessage;
@@ -17,11 +18,13 @@ use Appwrite\Event\Publisher\Screenshot as ScreenshotPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base;
 use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Response\Model\Deployment;
 use Appwrite\Vcs\Factory as VcsFactory;
+use Executor\Executor;
 use OpenRuntimes\Orchestrator\Callback\JobArtifact;
 use OpenRuntimes\Orchestrator\Callback\JobExit;
 use OpenRuntimes\Orchestrator\Callback\JobLog;
@@ -34,6 +37,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
+use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Action;
 use Utopia\Psr7\Stream;
@@ -80,10 +84,14 @@ class Jobs extends Action
 
     /** How long secret values outlive the longest a deployment's build may run. */
     private const SECRETS_TTL = 3600;
-    private const LOCK_TTL = 30;
+    private const LOCK_TTL = 90;
     private const LOCK_TIMEOUT = 10.0;
 
     private const string INTERNAL_ERROR_MESSAGE = 'Internal server error. Please try again.';
+
+    private const string ACTIVATION_SKIPPED_MESSAGE = 'Automatic activation skipped: the previous runtime could not be stopped. Activate this deployment manually.';
+
+    private const string OVERRIDES_REMOVED_MESSAGE = 'Automatic activation skipped: the preview overrides were removed, but the previous runtime could not be stopped. Activate this deployment manually, or redeploy from the git branch to restore its preview variables.';
 
     private const array USER_ARTIFACT_ERRORS = [
         ErrorCode::ArchiveEmpty->value => 'The source archive is empty.',
@@ -119,6 +127,16 @@ class Jobs extends Action
      * @var array<string, Channel>
      */
     private array $gates = [];
+
+    /**
+     * Leases of the deployment locks this process holds, keyed by lock. Only the
+     * holder of a lock writes its entry, so coroutines never share one.
+     *
+     * @var array<string, Distributed>
+     */
+    private array $leases = [];
+
+    protected Executor $executor;
 
     /**
      * The log redaction of each deployment's build, keyed by deployment lock.
@@ -168,6 +186,7 @@ class Jobs extends Action
             ->inject('platform')
             ->inject('plan')
             ->inject('bus')
+            ->inject('executor')
             ->callback($this->action(...));
     }
 
@@ -193,7 +212,9 @@ class Jobs extends Action
         array $platform,
         array $plan,
         Bus $bus,
+        Executor $executor,
     ): void {
+        $this->executor = $executor;
         $event = JobsMessage::fromArray($message->getPayload());
 
         $deploymentId = $event->data['meta']['deploymentId'] ?? '';
@@ -314,9 +335,7 @@ class Jobs extends Action
             }
         };
 
-        try {
-            $locks(Deployments::lock($project->getSequence(), $deploymentId), self::LOCK_TTL, $apply, self::LOCK_TIMEOUT);
-        } catch (Contention) {
+        if (! $this->guard($locks, Deployments::lock($project->getSequence(), $deploymentId), $apply)) {
             $this->requeue($publisherForJobs, $event);
             return;
         }
@@ -432,6 +451,72 @@ class Jobs extends Action
     }
 
     /**
+     * Whether the callback ran under the deployment lock. False when it must be
+     * requeued because the lock could not be taken or its lease could not be
+     * kept, so no outcome was committed. The lock's Redis client throws rather
+     * than reporting contention, and a release that fails afterwards (masking
+     * the contention, or after the outcome committed) leaves a lease that
+     * lapses on its own.
+     */
+    private function guard(callable $locks, string $name, callable $apply): bool
+    {
+        $held = false;
+        $applied = null;
+
+        try {
+            $locks($name, self::LOCK_TTL, function (?Distributed $lease = null) use ($name, $apply, &$held, &$applied): void {
+                $held = true;
+                $applied = $this->hold($name, $lease, $apply);
+            }, self::LOCK_TIMEOUT);
+        } catch (\Throwable $error) {
+            if ($held && $applied === null) {
+                throw $error;
+            }
+
+            Span::add('lock.failure', $error->getMessage());
+        }
+
+        return $held && $applied === true;
+    }
+
+    /**
+     * Run a callback under the deployment lock with its lease reachable from
+     * finalize(), which renews it around the executor calls of activation.
+     * Returns false when the lease could not be kept, so nothing committed.
+     */
+    private function hold(string $name, ?Distributed $lease, callable $apply): bool
+    {
+        if ($lease !== null) {
+            $this->leases[$name] = $lease;
+        }
+
+        try {
+            $apply();
+        } catch (Contention $error) {
+            Span::add('lock.contended', $error->getMessage());
+
+            return false;
+        } finally {
+            if ($lease !== null) {
+                $this->forget($name, $lease);
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * A lapsed lease can be taken over by another coroutine of this process,
+     * whose entry must survive this one finishing.
+     */
+    private function forget(string $name, Distributed $lease): void
+    {
+        if (($this->leases[$name] ?? null) === $lease) {
+            unset($this->leases[$name]);
+        }
+    }
+
+    /**
      * The chunk with every secret of the build masked (see BuildRedactor). A
      * build streams many log batches, so its function or site is reread once
      * per SECRETS_REFRESH rather than per batch. The redactor is kept for the
@@ -449,7 +534,7 @@ class Jobs extends Action
 
         $entry = $this->secrets[$key] ?? ['refreshed' => 0.0, 'expires' => $now + $this->buildTimeout($dbForPlatform, $project) + self::SECRETS_TTL, 'redactor' => new BuildRedactor($fingerprint)];
         if ($entry['refreshed'] + self::SECRETS_REFRESH <= $now) {
-            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')));
+            $entry['redactor']->observe($dbForProject->getDocument($deployment->getAttribute('resourceType', 'functions'), $deployment->getAttribute('resourceId', '')), $deployment);
             $entry['refreshed'] = $now;
         }
         $this->secrets[$key] = $entry;
@@ -462,8 +547,8 @@ class Jobs extends Action
      * queue. Throwing would reject it, and a rejection on the Redis broker is
      * final: nothing retries it, and the jobs-service does not resend because
      * the ingest endpoint already answered. Contention is raised before the
-     * callback runs, so nothing has been applied; the dedupe marker covers the
-     * rest.
+     * callback runs, or when its lease lapses before the outcome is committed,
+     * so no outcome has been applied; the dedupe marker covers the rest.
      */
     private function requeue(JobsPublisher $publisherForJobs, JobsMessage $event): void
     {
@@ -984,8 +1069,12 @@ class Jobs extends Action
 
         $collection = $deployment->getAttribute('resourceType', 'functions');
         $resource = $dbForProject->getDocument($collection, $deployment->getAttribute('resourceId'));
+        $activate = $success && $deployment->getAttribute('activate') === true && ! $resource->isEmpty();
+        $skipped = $activate ? $this->promote($dbForProject, $project, $deployment) : null;
+        $activate = $activate && $skipped === null;
+
         $applied = 0;
-        $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, &$applied): Document {
+        $deployment = $dbForProject->withTransaction(function () use ($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus, $success, $message, $collection, $buildSize, $activate, $skipped, &$applied): Document {
             $applied = 0;
             $deployment = $dbForProject->getDocument('deployments', $deployment->getId(), forUpdate: true);
             if ($deployment->isEmpty() || \in_array($deployment->getAttribute('status'), ['ready', 'failed', 'canceled'], true)) {
@@ -1004,6 +1093,9 @@ class Jobs extends Action
             $trailer = $success
                 ? "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[32m Deployment finished. \033[0m\n"
                 : "\n" . ($message !== '' ? $message : 'Build failed.') . "\n";
+            if ($success && $skipped !== null) {
+                $trailer .= "\033[90m[" . \date('H:i:s') . "] \033[90m[\033[0mappwrite\033[90m]\033[33m " . $skipped . " \033[0m\n";
+            }
             $update = [
                 'status' => $success ? 'ready' : 'failed',
                 'buildEndedAt' => $deployment->getAttribute('buildEndedAt') ?: DateTime::now(),
@@ -1028,7 +1120,7 @@ class Jobs extends Action
                 }
                 // Publish the final latest-deployment state before activation exposes this build.
                 $this->updateLatestDeployment($dbForProject, $resource);
-                if ($success && $deployment->getAttribute('activate') === true) {
+                if ($success && $activate) {
                     $this->activate($dbForProject, $dbForPlatform, $project, $resource, $deployment, $bus);
                 }
             }
@@ -1117,11 +1209,87 @@ class Jobs extends Action
     }
 
     /**
+     * Drop the runtime of a deployment that carries preview state, and its
+     * preview overrides when it still stores them, outside the activation
+     * transaction. The lease is renewed first so the executor calls get a
+     * full TTL, and again after so neither activation nor the outcome commits
+     * under a lapsed one. A deployment without preview state skips all of it.
+     *
+     * Returns why activation is skipped, or null once the runtime is dropped.
+     * The build still finalizes without going live: a rejected callback is
+     * never redelivered on the Redis broker, so throwing would lose its
+     * outcome. The deployment stays marked until its runtime is dropped after
+     * the clear, so a requeued callback or a manual activation never promotes
+     * a runtime started with the preview variables.
+     */
+    private function promote(Database $dbForProject, Document $project, Document $deployment): ?string
+    {
+        if (! Overrides::isStale($deployment)) {
+            return null;
+        }
+
+        $lease = $this->leases[Deployments::lock($project->getSequence(), $deployment->getId())] ?? null;
+
+        $this->renew($lease);
+
+        $skipped = null;
+
+        try {
+            Overrides::promote($dbForProject, $this->executor, $project->getId(), $deployment);
+        } catch (\Throwable $error) {
+            $skipped = $error instanceof Exception && $error->getType() === Exception::DEPLOYMENT_OVERRIDES_REMOVED
+                ? self::OVERRIDES_REMOVED_MESSAGE
+                : self::ACTIVATION_SKIPPED_MESSAGE;
+            $this->skip($deployment, $error);
+        }
+
+        $this->renew($lease);
+
+        return $skipped;
+    }
+
+    private function skip(Document $deployment, \Throwable $error): void
+    {
+        Span::add('deployment.id', $deployment->getId());
+        Span::add('activation.skipped', $error->getMessage());
+
+        if ($error->getPrevious() !== null) {
+            Span::add('activation.skipped.cause', $error->getPrevious()->getMessage());
+        }
+    }
+
+    /**
+     * Any failure to renew is contention: the lease may have lapsed, so
+     * nothing may commit under it, and the requeued callback repeats the
+     * runtime drop, which is idempotent.
+     */
+    private function renew(?Distributed $lease): void
+    {
+        if ($lease === null) {
+            return;
+        }
+
+        try {
+            $renewed = $lease->refresh();
+        } catch (\Throwable $error) {
+            throw new Contention('Deployment lease could not be renewed while stopping its runtime: ' . $lease->token(), previous: $error);
+        }
+
+        if (! $renewed) {
+            throw new Contention('Deployment lease lost while stopping its runtime: ' . $lease->token());
+        }
+    }
+
+    /**
      * Point the resource at this deployment (auto-activate). Mirrors the
      * essential activation from the Builds worker.
      */
     protected function activate(Database $dbForProject, Database $dbForPlatform, Document $project, Document $resource, Document $deployment, Bus $bus): void
     {
+        if (Overrides::isStale($deployment)) {
+            throw new \RuntimeException("Deployment {$deployment->getId()} cannot go live before its overrides are cleared and its runtime dropped.");
+        }
+
         // Template deployments reuse providerBranch for their resolved ref (tags
         // included), which must not repoint a rule pinned to a real branch.
         $branch = $deployment->getAttribute('providerBranch', '');

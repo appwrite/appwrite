@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Platform\Modules\Functions\Workers;
 
 use Appwrite\Platform\Modules\Functions\Workers\Jobs;
+use Executor\Executor;
 use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
@@ -99,7 +100,7 @@ final class ActivateRulesTest extends TestCase
 
         $captured = [];
         foreach (['sites', 'functions'] as $collection) {
-            (new ActivateRulesTestJobs())->exposeActivate(
+            (new ActivateRulesTestJobs($this->createStub(Executor::class)))->exposeActivate(
                 $dbForProject,
                 $this->platformDatabaseCapturing($captured),
                 new Document(['$id' => 'project-1', '$sequence' => '7']),
@@ -160,7 +161,7 @@ final class ActivateRulesTest extends TestCase
             'installationId' => $installationId,
         ]);
 
-        (new ActivateRulesTestJobs())->exposeActivate(
+        (new ActivateRulesTestJobs($this->createStub(Executor::class)))->exposeActivate(
             $dbForProject,
             $dbForPlatform,
             $project,
@@ -172,7 +173,7 @@ final class ActivateRulesTest extends TestCase
 
     private function activateBranchRule(Database $dbForPlatform, string $deploymentBranch, string $installationId = 'inst-1'): void
     {
-        (new ActivateRulesTestJobs())->exposeActivateBranchRule(
+        (new ActivateRulesTestJobs($this->createStub(Executor::class)))->exposeActivateBranchRule(
             $dbForPlatform,
             new Document(['$id' => 'project-1', '$sequence' => '7']),
             new Document(['$id' => 'func-1', '$sequence' => '100', '$collection' => 'functions']),
@@ -260,6 +261,12 @@ final class ActivateRulesTest extends TestCase
 
 final class ActivateRulesTestJobs extends Jobs
 {
+    public function __construct(Executor $executor)
+    {
+        parent::__construct();
+        $this->executor = $executor;
+    }
+
     public function exposeActivate(
         Database $dbForProject,
         Database $dbForPlatform,

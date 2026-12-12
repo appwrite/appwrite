@@ -281,32 +281,14 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_UNKNOWN, \implode("\n", $errors));
             }
         } elseif ($action === 'closed') {
-            $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
-            $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
-            $external = $parsedPayload['external'] ?? true;
-
-            if (!$external) {
-                return;
-            }
-
             $repositories = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
+                Query::equal('providerRepositoryId', [$parsedPayload['repositoryId'] ?? '']),
                 Query::orderDesc('$createdAt'),
                 Query::limit(100),
             ]));
+            $repositories = \array_values(\array_filter($repositories, fn (Document $repository) => $this->resolveGiteaInstallation($repository, $dbForPlatform, $authorization) !== null));
 
-            foreach ($repositories as $repository) {
-                if ($this->resolveGiteaInstallation($repository, $dbForPlatform, $authorization) === null) {
-                    continue;
-                }
-
-                $providerPullRequestIds = $repository->getAttribute('providerPullRequestIds', []);
-
-                if (\in_array($providerPullRequestId, $providerPullRequestIds)) {
-                    $providerPullRequestIds = \array_values(\array_diff($providerPullRequestIds, [$providerPullRequestId]));
-                    $authorization->skip(fn () => $dbForPlatform->updateDocument('repositories', $repository->getId(), new Document(['providerPullRequestIds' => $providerPullRequestIds])));
-                }
-            }
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 

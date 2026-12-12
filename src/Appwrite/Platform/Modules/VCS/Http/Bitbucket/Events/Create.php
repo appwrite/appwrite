@@ -281,15 +281,9 @@ class Create extends Action
                 throw new Exception(Exception::GENERAL_UNKNOWN, \implode("\n", $errors));
             }
         } elseif ($action === 'closed') {
-            $providerRepositoryId = $parsedPayload['repositoryId'] ?? '';
-            $providerPullRequestId = $parsedPayload['pullRequestNumber'] ?? '';
-            $external = $parsedPayload['external'] ?? true;
+            $repositories = (new RepositoryPullRequestCleanup())->repositories($dbForPlatform, $authorization, 'bitbucket', $parsedPayload['repositoryId'] ?? '');
 
-            if (!$external) {
-                return;
-            }
-
-            (new RepositoryPullRequestCleanup())->remove($dbForPlatform, $authorization, 'bitbucket', $providerRepositoryId, $providerPullRequestId);
+            $this->closePullRequest($parsedPayload, $repositories, $dbForPlatform, $getProjectDB, $authorization);
         }
     }
 
