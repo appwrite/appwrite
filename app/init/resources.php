@@ -40,6 +40,7 @@ use Appwrite\PubSub\Adapter\Pool as PubSubPool;
 use Appwrite\Screenshots\Client as ScreenshotsClient;
 use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
+use Appwrite\Usage\Metrics as UsageMetrics;
 use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
@@ -276,6 +277,8 @@ $container->set('publisherForStatsResources', fn (Publisher $publisher) => new S
     $publisher,
     new Queue(System::getEnv('_APP_STATS_RESOURCES_QUEUE_NAME', Event::STATS_RESOURCES_QUEUE_NAME))
 ), ['publisher']);
+
+$container->set('usageMetrics', fn () => new UsageMetrics(Config::getParam('usageMetrics', [])), []);
 
 $container->set('usageConnection', function () {
     $client = new HttpClientPool(new Connections(

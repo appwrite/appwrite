@@ -33,6 +33,7 @@ use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Concurrency;
 use Appwrite\Usage\Connection;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Usage\Metrics as UsageMetrics;
 use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -1876,7 +1877,7 @@ final class EvaluationCustomServerTest extends Scope
                     $isolated = new Document(['$sequence' => $tenant] + $project->getArrayCopy());
 
                     $written = new \DateTimeImmutable();
-                    $this->writeEvents($project, $isolated, $resources, $dbForProject, $connection);
+                    $this->writeEvents($project, $isolated, $resources, $dbForProject, $connection, $container->get('usageMetrics'));
                     $gauges = $this->writeGauges($project, $isolated, $resources, $factory, $dbForProject, $platform, $connection);
                     $cases = $this->metricCases($resources, $gauges);
 
@@ -1997,6 +1998,7 @@ final class EvaluationCustomServerTest extends Scope
                 new Message(['pid' => \uniqid(), 'queue' => 'stats-usage', 'timestamp' => \time(), 'payload' => ['timestamp' => \gmdate('Y-m-d H:i:s', $at->getTimestamp())] + (new UsageMessage($project, $usage->getMetrics()))->toArray()]),
                 ProjectContext::fromDocument($project),
                 $container->get('usageConnection'),
+                $container->get('usageMetrics'),
             );
             // StatsUsage writes its batch on a timer.
             Coroutine::sleep(7);
@@ -2157,7 +2159,7 @@ final class EvaluationCustomServerTest extends Scope
      *
      * @param array<string, string> $resources
      */
-    private function writeEvents(Document $project, Document $isolated, array $resources, Database $dbForProject, Connection $connection): void
+    private function writeEvents(Document $project, Document $isolated, array $resources, Database $dbForProject, Connection $connection, UsageMetrics $metrics): void
     {
         $messages = [];
         $publisher = $this->createStub(UsagePublisher::class);
@@ -2266,7 +2268,7 @@ final class EvaluationCustomServerTest extends Scope
 
         $stats = new StatsUsage();
         foreach ([...$messages, ...$deltas] as $payload) {
-            $stats->action(new Message(['pid' => \uniqid(), 'queue' => 'stats-usage', 'timestamp' => \time(), 'payload' => $payload]), new ProjectContext(id: $project->getId(), sequence: $isolated->getSequence()), $connection);
+            $stats->action(new Message(['pid' => \uniqid(), 'queue' => 'stats-usage', 'timestamp' => \time(), 'payload' => $payload]), new ProjectContext(id: $project->getId(), sequence: $isolated->getSequence()), $connection, $metrics);
         }
         // StatsUsage writes its batch on a timer.
         Coroutine::sleep(7);

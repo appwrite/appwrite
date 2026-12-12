@@ -304,6 +304,8 @@
         "src/Appwrite/Platform/Modules/Projects/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
+        "src/Appwrite/Usage/Metrics.php",
+        "app/config/usage/",
         "src/Appwrite/Platform/Workers/Certificates.php",
         "src/Appwrite/Certificates/",
         "src/Appwrite/Maintenance/",
@@ -415,6 +417,8 @@
         "src/Appwrite/Platform/Modules/Storage/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
+        "src/Appwrite/Usage/Metrics.php",
+        "app/config/usage/",
         "src/Appwrite/Platform/Tasks/StatsResources.php",
         "src/Appwrite/Platform/Tasks/UsageSetup.php",
         "apps/task-stats-resources/",
@@ -587,6 +591,8 @@
         "src/Appwrite/Platform/Modules/Project/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
+        "src/Appwrite/Usage/Metrics.php",
+        "app/config/usage/",
         "packages/smtp/"
       ]
     },

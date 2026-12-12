@@ -1,0 +1,81 @@
+# The usage metric registry: what the usage pipeline knows about a metric beyond its name.
+# `Appwrite\Usage\Metrics` reads it from the `usageMetrics` config param, which an edition can
+# merge a file of its own over.
+#
+# metrics: by name. A metric that is not listed is an ordinary event: written under its own
+# name, never negative.
+#   gauge: true     A resource count or size that StatsResources recounts. An event for it is
+#                   not written, or it would be counted twice.
+#   series: <name>  Its events are written under this metric instead, for the site resource type.
+#   negative: true  Its events may carry a negative value.
+#
+# services: the service of an event that names none, by the first segment of its metric's name.
+
+metrics:
+  databases: { gauge: true }
+  databases.storage: { gauge: true }
+  collections: { gauge: true }
+  documents: { gauge: true }
+  buckets: { gauge: true }
+  files: { gauge: true }
+  files.storage: { gauge: true }
+  functions: { gauge: true }
+  sites: { gauge: true }
+  deployments: { gauge: true }
+  deployments.storage: { gauge: true }
+  builds: { gauge: true }
+  builds.storage: { gauge: true }
+  videos.storage: { gauge: true }
+  users: { gauge: true }
+  users.mau: { gauge: true }
+  users.dau: { gauge: true }
+  users.wau: { gauge: true }
+  teams: { gauge: true }
+  teams.mau: { gauge: true }
+  teams.wau: { gauge: true }
+  teams.dau: { gauge: true }
+  messages: { gauge: true }
+  providers: { gauge: true }
+  topics: { gauge: true }
+  targets: { gauge: true }
+  webhooks: { gauge: true }
+  platforms: { gauge: true }
+  keys: { gauge: true }
+  domains: { gauge: true }
+
+  sites.inbound: { series: network.inbound }
+  sites.outbound: { series: network.outbound }
+  sites.requests: { series: network.requests }
+
+  realtime.connections: { negative: true }
+
+services:
+  files: storage
+  buckets: storage
+  databases: databases
+  collections: databases
+  documents: databases
+  documentsdb: databases
+  vectorsdb: databases
+  functions: functions
+  deployments: functions
+  builds: functions
+  executions: functions
+  sites: sites
+  renditions: videos
+  users: users
+  sessions: users
+  auth: users
+  mau: users
+  dau: users
+  wau: users
+  teams: users
+  messages: messaging
+  targets: messaging
+  topics: messaging
+  providers: messaging
+  webhooks: webhooks
+  network: network
+  domains: project
+  platforms: project
+  keys: project
