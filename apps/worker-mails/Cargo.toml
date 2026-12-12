@@ -15,8 +15,8 @@ publish = false
 
 [dependencies]
 appwrite-worker = { path = "../../crates/appwrite/worker" }
-base64 = "0.22"
-md-5 = "0.10"
+base64 = "0.23"
+md-5 = "0.11"
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde_json = "1"

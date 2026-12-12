@@ -3,6 +3,6 @@
   "private": true,
   "version": "1.0.0",
   "dependencies": {
-    "express": "5.1.0"
+    "express": "5.3.0"
   }
 }
