@@ -16,6 +16,7 @@ use mysql_async::prelude::Queryable;
 use mysql_async::{OptsBuilder as MysqlOpts, Pool as MysqlPool, PoolConstraints, PoolOpts, Value as MysqlValue};
 use time::OffsetDateTime;
 use tokio::sync::Mutex;
+use tokio_postgres::config::SslMode;
 use tokio_postgres::{Client as PgClient, NoTls};
 use utopia_dsn::Dsn;
 
@@ -126,6 +127,7 @@ impl PlatformProjectLister {
                     if path.is_empty() { DEFAULT_DATABASE.to_owned() } else { path }
                 };
                 cfg.dbname(&database);
+                cfg.ssl_mode(parse_pg_ssl_mode(&parsed)?);
 
                 let quoted = quote_pg(&table);
                 let first_page_sql = format!(
@@ -144,7 +146,7 @@ impl PlatformProjectLister {
                     },
                 })
             }
-            "mongodb" => {
+            "mongodb" | "mongodb+srv" => {
                 let mut connection =
                     ConnectionString::parse(dsn).map_err(|error| format!("invalid MongoDB DSN: {error}"))?;
                 // PHP's Mongo client defaults authSource to admin even when the DSN names a database.
@@ -221,11 +223,49 @@ async fn list_mysql(
     Ok(ids)
 }
 
+fn parse_pg_ssl_mode(dsn: &Dsn) -> Result<SslMode, String> {
+    let mut mode = None;
+    for pair in dsn.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().to_ascii_lowercase();
+        match key.as_str() {
+            "sslmode" => {
+                mode = Some(match value.as_str() {
+                    "disable" => SslMode::Disable,
+                    "allow" | "prefer" => SslMode::Prefer,
+                    "require" | "verify-ca" | "verify-full" => SslMode::Require,
+                    other => return Err(format!("unsupported PostgreSQL sslmode '{other}'")),
+                });
+            }
+            "ssl" | "tls" if mode.is_none() => match value.as_str() {
+                "true" | "1" | "yes" | "require" => mode = Some(SslMode::Require),
+                "false" | "0" | "no" | "disable" => mode = Some(SslMode::Disable),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    Ok(mode.unwrap_or(SslMode::Prefer))
+}
+
 async fn connect_postgres(cfg: &tokio_postgres::Config) -> Result<PgClient, String> {
-    let (client, connection) = cfg.connect(NoTls).await.map_err(|err| format!("postgres connect: {}", pg_err(&err)))?;
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
+    let client = if matches!(cfg.get_ssl_mode(), SslMode::Disable) {
+        let (client, connection) =
+            cfg.connect(NoTls).await.map_err(|err| format!("postgres connect: {}", pg_err(&err)))?;
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        client
+    } else {
+        let (client, connection) = Box::pin(cfg.connect(pg_tls::MakeRustlsConnect::new()))
+            .await
+            .map_err(|err| format!("postgres tls connect: {}", pg_err(&err)))?;
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        client
+    };
     if let Some(schema) = cfg.get_dbname().filter(|name| !name.is_empty()) {
         let escaped = quote_pg(schema);
         client
@@ -234,6 +274,118 @@ async fn connect_postgres(cfg: &tokio_postgres::Config) -> Result<PgClient, Stri
             .map_err(|err| format!("postgres set search_path: {}", pg_err(&err)))?;
     }
     Ok(client)
+}
+
+mod pg_tls {
+    use std::future::Future;
+    use std::io::{self, IoSlice};
+    use std::pin::Pin;
+    use std::sync::{Arc, OnceLock};
+    use std::task::{Context, Poll};
+
+    use rustls::pki_types::ServerName;
+    use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+    use tokio_postgres::tls::{ChannelBinding, MakeTlsConnect, TlsConnect, TlsStream};
+
+    fn client_config() -> Arc<rustls::ClientConfig> {
+        static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+        Arc::clone(CONFIG.get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let mut roots = rustls::RootCertStore::empty();
+            roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .expect("ring supports TLS 1.2 and 1.3")
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Arc::new(config)
+        }))
+    }
+
+    pub(super) struct MakeRustlsConnect {
+        config: Arc<rustls::ClientConfig>,
+    }
+
+    impl MakeRustlsConnect {
+        pub(super) fn new() -> Self {
+            Self { config: client_config() }
+        }
+    }
+
+    impl<S> MakeTlsConnect<S> for MakeRustlsConnect
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        type Stream = RustlsStream<S>;
+        type TlsConnect = RustlsConnect;
+        type Error = rustls::pki_types::InvalidDnsNameError;
+
+        fn make_tls_connect(&mut self, domain: &str) -> Result<Self::TlsConnect, Self::Error> {
+            let server_name = ServerName::try_from(domain.to_owned())?;
+            Ok(RustlsConnect { connector: tokio_rustls::TlsConnector::from(Arc::clone(&self.config)), server_name })
+        }
+    }
+
+    pub(super) struct RustlsConnect {
+        connector: tokio_rustls::TlsConnector,
+        server_name: ServerName<'static>,
+    }
+
+    impl<S> TlsConnect<S> for RustlsConnect
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        type Stream = RustlsStream<S>;
+        type Error = io::Error;
+        type Future = Pin<Box<dyn Future<Output = io::Result<RustlsStream<S>>> + Send>>;
+
+        fn connect(self, stream: S) -> Self::Future {
+            Box::pin(async move {
+                let stream = self.connector.connect(self.server_name, stream).await?;
+                Ok(RustlsStream(stream))
+            })
+        }
+    }
+
+    pub(super) struct RustlsStream<S>(tokio_rustls::client::TlsStream<S>);
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for RustlsStream<S> {
+        fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for RustlsStream<S> {
+        fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_shutdown(cx)
+        }
+
+        fn is_write_vectored(&self) -> bool {
+            self.0.is_write_vectored()
+        }
+
+        fn poll_write_vectored(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            bufs: &[IoSlice<'_>],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write_vectored(cx, bufs)
+        }
+    }
+
+    impl<S: AsyncRead + AsyncWrite + Unpin> TlsStream for RustlsStream<S> {
+        fn channel_binding(&self) -> ChannelBinding {
+            ChannelBinding::none()
+        }
+    }
 }
 
 async fn list_postgres(
@@ -384,13 +536,40 @@ fn parse_mysql_sequence(value: &MysqlValue) -> Result<i64, String> {
 #[cfg(test)]
 mod tests {
     use time::OffsetDateTime;
+    use tokio_postgres::config::SslMode;
+    use utopia_dsn::Dsn;
 
-    use super::{PlatformProjectLister, format_sql_datetime};
+    use super::{PlatformProjectLister, format_sql_datetime, parse_pg_ssl_mode};
 
     #[test]
     fn formats_utc_datetime_like_utopia_database() {
         let moment = OffsetDateTime::from_unix_timestamp_nanos(1_765_480_800_123_000_000).unwrap();
         assert_eq!(format_sql_datetime(moment), "2025-12-11 19:20:00.123");
+    }
+
+    #[test]
+    fn parses_postgres_ssl_mode_query_params() {
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite").unwrap()).unwrap(),
+            SslMode::Prefer
+        );
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=disable").unwrap()).unwrap(),
+            SslMode::Disable
+        );
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=require").unwrap()).unwrap(),
+            SslMode::Require
+        );
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=verify-full").unwrap()).unwrap(),
+            SslMode::Require
+        );
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?ssl=true").unwrap()).unwrap(),
+            SslMode::Require
+        );
+        assert!(parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=bogus").unwrap()).is_err());
     }
 
     #[tokio::test]
@@ -400,13 +579,13 @@ mod tests {
             PlatformProjectLister::connect("mariadb://user:pass@localhost:3306/appwrite", "_console").await.is_ok()
         );
         assert!(
-            PlatformProjectLister::connect("postgresql://user:pass@localhost:5432/appwrite", "_console").await.is_ok()
+            PlatformProjectLister::connect(
+                "postgresql://user:pass@localhost:5432/appwrite?sslmode=require",
+                "_console"
+            )
+            .await
+            .is_ok()
         );
         assert!(PlatformProjectLister::connect("sqlite:///tmp/test.db", "_console").await.is_err());
-        assert!(
-            PlatformProjectLister::connect("mongodb+srv://user:pass@cluster.example.com/appwrite", "_console")
-                .await
-                .is_err()
-        );
     }
 }
