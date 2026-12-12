@@ -204,8 +204,12 @@ final class UploaderTest extends TestCase
             foreach ($segments as $written) {
                 $uploader->take($written);
             }
-            // Let the first write start.
-            Coroutine::sleep(0.01);
+
+            $deadline = \microtime(true) + 5;
+            while ($uploader->pending() === 5 && \microtime(true) < $deadline) {
+                Coroutine::sleep(0.001);
+            }
+            $this->assertLessThan(5, $uploader->pending(), 'the first write never started');
 
             $start = \microtime(true);
             $uploader->abandon();
