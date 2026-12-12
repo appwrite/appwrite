@@ -55,6 +55,10 @@ export interface UsageChartPoint {
   total: number
 }
 
+export interface GaugeChartPoint extends UsageChartPoint {
+  sampled: boolean
+}
+
 export interface UsageTopEndpoint {
   id: string
   method: string
@@ -375,9 +379,7 @@ export async function fetchProjectUsageMetricTotals(
     index < metrics.length;
     index += USAGE_EVENTS_METRICS_PER_REQUEST
   ) {
-    batches.push(
-      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
-    )
+    batches.push(metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST))
   }
 
   const results = await Promise.all(
@@ -437,9 +439,7 @@ export async function fetchProjectUsageMetricSeriesInWindow(
     index < metrics.length;
     index += USAGE_EVENTS_METRICS_PER_REQUEST
   ) {
-    batches.push(
-      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
-    )
+    batches.push(metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST))
   }
 
   const results = await Promise.all(
@@ -1303,13 +1303,14 @@ export function fillChartPointsGaps(
  * Gauges report levels (MAU, storage, CPU %), not per-interval deltas - missing
  * buckets must not be treated as zero. Leading gaps before the first sample are
  * backfilled with the first known value so charts do not plot a fake 0%.
+ * Filled buckets are marked `sampled: false` so decisions can skip them.
  */
 export function fillGaugeChartPointsGaps(
   merged: Map<string, number>,
   from: Date,
   to: Date,
   interval: UsageChartInterval,
-): UsageChartPoint[] {
+): GaugeChartPoint[] {
   const lookup = buildBucketLookup(merged, interval)
   const skeleton: {
     date: string
@@ -1346,6 +1347,7 @@ export function fillGaugeChartPointsGaps(
       date: row.date,
       day: row.day,
       total: lastKnown ?? 0,
+      sampled: row.sample !== undefined,
     }
   })
 }

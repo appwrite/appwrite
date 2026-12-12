@@ -2302,4 +2302,12 @@ export const jaDatabasesDictionary: Record<string, string> = {
     '一部の専用データベースが十分に保護されていません',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
+  'Database capacity':
+    'データベースの容量',
+  'This database is running out of compute':
+    'このデータベースのコンピュートが不足しています',
+  'This database has outgrown the largest compute tier on your plan':
+    'このデータベースはプランで利用できる最大のコンピュートティアを超えています',
+  'CPU was at {busy}% or more for at least {share}% of the last 24 hours.':
+    '過去 24 時間のうち少なくとも {share}% の時間、CPU 使用率が {busy}% 以上でした。',
 }

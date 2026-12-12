@@ -15,6 +15,7 @@ import {
 } from './_components/MysqlDatabaseHeaderSlotContext'
 import { DedicatedDatabaseStatusHeaderAlert } from '../_components/DedicatedDatabaseStatusHeaderAlert'
 import { DedicatedDatabaseSafeguardsBanner } from '../_components/DedicatedDatabaseSafeguardsBanner'
+import { DedicatedDatabaseCapacityBanner } from '../_components/DedicatedDatabaseCapacityBanner'
 import { DatabaseOperationsLockProvider } from '../_components/DatabaseOperationsLockContext'
 import { NativeSidebarDatabaseBar } from '../_components/NativeSidebarDatabaseBar'
 import { SchemaTablesSidebar } from './SchemaTablesSidebar'
@@ -175,6 +176,12 @@ function MysqlShellLayout({
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       <DedicatedDatabaseStatusHeaderAlert status={database.status} />
       <DedicatedDatabaseSafeguardsBanner
+        projectId={projectId}
+        databaseId={databaseId}
+        database={database}
+        engine="mysql"
+      />
+      <DedicatedDatabaseCapacityBanner
         projectId={projectId}
         databaseId={databaseId}
         database={database}

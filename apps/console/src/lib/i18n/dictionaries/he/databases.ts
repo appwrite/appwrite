@@ -2366,4 +2366,12 @@ export const heDatabasesDictionary: Record<string, string> = {
     'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
   'They have no read replicas or no point-in-time recovery. Open a database to add them.':
     'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
+  'Database capacity':
+    'קיבולת מסד הנתונים',
+  'This database is running out of compute':
+    'למסד הנתונים הזה נגמרים משאבי המחשוב',
+  'This database has outgrown the largest compute tier on your plan':
+    'מסד הנתונים הזה גדל מעבר לרמת המחשוב הגדולה ביותר בתוכנית שלכם',
+  'CPU was at {busy}% or more for at least {share}% of the last 24 hours.':
+    'ניצול ה-CPU עמד על {busy}% ומעלה לפחות ב-{share}% מ-24 השעות האחרונות.',
 }
