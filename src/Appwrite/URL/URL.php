@@ -146,6 +146,13 @@ class URL
         $target = [];
 
         if (isset($ref['scheme'])) {
+            // RFC 3986 §5.3: a reference with a scheme but no authority is an
+            // opaque URI ("mailto:", "data:"). Its path is not hierarchical, so
+            // it must not be rebuilt with the authority syntax of a base URL.
+            if (!isset($ref['host']) && !\str_starts_with($ref['path'] ?? '', '/')) {
+                return $reference;
+            }
+
             $target['scheme'] = $ref['scheme'];
             self::copyAuthority($ref, $target);
             $target['path'] = self::removeDotSegments($ref['path'] ?? '');

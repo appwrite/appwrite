@@ -275,6 +275,21 @@ final class URLTest extends TestCase
         $this->assertLessThan(4 * \strlen($reference), \memory_get_peak_usage() - $before);
     }
 
+    public function testResolveLocationOpaqueReference(): void
+    {
+        // A reference with a scheme and no authority is opaque, not a base-relative
+        // path. Rebuilding it with the base scheme produced "data:///image/svg+xml".
+        $this->assertSame(
+            'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+            URL::resolveLocation('https://base.example/a/b', 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')
+        );
+
+        $this->assertSame(
+            'mailto:team@example.com',
+            URL::resolveLocation('https://base.example/a/b', 'mailto:team@example.com')
+        );
+    }
+
     public function testResolveLocationEmpty(): void
     {
         // Empty reference returns base unchanged
