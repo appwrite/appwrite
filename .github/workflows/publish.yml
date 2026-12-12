@@ -61,7 +61,6 @@ jobs:
       fail-fast: false
       matrix:
         app:
-          - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails

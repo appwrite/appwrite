@@ -144,7 +144,7 @@ impl PlatformProjectLister {
                     },
                 })
             }
-            "mongodb" | "mongodb+srv" => {
+            "mongodb" => {
                 let mut connection =
                     ConnectionString::parse(dsn).map_err(|error| format!("invalid MongoDB DSN: {error}"))?;
                 // PHP's Mongo client defaults authSource to admin even when the DSN names a database.
@@ -403,5 +403,10 @@ mod tests {
             PlatformProjectLister::connect("postgresql://user:pass@localhost:5432/appwrite", "_console").await.is_ok()
         );
         assert!(PlatformProjectLister::connect("sqlite:///tmp/test.db", "_console").await.is_err());
+        assert!(
+            PlatformProjectLister::connect("mongodb+srv://user:pass@cluster.example.com/appwrite", "_console")
+                .await
+                .is_err()
+        );
     }
 }
