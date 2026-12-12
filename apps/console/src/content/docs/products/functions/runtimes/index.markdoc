@@ -279,6 +279,16 @@ Flutter and Static are for Sites. Every other runtime works for Functions and Si
 `ruby-4.0`
 * x86 / arm64 / armv7 / armv8
 ---
+* {% icon icon="dotnet" size="l" /%}
+* [.NET](https://hub.docker.com/r/openruntimes/dotnet/tags)
+* `dotnet-10`
+* x86 / arm64 / armv7 / armv8
+---
+* {% icon icon="dotnet" size="l" /%}
+* [.NET](https://hub.docker.com/r/openruntimes/dotnet/tags)
+* `dotnet-11`
+* x86 / arm64
+---
 * {% only_dark %}{% icon_image src="/images/platforms/dark/rust.svg" alt="Rust logo" size="l" /%}{% /only_dark %}
 {% only_light %}{% icon_image src="/images/platforms/light/rust.svg" alt="Rust logo" size="l" /%}{% /only_light %}
 * [Rust](https://hub.docker.com/r/openruntimes/rust/tags)
