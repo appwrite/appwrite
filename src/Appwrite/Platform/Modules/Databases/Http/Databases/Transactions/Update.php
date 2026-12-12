@@ -231,6 +231,7 @@ class Update extends Action
 
                 $databaseDsns = [$firstOperation['databaseInternalId'] => $databaseDsn];
                 $collections = [];
+                $relatedMetas = [];
                 foreach ($operations as $operation) {
                     $databaseInternalId = $operation['databaseInternalId'];
                     $collectionInternalId = $operation['collectionInternalId'];
@@ -264,6 +265,32 @@ class Update extends Action
                         $collections[$collectionId] = $authorization->skip(
                             fn () => $dbForDatabases->getCollection($collectionId)
                         );
+                    }
+
+                    if (\in_array($operation['action'], ['create', 'update', 'upsert'], true)) {
+                        $operationData = $operation['data'] instanceof Document
+                            ? $operation['data']->getArrayCopy()
+                            : $operation['data'];
+
+                        if (\is_array($operationData) && !empty($operationData)) {
+                            $this->assertActiveRelationships(
+                                $operationData,
+                                $collections[$collectionId],
+                                function (string $relatedInternalId) use (&$relatedMetas, $dbForProject, $authorization): Document {
+                                    return $relatedMetas[$relatedInternalId] ??= $this->findCollectionMetaByInternalId(
+                                        $dbForProject,
+                                        $authorization,
+                                        $relatedInternalId,
+                                    );
+                                },
+                                function (string $relatedInternalId) use (&$collections, $dbForDatabases, $authorization): Document {
+                                    return $collections[$relatedInternalId] ??= $authorization->skip(
+                                        fn () => $dbForDatabases->getCollection($relatedInternalId)
+                                    );
+                                },
+                                $this->getParentNotFoundException(),
+                            );
+                        }
                     }
                 }
 
@@ -880,6 +907,21 @@ class Update extends Action
         }
 
         return $document;
+    }
+
+    private function findCollectionMetaByInternalId(Database $dbForProject, Authorization $authorization, string $internalId): Document
+    {
+        $parts = \explode('_', $internalId);
+        if (\count($parts) !== 4 || $parts[0] !== 'database' || $parts[2] !== 'collection' || $parts[1] === '' || $parts[3] === '') {
+            return new Document();
+        }
+
+        return $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->findOne('database_' . $parts[1], [
+                Query::equal('$sequence', [$parts[3]]),
+            ]),
+            APP_COLLECTIONS_SUBQUERIES
+        ));
     }
 
     /**

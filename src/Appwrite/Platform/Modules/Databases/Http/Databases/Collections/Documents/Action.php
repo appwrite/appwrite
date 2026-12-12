@@ -504,14 +504,14 @@ abstract class Action extends DatabasesAction
             foreach ($relations as $index => $relation) {
                 $this->validateRelationship($relation);
 
+                $relatedCollection ??= $this->resolveActiveCollection(
+                    $dbForProject,
+                    $database,
+                    $this->getRelatedCollectionId($relationship),
+                    $this->getParentNotFoundException(),
+                );
+
                 if (\is_array($relation) && !\array_is_list($relation)) {
-                    $relatedCollection ??= $dbForProject->getAuthorization()->skip(fn (): Document => $dbForProject->getDocument(
-                        'database_' . $database->getSequence(),
-                        (string) $relationship->getAttribute('relatedCollection', '')
-                    ));
-                    if ($relatedCollection->isEmpty() || $this->isCollectionDeleted($relatedCollection)) {
-                        throw new Exception($this->getParentNotFoundException(), params: [(string) $relationship->getAttribute('relatedCollection', '')]);
-                    }
                     if ($staged) {
                         $relation = (new UniqueId())->prepare($relatedCollection, new Document($relation))->getArrayCopy();
                     }

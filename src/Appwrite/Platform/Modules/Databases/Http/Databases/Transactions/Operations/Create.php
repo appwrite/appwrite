@@ -146,6 +146,19 @@ class Create extends Action
                 throw new Exception($this->getParentNotFoundException(), params: [$operation[$this->getGroupId()]]);
             }
 
+            if (\in_array($operation['action'], ['create', 'update', 'upsert'], true) && \is_array($operation['data'] ?? null)) {
+                $this->assertActiveRelationships(
+                    $operation['data'],
+                    $collection,
+                    function (string $relatedCollectionId) use (&$collections, $database, $dbForProject, $authorization): Document {
+                        return $collections[$database->getId()][$relatedCollectionId] ??=
+                            $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $relatedCollectionId));
+                    },
+                    static fn (string $relatedCollectionId, Document $meta): Document => $meta,
+                    $this->getParentNotFoundException(),
+                );
+            }
+
             if (\in_array($operation['action'], ['bulkCreate', 'bulkUpdate', 'bulkUpsert', 'bulkDelete'])) {
                 $hasRelationships = \array_filter(
                     $collection->getAttribute('attributes', []),
