@@ -64,6 +64,7 @@ jobs:
       matrix:
         image:
           - appwrite
+          - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails
@@ -146,6 +147,7 @@ jobs:
       matrix:
         image:
           - appwrite
+          - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails
