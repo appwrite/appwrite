@@ -1,13 +1,17 @@
 import {
+  APPWRITE_AGENT_DEDICATED_DATABASES,
   APPWRITE_AGENT_END_TO_END,
   APPWRITE_AGENT_SKILLS_INSTALL,
   APPWRITE_MCP_DOCS_PATH,
 } from '@/lib/seo/agent-discovery'
 import { MCP_SERVER_NAME, MCP_SERVER_URL } from '@/lib/config/mcp'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { isProductReleased } from '@/lib/products/availability'
 import {
+  buildAgentProductGroups,
   DEFAULT_LLMS_ORIGIN,
   FOR_AGENTS_PATH,
-  isZeroOfferedToAgents,
+  type AgentProductFeatures,
   ZERO_CLI_DOCS_PATH,
   ZERO_DOCS_PATH,
   ZERO_PATH,
@@ -171,6 +175,15 @@ export const forAgentsFaqItems: ForAgentsFaqItem[] = [
       'No. Cloud uses one hosted server at https://mcp.appwrite.io. It covers API actions and docs search. Self-hosted Appwrite uses a local stdio server with an API key. Do not add separate appwrite-api and appwrite-docs servers. Only an agent that cannot sign in should use https://mcp.appwrite.io/docs/mcp, which serves the same docs search without the API.',
   },
   {
+    question: 'Can the agent use a dedicated PostgreSQL or MySQL database?',
+    answer:
+      'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.',
+    links: [
+      { label: 'Managed PostgreSQL', href: '/docs/products/databases/postgresql' },
+      { label: 'MySQL', href: '/docs/products/databases/mysql' },
+    ],
+  },
+  {
     question: 'Where should agents start reading?',
     answer:
       'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, integrations, and comparison page also has a Markdown twin: append .md to the URL.',
@@ -180,8 +193,10 @@ export const forAgentsFaqItems: ForAgentsFaqItem[] = [
 
 export function buildForAgentsMarkdown(
   origin: string = DEFAULT_LLMS_ORIGIN,
-  zero: boolean = isZeroOfferedToAgents(),
+  features: AgentProductFeatures = getActiveProfileFeatures(),
 ): string {
+  const zero = isProductReleased('zero', features)
+
   return [
     '# Appwrite for coding agents',
     '',
@@ -190,6 +205,8 @@ export function buildForAgentsMarkdown(
     '## One project for the whole app',
     '',
     APPWRITE_AGENT_END_TO_END,
+    '',
+    APPWRITE_AGENT_DEDICATED_DATABASES,
     '',
     ...(zero
       ? [
@@ -226,6 +243,16 @@ export function buildForAgentsMarkdown(
     `Remote MCP: ${MCP_SERVER_URL}`,
     `MCP server name: ${MCP_SERVER_NAME}`,
     '',
+    '## Products',
+    '',
+    ...buildAgentProductGroups(origin, features).flatMap((group) => [
+      `### ${group.heading}`,
+      '',
+      ...group.links.map(
+        (link) => `- [${link.title}](${link.url}): ${link.description}`,
+      ),
+      '',
+    ]),
     '## When to pick Appwrite',
     '',
     '| Need | Pick |',

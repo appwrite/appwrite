@@ -5,6 +5,7 @@ import {
   MarketingHeroSection,
   MarketingSectionHeading,
 } from '@/components/pages/marketing/MarketingSections'
+import { ProductExploreSection } from '@/components/pages/products/ProductExploreSection'
 import {
   ZeroCommandBar,
   ZeroPromptButton,
@@ -145,7 +146,9 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
+      <ProductExploreSection className="border-t-0 border-b" />
+
+      <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <MarketingSectionHeading
             title="When to pick Appwrite"
@@ -181,7 +184,7 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border py-16 sm:py-20">
+      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <MarketingSectionHeading
             title="Per-IDE setup"
@@ -213,7 +216,7 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
+      <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <MarketingSectionHeading
               title="Where agents look it up"

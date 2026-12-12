@@ -1554,6 +1554,10 @@ export const jaMarketingDictionary: Record<string, string> = {
     'Appwrite の MCP サーバーは複数ありますか？',
   'No. Cloud uses one hosted server at https://mcp.appwrite.io. It covers API actions and docs search. Self-hosted Appwrite uses a local stdio server with an API key. Do not add separate appwrite-api and appwrite-docs servers.':
     'いいえ。Cloud では https://mcp.appwrite.io のホスト済みサーバーが1つです。API 操作とドキュメント検索をカバーします。セルフホストの Appwrite は API キー付きのローカル stdio サーバーを使います。appwrite-api と appwrite-docs を別サーバーとして追加しないでください。',
+  'Can the agent use a dedicated PostgreSQL or MySQL database?':
+    'エージェントは専用の PostgreSQL や MySQL データベースを使えますか？',
+  'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
+    'はい。Pro などの有料プランで、データベース1つあたり月額 $10 から使えます。マネージド PostgreSQL と MySQL では、エージェントがエンジンそのものを扱えます。直接接続、SQL、独自の ORM、マイグレーションが使えます。TablesDB、DocumentsDB、VectorsDB も、プロジェクト専用に確保されたコンピュートで実行できます。',
   'Where should agents start reading?': 'エージェントはどこから読み始めるべきですか？',
   'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, and integrations page also has a Markdown twin: append .md to the URL.':
     'https://appwrite.io/llms.txt が厳選ハブです。ドキュメント、ブログ、changelog、インテグレーションの各ページには Markdown 版もあります。URL に .md を付けてください。',

@@ -108,7 +108,9 @@ describe('generateAgentSetupMarkdown', () => {
     expect(markdown).toContain('npx appwrite-cli@latest zero')
     expect(markdown).toContain('do only steps 1 and 5')
     expect(markdown).toContain('or start one as described in "No Appwrite project yet"')
-    expect(markdown).toContain('build and deploy the whole app on Appwrite')
+    expect(markdown).toContain('Build the whole app on Appwrite, end to end')
+    expect(markdown).toContain('monitors, a firewall, and AI code review')
+    expect(markdown).toContain('managed PostgreSQL and MySQL')
     expect(markdown).not.toContain('—')
   })
 

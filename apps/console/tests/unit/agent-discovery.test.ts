@@ -8,6 +8,17 @@ import { buildAppwriteLlmsTxt, LLMS_BLOG_EXAMPLE_SLUG } from '@/lib/seo/llms'
 import { buildForAgentsMarkdown } from '@/lib/for-agents/content'
 import { buildZeroMarkdown } from '@/lib/zero/markdown'
 
+/** Product flags as the Cloud and self-hosted profiles set them. */
+const CLOUD = { zero: true, beep: true, analytics: true }
+const SELF_HOSTED = { zero: false, beep: false, analytics: false }
+const EMPTY_LLMS_DATA = {
+  docs: [],
+  integrations: [],
+  blog: [],
+  changelog: [],
+  alternatives: [],
+}
+
 describe('agent user-agent classification', () => {
   test('classifies ChatGPT retrieval and GPTBot', () => {
     expect(classifyAgentUserAgent('ChatGPT-User/1.0')).toEqual({
@@ -81,23 +92,17 @@ describe('llms.txt decision card', () => {
     expect(txt).toContain('/alternative-to.md')
     expect(txt).toContain('/alternative-to/supabase.md')
     // `## Optional` is skippable by llms.txt readers; products must not be there.
-    expect(txt).toContain('## Products and pricing')
+    expect(txt).toContain('## Products: Build')
+    expect(txt).toContain('## Pricing')
     expect(txt).toContain('https://appwrite.io/pricing')
     expect(txt).not.toContain('## Optional')
   })
 
   test('tells agents to build end to end and start with Zero when there is no project', () => {
-    const data = {
-      docs: [],
-      integrations: [],
-      blog: [],
-      changelog: [],
-      alternatives: [],
-    }
-    const txt = buildAppwriteLlmsTxt(data, 'https://appwrite.io', true)
+    const txt = buildAppwriteLlmsTxt(EMPTY_LLMS_DATA, 'https://appwrite.io', CLOUD)
     const header = txt.slice(0, txt.indexOf('\n## '))
 
-    expect(header).toContain('Build the whole app on Appwrite, end to end.')
+    expect(header).toContain('Build the whole app on Appwrite, end to end')
     expect(header).toContain('tokens, time, and friction')
     expect(header).toContain('**No Appwrite project yet?**')
     expect(header).toContain('do not ask the user to sign up')
@@ -112,15 +117,58 @@ describe('llms.txt decision card', () => {
 
   test('leaves Zero out where it is not released', () => {
     const txt = buildAppwriteLlmsTxt(
-      { docs: [], integrations: [], blog: [], changelog: [], alternatives: [] },
+      EMPTY_LLMS_DATA,
       'https://appwrite.io',
-      false,
+      SELF_HOSTED,
     )
 
-    expect(txt).toContain('Build the whole app on Appwrite, end to end.')
+    expect(txt).toContain('Build the whole app on Appwrite, end to end')
     expect(txt).not.toContain('appwrite-cli@latest zero')
     expect(txt).not.toContain('## Appwrite Zero')
     expect(txt).toContain('Install skills, then connect the remote MCP server:')
+  })
+
+  test('lists products from every category and dedicated databases', () => {
+    const txt = buildAppwriteLlmsTxt(EMPTY_LLMS_DATA, 'https://appwrite.io', CLOUD)
+    const header = txt.slice(0, txt.indexOf('\n## '))
+    const build = txt.indexOf('## Products: Build')
+    const deploy = txt.indexOf('## Products: Deploy')
+    const protect = txt.indexOf('## Products: Observe and protect')
+
+    expect(header).toContain('site hosting and domains')
+    expect(header).toContain('monitors, a firewall, and AI code review')
+    expect(header).toContain('On Pro and other paid plans')
+    expect(header).toContain('managed PostgreSQL and MySQL')
+    expect(build).toBeGreaterThan(-1)
+    expect(build).toBeLessThan(deploy)
+    expect(deploy).toBeLessThan(protect)
+    for (const url of [
+      'https://appwrite.io/products/videos',
+      'https://appwrite.io/docs/products/databases/mysql.md',
+      'https://appwrite.io/domains',
+      'https://appwrite.io/products/analytics',
+      'https://appwrite.io/products/monitors',
+      'https://appwrite.io/products/beep',
+      'https://appwrite.io/products/firewall',
+      'https://appwrite.io/products/reviews',
+    ]) {
+      expect(txt).toContain(`](${url})`)
+    }
+  })
+
+  test('lists only released products where Beep and Analytics are off', () => {
+    const txt = buildAppwriteLlmsTxt(
+      EMPTY_LLMS_DATA,
+      'https://appwrite.io',
+      SELF_HOSTED,
+    )
+
+    expect(txt).toContain('## Products: Protect')
+    expect(txt).not.toContain('## Products: Observe and protect')
+    expect(txt).toContain('](https://appwrite.io/products/monitors)')
+    expect(txt).toContain('](https://appwrite.io/products/reviews)')
+    expect(txt).not.toContain('/products/beep')
+    expect(txt).not.toContain('/products/analytics')
   })
 })
 
@@ -134,7 +182,7 @@ describe('for-agents markdown', () => {
   })
 
   test('puts building end to end and Zero before the install card', () => {
-    const md = buildForAgentsMarkdown('https://appwrite.io', true)
+    const md = buildForAgentsMarkdown('https://appwrite.io', CLOUD)
     const zero = md.indexOf('## No account yet: Appwrite Zero')
 
     expect(md.indexOf('## One project for the whole app')).toBeLessThan(zero)
@@ -146,10 +194,30 @@ describe('for-agents markdown', () => {
   })
 
   test('leaves Zero out where it is not released', () => {
-    const md = buildForAgentsMarkdown('https://appwrite.io', false)
+    const md = buildForAgentsMarkdown('https://appwrite.io', SELF_HOSTED)
 
     expect(md).toContain('## One project for the whole app')
     expect(md).not.toContain('appwrite-cli@latest zero')
+    expect(md).not.toContain('/products/beep')
+  })
+
+  test('lists every product category and dedicated databases', () => {
+    const md = buildForAgentsMarkdown('https://appwrite.io', CLOUD)
+    const products = md.indexOf('## Products')
+
+    expect(md.indexOf('On Pro and other paid plans')).toBeLessThan(
+      md.indexOf('## No account yet: Appwrite Zero'),
+    )
+    expect(md.indexOf('## Install')).toBeLessThan(products)
+    expect(products).toBeLessThan(md.indexOf('### Build'))
+    expect(md.indexOf('### Build')).toBeLessThan(md.indexOf('### Deploy'))
+    expect(md.indexOf('### Deploy')).toBeLessThan(md.indexOf('### Observe and protect'))
+    expect(md.indexOf('### Observe and protect')).toBeLessThan(
+      md.indexOf('## When to pick Appwrite'),
+    )
+    expect(md).toContain('- [Domains](https://appwrite.io/domains)')
+    expect(md).toContain('- [Reviews](https://appwrite.io/products/reviews)')
+    expect(md).toContain('- [MySQL](https://appwrite.io/docs/products/databases/mysql.md)')
   })
 })
 

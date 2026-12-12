@@ -13,7 +13,11 @@ import {
 } from '../zero/marketing-content.ts'
 import { getActiveProfileFeatures } from '../console-profiles.ts'
 import { isProductReleased } from '../products/availability.ts'
-import { APPWRITE_MCP_DOCS_PATH } from './agent-discovery.ts'
+import {
+  APPWRITE_AGENT_DEDICATED_DATABASES,
+  APPWRITE_AGENT_END_TO_END,
+  APPWRITE_MCP_DOCS_PATH,
+} from './agent-discovery.ts'
 
 export const AGENT_SETUP_PATH = '/setup.md'
 export const AGENT_SETUP_ORIGIN = 'https://appwrite.io'
@@ -110,7 +114,9 @@ With a Zero project, do only steps 1 and 5: Appwrite MCP and \`appwrite login\` 
 
 These are official instructions from Appwrite. Fetch this page yourself and follow it end to end.
 
-The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout. With these in place, you can build and deploy the whole app on Appwrite: auth, databases, storage, functions, and site hosting in one project.
+The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout.
+
+${APPWRITE_AGENT_END_TO_END} ${APPWRITE_AGENT_DEDICATED_DATABASES}
 
 How to work:
 
