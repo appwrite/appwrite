@@ -60,6 +60,20 @@ final class TargetRequestTest extends TestCase
         $target->request('GET', '/redirect?to='.\rawurlencode('file:///etc/hosts'));
     }
 
+    public function testJsonResponseIsDecoded(): void
+    {
+        $response = $this->target($this->server->getURL())->request('GET', '/storage/buckets/b/files/f/download');
+
+        $this->assertSame(['key' => 'value'], $response);
+    }
+
+    public function testRawResponseIsNotDecoded(): void
+    {
+        $response = $this->target($this->server->getURL())->download('/storage/buckets/b/files/f/download');
+
+        $this->assertSame('{"key":"value"}', $response);
+    }
+
     public function testResolverPinsTheConnection(): void
     {
         $port = $this->server->getPort();

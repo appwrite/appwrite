@@ -155,6 +155,7 @@ abstract class Target
      * @param  array<string, string>  $headers
      * @param  array<string, mixed>  $params
      * @param  array<string, string>  $responseHeaders
+     * @param  bool  $raw  Return the body as received, even when it is JSON (file downloads)
      * @return array<mixed>|string
      *
      * @throws \Exception
@@ -164,7 +165,8 @@ abstract class Target
         string $path = '',
         array $headers = [],
         array $params = [],
-        array &$responseHeaders = []
+        array &$responseHeaders = [],
+        bool $raw = false
     ): array|string {
         $headers = \array_merge($this->headers, $headers);
         $contentType = $headers['Content-Type'] ?? '';
@@ -200,7 +202,7 @@ abstract class Target
         $responseBody = (string) $response->getBody();
         $responseStatus = $response->getStatusCode();
 
-        if (\str_starts_with(\strtolower($response->getHeaderLine('Content-Type')), ContentType::JSON)) {
+        if (! $raw && \str_starts_with(\strtolower($response->getHeaderLine('Content-Type')), ContentType::JSON)) {
             $responseBody = \json_decode($responseBody, true);
         }
 
