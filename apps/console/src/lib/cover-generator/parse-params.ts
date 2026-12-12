@@ -1053,56 +1053,58 @@ export function createDefaultCoverData(
     : {}
 
   const defaults = parseCoverRenderData(
-    new URLSearchParams({
-      template,
-      theme: resolvedTheme,
-      format: options?.format ?? DEFAULT_COVER_VALUES.format,
-      width: String(options?.width ?? DEFAULT_COVER_VALUES.width),
-      height: String(options?.height ?? DEFAULT_COVER_VALUES.height),
-      title: titleIconParams.title ?? DEFAULT_COVER_VALUES.title,
-      subtitle: DEFAULT_COVER_VALUES.subtitle,
-      eyebrow: DEFAULT_COVER_VALUES.eyebrow,
-      connector: DEFAULT_COVER_VALUES.connector,
-      iconSize: String(
-        template === 'integration-icon'
-          ? DEFAULT_COVER_VALUES.integrationIconSize
-          : template === 'title-icon'
-            ? DEFAULT_COVER_VALUES.titleIconSize
-          : template === 'cards-angled'
-            ? COVER_CARDS_ANGLED_GRID.iconSize.default
-            : DEFAULT_COVER_VALUES.iconSize,
-      ),
-      logoLeft: DEFAULT_COVER_VALUES.logoLeft,
-      logoRight: DEFAULT_COVER_VALUES.logoRight,
-      icon: titleIconParams.icon ?? DEFAULT_COVER_VALUES.icon,
-      zoom: String(DEFAULT_COVER_VALUES.zoom),
-      focusX: String(DEFAULT_COVER_VALUES.focusX),
-      focusY: String(DEFAULT_COVER_VALUES.focusY),
-      frameWidthPercent: String(screenshotDefaults.frameWidthPercent),
-      ...(screenshotDefaults.frameHeightPercent != null
-        ? { frameHeightPercent: String(screenshotDefaults.frameHeightPercent) }
-        : {}),
-      ...cardsAngledGridParams,
-      ...tableGridParams,
-      ...chartGridParams,
-      ...cliCodeParams,
-      ...codeSnippetParams,
-      ...milestoneParams,
-      ...versionParams,
-      ...extraTemplateParams,
-      ...(angled3dDefaults
-        ? {
-            rotateX: String(angled3dDefaults.rotateX),
-            rotateZ: String(angled3dDefaults.rotateZ),
-            rotateY: String(angled3dDefaults.rotateY),
-            translateX: String(angled3dDefaults.translateX),
-            translateY: String(angled3dDefaults.translateY),
-            displayScale: String(angled3dDefaults.displayScale),
-            posXRatio: String(angled3dDefaults.posXRatio),
-            posYRatio: String(angled3dDefaults.posYRatio),
-          }
-        : {}),
-    }),
+    new URLSearchParams(
+      Object.entries({
+        template,
+        theme: resolvedTheme,
+        format: options?.format ?? DEFAULT_COVER_VALUES.format,
+        width: String(options?.width ?? DEFAULT_COVER_VALUES.width),
+        height: String(options?.height ?? DEFAULT_COVER_VALUES.height),
+        title: titleIconParams.title ?? DEFAULT_COVER_VALUES.title,
+        subtitle: DEFAULT_COVER_VALUES.subtitle,
+        eyebrow: DEFAULT_COVER_VALUES.eyebrow,
+        connector: DEFAULT_COVER_VALUES.connector,
+        iconSize: String(
+          template === 'integration-icon'
+            ? DEFAULT_COVER_VALUES.integrationIconSize
+            : template === 'title-icon'
+              ? DEFAULT_COVER_VALUES.titleIconSize
+            : template === 'cards-angled'
+              ? COVER_CARDS_ANGLED_GRID.iconSize.default
+              : DEFAULT_COVER_VALUES.iconSize,
+        ),
+        logoLeft: DEFAULT_COVER_VALUES.logoLeft,
+        logoRight: DEFAULT_COVER_VALUES.logoRight,
+        icon: titleIconParams.icon ?? DEFAULT_COVER_VALUES.icon,
+        zoom: String(DEFAULT_COVER_VALUES.zoom),
+        focusX: String(DEFAULT_COVER_VALUES.focusX),
+        focusY: String(DEFAULT_COVER_VALUES.focusY),
+        frameWidthPercent: String(screenshotDefaults.frameWidthPercent),
+        ...(screenshotDefaults.frameHeightPercent != null
+          ? { frameHeightPercent: String(screenshotDefaults.frameHeightPercent) }
+          : {}),
+        ...cardsAngledGridParams,
+        ...tableGridParams,
+        ...chartGridParams,
+        ...cliCodeParams,
+        ...codeSnippetParams,
+        ...milestoneParams,
+        ...versionParams,
+        ...extraTemplateParams,
+        ...(angled3dDefaults
+          ? {
+              rotateX: String(angled3dDefaults.rotateX),
+              rotateZ: String(angled3dDefaults.rotateZ),
+              rotateY: String(angled3dDefaults.rotateY),
+              translateX: String(angled3dDefaults.translateX),
+              translateY: String(angled3dDefaults.translateY),
+              displayScale: String(angled3dDefaults.displayScale),
+              posXRatio: String(angled3dDefaults.posXRatio),
+              posYRatio: String(angled3dDefaults.posYRatio),
+            }
+          : {}),
+      }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    ),
   )
   return defaults
 }

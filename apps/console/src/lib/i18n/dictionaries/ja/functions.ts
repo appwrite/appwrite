@@ -500,7 +500,10 @@ export const jaFunctionsDictionary: Record<string, string> = {
   'Runs once per week on Thursday at midnight': '毎週木曜 0 時に 1 回実行',
   'Runs once per week on Tuesday at midnight': '毎週火曜 0 時に 1 回実行',
   'Runs once per week on Wednesday at midnight': '毎週水曜 0 時に 1 回実行',
-  'Runtime specification for your function': '関数のランタイム仕様',
+  'Build specification': 'ビルド仕様',
+  'Runtime specification': 'ランタイム仕様',
+  'CPU and memory for building each deployment.': '各デプロイのビルドに使う CPU とメモリ。',
+  'CPU and memory for each execution.': '各実行に使う CPU とメモリ。',
   'Select a Git installation and repository to connect to this function':
     'この関数に接続する Git インストールとリポジトリを選択してください',
   'Select scopes to grant the ephemeral key generated for your function. It is best practice to allow only necessary permissions.':

@@ -72,7 +72,7 @@ export const SITE_SETTINGS_CARD_INDEX: SettingsCardIndexEntry[] = [
   },
   {
     sectionId: 'build',
-    title: 'Specification',
+    title: 'Build specification',
     keywords: ['vcpu', 'memory', 'worker', 'profile'],
   },
   {
@@ -92,7 +92,7 @@ export const SITE_SETTINGS_CARD_INDEX: SettingsCardIndexEntry[] = [
   },
   {
     sectionId: 'runtime',
-    title: 'Specification',
+    title: 'Runtime specification',
     keywords: ['vcpu', 'memory', 'cpu'],
   },
 ]

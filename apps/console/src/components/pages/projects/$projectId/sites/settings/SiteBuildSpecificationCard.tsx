@@ -15,7 +15,7 @@ import {
   SpecificationType,
 } from '@/lib/specifications'
 import { SpecificationsUpgradeNote } from '@/components/global/shared/SpecificationsUpgradeNote'
-import { SpecificationTableCard } from '../../shared/SpecificationTableCard'
+import { SpecificationCard } from '../../shared/SpecificationCard'
 import { cacheUpdatedFunctionOrSite } from '@/lib/utils/settings-redeploy-alert'
 import { useT } from '@/lib/i18n/translate'
 
@@ -92,12 +92,11 @@ export function SiteBuildSpecificationCard({
   ) : undefined
 
   return (
-    <SpecificationTableCard
-      title={t('Specification')}
+    <SpecificationCard
+      title={t('Build specification')}
       description={t(
         'CPU and memory allocated on the build worker for dependency install and compile steps.',
       )}
-      scope="build"
       specs={specifications}
       selectedSlug={buildSpecification}
       onSelectedSlugChange={setBuildSpecification}

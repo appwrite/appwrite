@@ -586,7 +586,7 @@ test.describe('function framework picker (mocked API)', () => {
     await mockAppwriteApi(page, { frameworks: [] })
     await openManualCreate(page)
 
-    await expect(page.getByText('Runtime', { exact: true })).toBeVisible()
+    await expect(page.getByText('Select runtime')).toBeVisible()
     await expect(frameworkSelect(page)).toHaveCount(0)
   })
 })
