@@ -48,6 +48,7 @@ enum Backend {
     },
     Postgres {
         cfg: Box<tokio_postgres::Config>,
+        ssl_mode: PgSslMode,
         client: Mutex<Option<PgClient>>,
         first_page_sql: String,
         next_page_sql: String,
@@ -127,7 +128,7 @@ impl PlatformProjectLister {
                     if path.is_empty() { DEFAULT_DATABASE.to_owned() } else { path }
                 };
                 cfg.dbname(&database);
-                cfg.ssl_mode(parse_pg_ssl_mode(&parsed)?);
+                let ssl_mode = parse_pg_ssl_mode(&parsed)?;
 
                 let quoted = quote_pg(&table);
                 let first_page_sql = format!(
@@ -140,6 +141,7 @@ impl PlatformProjectLister {
                 Ok(Self {
                     backend: Backend::Postgres {
                         cfg: Box::new(cfg),
+                        ssl_mode,
                         client: Mutex::new(None),
                         first_page_sql,
                         next_page_sql,
@@ -174,8 +176,8 @@ impl ProjectLister for PlatformProjectLister {
             Backend::Mysql { pool, first_page_sql, next_page_sql } => {
                 list_mysql(pool, first_page_sql, next_page_sql, region, accessed_since).await
             }
-            Backend::Postgres { cfg, client, first_page_sql, next_page_sql } => {
-                list_postgres(cfg, client, first_page_sql, next_page_sql, region, accessed_since).await
+            Backend::Postgres { cfg, ssl_mode, client, first_page_sql, next_page_sql } => {
+                list_postgres(cfg, *ssl_mode, client, first_page_sql, next_page_sql, region, accessed_since).await
             }
             Backend::Mongo { db, collection } => list_mongo(db, collection, region, accessed_since).await,
         }
@@ -223,7 +225,15 @@ async fn list_mysql(
     Ok(ids)
 }
 
-fn parse_pg_ssl_mode(dsn: &Dsn) -> Result<SslMode, String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PgSslMode {
+    Disable,
+    Allow,
+    Prefer,
+    Require,
+}
+
+fn parse_pg_ssl_mode(dsn: &Dsn) -> Result<PgSslMode, String> {
     let mut mode = None;
     for pair in dsn.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -232,39 +242,56 @@ fn parse_pg_ssl_mode(dsn: &Dsn) -> Result<SslMode, String> {
         match key.as_str() {
             "sslmode" => {
                 mode = Some(match value.as_str() {
-                    "disable" => SslMode::Disable,
-                    "allow" | "prefer" => SslMode::Prefer,
-                    "require" | "verify-ca" | "verify-full" => SslMode::Require,
+                    "disable" => PgSslMode::Disable,
+                    "allow" => PgSslMode::Allow,
+                    "prefer" => PgSslMode::Prefer,
+                    "require" | "verify-ca" | "verify-full" => PgSslMode::Require,
                     other => return Err(format!("unsupported PostgreSQL sslmode '{other}'")),
                 });
             }
             "ssl" | "tls" if mode.is_none() => match value.as_str() {
-                "true" | "1" | "yes" | "require" => mode = Some(SslMode::Require),
-                "false" | "0" | "no" | "disable" => mode = Some(SslMode::Disable),
+                "true" | "1" | "yes" | "require" => mode = Some(PgSslMode::Require),
+                "false" | "0" | "no" | "disable" => mode = Some(PgSslMode::Disable),
                 _ => {}
             },
             _ => {}
         }
     }
-    Ok(mode.unwrap_or(SslMode::Prefer))
+    Ok(mode.unwrap_or(PgSslMode::Prefer))
 }
 
-async fn connect_postgres(cfg: &tokio_postgres::Config) -> Result<PgClient, String> {
-    let client = if matches!(cfg.get_ssl_mode(), SslMode::Disable) {
-        let (client, connection) =
-            cfg.connect(NoTls).await.map_err(|err| format!("postgres connect: {}", pg_err(&err)))?;
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        client
-    } else {
-        let (client, connection) = Box::pin(cfg.connect(pg_tls::MakeRustlsConnect::new()))
-            .await
-            .map_err(|err| format!("postgres tls connect: {}", pg_err(&err)))?;
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-        client
+async fn connect_postgres_plain(cfg: &tokio_postgres::Config) -> Result<PgClient, String> {
+    let mut plain = cfg.clone();
+    plain.ssl_mode(SslMode::Disable);
+    let (client, connection) =
+        plain.connect(NoTls).await.map_err(|err| format!("postgres connect: {}", pg_err(&err)))?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    Ok(client)
+}
+
+async fn connect_postgres_tls(cfg: &tokio_postgres::Config, ssl_mode: SslMode) -> Result<PgClient, String> {
+    let mut tls_cfg = cfg.clone();
+    tls_cfg.ssl_mode(ssl_mode);
+    let (client, connection) = Box::pin(tls_cfg.connect(pg_tls::MakeRustlsConnect::new()))
+        .await
+        .map_err(|err| format!("postgres tls connect: {}", pg_err(&err)))?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    Ok(client)
+}
+
+async fn connect_postgres(cfg: &tokio_postgres::Config, ssl_mode: PgSslMode) -> Result<PgClient, String> {
+    let client = match ssl_mode {
+        PgSslMode::Disable => connect_postgres_plain(cfg).await?,
+        PgSslMode::Allow => match connect_postgres_plain(cfg).await {
+            Ok(client) => client,
+            Err(_) => connect_postgres_tls(cfg, SslMode::Require).await?,
+        },
+        PgSslMode::Prefer => connect_postgres_tls(cfg, SslMode::Prefer).await?,
+        PgSslMode::Require => connect_postgres_tls(cfg, SslMode::Require).await?,
     };
     if let Some(schema) = cfg.get_dbname().filter(|name| !name.is_empty()) {
         let escaped = quote_pg(schema);
@@ -390,6 +417,7 @@ mod pg_tls {
 
 async fn list_postgres(
     cfg: &tokio_postgres::Config,
+    ssl_mode: PgSslMode,
     slot: &Mutex<Option<PgClient>>,
     first_page_sql: &str,
     next_page_sql: &str,
@@ -398,7 +426,7 @@ async fn list_postgres(
 ) -> Result<Vec<String>, String> {
     let mut guard = slot.lock().await;
     if guard.as_ref().is_none_or(PgClient::is_closed) {
-        *guard = Some(connect_postgres(cfg).await?);
+        *guard = Some(connect_postgres(cfg, ssl_mode).await?);
     }
     let client = guard.as_ref().expect("postgres client connected");
     let since_text = format_sql_datetime(accessed_since);
@@ -536,10 +564,9 @@ fn parse_mysql_sequence(value: &MysqlValue) -> Result<i64, String> {
 #[cfg(test)]
 mod tests {
     use time::OffsetDateTime;
-    use tokio_postgres::config::SslMode;
     use utopia_dsn::Dsn;
 
-    use super::{PlatformProjectLister, format_sql_datetime, parse_pg_ssl_mode};
+    use super::{PgSslMode, PlatformProjectLister, format_sql_datetime, parse_pg_ssl_mode};
 
     #[test]
     fn formats_utc_datetime_like_utopia_database() {
@@ -551,23 +578,27 @@ mod tests {
     fn parses_postgres_ssl_mode_query_params() {
         assert_eq!(
             parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite").unwrap()).unwrap(),
-            SslMode::Prefer
+            PgSslMode::Prefer
         );
         assert_eq!(
             parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=disable").unwrap()).unwrap(),
-            SslMode::Disable
+            PgSslMode::Disable
+        );
+        assert_eq!(
+            parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=allow").unwrap()).unwrap(),
+            PgSslMode::Allow
         );
         assert_eq!(
             parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=require").unwrap()).unwrap(),
-            SslMode::Require
+            PgSslMode::Require
         );
         assert_eq!(
             parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=verify-full").unwrap()).unwrap(),
-            SslMode::Require
+            PgSslMode::Require
         );
         assert_eq!(
             parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?ssl=true").unwrap()).unwrap(),
-            SslMode::Require
+            PgSslMode::Require
         );
         assert!(parse_pg_ssl_mode(&Dsn::parse("postgresql://u:p@db:5432/appwrite?sslmode=bogus").unwrap()).is_err());
     }
