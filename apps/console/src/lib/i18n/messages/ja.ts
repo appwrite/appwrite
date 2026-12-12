@@ -308,6 +308,17 @@ export const jaCatalog: EnCatalog = {
       announcementText: 'TablesDB で JOIN と集計',
       heroTitleLineOne: 'エージェント＆開発者のための',
       heroTitleLineTwo: 'オープンソースクラウド',
+      heroTitleVariants: {
+        team: { lineOne: '数百人のチームのように', lineTwo: '開発しよう' },
+        backend: {
+          lineOne: 'あらゆるアプリのための',
+          lineTwo: 'バックエンドとホスティング',
+        },
+        agent: {
+          lineOne: 'AI エージェントが作ったものを',
+          lineTwo: 'そのままリリース',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:

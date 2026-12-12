@@ -307,6 +307,11 @@ export const heCatalog: EnCatalog = {
       announcementText: 'צירופים וצבירות ב-TablesDB',
       heroTitleLineOne: 'הענן בקוד פתוח',
       heroTitleLineTwo: 'לסוכנים ולמפתחים',
+      heroTitleVariants: {
+        team: { lineOne: 'לבנות כמו צוות', lineTwo: 'של מאות' },
+        backend: { lineOne: 'בקאנד ואירוח', lineTwo: 'לכל מה שאתם בונים' },
+        agent: { lineOne: 'השיקו את מה', lineTwo: 'שסוכן ה-AI שלכם בונה' },
+      },
       heroDescriptionLineOne:
         'Appwrite היא פלטפורמת ענן מוכוונת MCP וסוכנים לבנייה ולהרחבה של אפליקציות במהירות המחשבה.', // pragma: allowlist secret
       heroDescriptionLineTwo:
