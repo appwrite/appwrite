@@ -31,6 +31,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "ef-core-appwrite-postgres",
+    "href": "/blog/post/ef-core-appwrite-postgres",
+    "title": "Use EF Core with Appwrite Postgres in .NET functions",
+    "description": "Build a .NET 11 function on Appwrite Cloud that stores data in Appwrite Postgres with EF Core, connects through the pooler, and runs migrations safely.",
+    "date": "2026-12-10",
+    "lastUpdated": "2026-12-10",
+    "timeToRead": 10,
+    "author": "aditya-oberai",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/ef-core-appwrite-postgres/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "november-product-update-rust-mcp1-and-more",
     "href": "/blog/post/november-product-update-rust-mcp1-and-more",
     "title": "November product update: Rust, MCP1 and more",
