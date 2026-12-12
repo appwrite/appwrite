@@ -69,6 +69,7 @@ const DEVELOPER_MEMBERSHIP = {
 }
 
 type MockState = {
+  deletionConflict?: { type: string; message: string }
   plan: typeof FREE_PLAN | typeof PRO_PLAN
   /** Mutating requests in the order they reached the API. */
   calls: { method: string; path: string; body?: Record<string, unknown> }[]
@@ -187,6 +188,13 @@ async function mockAppwriteApi(page: Page, state: MockState) {
     if (method === 'POST' && path === '/growth/conversations') {
       return json(201, {})
     }
+    if (
+      method === 'DELETE' &&
+      path === `/organizations/${ORG_ID}` &&
+      state.deletionConflict
+    ) {
+      return json(409, { ...state.deletionConflict, code: 409, version: '1.0' })
+    }
     if (method === 'DELETE') return route.fulfill({ status: 204, headers })
     if (method !== 'GET') return json(200, {})
 
@@ -299,6 +307,49 @@ test.describe('organization deletion', () => {
     })
     expect(feedback.message).toBe('Pro costs more than our side project earns.')
   })
+
+  for (const [type, message] of [
+    [
+      'domain_already_owned',
+      'Resolve the transfer or move the registration for example.org before deleting this organization.',
+    ],
+    [
+      'billing_payment_failed',
+      'Resolve outstanding payment attempts before deleting this organization.',
+    ],
+  ]) {
+    test(`handles deletion conflict ${type}`, async ({ page }) => {
+      await mockAppwriteApi(page, {
+        plan: FREE_PLAN,
+        calls: [],
+        deletionConflict: { type, message },
+      })
+      await page.goto(`/organizations/${ORG_ID}/settings`)
+      await page.getByRole('button', { name: 'Delete organization' }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('button', { name: 'Continue' }).click()
+      await dialog.getByRole('button', { name: 'Continue' }).click()
+      await dialog.getByRole('textbox').fill(ORG_NAME)
+      const remove = dialog.getByRole('button', { name: 'Delete organization' })
+      await remove.click()
+      await expect(dialog.getByRole('alert')).toHaveText(message)
+      const domains = dialog.getByRole('link', { name: 'View domains' })
+      if (type === 'domain_already_owned') {
+        await expect(remove).toBeDisabled()
+        await expect(domains).toHaveAttribute(
+          'href',
+          `/organizations/${ORG_ID}/domains`,
+        )
+        await domains.click()
+        await expect(page).toHaveURL(
+          new RegExp(`/organizations/${ORG_ID}/domains/?$`),
+        )
+      } else {
+        await expect(remove).toBeEnabled()
+        await expect(domains).toHaveCount(0)
+      }
+    })
+  }
 
   test('deletes without feedback and files none', async ({ page }) => {
     // Arrange
