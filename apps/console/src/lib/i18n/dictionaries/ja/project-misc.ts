@@ -2522,10 +2522,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Update webhook': 'Webhook の更新',
   'Use a service account JSON key. In Firebase Console: Project Settings → Service Accounts → Create service account, then add keys and create a new JSON key. Required roles: Firebase Viewer (Database and Storage), Identity Toolkit Viewer (users).':
     'サービスアカウント JSON キーを使用してください。Firebase Console で: プロジェクト設定 → サービスアカウント → サービスアカウントを作成し、キーを追加して新しい JSON キーを作成します。必要なロール: Firebase Viewer (Database and Storage)、Identity Toolkit Viewer (users)。',
-  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature header.':
-    'X-Appwrite-Webhook-Signature ヘッダーで受信 Webhook ペイロードを検証するために使用されます。',
+  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature-256 header.':
+    'X-Appwrite-Webhook-Signature-256 ヘッダーで受信 Webhook ペイロードを検証するために使用されます。',
   'Used to validate incoming webhook payloads.':
     '受信 Webhook ペイロードを検証するために使用されます。',
+  'Short secrets can be guessed. Use at least 32 characters, or leave it empty to generate a strong one.':
+    '短いシークレットは推測される可能性があります。32 文字以上にするか、空欄のままにして強力なシークレットを自動生成してください。',
   Users: 'ユーザー',
   Verification: '検証',
   'Verify your SMTP configuration by sending a test email to one or more recipients.':
@@ -4034,8 +4036,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Appwrite sends a POST request with the event payload to your URL as soon as the event happens.':
     'イベントが発生するとすぐに、Appwrite がイベントのペイロードを含む POST リクエストを URL に送信します。',
   'Verify the signature': '署名を検証する',
-  'Check the X-Appwrite-Webhook-Signature header to confirm every request came from your project.':
-    'X-Appwrite-Webhook-Signature ヘッダーを確認して、すべてのリクエストがプロジェクトから送信されたことを確かめます。',
+  'Check the X-Appwrite-Webhook-Signature-256 header to confirm every request came from your project.':
+    'X-Appwrite-Webhook-Signature-256 ヘッダーを確認して、すべてのリクエストがプロジェクトから送信されたことを確かめます。',
   'React to changes in your project': 'プロジェクトの変更に反応する',
   'Webhooks notify your servers the moment something happens in your project, so you can sync data, send notifications, or kick off workflows.':
     'Webhook はプロジェクトで何かが起きた瞬間にサーバーへ通知するため、データの同期、通知の送信、ワークフローの開始ができます。',

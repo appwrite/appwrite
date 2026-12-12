@@ -1261,38 +1261,13 @@ final class NotificationsTest extends TestCase
      */
     public function testWebhookChannelHappyPath(): void
     {
-        $captured = [];
-        $worker = new class ($captured) extends CountingPersistAlertNotifications {
-            /** @param array<int, array<string, mixed>> $captured */
-            public function __construct(public array &$captured)
+        $worker = new class () extends CountingPersistAlertNotifications {
+            public ?\Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook $adapter = null;
+
+            // Only the transport is swapped: the worker builds and signs the message as in production
+            protected function createWebhookAdapter(Client $clientForWebhooks): \Appwrite\Utopia\Messaging\Adapter\Webhook
             {
-                parent::__construct();
-            }
-
-            protected function dispatchWebhook(array $recipient, array $payload, Client $clientForWebhooks): ?string
-            {
-                $adapter = new \Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook($clientForWebhooks);
-                $message = new \Appwrite\Utopia\Messaging\Messages\Webhook(
-                    urls: [$recipient['address']],
-                    payload: [
-                        'subject' => $payload['subject'] ?? '',
-                        'body' => $payload['body'] ?? '',
-                        'template' => $payload['template'] ?? '',
-                        'params' => $payload['templateParams'] ?? [],
-                        'project' => \is_array($payload['project'] ?? null) ? ($payload['project']['$id'] ?? null) : null,
-                        'deduplicationKey' => $payload['deduplicationKey'] ?? '',
-                        'events' => $payload['events'] ?? [],
-                    ],
-                    signingSecret: $recipient['signatureKey'] ?? null,
-                );
-
-                $result = $adapter->send($message);
-                $this->captured = $adapter->captured;
-
-                if (($result['deliveredTo'] ?? 0) === 0) {
-                    throw new \Exception('Webhook delivery failed');
-                }
-                return null;
+                return $this->adapter = new \Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook($clientForWebhooks);
             }
         };
 
@@ -1318,8 +1293,9 @@ final class NotificationsTest extends TestCase
 
         $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
-        $this->assertCount(1, $worker->captured, 'adapter must POST exactly once');
-        $request = $worker->captured[0];
+        $this->assertInstanceOf(\Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook::class, $worker->adapter);
+        $this->assertCount(1, $worker->adapter->captured, 'adapter must POST exactly once');
+        $request = $worker->adapter->captured[0];
 
         $this->assertSame('POST', $request['method']);
         $this->assertSame('https://hooks.example.test/in', $request['url']);
@@ -1355,6 +1331,18 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+
+        // The delivery id is the alert's id, the same on every retry, and the new signatures cover it
+        $headers = [];
+        foreach ($request['headers'] as $header) {
+            [$name, $value] = \explode(': ', $header, 2);
+            $headers[$name] = $value;
+        }
+        $this->assertSame($rows[0]->getId(), $headers['X-Appwrite-Webhook-Delivery-Id'] ?? null);
+        $this->assertSame(
+            'sha256=' . \hash_hmac('sha256', $rows[0]->getId() . '.' . $timestamp . '.' . $request['body'], 'tenant-secret'),
+            $headers['X-Appwrite-Webhook-Signature-256'] ?? null,
+        );
     }
 
     public function testSnoozeHoldsBackPushesUntilItEnds(): void

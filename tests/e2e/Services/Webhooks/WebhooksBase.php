@@ -16,21 +16,27 @@ trait WebhooksBase
     use Async;
 
     /**
-     * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
-     * signature over "deliveryId.timestamp.body".
+     * Asserts the delivery carries a fresh timestamp and valid signatures, one per algorithm,
+     * each "{algorithm}=" + hex HMAC over "deliveryId.timestamp.body".
      */
-    protected function assertSignature256(array $webhook, string $signatureKey): void
+    protected function assertSignatures(array $webhook, string $signatureKey): void
     {
-        $deliveryId = $webhook['headers']['X-Appwrite-Webhook-Delivery-Id'] ?? '';
-        $timestamp = $webhook['headers']['X-Appwrite-Webhook-Timestamp'] ?? '';
+        $headers = \array_change_key_case($webhook['headers'], CASE_LOWER);
+        $deliveryId = $headers['x-appwrite-webhook-delivery-id'] ?? '';
+        $timestamp = $headers['x-appwrite-webhook-timestamp'] ?? '';
 
         $this->assertNotEmpty($deliveryId);
         $this->assertTrue(\ctype_digit($timestamp));
         $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
-        $this->assertSame(
-            'sha256=' . \hash_hmac('sha256', $deliveryId . '.' . $timestamp . '.' . $webhook['body'], $signatureKey),
-            $webhook['headers']['X-Appwrite-Webhook-Signature-256'] ?? ''
-        );
+
+        $signed = $deliveryId . '.' . $timestamp . '.' . $webhook['body'];
+        foreach (['256' => 'sha256', '384' => 'sha384', '512' => 'sha512', 'sha3-512' => 'sha3-512'] as $suffix => $algorithm) {
+            $this->assertSame(
+                $algorithm . '=' . \hash_hmac($algorithm, $signed, $signatureKey),
+                $headers['x-appwrite-webhook-signature-' . $suffix] ?? '',
+                'Signature header for ' . $algorithm,
+            );
+        }
     }
 
     public function testTablesDBRows(): void
@@ -1125,7 +1131,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $originalSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
-            $this->assertSignature256($delivery, $originalSecret);
+            $this->assertSignatures($delivery, $originalSecret);
         }, 15000, 500);
 
         // Step 2: Rotate the secret to a known custom value
@@ -1165,7 +1171,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $newSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
-            $this->assertSignature256($delivery, $newSecret);
+            $this->assertSignatures($delivery, $newSecret);
         }, 15000, 500);
 
         // Cleanup
@@ -1222,7 +1228,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $customSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
-            $this->assertSignature256($delivery, $customSecret);
+            $this->assertSignatures($delivery, $customSecret);
         }, 15000, 500);
 
         // Cleanup
