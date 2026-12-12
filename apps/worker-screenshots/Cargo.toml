@@ -17,13 +17,13 @@ publish = false
 appwrite-worker = { path = "../../crates/appwrite/worker" }
 async-trait = "0.1"
 bytes = "1"
-hmac = "0.12"
+hmac = "0.13"
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-sha2 = "0.10"
+sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 utopia-auth = { path = "../../crates/utopia/auth", default-features = false, features = ["jwt"] }
 utopia-cache = { path = "../../crates/utopia/cache" }

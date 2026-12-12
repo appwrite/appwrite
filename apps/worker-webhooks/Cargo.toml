@@ -14,20 +14,20 @@ publish = false
 [workspace]
 
 [dependencies]
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 appwrite-logging = { path = "../../crates/appwrite/logging" }
 appwrite-worker = { path = "../../crates/appwrite/worker" }
-base64 = "0.22"
+base64 = "0.23"
 hex = "0.4"
-hmac = "0.12"
-md-5 = "0.10"
+hmac = "0.13"
+md-5 = "0.11"
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }

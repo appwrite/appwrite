@@ -14,11 +14,11 @@ publish = false
 [workspace]
 
 [dependencies]
-aes-gcm = "0.10"
-base64 = "0.22"
-getrandom = "0.3"
+aes-gcm = "0.11"
+base64 = "0.23"
+getrandom = "0.4"
 hex = "0.4"
-md-5 = "0.10"
+md-5 = "0.11"
 mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 # Queue metrics: OTLP/HTTP protobuf over utopia-client.
