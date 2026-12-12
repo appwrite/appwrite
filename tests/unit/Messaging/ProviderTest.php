@@ -13,6 +13,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Messaging\Adapter\Email\Bird as BirdEmail;
 use Utopia\Messaging\Adapter\SMS\Bird;
+use Utopia\Messaging\Adapter\SMS\Telnyx;
 use Utopia\Telemetry\Adapter\None as NoneTelemetry;
 
 final class ProviderTest extends TestCase
@@ -61,6 +62,25 @@ final class ProviderTest extends TestCase
         $adapter = $this->providerFactory->sms($providerDoc);
 
         $this->assertNull($adapter);
+    }
+
+    public function testProviderFactoryInstantiatesTelnyxAdapter(): void
+    {
+        $providerDoc = new Document([
+            'provider' => 'telnyx',
+            'credentials' => [
+                'apiKey' => 'KEY0123456789ABCDEF',
+            ],
+            'options' => [
+                'from' => '+16175551212',
+            ],
+        ]);
+
+        $adapter = $this->providerFactory->sms($providerDoc);
+
+        $this->assertInstanceOf(Telnyx::class, $adapter);
+        $this->assertSame('Telnyx', $adapter->getName());
+        $this->assertSame(1, $adapter->getMaxMessagesPerRequest());
     }
 
     public function testProviderFactoryInstantiatesBirdEmailAdapter(): void
