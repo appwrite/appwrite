@@ -2148,6 +2148,15 @@ return [
                 'filter' => ''
             ],
             [
+                'name' => '_APP_VIDEOS_PRESET',
+                'description' => 'The encoder speed preset for rendition encodes in the videos worker, one of ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow or placebo. H.264 and HEVC use it as their x264/x265 preset, and VP9 maps it to a -cpu-used speed (medium is speed 2). A faster preset uses less CPU for slightly lower quality at the same bitrate. An unknown value falls back to faster. The default value is faster.',
+                'introduction' => '2.8.0',
+                'default' => 'faster',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
                 'name' => '_APP_VIDEOS_SPECIFICATION',
                 'description' => 'The billed ceiling for each rendition encode as executions.mbSeconds with service videos. Set it to the catalog slug that matches the videos worker CPU and memory limits in this environment, for example s-4vcpu-4gb. Encode size is the smaller of the container cgroup and this row, so unbounded workers do not bill the host. An unknown slug falls back to s-4vcpu-4gb. The default value is s-4vcpu-4gb.',
                 'introduction' => '2.8.0',
