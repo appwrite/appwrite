@@ -13,7 +13,6 @@ import { PlanSummary } from './PlanSummary'
 import { PaymentHistory } from './PaymentHistory'
 import { PaymentMethods } from './PaymentMethods'
 import { PaymentModal } from './Payment'
-import { BillingAddressSection } from './BillingAddressSection'
 import { AddCreditsModal } from './AddCreditsModal'
 import { TaxIdSection } from './TaxIdSection'
 import { BudgetCapSection } from './BudgetCapSection'
@@ -262,14 +261,6 @@ export function BillingTab() {
             orgId={orgId}
           />
         ),
-      },
-      {
-        id: 'billing-address',
-        search: {
-          title: 'Billing address',
-          keywords: ['address', 'country', 'city', 'postal', 'zip', 'street'],
-        },
-        node: <BillingAddressSection orgId={orgId} />,
       },
       {
         id: 'tax-id',

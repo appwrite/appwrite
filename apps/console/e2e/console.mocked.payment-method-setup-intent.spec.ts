@@ -159,8 +159,9 @@ async function mockStripe(page: Page, deadStatus: string) {
           },
         }),
         elements: (options) => ({
-          create: () => ({
+          create: (type) => ({
             mount: (container) => {
+              if (type !== 'payment') return
               container.setAttribute('data-mocked-secret', options.clientSecret)
             },
             unmount: () => {},

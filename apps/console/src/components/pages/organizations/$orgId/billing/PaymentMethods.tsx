@@ -37,6 +37,8 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import type { Models } from '@appwrite.io/console'
 import { CannotRemovePrimaryPaymentMethodModal } from './CannotRemovePrimaryPaymentMethodModal'
 import { OrgPaymentMethodContextMenu } from './OrgPaymentMethodContextMenu'
+import { UpdateCardAddress } from './UpdateCardAddress'
+import { fetchCardBillingAddress } from '@/lib/appwrite/card-billing-address'
 import { useT } from '@/lib/i18n/translate'
 
 /**
@@ -73,6 +75,7 @@ export function PaymentMethods({
   const { paymentMethods: allPaymentMethods, isLoading: methodsLoading } =
     usePaymentMethods()
   const [cannotRemovePrimaryOpen, setCannotRemovePrimaryOpen] = useState(false)
+  const [addressMethodId, setAddressMethodId] = useState<string | null>(null)
 
   const isPaidPlan = useMemo(() => {
     if (plan) return (plan.price ?? 0) > 0
@@ -138,7 +141,7 @@ export function PaymentMethods({
       pm.$id !== organization?.backupPaymentMethodId,
   )
 
-  const handleSetPrimary = async (paymentMethodId: string) => {
+  const setPrimary = async (paymentMethodId: string) => {
     if (!orgId) return
 
     try {
@@ -153,6 +156,19 @@ export function PaymentMethods({
           : t('Failed to update payment method'),
       )
     }
+  }
+
+  const handleSetPrimary = async (paymentMethodId: string) => {
+    // Cloud keeps the organization's old address when the new primary card
+    // has none, so collect one first. Undefined (unknown) goes ahead.
+    const address = await fetchCardBillingAddress(paymentMethodId).catch(
+      () => undefined,
+    )
+    if (address === null) {
+      setAddressMethodId(paymentMethodId)
+      return
+    }
+    await setPrimary(paymentMethodId)
   }
 
   const handleSetBackup = async (paymentMethodId: string) => {
@@ -504,6 +520,19 @@ export function PaymentMethods({
       onReplacePrimary={handleSetPrimary}
       onAddNew={onAddPaymentMethod ? () => onAddPaymentMethod() : undefined}
     />
+    {addressMethodId && (
+      <UpdateCardAddress
+        open
+        paymentMethodId={addressMethodId}
+        onOpenChange={(open) => {
+          if (!open) setAddressMethodId(null)
+        }}
+        onSuccess={() => {
+          setAddressMethodId(null)
+          void setPrimary(addressMethodId)
+        }}
+      />
+    )}
     </>
   )
 }

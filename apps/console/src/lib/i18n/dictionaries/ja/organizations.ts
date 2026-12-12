@@ -125,6 +125,13 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': '請求先住所を次から削除しました',
   'Billing address removed': '請求先住所を削除しました',
   'Billing address updated': '請求先住所を更新しました',
+  'Add a billing address': '請求先住所を追加',
+  'Billing address saved': '請求先住所を保存しました',
+  'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',
+  GSTIN: 'GSTIN',
+  'Invoices use the billing address of the primary card.':
+    '請求書にはメインカードの請求先住所が使われます。',
+  'Postal code can be at most 10 characters.': '郵便番号は 10 文字以内で入力してください。',
   'Billing alerts': '請求アラート',
   'Billing and payment management only.': '請求と支払いの管理のみ。',
   'Brief summary of your issue': '問題の簡単な概要',

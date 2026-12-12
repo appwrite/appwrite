@@ -2377,6 +2377,32 @@ export function billingAddressQueryOptions(
 }
 
 /**
+ * Query options for an organization's billing address (org-scoped, so every
+ * member reads it, not only the card owner it was copied for).
+ */
+export function organizationBillingAddressQueryOptions(
+  organizationId: string | null | undefined,
+  billingAddressId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: [
+      'billing-address',
+      'organization',
+      organizationId,
+      billingAddressId,
+    ],
+    queryFn: () =>
+      sdk.forConsole.organizations.getBillingAddress({
+        organizationId: organizationId!,
+        billingAddressId: billingAddressId!,
+      }),
+    enabled: !!organizationId && !!billingAddressId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+  })
+}
+
+/**
  * Hook to fetch invoices for an organization
  *
  * @param organizationId - The organization ID to fetch invoices for
