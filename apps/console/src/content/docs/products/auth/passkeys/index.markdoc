@@ -23,6 +23,10 @@ Passkeys are available on Appwrite Cloud and on self-hosted Appwrite 2.5 or late
 Every passkey ceremony requires user verification, such as a biometric or the device PIN. A session created with a passkey already proves two factors, so it also satisfies [multi-factor authentication](/docs/products/auth/mfa).
 {% /info %}
 
+{% info title="Supported algorithms" %}
+Appwrite Cloud offers post-quantum ML-DSA signatures (ML-DSA-87, ML-DSA-65, and ML-DSA-44) ahead of classical ES256 and RS256 when registering a passkey. Each authenticator picks the first algorithm it supports, so authenticators with ML-DSA create post-quantum passkeys automatically while others keep creating ES256 passkeys. Existing passkeys continue to sign in with the algorithm they were created with, and no changes are needed in your app.
+{% /info %}
+
 # How it works {% #how-it-works %}
 
 Passkeys are bound to a **relying party ID**: the domain of your app, such as `example.com`. The browser or the operating system only offers a passkey on that domain and the apps that the domain trusts.

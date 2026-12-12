@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-post-quantum-passkeys",
+    "href": "/blog/post/announcing-post-quantum-passkeys",
+    "title": "Announcing post-quantum passkeys: ML-DSA signatures in Appwrite Auth",
+    "description": "Appwrite Auth passkeys now support ML-DSA, NIST's post-quantum digital signature standard. Existing passkey integrations offer ML-DSA automatically during registration, giving your app quantum-resistant passkey sign-in with no code changes.",
+    "date": "2026-12-14",
+    "lastUpdated": "2026-12-14",
+    "timeToRead": 4,
+    "author": "chirag-aggarwal",
+    "category": "announcements, security",
+    "featured": false,
+    "cover": "/images/blog/announcing-post-quantum-passkeys/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-cursor-origin-support",
     "href": "/blog/post/announcing-cursor-origin-support",
     "title": "Announcing Origin support for Sites and Functions",
