@@ -46,6 +46,30 @@ RUN apk add --no-cache \
     && make install \
     && rm -rf /tmp/ffmpeg
 
+# Shaka Packager encrypts protected video renditions (utopia-php/video Adapter\Shaka).
+# Same pin as utopia-php/video (Dockerfile ARG SHAKA_VERSION and its two sums), so
+# Appwrite runs the binary the library is tested against. The official builds are
+# static (musl) and run on appwrite/base as they are. A bump has to bring the sums
+# of that release's two assets with it: the build refuses a binary whose sum or
+# reported version does not match.
+FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS shaka
+
+ARG SHAKA_VERSION=v3.9.3
+ARG SHAKA_SHA256_AMD64=7a3cf35ad146fd7810b4ededab363c8a3e6121d1b2c8391f53863126186f9ee6
+ARG SHAKA_SHA256_ARM64=d3a50cecc139b54435be1bbbfba5c0ea822d9e1e7edc3531f7821fba65ceebb0
+ARG TARGETARCH
+
+RUN case "${TARGETARCH}" in \
+        amd64) asset=packager-linux-x64; sum="${SHAKA_SHA256_AMD64}" ;; \
+        arm64) asset=packager-linux-arm64; sum="${SHAKA_SHA256_ARM64}" ;; \
+        *) echo "No Shaka Packager build for ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /usr/local/bin/packager \
+        "https://github.com/shaka-project/shaka-packager/releases/download/${SHAKA_VERSION}/${asset}" \
+    && echo "${sum}  /usr/local/bin/packager" | sha256sum -c - \
+    && chmod +x /usr/local/bin/packager \
+    && packager --version | grep -q "version ${SHAKA_VERSION}-"
+
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
 FROM appwrite/base:2.6.5@sha256:0efd91e4340efa03a26e6e7ac3fc83f27adcd766294a36d69e31f288bb88f0cb AS extension-toolchain
@@ -112,6 +136,7 @@ RUN apk add --no-cache \
 
 COPY --from=ffmpeg /opt/ffmpeg/bin/ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /opt/ffmpeg/bin/ffprobe /usr/local/bin/ffprobe
+COPY --from=shaka /usr/local/bin/packager /usr/local/bin/packager
 
 WORKDIR /usr/src/code
 

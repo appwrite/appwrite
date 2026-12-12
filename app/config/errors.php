@@ -1832,6 +1832,66 @@ return [
         'description' => 'Cannot delete a video while its timeline is being generated. Wait for the job to finish, or wait until a stuck timeline is older than the retention window.',
         'code' => 409,
     ],
+    Exception::VIDEO_PROVIDER_NOT_FOUND => [
+        'name' => Exception::VIDEO_PROVIDER_NOT_FOUND,
+        'description' => 'Video provider with the requested ID could not be found.',
+        'code' => 404,
+    ],
+    Exception::VIDEO_PROVIDER_ALREADY_EXISTS => [
+        'name' => Exception::VIDEO_PROVIDER_ALREADY_EXISTS,
+        'description' => 'A video provider with the same ID, or of the same type, already exists. A project connects one account per DRM provider type.',
+        'code' => 409,
+    ],
+    Exception::VIDEO_PROVIDER_INCORRECT_TYPE => [
+        'name' => Exception::VIDEO_PROVIDER_INCORRECT_TYPE,
+        'description' => 'The video provider is of another type than the one in the path. Update it through the route of its own type.',
+        'code' => 400,
+    ],
+    Exception::VIDEO_PROVIDER_MISSING_CREDENTIALS => [
+        'name' => Exception::VIDEO_PROVIDER_MISSING_CREDENTIALS,
+        'description' => 'The video provider cannot be enabled until every credential its type needs is set.',
+        'code' => 400,
+    ],
+    Exception::VIDEO_PROVIDER_CONFLICT => [
+        'name' => Exception::VIDEO_PROVIDER_CONFLICT,
+        'description' => 'The video provider cannot be enabled together with the providers already enabled: only one may license each DRM system, and only one may issue keys.',
+        'code' => 409,
+    ],
+    Exception::VIDEO_PROVIDER_IN_USE => [
+        'name' => Exception::VIDEO_PROVIDER_IN_USE,
+        'description' => 'The key seed of a video provider cannot change while videos hold keys made from it: they could no longer be licensed. Delete those videos, or remove their protection, first.',
+        'code' => 409,
+    ],
+    Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED => [
+        'name' => Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED,
+        'description' => 'A protected video cannot be packaged as HLS, whose segments are MPEG-TS. Create a CMAF rendition instead; HLS players read it too.',
+        'code' => 400,
+    ],
+    Exception::VIDEO_PROTECTION_UNAVAILABLE => [
+        'name' => Exception::VIDEO_PROTECTION_UNAVAILABLE,
+        'description' => 'No enabled video provider can license this video for the requested DRM system. Connect and enable a provider in the project settings.',
+        'code' => 409,
+    ],
+    Exception::VIDEO_PROTECTION_IN_USE => [
+        'name' => Exception::VIDEO_PROTECTION_IN_USE,
+        'description' => 'The protection of a video cannot change while it has renditions. Delete its renditions first, then change the protection and create them again.',
+        'code' => 409,
+    ],
+    Exception::VIDEO_KEY_NOT_FOUND => [
+        'name' => Exception::VIDEO_KEY_NOT_FOUND,
+        'description' => 'The video has no encryption key for this output yet. Licences can be requested once a rendition of the output is ready.',
+        'code' => 404,
+    ],
+    Exception::VIDEO_LICENSE_NOT_VALID => [
+        'name' => Exception::VIDEO_LICENSE_NOT_VALID,
+        'description' => 'The licence request is not valid. Send the request body exactly as the device\'s DRM module wrote it.',
+        'code' => 400,
+    ],
+    Exception::VIDEO_LICENSE_FAILED => [
+        'name' => Exception::VIDEO_LICENSE_FAILED,
+        'description' => 'The DRM provider refused or failed the licence request. Check the provider\'s credentials and endpoint.',
+        'code' => 424,
+    ],
 
     /** Reviews */
     Exception::REVIEW_NOT_FOUND => [

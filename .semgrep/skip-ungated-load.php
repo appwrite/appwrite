@@ -74,6 +74,14 @@ $profile = $authorization->skip(fn () => $dbForProject->getDocument('videosProfi
 // ok: php.appwrite.skip-ungated-load
 $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
 
+// Video DRM providers are project settings behind their own scope, and a
+// video's keys are loaded once the video itself is authorized (no per-document ACL).
+// ok: php.appwrite.skip-ungated-load
+$provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
+
+// ok: php.appwrite.skip-ungated-load
+$key = $authorization->skip(fn () => $dbForProject->findOne('videosDrmKeys', []));
+
 // Bare videos without a privileged/API-key gate stays an error.
 // ruleid: php.appwrite.skip-ungated-load
 $video = $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId));

@@ -27,10 +27,12 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 class Create extends Base
 {
@@ -72,6 +74,7 @@ class Create extends Base
             ->param('fileId', '', new UID(), 'Source file unique ID.')
             ->param('name', '', new Text(2048), 'Video name. Defaults to the source file name. Max length: 2048 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])), 'An array of permission strings. By default, only the current user is granted all permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
+            ->param('protection', self::PROTECTION_NONE, new WhiteList(self::PROTECTIONS, true), 'How the video is protected. `drm` encrypts its renditions, which then play only with a licence from one of the project\'s video providers. Only API keys and console users can protect a video.', true, enum: new Enum(name: 'VideoProtection'))
             ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
@@ -90,6 +93,7 @@ class Create extends Base
         string $fileId,
         string $name,
         ?array $permissions,
+        string $protection,
         Request $request,
         Response $response,
         Database $dbForProject,
@@ -122,6 +126,12 @@ class Create extends Base
 
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
+
+        // Protection decides what the project's DRM accounts are asked to license,
+        // so it is the project's call, like creating a rendition.
+        if ($protection !== self::PROTECTION_NONE && !$isAPIKey && !$isPrivilegedUser) {
+            throw new Exception(Exception::USER_UNAUTHORIZED, 'Only API keys and console users can protect a video.');
+        }
 
         $allowedPermissions = [
             PermissionType::Read,
@@ -206,6 +216,9 @@ class Create extends Base
                 'captionsExtracted' => false,
                 'timelineStatus' => self::STATUS_PENDING,
                 'search' => \implode(' ', [$file->getId(), $name]),
+                // Written only when set, so a project whose migration has not
+                // added the attribute yet keeps creating clear videos.
+                ...($protection !== self::PROTECTION_NONE ? ['protection' => $protection] : []),
             ])));
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_ALREADY_EXISTS);

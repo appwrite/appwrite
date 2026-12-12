@@ -1370,6 +1370,10 @@ services:
       - _APP_VIDEOS_THREADS
       - _APP_VIDEOS_SPECIFICATION
       - _APP_MIGRATION_HOST
+      # A DRM provider that issues keys is reached through the checked client,
+      # which resolves and allows addresses with these.
+      - _APP_DNS_EXTERNAL
+      - _APP_ALLOWED_INTERNAL_ADDRESSES
   appwrite-worker-certificates:
     profiles:
       - separate

@@ -1,5 +1,8 @@
 #EXTM3U
-#EXT-X-VERSION:4
+#EXT-X-VERSION:<?php echo empty($this->getParam('keys', [])) ? 4 : 7; ?><?php echo PHP_EOL?>
+<?php foreach ($this->getParam('keys', []) as $key):?>
+#EXT-X-SESSION-KEY:<?php echo $key; ?><?php echo PHP_EOL?>
+<?php endforeach;?>
 <?php foreach ($this->getParam('audios', []) as $audio):?>
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio"<?php if($audio['name'] !== null):?>,NAME="<?php echo str_replace(['"', "\r", "\n"], '', $audio['name']);?>"<?php endif;?>,AUTOSELECT=YES<?php if($audio['language'] !== null):?>,LANGUAGE="<?php echo str_replace(['"', "\r", "\n"], '', $audio['language']);?>"<?php endif;?><?php if($audio['uri'] !== null):?>,URI="<?php echo str_replace(['"', "\r", "\n"], '', $audio['uri']);?>"<?php endif;?><?php echo PHP_EOL?>
 <?php endforeach;?><?php echo PHP_EOL?>

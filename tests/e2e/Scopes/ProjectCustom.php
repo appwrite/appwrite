@@ -255,6 +255,8 @@ trait ProjectCustom
             'project.policies.write',
             'project.videos.profiles.read',
             'project.videos.profiles.write',
+            'project.videos.drm.providers.read',
+            'project.videos.drm.providers.write',
             'project.oauth2.read',
             'project.oauth2.write',
             'templates.read',
