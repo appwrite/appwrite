@@ -513,6 +513,8 @@ You can use filter queries directly against relationship columns using dot notat
 
 Use the format `relationshipKey.field` to reference fields on related rows.
 
+For full-text search on review text, create a full-text index on the text column in the reviews table. Call `listRows` on that table with `Query.search('text', searchTerm)`. If the reviews table has a relationship back to movies, include `Query.select(['text', 'movie.*'])` to return the matching reviews with their movies. Replace `movie` with your relationship column key.
+
 {% multicode %}
 ```js
 const { Client, TablesDB, Query } = require('node-appwrite');
