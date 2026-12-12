@@ -8,7 +8,7 @@ use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use super::Bucket;
-use crate::{FILES_READ, model};
+use crate::FILES_READ;
 
 pub const ROUTE: Route = route!(
     GET "/v1/storage/buckets/:bucketId/files/:fileId",
@@ -30,5 +30,5 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if file.is_empty() {
         return Err(Error::new(ErrorType::StorageFileNotFound));
     }
-    Ok(model::respond(model::file(&file)))
+    Ok(crate::file_archive::respond(context, &bucket_id, &file))
 }
