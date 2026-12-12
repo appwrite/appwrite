@@ -6,6 +6,8 @@ namespace Tests\Unit\Docker;
 
 use Appwrite\Docker\Compose;
 use Exception;
+use Iterator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Spyc;
 
@@ -80,6 +82,25 @@ final class ComposeTest extends TestCase
         }
 
         $this->assertSame([], $missing);
+    }
+
+    #[DataProvider('forwardedVariables')]
+    public function testServiceReceivesVariable(string $service, string $variable): void
+    {
+        $data = \file_get_contents(__DIR__ . '/../../../docker-compose.yml');
+        $this->assertIsString($data);
+
+        $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+
+        $this->assertContains($variable, $services[$service]['environment'] ?? []);
+    }
+
+    /**
+     * @return Iterator<string, array{string, string}>
+     */
+    public static function forwardedVariables(): Iterator
+    {
+        yield 'distribution switch' => ['appwrite', '_APP_DISTRIBUTION'];
     }
 
     /**
