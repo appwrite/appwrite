@@ -298,6 +298,15 @@ export const enCatalog = {
       announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
+      // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
+      heroTitleVariants: {
+        team: { lineOne: 'Build like a team', lineTwo: 'of hundreds' },
+        backend: {
+          lineOne: 'Backend and hosting',
+          lineTwo: 'for everything you build',
+        },
+        agent: { lineOne: 'Ship what your', lineTwo: 'AI agent builds' },
+      },
       heroDescriptionLineOne:
         'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
