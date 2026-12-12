@@ -141,15 +141,15 @@ fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
         sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
         sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
-        sub("subQueryCaptions", SubQuery::Captions, 550, 553),
+        sub("subQueryCaptions", SubQuery::Captions, 549, 552),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            568,
-            571,
+            567,
+            570,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 582, 585),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 596, 599),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 581, 584),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 595, 598),
     ]
 }
 
@@ -274,7 +274,7 @@ enum SubQuery {
     ProjectVariables,
     /// `subQueryTopicTargets`.
     TopicTargets,
-    /// `subQueryRenditions`: a video's ready renditions, every output.
+    /// `subQueryRenditions`: a video's renditions of every status, every output.
     Renditions,
     /// `subQueryCaptions`: a video's captions.
     Captions,
@@ -544,8 +544,10 @@ impl Filter for Sub {
                 let queries = vec![
                     Query::equal("videoInternalId", [sequence(document)]),
                     Query::equal("output", VIDEO_OUTPUTS),
-                    Query::equal("status", ["ready"]),
-                    Query::order_asc("", None),
+                    // Lowest resolution first so a player can open on the cheapest rung.
+                    Query::order_asc("height", None),
+                    Query::order_asc("width", None),
+                    Query::order_asc("videoBitRate", None),
                     Query::limit(LIMIT_SUBQUERY),
                 ];
                 database
@@ -742,8 +744,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:b48b154e37eebdd886f2b2fa53ed287f";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:abe1e9b9c163bf5302d941d77b704ef9";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
