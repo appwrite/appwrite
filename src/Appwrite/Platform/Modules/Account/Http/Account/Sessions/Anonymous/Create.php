@@ -110,7 +110,13 @@ class Create extends Action
     ): void {
         $protocol = $request->getProtocol();
 
-        if ('console' === $project->getId()) {
+        // The console has no anonymous accounts. An unknown X-Appwrite-Project id resolves
+        // to an empty project document, which routes dbForProject to the platform database
+        // (the console's) while getId() is '', so a bare 'console' === getId() check lets an
+        // anonymous account be minted straight into the console user table. Refuse an empty
+        // project too: an anonymous session requires a real project, and the console never
+        // allows one.
+        if ('console' === $project->getId() || $project->isEmpty()) {
             throw new Exception(Exception::USER_ANONYMOUS_CONSOLE_PROHIBITED, 'Failed to create anonymous user');
         }
 
