@@ -2,6 +2,18 @@
 
 All notable changes to `utopia-php/audit` are documented in this file.
 
+## Unreleased
+
+### Changed
+
+- A ClickHouse table that `setup()` creates with a retention is partitioned by day
+  with `ttl_only_drop_parts = 1`, so expired days are dropped as whole parts and
+  nothing is rewritten. Tables without a retention stay partitioned by month.
+  **Existing** tables do not change: ClickHouse can't alter a partition key, so
+  moving one means a new table, a copy and `EXCHANGE TABLES`. Don't set
+  `ttl_only_drop_parts` on a monthly table unless keeping rows for up to a month
+  past the retention is acceptable.
+
 ## 6.0.0 — utopia-php/database 10
 
 ### Breaking changes

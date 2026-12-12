@@ -434,6 +434,49 @@ final class ClickHouseTest extends TestCase
     }
 
     /**
+     * A table with a retention expires by the day; one without stays monthly,
+     * and adding a retention to it later leaves its layout alone.
+     */
+    public function testRetentionDecidesThePartitioningAtCreate(): void
+    {
+        $suffix = uniqid();
+        $daily = $this->showCreateAfterSetup("daily_{$suffix}", [30]);
+        $this->assertStringContainsString('PARTITION BY toYYYYMMDD(time)', $daily);
+        $this->assertStringContainsString('ttl_only_drop_parts = 1', $daily);
+
+        $monthly = $this->showCreateAfterSetup("monthly_{$suffix}", [null, 30]);
+        $this->assertStringContainsString('PARTITION BY toYYYYMM(time)', $monthly);
+        $this->assertStringContainsString('toIntervalDay(30)', $monthly);
+        $this->assertStringNotContainsString('ttl_only_drop_parts', $monthly);
+    }
+
+    /**
+     * @param list<int|null> $retentions one setup() run per entry
+     */
+    private function showCreateAfterSetup(string $table, array $retentions): string
+    {
+        $host = getenv('CLICKHOUSE_HOST') ?: 'localhost';
+        $username = getenv('CLICKHOUSE_USER') ?: 'default';
+        $password = getenv('CLICKHOUSE_PASSWORD') ?: 'clickhouse';
+        $port = (int) (getenv('CLICKHOUSE_PORT') ?: 18123);
+        $database = getenv('CLICKHOUSE_DATABASE') ?: 'default';
+
+        $adapter = new ClickHouse(host: $host, username: $username, password: $password, port: $port);
+        $adapter->setDatabase($database);
+        $adapter->setTable($table);
+        foreach ($retentions as $retention) {
+            $adapter->setRetention($retention)->setup();
+        }
+
+        $query = (new \ReflectionMethod($adapter, 'query'));
+        $create = $query->invoke($adapter, "SHOW CREATE TABLE `{$database}`.`{$table}` FORMAT TabSeparatedRaw");
+        $query->invoke($adapter, "DROP TABLE `{$database}`.`{$table}`");
+        $this->assertIsString($create);
+
+        return $create;
+    }
+
+    /**
      * Test setRetention accepts null to disable retention
      */
     public function testSetRetentionAcceptsNull(): void
