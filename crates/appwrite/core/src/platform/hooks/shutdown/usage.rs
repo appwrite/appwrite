@@ -2,12 +2,35 @@
 //! the status and the missing resource to `$usage` and publishes it;
 //! hooks.json `usage-status`, with the `usage-context` metadata).
 
+use utopia_telemetry::Value;
+
 use super::Job;
 use crate::event::{self, Metric};
 
 impl Job {
     pub(super) async fn usage(&self) {
-        if self.project.is_console() || !self.state.config.usage_stats {
+        let observation = self.state.users_usage_decisions.as_ref().and_then(|counter| {
+            if self.status != http::StatusCode::CREATED || self.request.method != "POST" {
+                return None;
+            }
+            match self.route.path {
+                "/v1/users" => Some((counter, "create")),
+                "/v1/users/:userId/jwts" => Some((counter, "jwt")),
+                _ => None,
+            }
+        });
+        let observe = |decision: &'static str| {
+            if let Some((counter, operation)) = observation {
+                // A diagnostic failure must not prevent the existing publication attempt.
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    counter.add(1, &[("operation", Value::from(operation)), ("decision", Value::from(decision))]);
+                }));
+            }
+        };
+        let console = self.project.is_console();
+        if console || !self.state.config.usage_stats {
+            // Rust exits before building metrics. PHP checks stats after filtering.
+            observe(if console { "console" } else { "stats_off_early" });
             return;
         }
         // `general.php` looks the IP up for every API request; here it runs
@@ -80,14 +103,26 @@ impl Job {
             metrics.push(base("network.outbound", self.response_size as i64));
         }
         if metrics.is_empty() {
+            // Nonprivileged requests always added the three network metrics above.
+            observe("privileged");
             return;
         }
+        let had_request = observation.is_some() && metrics.iter().any(|m| m.key == "network.requests");
         // The message is still sent when the key disabled every metric.
         if !self.disabled_metrics.is_empty() {
             metrics.retain(|m| !self.disabled_metrics.iter().any(|p| m.key.ends_with(p.as_str())));
         }
         let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
         self.state.hooks.usage(&self.project, &self.request.query, &mut message);
+        if observation.is_some() {
+            observe(if !had_request {
+                "privileged"
+            } else if metrics.iter().any(|m| m.key == "network.requests") {
+                "attempted"
+            } else {
+                "filtered"
+            });
+        }
         self.publish_value(&self.state.config.queue_usage, message).await;
     }
 }
