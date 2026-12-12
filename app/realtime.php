@@ -579,6 +579,12 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
     $register->set('telemetry.eventsReceivedCounter', fn () => $telemetry->createCounter('realtime.server.events.received'));
     $register->set('telemetry.eventsDroppedCounter', fn () => $telemetry->createCounter('realtime.server.events.dropped'));
     $register->set('telemetry.eventsFailedCounter', fn () => $telemetry->createCounter('realtime.server.events.failed'));
+    $register->set('telemetry.stageDurationHistogram', fn () => $telemetry->createHistogram(
+        name: 'realtime.server.event.stage_duration',
+        unit: 'ms',
+        description: 'Time an event spent in each step, by stage.',
+        advisory: ['ExplicitBucketBoundaries' => [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000]],
+    ));
     $register->set('telemetry.eventStageGauge', fn () => $telemetry->createObservableGauge('realtime.server.event.stage', 's', 'Seconds the event being handled has spent in its current step, 0 when idle.'));
     $register->get('telemetry.workerCounter')->add(1);
 
@@ -726,6 +732,7 @@ $server->onWorkerStart(function (int $workerId) use ($server, $register, $stats,
         eventsDropped: $register->get('telemetry.eventsDroppedCounter'),
         eventsFailed: $register->get('telemetry.eventsFailedCounter'),
         eventStage: $register->get('telemetry.eventStageGauge'),
+        stageDuration: $register->get('telemetry.stageDurationHistogram'),
         subscriptions: $register->get('telemetry.workerSubscriptionCounter'),
         workerAttributes: $workerTelemetryAttributes,
         unauthorized: $unauthorized,
