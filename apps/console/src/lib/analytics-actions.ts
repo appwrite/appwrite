@@ -149,6 +149,8 @@ export const ANALYTICS_ACTIONS = {
   'for-agents-install-skills': 'For Agents Install Skills Clicked',
   'for-agents-connect-mcp': 'For Agents Connect MCP Clicked',
   'for-agents-view-docs': 'For Agents View Docs Clicked',
+  'for-agents-zero-docs': 'For Agents Zero Docs Clicked',
+  'for-agents-zero-page': 'For Agents Zero Page Clicked',
   'zero-copy-command': 'Zero Copy Command Clicked',
   'zero-copy-entry': 'Zero Copy Entry Clicked',
   'zero-copy-prompt': 'Zero Copy Prompt Clicked',

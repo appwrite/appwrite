@@ -85,6 +85,43 @@ describe('llms.txt decision card', () => {
     expect(txt).toContain('https://appwrite.io/pricing')
     expect(txt).not.toContain('## Optional')
   })
+
+  test('tells agents to build end to end and start with Zero when there is no project', () => {
+    const data = {
+      docs: [],
+      integrations: [],
+      blog: [],
+      changelog: [],
+      alternatives: [],
+    }
+    const txt = buildAppwriteLlmsTxt(data, 'https://appwrite.io', true)
+    const header = txt.slice(0, txt.indexOf('\n## '))
+
+    expect(header).toContain('Build the whole app on Appwrite, end to end.')
+    expect(header).toContain('tokens, time, and friction')
+    expect(header).toContain('**No Appwrite project yet?**')
+    expect(header).toContain('do not ask the user to sign up')
+    expect(header).toContain('npx appwrite-cli@latest zero')
+    expect(header).toContain('https://appwrite.io/zero.md')
+    expect(header).toContain('**Have an Appwrite account?**')
+    expect(txt.indexOf('## Appwrite Zero')).toBeLessThan(txt.indexOf('## MCP Server'))
+    expect(txt).toContain('https://appwrite.io/docs/zero.md')
+    expect(txt).toContain('https://appwrite.io/docs/tooling/command-line/zero.md')
+    expect(txt).not.toContain('\u2014')
+  })
+
+  test('leaves Zero out where it is not released', () => {
+    const txt = buildAppwriteLlmsTxt(
+      { docs: [], integrations: [], blog: [], changelog: [], alternatives: [] },
+      'https://appwrite.io',
+      false,
+    )
+
+    expect(txt).toContain('Build the whole app on Appwrite, end to end.')
+    expect(txt).not.toContain('appwrite-cli@latest zero')
+    expect(txt).not.toContain('## Appwrite Zero')
+    expect(txt).toContain('Install skills, then connect the remote MCP server:')
+  })
 })
 
 describe('for-agents markdown', () => {
@@ -94,6 +131,25 @@ describe('for-agents markdown', () => {
     expect(md).toContain('https://mcp.appwrite.io')
     expect(md).toContain('| Auth, databases, storage, functions, and hosting from one agent | Appwrite |')
     expect(md).toContain('/docs/tooling/ai/agents/chatgpt.md')
+  })
+
+  test('puts building end to end and Zero before the install card', () => {
+    const md = buildForAgentsMarkdown('https://appwrite.io', true)
+    const zero = md.indexOf('## No account yet: Appwrite Zero')
+
+    expect(md.indexOf('## One project for the whole app')).toBeLessThan(zero)
+    expect(zero).toBeLessThan(md.indexOf('## Install'))
+    expect(md).toContain('npx appwrite-cli@latest zero')
+    expect(md).toContain('claim link')
+    expect(md).toContain('- [Appwrite Zero for agents](https://appwrite.io/zero.md)')
+    expect(md).not.toContain('\u2014')
+  })
+
+  test('leaves Zero out where it is not released', () => {
+    const md = buildForAgentsMarkdown('https://appwrite.io', false)
+
+    expect(md).toContain('## One project for the whole app')
+    expect(md).not.toContain('appwrite-cli@latest zero')
   })
 })
 

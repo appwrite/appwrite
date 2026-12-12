@@ -99,6 +99,27 @@ describe('generateAgentSetupMarkdown', () => {
     expect(markdown).toContain('## 7. Verify and hand off')
   })
 
+  test('starts a Zero project when there is no project, where Zero is released', () => {
+    const markdown = generateAgentSetupMarkdown(true)
+    const zero = markdown.indexOf('## No Appwrite project yet')
+
+    expect(zero).toBeGreaterThan(-1)
+    expect(zero).toBeLessThan(markdown.indexOf('## 1. Check what is already set up'))
+    expect(markdown).toContain('npx appwrite-cli@latest zero')
+    expect(markdown).toContain('do only steps 1 and 5')
+    expect(markdown).toContain('or start one as described in "No Appwrite project yet"')
+    expect(markdown).toContain('build and deploy the whole app on Appwrite')
+    expect(markdown).not.toContain('—')
+  })
+
+  test('leaves Zero out where it is not released', () => {
+    const markdown = generateAgentSetupMarkdown(false)
+
+    expect(markdown).not.toContain('No Appwrite project yet')
+    expect(markdown).not.toContain('appwrite-cli@latest zero')
+    expect(markdown).toContain('If the prompt had no project ID, ask which project to use.')
+  })
+
   test('skips the MCP setup when MCP is already connected', () => {
     const markdown = generateAgentSetupMarkdown()
     expect(markdown).toContain('MCP is connected. Skip step 3.')

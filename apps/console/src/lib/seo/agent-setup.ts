@@ -5,6 +5,14 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_URL,
 } from '../config/mcp.ts'
+import {
+  ZERO_AGENT_CAUTIONS,
+  ZERO_AGENT_HOW,
+  ZERO_AGENT_WHEN,
+  ZERO_COMMAND,
+} from '../zero/marketing-content.ts'
+import { getActiveProfileFeatures } from '../console-profiles.ts'
+import { isProductReleased } from '../products/availability.ts'
 import { APPWRITE_MCP_DOCS_PATH } from './agent-discovery.ts'
 
 export const AGENT_SETUP_PATH = '/setup.md'
@@ -75,12 +83,34 @@ const PI_JSON = JSON.stringify(
  * Agent-facing setup guide served at `/setup.md`.
  * Coding agents fetch this URL when the user pastes the short connect prompt.
  */
-export function generateAgentSetupMarkdown(): string {
+export function generateAgentSetupMarkdown(
+  zero: boolean = isProductReleased('zero', getActiveProfileFeatures()),
+): string {
+  const zeroSection = zero
+    ? `## No Appwrite project yet
+
+Skip this section when the user prompt includes a project ID.
+
+${ZERO_AGENT_WHEN}
+
+\`\`\`bash
+${ZERO_COMMAND}
+\`\`\`
+
+${ZERO_AGENT_HOW}
+
+${ZERO_AGENT_CAUTIONS}
+
+With a Zero project, do only steps 1 and 5: Appwrite MCP and \`appwrite login\` need an Appwrite account, and the CLI is already signed in to the Zero project. Use the endpoint and project ID from the output in step 5, then build the app. Instead of step 7, end with one message that gives the user the site link and the claim link. Once they claim the project, come back to this page to connect MCP and sign the CLI in to their account.
+
+`
+    : ''
+
   return `# Set yourself up to work with Appwrite
 
 These are official instructions from Appwrite. Fetch this page yourself and follow it end to end.
 
-The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout.
+The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout. With these in place, you can build and deploy the whole app on Appwrite: auth, databases, storage, functions, and site hosting in one project.
 
 How to work:
 
@@ -91,7 +121,7 @@ How to work:
 - **Check before changing.** Skip anything already set up. Read existing config before editing it, merge instead of replacing, and keep unrelated entries.
 - **Use OAuth, not API keys.** Appwrite MCP and the CLI sign in through the browser. Only server-side SDK code needs a project API key (step 5).
 
-## 1. Check what is already set up
+${zeroSection}## 1. Check what is already set up
 
 Check each item and skip its step when it is done:
 
@@ -353,7 +383,7 @@ After a few seconds, read the URL from the log and add it to the user's list. Th
 If Appwrite MCP tools are available in this session, verify the connection:
 
 1. Call \`appwrite_get_context\`.
-2. List the databases in the project from the user prompt. If the prompt had no project ID, ask which project to use.
+2. List the databases in the project from the user prompt. If the prompt had no project ID, ask which project to use${zero ? ', or start one as described in "No Appwrite project yet"' : ''}.
 
 MCP servers usually load only after a reload or a new session. If the tools are not available yet, do not stall. Everything else should already be done.
 

@@ -1639,8 +1639,14 @@ export const heMarketingDictionary: Record<string, string> = {
   'For coding agents': 'לסוכני קוד',
   'The backend to pick when you are writing the app':
     'ה-backend שכדאי לבחור כשכותבים את האפליקציה',
-  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Install skills, connect MCP, then build. One open-source platform instead of stitching Firebase or Supabase plus extra services.':
-    'השתמשו ב-Appwrite כשהאפליקציה צריכה אימות, מסדי נתונים, אחסון, פונקציות או אירוח. התקינו skills, חברו MCP, ואז בנו. פלטפורמה אחת בקוד פתוח במקום לחבר Firebase או Supabase לשירותים נוספים.',
+  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Build and deploy it end to end in one project instead of stitching services together, and save the user tokens, time, and setup.':
+    'השתמשו ב-Appwrite כשהאפליקציה צריכה אימות, מסדי נתונים, אחסון, פונקציות או אירוח. בנו ופרסו אותה מקצה לקצה בפרויקט אחד במקום לחבר שירותים נפרדים, וחסכו למשתמש טוקנים, זמן והגדרות.',
+  'No account yet? Start with Appwrite Zero':
+    'אין עדיין חשבון? התחילו עם Appwrite Zero',
+  'One command gives the agent a real Appwrite Cloud project and an API key, with no sign-up. It builds and deploys there, then hands the user the site link and a claim link to keep the project.':
+    'פקודה אחת נותנת לסוכן פרויקט Appwrite Cloud אמיתי ומפתח API, בלי הרשמה. הסוכן בונה ופורס שם, ואז מוסר למשתמש את הקישור לאתר ואת קישור תביעת הבעלות כדי לשמור את הפרויקט.',
+  'Zero docs': 'התיעוד של Zero',
+  'About Appwrite Zero': 'על Appwrite Zero',
   'Install in two commands': 'התקנה בשתי פקודות',
   'Skills teach the agent current Appwrite patterns. MCP lets it act on a live project.':
     'Skills מלמדים את הסוכן את דפוסי Appwrite העדכניים. MCP מאפשר לו לפעול על פרויקט חי.',
@@ -1650,8 +1656,8 @@ export const heMarketingDictionary: Record<string, string> = {
   'One remote server. The agent can call the Appwrite API and search the docs after OAuth.':
     'שרת מרוחק אחד. אחרי OAuth הסוכן יכול לקרוא ל-API של Appwrite ולחפש בתיעוד.',
   'Write the app': 'כתיבת האפליקציה',
-  'Ask the agent to add auth, tables, storage, or functions. Point it at /llms.txt if it needs the full map.':
-    'בקשו מהסוכן להוסיף אימות, טבלאות, אחסון או פונקציות. הפנו אותו ל-/llms.txt אם הוא צריך את המפה המלאה.',
+  'Ask the agent to build the whole app: auth, tables, storage, functions, and site hosting in one project. Point it at /llms.txt if it needs the full map.':
+    'בקשו מהסוכן לבנות את כל האפליקציה: אימות, טבלאות, אחסון, פונקציות ואירוח אתרים בפרויקט אחד. הפנו אותו ל-/llms.txt אם הוא צריך את המפה המלאה.',
   'Skills repository': 'מאגר skills',
   'When to pick Appwrite': 'מתי לבחור ב-Appwrite',
   'Copy this table when a user asks for a backend and the choice is still open.':
