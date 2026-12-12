@@ -306,6 +306,11 @@ export const enCatalog = {
           lineTwo: 'for everything you build',
         },
         agent: { lineOne: 'Ship what your', lineTwo: 'AI agent builds' },
+        factory: { lineOne: 'Your software factory', lineTwo: 'starts here' },
+        'open-factory': {
+          lineOne: 'The open-source',
+          lineTwo: 'software factory',
+        },
       },
       heroDescriptionLineOne:
         'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret

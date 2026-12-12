@@ -157,7 +157,7 @@ describe('registry', () => {
 })
 
 describe('visitor tests', () => {
-  test('the homepage hero test runs 30 days on guests, four ways', () => {
+  test('the homepage hero test runs 30 days on guests, six ways', () => {
     const { startsAt, endsAt } = HOME_HERO_TEST
     expect(HOME_HERO_TEST.unit).toBe('visitor')
     expect(Date.parse(endsAt!) - Date.parse(startsAt!)).toBe(
@@ -170,6 +170,8 @@ describe('visitor tests', () => {
       'team',
       'backend',
       'agent',
+      'factory',
+      'open-factory',
     ])
   })
 
@@ -186,17 +188,17 @@ describe('visitor tests', () => {
 
   test('a random pick spreads guests about evenly', () => {
     const counts = new Map<string, number>()
-    for (let index = 0; index < 4_000; index++) {
+    for (let index = 0; index < 6_000; index++) {
       const variant = pickAbTestVariant(HOME_HERO_TEST)
       counts.set(variant, (counts.get(variant) ?? 0) + 1)
     }
-    expect(counts.size).toBe(4)
+    expect(counts.size).toBe(6)
     for (const count of counts.values()) {
       expect(count).toBeGreaterThan(850)
       expect(count).toBeLessThan(1_150)
     }
     expect(pickAbTestVariant(HOME_HERO_TEST, () => 0)).toBe('cloud')
-    expect(pickAbTestVariant(HOME_HERO_TEST, () => 0.999)).toBe('agent')
+    expect(pickAbTestVariant(HOME_HERO_TEST, () => 0.999)).toBe('open-factory')
   })
 
   test('the cookie keeps only a variant of its own test', () => {

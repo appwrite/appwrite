@@ -86,6 +86,11 @@ export const HOME_HERO_TEST: AbTest = {
       description: '"Backend and hosting for everything you build".',
     },
     { id: 'agent', description: '"Ship what your AI agent builds".' },
+    { id: 'factory', description: '"Your software factory starts here".' },
+    {
+      id: 'open-factory',
+      description: '"The open-source software factory".',
+    },
   ],
   startsAt: '2026-12-13T00:00:00Z',
   endsAt: '2027-01-12T00:00:00Z',

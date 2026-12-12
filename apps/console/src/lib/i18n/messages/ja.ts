@@ -318,6 +318,14 @@ export const jaCatalog: EnCatalog = {
           lineOne: 'AI エージェントが作ったものを',
           lineTwo: 'そのままリリース',
         },
+        factory: {
+          lineOne: 'あなたのソフトウェア工場は',
+          lineTwo: 'ここから始まる',
+        },
+        'open-factory': {
+          lineOne: 'オープンソースの',
+          lineTwo: 'ソフトウェア工場',
+        },
       },
       heroDescriptionLineOne:
         'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
