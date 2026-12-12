@@ -1743,6 +1743,414 @@ class ClickHouse extends SQL
         return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
     }
 
+    /**
+     * Q1 of the meter (cloud rfc/usage.md, "Meter reads"): one team's event
+     * totals for the window `[from, to)` by arrival, both bounds floored to
+     * the hour, by tenant, metric and resource type. `late` marks rows whose
+     * event hour is before the window, billed as their own line. Served by
+     * the `p_meter_events` projection; the read fails rather than scan when
+     * the table lacks it.
+     *
+     * @return list<array{tenant: string, metric: string, resourceType: string, late: bool, value: int}>
+     * @throws Exception
+     */
+    public function getMeterEventTotals(string $teamInternalId, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to): array
+    {
+        $this->requireSharedTables('getMeterEventTotals()');
+        $this->setOperationContext('getMeterEventTotals()');
+
+        $rows = $this->decodeRows($this->query(
+            "SELECT tenant, metric, resourceType, toStartOfHour(time, 'UTC') < {fromHour:DateTime('UTC')} AS late, sum(value) AS total "
+            . 'FROM ' . $this->buildTableReference($this->getEventsTableName()) . ' '
+            . 'WHERE teamInternalId = {team:String} '
+            . "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} "
+            . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
+            . 'GROUP BY tenant, metric, resourceType, late '
+            . 'SETTINGS force_optimize_projection = 1 FORMAT JSON',
+            ['team' => $teamInternalId, 'fromHour' => self::hour($from), 'toHour' => self::hour($to)],
+        ));
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[] = [
+                'tenant' => self::toStr($row['tenant'] ?? ''),
+                'metric' => self::toStr($row['metric'] ?? ''),
+                'resourceType' => self::toStr($row['resourceType'] ?? ''),
+                'late' => self::toInt($row['late'] ?? 0) === 1,
+                'value' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $totals;
+    }
+
+    /**
+     * Q2 of the meter: one team's latest reading of each requested project-level
+     * series that arrived before the window's end, summed per project, metric and
+     * resource type. A series is (tenant, metric, resourceType), the key the
+     * billing aggregation reads them by: the same metric name is written at
+     * several resource types in one batch (`databases.storage` at `project` and
+     * `database`), so the resource type is part of what is asked for, never left
+     * to the aggregate. Each series written per resource, such as `storage`,
+     * is read with `getMeterPerResourceLatest()` instead. An environment's series
+     * is folded into the parent its latest reading names, so a series that gained
+     * the tag is not counted twice. With no lower bound an idle series' last
+     * reading stands. Served by `p_meter_readings`.
+     *
+     * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterLatestTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $to): array
+    {
+        return $this->readMeterTotals('getMeterLatestTotals()', 'argMax(value, insertedAt)', $teamInternalId, $series, null, $to);
+    }
+
+    /**
+     * Q3 of the meter: one team's last non-zero reading of each requested
+     * project-level series that arrived inside the window, folded like Q2. A
+     * project or environment deleted during the window is billed from this
+     * reading, never from the zero written at its deletion. Served by
+     * `p_meter_readings`.
+     *
+     * @param list<array{0: string, 1: string}> $series (metric, resourceType) pairs
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterLastNonZeroTotals(string $teamInternalId, array $series, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to): array
+    {
+        return $this->readMeterTotals('getMeterLastNonZeroTotals()', 'argMaxIf(value, insertedAt, value > 0)', $teamInternalId, $series, $from, $to);
+    }
+
+    /**
+     * Q2 for a metric written once per resource, such as `storage`: for the given
+     * tenants, each resource's latest reading that arrived before the window's
+     * end, summed per tenant and resource type, from the base table through its
+     * sort key with an event-time lookback, as the billing aggregation reads its
+     * storage. A deleted resource gets no zero, so a resource counts only if its
+     * latest reading's snapshot time is within `staleAfterHours` before the
+     * window's end, the aggregation's own cutoff. A tenant with nothing that
+     * recent keeps the resources of its last recount, the readings carrying its
+     * newest snapshot time however far apart their batches arrived: what the
+     * aggregation's last run before its window emptied billed, and carries
+     * forward from then on. A tenant with no reading inside
+     * the lookback is absent, and its caller carries its last total forward, as
+     * the aggregation does.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterPerResourceLatest(array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable $to, int $lookbackDays, int $staleAfterHours): array
+    {
+        if ($staleAfterHours < 1) {
+            throw new Exception('getMeterPerResourceLatest() needs staleAfterHours of at least 1');
+        }
+
+        return $this->readMeterPerResource('getMeterPerResourceLatest()', 'argMax(value, insertedAt)', $tenants, $metric, $resourceTypes, null, $to, $lookbackDays, $staleAfterHours);
+    }
+
+    /**
+     * Q3 for a metric written once per resource: each resource's last non-zero
+     * reading that arrived inside the window, summed per tenant and resource
+     * type, for a project or environment deleted during it.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterPerResourceLastNonZero(array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to, int $lookbackDays): array
+    {
+        return $this->readMeterPerResource('getMeterPerResourceLastNonZero()', 'argMaxIf(value, insertedAt, value > 0)', $tenants, $metric, $resourceTypes, $from, $to, $lookbackDays, null);
+    }
+
+    /**
+     * Q4 of the meter: the latest reading per resource of one gauge metric
+     * for the given tenants, from the base table through its sort key, with
+     * an event-time lookback before the window. Used for dedicated-database
+     * storage. A reading older than the lookback reads as absent.
+     *
+     * @param list<string> $tenants
+     * @param array<string, string> $where extra equality filters on dimension columns, such as `['ordinal' => '0']`
+     * @return list<array{tenant: string, resourceId: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterResourceLatest(array $tenants, string $metric, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to, int $lookbackDays, array $where = []): array
+    {
+        $this->requireSharedTables('getMeterResourceLatest()');
+        $this->setOperationContext('getMeterResourceLatest()');
+        if ($tenants === []) {
+            return [];
+        }
+
+        [$filters, $params] = $this->meterDimensionFilters($where, Usage::TYPE_GAUGE);
+        $rows = $this->decodeRows($this->query(
+            'SELECT tenant, resourceId, argMax(value, insertedAt) AS latest '
+            . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
+            . 'WHERE tenant IN {tenants:Array(String)} AND metric = {metric:String} '
+            . $filters
+            . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} AND insertedAt < {to:DateTime64(3, 'UTC')} "
+            . 'GROUP BY tenant, resourceId FORMAT JSON',
+            [
+                'tenants' => self::stringArray($tenants),
+                'metric' => $metric,
+                'lookbackFrom' => self::shifted($from, -$lookbackDays),
+                'to' => self::utc($to)->format('Y-m-d H:i:s.v'),
+                ...$params,
+            ],
+        ));
+
+        $latest = [];
+        foreach ($rows as $row) {
+            $latest[] = [
+                'tenant' => self::toStr($row['tenant'] ?? ''),
+                'resourceId' => self::toStr($row['resourceId'] ?? ''),
+                'value' => self::toInt($row['latest'] ?? 0),
+            ];
+        }
+
+        return $latest;
+    }
+
+    /**
+     * Q5 of the meter: the sum per resource of the given event metrics that
+     * arrived inside the window, for the given tenants, from the base table
+     * through its sort key with an event-time lookback. Used for
+     * dedicated-database bandwidth, every member's traffic included.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $metrics
+     * @return list<array{tenant: string, resourceId: string, value: int}>
+     * @throws Exception
+     */
+    public function getMeterResourceSums(array $tenants, array $metrics, DateTime|DateTimeImmutable $from, DateTime|DateTimeImmutable $to, int $lookbackDays): array
+    {
+        $this->requireSharedTables('getMeterResourceSums()');
+        $this->setOperationContext('getMeterResourceSums()');
+        if ($tenants === [] || $metrics === []) {
+            return [];
+        }
+
+        $rows = $this->decodeRows($this->query(
+            'SELECT tenant, resourceId, sum(value) AS total '
+            . 'FROM ' . $this->buildTableReference($this->getEventsTableName()) . ' '
+            . 'WHERE tenant IN {tenants:Array(String)} AND metric IN {metrics:Array(String)} '
+            . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} "
+            . "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} "
+            . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
+            . 'GROUP BY tenant, resourceId FORMAT JSON',
+            [
+                'tenants' => self::stringArray($tenants),
+                'metrics' => self::stringArray($metrics),
+                'lookbackFrom' => self::shifted($from, -$lookbackDays),
+                'fromHour' => self::hour($from),
+                'toHour' => self::hour($to),
+            ],
+        ));
+
+        $sums = [];
+        foreach ($rows as $row) {
+            $sums[] = [
+                'tenant' => self::toStr($row['tenant'] ?? ''),
+                'resourceId' => self::toStr($row['resourceId'] ?? ''),
+                'value' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $sums;
+    }
+
+    /**
+     * Q2 and Q3 share their shape: the aggregate per series inside, with the
+     * parent its latest reading names, then summed per project, metric and
+     * resource type outside, each environment folded into its parent project.
+     *
+     * @param list<array{0: string, 1: string}> $series
+     * @return list<array{project: string, metric: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    private function readMeterTotals(string $operation, string $aggregate, string $teamInternalId, array $series, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to): array
+    {
+        $this->requireSharedTables($operation);
+        $this->setOperationContext($operation);
+        if ($series === []) {
+            return [];
+        }
+
+        $params = ['team' => $teamInternalId, 'series' => self::pairArray($series), 'toHour' => self::hour($to)];
+        $lower = '';
+        if ($from !== null) {
+            $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
+            $params['fromHour'] = self::hour($from);
+        }
+
+        $rows = $this->decodeRows($this->query(
+            "SELECT if(parent != '', parent, tenant) AS project, metric, resourceType, sum(reading) AS total FROM ("
+            . "SELECT tenant, metric, resourceType, argMax(ifNull(parentInternalId, ''), insertedAt) AS parent, {$aggregate} AS reading "
+            . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
+            . 'WHERE teamInternalId = {team:String} AND (metric, resourceType) IN {series:Array(Tuple(String, String))} '
+            . $lower
+            . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
+            . 'GROUP BY tenant, metric, resourceType'
+            . ') GROUP BY project, metric, resourceType '
+            . 'SETTINGS force_optimize_projection = 1 FORMAT JSON',
+            $params,
+        ));
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[] = [
+                'project' => self::toStr($row['project'] ?? ''),
+                'metric' => self::toStr($row['metric'] ?? ''),
+                'resourceType' => self::toStr($row['resourceType'] ?? ''),
+                'value' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $totals;
+    }
+
+    /**
+     * The per-resource reads share their shape: the aggregate per resource inside,
+     * then, for the latest reading, only the resources inside the staleness
+     * cutoff, summed per tenant and resource type outside.
+     *
+     * @param list<string> $tenants
+     * @param list<string> $resourceTypes
+     * @return list<array{tenant: string, resourceType: string, value: int}>
+     * @throws Exception
+     */
+    private function readMeterPerResource(string $operation, string $aggregate, array $tenants, string $metric, array $resourceTypes, DateTime|DateTimeImmutable|null $from, DateTime|DateTimeImmutable $to, int $lookbackDays, ?int $staleAfterHours): array
+    {
+        $this->requireSharedTables($operation);
+        $this->setOperationContext($operation);
+        if ($tenants === [] || $resourceTypes === []) {
+            return [];
+        }
+
+        $params = [
+            'tenants' => self::stringArray($tenants),
+            'metric' => $metric,
+            'types' => self::stringArray($resourceTypes),
+            'lookbackFrom' => self::shifted($from ?? $to, -$lookbackDays),
+            'toHour' => self::hour($to),
+        ];
+        $lower = '';
+        if ($from !== null) {
+            $lower = "AND toStartOfHour(insertedAt, 'UTC') >= {fromHour:DateTime('UTC')} ";
+            $params['fromHour'] = self::hour($from);
+        }
+        $fresh = '';
+        if ($staleAfterHours !== null) {
+            $fresh = "WHERE last >= if(newest >= {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), {toHour:DateTime('UTC')} - toIntervalHour({staleAfterHours:UInt32}), newest) ";
+            $params['staleAfterHours'] = (string) $staleAfterHours;
+        }
+
+        $rows = $this->decodeRows($this->query(
+            'SELECT tenant, resourceType, sum(reading) AS total FROM ('
+            . 'SELECT tenant, resourceType, reading, last, max(last) OVER (PARTITION BY tenant) AS newest FROM ('
+            . "SELECT tenant, resourceType, resourceId, {$aggregate} AS reading, max(time) AS last "
+            . 'FROM ' . $this->buildTableReference($this->getGaugesTableName()) . ' '
+            . 'WHERE tenant IN {tenants:Array(String)} AND metric = {metric:String} AND resourceType IN {types:Array(String)} '
+            . "AND time >= {lookbackFrom:DateTime64(3, 'UTC')} "
+            . $lower
+            . "AND toStartOfHour(insertedAt, 'UTC') < {toHour:DateTime('UTC')} "
+            . 'GROUP BY tenant, resourceType, resourceId'
+            . ')) '
+            . $fresh
+            . 'GROUP BY tenant, resourceType FORMAT JSON',
+            $params,
+        ));
+
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[] = [
+                'tenant' => self::toStr($row['tenant'] ?? ''),
+                'resourceType' => self::toStr($row['resourceType'] ?? ''),
+                'value' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $totals;
+    }
+
+    /**
+     * @param array<string, string> $where
+     * @return array{0: string, 1: array<string, string>}
+     * @throws Exception
+     */
+    private function meterDimensionFilters(array $where, string $type): array
+    {
+        $columns = $type === Usage::TYPE_GAUGE ? Metric::GAUGE_COLUMNS : Metric::EVENT_COLUMNS;
+        $filters = '';
+        $params = [];
+        $i = 0;
+        foreach ($where as $column => $value) {
+            if (!in_array($column, $columns, true)) {
+                throw new Exception("Unknown {$type} column '{$column}'");
+            }
+            $filters .= 'AND ' . $this->escapeIdentifier($column) . " = {dim{$i}:String} ";
+            $params["dim{$i}"] = $value;
+            $i++;
+        }
+
+        return [$filters, $params];
+    }
+
+    private function requireSharedTables(string $operation): void
+    {
+        if (!$this->sharedTables) {
+            throw new Exception("{$operation} reads by tenant and needs shared tables");
+        }
+    }
+
+    /**
+     * An `Array(Tuple(String, String))` query parameter in ClickHouse's text
+     * format, each value quoted as `stringArray()` quotes it.
+     *
+     * @param list<array{0: string, 1: string}> $pairs
+     */
+    private static function pairArray(array $pairs): string
+    {
+        $quote = static fn (string $value): string => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
+
+        return '[' . implode(',', array_map(
+            static fn (array $pair): string => '(' . $quote($pair[0]) . ',' . $quote($pair[1]) . ')',
+            $pairs,
+        )) . ']';
+    }
+
+    /**
+     * An `Array(String)` query parameter in ClickHouse's text format: single
+     * quotes, with quotes and backslashes escaped. A JSON array is refused.
+     *
+     * @param list<string> $values
+     */
+    private static function stringArray(array $values): string
+    {
+        return '[' . implode(',', array_map(
+            static fn (string $value): string => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'",
+            $values,
+        )) . ']';
+    }
+
+    private static function utc(DateTime|DateTimeImmutable $time): DateTimeImmutable
+    {
+        return DateTimeImmutable::createFromInterface($time)->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    private static function hour(DateTime|DateTimeImmutable $time): string
+    {
+        return self::utc($time)->format('Y-m-d H:00:00');
+    }
+
+    private static function shifted(DateTime|DateTimeImmutable $time, int $days): string
+    {
+        return self::utc($time)->modify("{$days} days")->format('Y-m-d H:i:s.v');
+    }
+
     private function getInsertedAtTableName(string $type): string
     {
         return match ($type) {

@@ -4,6 +4,25 @@
 
 ### Added
 
+- The meter's reads (cloud `rfc/usage.md`, "Meter reads"), on the ClickHouse adapter,
+  each for one team with the window floored to the hour by arrival
+  (`toStartOfHour(insertedAt, 'UTC')`):
+  `getMeterEventTotals()` (Q1, event totals with a `late` flag),
+  `getMeterLatestTotals()` (Q2, the latest reading before the window's end) and
+  `getMeterLastNonZeroTotals()` (Q3, the last non-zero reading inside it) for
+  project-level series, asked for as `(metric, resourceType)` pairs and keyed by
+  `(tenant, metric, resourceType)` as the billing aggregation reads them, with
+  environments folded into the parent their latest reading names. They read
+  the `p_meter_events` and `p_meter_readings` projections with
+  `force_optimize_projection = 1`, so a table without them makes the read
+  fail instead of scanning. `getMeterPerResourceLatest()` and
+  `getMeterPerResourceLastNonZero()` read a metric written once per resource,
+  such as `storage`, from the base table's sort key with an event-time
+  lookback, summed per tenant and resource type, the latest dropping a
+  resource silent for `staleAfterHours` before its tenant's newest reading.
+  `getMeterResourceLatest()` (Q4) and `getMeterResourceSums()` (Q5) read per
+  resource from the base table's sort key with an event-time lookback. All need
+  shared tables. The README's "Meter reads" lists the projections they need.
 - Gauges carry `parentInternalId`: the parent project's internal id when the
   tenant is an environment, NULL otherwise. It is a gauge-only dimension with
   a bloom_filter skip index; events have no such column, since callers already

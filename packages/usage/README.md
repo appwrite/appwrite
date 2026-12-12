@@ -360,6 +360,49 @@ $rows = $usage->findDaily('project_123', [
 ]);
 ```
 
+### Meter reads
+
+The ClickHouse adapter's `getMeterEventTotals()`, `getMeterLatestTotals()` and
+`getMeterLastNonZeroTotals()` read two projections with
+`force_optimize_projection = 1`, so on a table without them the read fails
+instead of scanning. The library doesn't create them; add and materialize both
+in every deployment before a release calls these reads:
+
+```sql
+ALTER TABLE <events table> ADD PROJECTION IF NOT EXISTS p_meter_events (
+  SELECT teamInternalId, tenant, metric, resourceType,
+         toStartOfHour(insertedAt, 'UTC') AS insertedHour,
+         toStartOfHour(time, 'UTC') AS eventHour,
+         sum(value) AS value
+  GROUP BY teamInternalId, tenant, metric, resourceType, insertedHour, eventHour
+);
+
+ALTER TABLE <gauges table> ADD PROJECTION IF NOT EXISTS p_meter_readings (
+  SELECT teamInternalId, tenant, parentInternalId, metric, resourceType, insertedAt, value
+  ORDER BY teamInternalId, metric, resourceType, insertedAt
+);
+```
+
+`ADD PROJECTION` only covers parts written afterwards. Build it for the parts
+that already exist, one partition at a time, and wait until both projections
+exist on every part before a release calls these reads:
+
+```sql
+ALTER TABLE <events table> MATERIALIZE PROJECTION p_meter_events IN PARTITION <partition>;
+ALTER TABLE <gauges table> MATERIALIZE PROJECTION p_meter_readings IN PARTITION <partition>;
+```
+
+Materializing runs as a mutation on every replica and holds memory per part
+(about 0.2 GiB for `p_meter_readings`, up to about 0.65 GiB for
+`p_meter_events` on a part of millions of rows), so on a server with little
+headroom build one part at a time
+(`MODIFY SETTING max_number_of_mutations_for_replica = 1`, reset afterwards).
+
+The per-resource and per-database reads (`getMeterPerResourceLatest()`,
+`getMeterPerResourceLastNonZero()`, `getMeterResourceLatest()`,
+`getMeterResourceSums()`) read the base table through its sort key and need no
+projection.
+
 ### Purge
 
 ```php
