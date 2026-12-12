@@ -1353,6 +1353,7 @@ Product analytics uses Plausible and must stay privacy-friendly. Most interactio
 - **Keep manual tracking low-cardinality**: Manual event props should be booleans, counts, fixed enums, route templates, resource types, steps, results, or error names. Avoid labels or arbitrary strings from the UI.
 - **Track important outcomes manually**: For create/update/delete flows, track success and API failure when automatic form/click tracking is not enough.
 - **Avoid duplicates**: When a component has richer explicit tracking for a click or form, add `data-analytics-track="manual"` to the generic DOM element so the root tracker skips it.
+- **Say what opened a page**: the root tracker remembers every click (the catalog id, or `untagged` for a control without one) and every back/forward step (`history`), newest first, so a page can report its `source` (the upgrade page does). A control tracked by hand that opens a page, such as a toast action, calls `rememberAnalyticsAction('<its-id>')` in its handler.
 
 ### Automatic event names
 
