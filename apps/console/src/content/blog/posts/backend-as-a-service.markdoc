@@ -8,7 +8,7 @@ timeToRead: 12
 date: 2024-10-09
 author: aditya-oberai
 category: products
-lastUpdated: 2026-06-29
+lastUpdated: 2026-12-08
 faqs:
   - question: "What is backend as a service (BaaS)?"
     answer: "BaaS is a model where a vendor runs common backend primitives (authentication, databases, file storage, APIs, and often serverless functions), and you integrate through SDKs and HTTP APIs instead of provisioning and operating that infrastructure yourself."
@@ -16,21 +16,24 @@ faqs:
     answer: "A custom backend gives you full control over runtime, data layout, and networking at the cost of build time and operational load. BaaS trades some control and compositional freedom for speed, standardized APIs, and managed scaling, until you hit edge requirements that outgrow the platform abstractions."
   - question: "Is Firebase open source?"
     answer: "No. Firebase is a proprietary Google product. Client SDKs are open source, but the server implementation is not something you can self-host as a full Firebase-equivalent stack."
+  - question: "Which BaaS platform supports multiple databases?"
+    answer: "Appwrite offers five database options in one project: TablesDB for relational data, DocumentsDB for schemaless documents, VectorsDB for embeddings, and managed PostgreSQL and MySQL with direct connections. Supabase runs one PostgreSQL database per project, and Firebase pairs Firestore with SQL Connect on Cloud SQL for PostgreSQL."
   - question: "Can you self-host Appwrite?"
-    answer: "Yes. Appwrite publishes server code and supports self-hosted deployments, typically via Docker, in addition to its managed cloud offering."
+    answer: "Yes. The Appwrite server is open source under the BSD 3-Clause license and self-hosts with Docker. Appwrite Cloud is the managed option, and adds native PostgreSQL and MySQL databases, dedicated compute with replicas and point-in-time recovery, and six regions."
 ---
 
-**Backend as a service (BaaS)** is the model where a vendor runs the common primitives (auth, databases, file storage, functions, and APIs), and you integrate through SDKs and HTTP instead of provisioning, scaling, and patching that stack yourself. The tradeoff is concrete: you trade some control over runtime, schema, and query semantics for faster time-to-product, predictable integration surfaces, and managed scaling, until edge requirements outgrow the platform's abstractions. This post compares **Appwrite, Firebase, Supabase, and AWS Amplify** on the dimensions that actually decide the choice (**open source posture, self-hosting, pricing model, and lock-in**) and frames when BaaS is the right call versus when a custom backend earns its cost.
+**Backend as a service (BaaS)** is the model where a vendor runs the common primitives (auth, databases, file storage, functions, and APIs), and you integrate through SDKs and HTTP instead of provisioning, scaling, and patching that stack yourself. The tradeoff is concrete: you trade some control over runtime, schema, and query semantics for faster time-to-product, predictable integration surfaces, and managed scaling, until edge requirements outgrow the platform's abstractions. This post compares **Appwrite, Firebase, Supabase, and AWS Amplify** on the dimensions that actually decide the choice (**database options, built-in analytics, open source posture, self-hosting, pricing model, and lock-in**) and frames when BaaS is the right call versus when a custom backend earns its cost.
 
 # What BaaS includes
 
 Typical BaaS bundles expose these capabilities through HTTP APIs and SDKs:
 
 - **Auth:** accounts, sessions, OAuth, MFA, password recovery, and sometimes SAML/SCIM on enterprise tiers.
-- **Database:** managed logical data store with per-row or resource-level permissions: SQL (Postgres) or NoSQL APIs depending on vendor.
+- **Database:** managed logical data store with per-row or resource-level permissions: SQL (Postgres) or NoSQL APIs depending on vendor. Mature platforms offer several engines plus dedicated compute, replicas, and point-in-time recovery.
 - **Storage:** object/file storage with signed URLs, access rules, and often image transforms.
 - **Functions:** event-driven or HTTP-invoked compute for business logic and integrations.
 - **APIs:** REST and/or GraphQL surfaces generated or maintained by the platform, plus realtime channels where offered.
+- **Analytics and operations:** product analytics, firewall rules, and usage or uptime alerts on the more mature platforms.
 
 # When to use BaaS vs a custom backend
 
@@ -52,36 +55,45 @@ High-level, **scannable** tradeoffs. Check each vendor’s current docs and pric
 
 | Dimension | Appwrite | Firebase | Supabase | AWS Amplify | Convex |
 | --- | --- | --- | --- | --- | --- |
-| **Open source** | Yes (full server) | No (SDKs only) | Yes (major server components) | Gen1: partial; Gen2 ties to AWS CDK/Lambda, not a single OSS monolith like Appwrite/Supabase | Yes, under an FSL Apache 2.0 License |
+| **Database options** | TablesDB, DocumentsDB, VectorsDB, managed PostgreSQL, and MySQL in one project | Firestore, Realtime Database, SQL Connect (Cloud SQL for PostgreSQL) | One PostgreSQL database per project | DynamoDB via AppSync; can connect existing PostgreSQL or MySQL | Reactive document database |
+| **Built-in analytics** | Yes (Appwrite Analytics for web, mobile, and AI agents; cookieless) | Yes (Google Analytics for Firebase) | No product analytics | Analytics category ran on Amazon Pinpoint, which reached end of support on October 30, 2026 | No |
+| **Firewall and traffic rules** | Yes (Appwrite Firewall: deny, challenge, rate limit, redirect, or bypass rules for the API, Functions, and Sites) | App Check request attestation; no rule-based firewall | Database IP allowlists and Auth rate limits; nothing for HTTP APIs | AWS WAF on Amplify Hosting, as a paid add-on per app | Rate limiter component in app code; no network firewall |
+| **Messaging** | Email, SMS, and push with topics, through 12 providers including SendGrid, Resend, Twilio, FCM, and APNs | Push (FCM) and in-app messaging; no email or SMS sending product | Auth emails and SMS OTP only | Push and in-app messaging ran on Pinpoint; email and SMS through SES and End User Messaging | Components for Resend email, Twilio SMS, and Expo push |
+| **Hosting and domains** | Sites for static, SSR, and CSR apps from Git; Domains registers domains and hosts DNS | Firebase Hosting and App Hosting; custom domains | No frontend hosting; Vercel and Netlify integrations | Amplify Hosting; domains through Route 53 | Static hosting component for single-page apps; Vercel and Netlify guides |
+| **Alerts** | Monitors: usage thresholds and HTTP, DNS, TCP, and SMTP endpoint checks, with escalation | Crashlytics, performance, and budget alerts; uptime checks in Google Cloud Monitoring | Reports, Advisors, and a Metrics API for external alerting tools | Amazon CloudWatch alarms | Log streams and exception reporting to Axiom, Datadog, or Sentry on Pro |
+| **Open source** | Yes (full server, BSD 3-Clause) | No (SDKs only) | Yes (major server components) | Gen1: partial; Gen2 ties to AWS CDK/Lambda, not a single OSS monolith like Appwrite/Supabase | Source-available (FSL, converts to Apache 2.0 after two years) |
 | **Self-hosting** | Yes (Docker, well-documented single install path) | No for Firebase server stack | Yes (Docker/K8s; more moving parts) | No true self-host of “Amplify the product”; you deploy your app into your AWS account | Yes (`convex-backend` is self-hostable), but cloud is the supported path |
-| **Pricing model** | Cloud plans + resource caps; predictable tiers; self-host infra is yours | Pay-as-you-go per read/write/storage/function; can spike with traffic | Generous free tier; paid cloud + usage; self-host costs are yours | AWS service billing (Lambda, Cognito, AppSync, S3…); complexity in forecasting | Usage-based on cloud (function calls, storage, bandwidth) with tiered plans; self-host infra is yours |
+| **Pricing model** | Free, Pro from $25/month, Enterprise; budget cap on Pro; self-host infra is yours | Pay-as-you-go per read/write/storage/function; can spike with traffic | Generous free tier; paid cloud + usage; self-host costs are yours | AWS service billing (Lambda, Cognito, AppSync, S3…); complexity in forecasting | Usage-based on cloud (function calls, storage, bandwidth) with tiered plans; self-host infra is yours |
 | **Lock-in risk** | Lower with OSS + self-host + portable APIs | High (Firestore rules model, proprietary stack) | Medium (Postgres is portable; platform APIs still migrate) | High to AWS IAM/service graph; deep AWS coupling | Medium-to-High: data is portable, but the reactive document model and TypeScript-only runtime do not transfer |
-| **Key strengths** | Unified console; many function runtimes; messaging; sites hosting in one product; OSS + cloud parity goal | Mature mobile ecosystem; Google-scale ops; FCM | Postgres + SQL ergonomics; realtime; Edge Functions | Tight AWS integration; enterprise IAM; broad AWS surface area | Reactive document DB with automatic realtime sync; end-to-end TypeScript types; transactional functions |
-| **Limitations** | Younger third-party ecosystem than Firebase in some niches | No self-host; pricing surprises; Google roadmap risk | Self-host ops burden; fewer first-class runtimes than Appwrite for functions | Steeper learning curve; “Amplify” spans many AWS products; not a minimalist BaaS | TypeScript-only functions; document-only data model; smaller third-party ecosystem; cloud-recommended ops |
+| **Key strengths** | Five databases in one project; dedicated databases with replicas, failover, and point-in-time recovery; built-in Analytics, Firewall, and Monitors; many function runtimes; messaging; Sites hosting; six regions | Mature mobile ecosystem; Google-scale ops; FCM | Postgres + SQL ergonomics; realtime; Edge Functions | Tight AWS integration; enterprise IAM; broad AWS surface area | Reactive document DB with automatic realtime sync; end-to-end TypeScript types; transactional functions |
+| **Limitations** | TablesDB, DocumentsDB, and VectorsDB use SDK queries, not SQL; native PostgreSQL and MySQL are on paid plans | No self-host; pricing surprises; Google roadmap risk | Self-host ops burden; one database engine; no product analytics; fewer first-class runtimes than Appwrite for functions | Steeper learning curve; “Amplify” spans many AWS products; not a minimalist BaaS | TypeScript-only functions; document-only data model; smaller third-party ecosystem; cloud-recommended ops |
 
 # How Appwrite compares to Firebase and Supabase
 
+**Appwrite** is a mature managed platform on [Appwrite Cloud](https://cloud.appwrite.io) with a **BSD 3-Clause** server you can also self-host. One project includes auth, **five database options** (TablesDB, DocumentsDB, VectorsDB, managed PostgreSQL, and MySQL), storage, functions, messaging, realtime, Sites hosting, **Analytics**, **Firewall**, and **Monitors**. Production databases get dedicated compute, up to five replicas with automatic failover, point-in-time recovery, and branches, so you don't add a separate database host, analytics tool, or WAF. Appwrite launched in 2019 and has more than 55,000 GitHub stars and 800+ contributors.
+
 **Firebase** optimizes for the fastest path on Google-managed infrastructure: strong mobile SDKs, Firestore, Auth, Cloud Functions, and FCM, at the cost of **no first-party self-host** and **high lock-in** to Google’s data model and pricing.
 
-**Supabase** centers on **PostgreSQL**: SQL-first workflows, Row Level Security, and Edge Functions (TypeScript). You can self-host, but operational complexity is higher than single-console BaaS setups; some features differ between cloud and self-hosted tiers.
+**Supabase** centers on **PostgreSQL**: SQL-first workflows, Row Level Security, and Edge Functions (TypeScript). You can self-host, but operational complexity is higher than single-console BaaS setups; some features differ between cloud and self-hosted tiers. Each project runs one PostgreSQL database, and there's no built-in product analytics.
 
-**Appwrite** is **BSD 3-Clause licensed**, ships as a **single platform** (auth, databases, storage, functions, messaging, realtime, sites), and targets teams that want **managed cloud or self-host** with **API-level portability** and less vendor-specific query DSL than Firestore-only stacks.
-
-For a narrower functions comparison across vendors, see [Appwrite vs Supabase vs Firebase serverless functions](/blog/post/appwrite-vs-firebase-vs-supabase-functions-comparison). For **Firebase vs Appwrite** in depth, see [open source Firebase alternative](/blog/post/open-source-firebase-alternative). For **Supabase vs Appwrite**, see [Appwrite compared to Supabase](/blog/post/appwrite-compared-to-supabase).
+For a narrower functions comparison across vendors, see [Appwrite vs Supabase vs Firebase serverless functions](/blog/post/appwrite-vs-firebase-vs-supabase-functions-comparison). For **Firebase vs Appwrite** in depth, see [open source Firebase alternative](/blog/post/open-source-firebase-alternative). For **Supabase vs Appwrite**, see [Appwrite compared to Supabase](/blog/post/appwrite-compared-to-supabase). For product-level comparisons, see Appwrite vs [Firebase](/alternative-to/firebase), [Supabase](/alternative-to/supabase), [AWS Amplify](/alternative-to/amplify), and [Convex](/alternative-to/convex).
 
 
 # Why teams pick Appwrite (technical view)
 
-- **Source-available server:** you can inspect behavior, fork, and run the same APIs on your metal.
-- **Self-host or cloud:** same feature direction; useful for regulated workloads, air-gapped environments, or cost control at scale.
+- **Five databases in one project:** [TablesDB](/docs/products/databases/tablesdb) for relational data, [DocumentsDB](/docs/products/databases/documentsdb) for schemaless JSON, [VectorsDB](/docs/products/databases/vectorsdb) for embeddings with [built-in embedding models](/docs/products/databases/vectorsdb/embeddings) for semantic search and RAG, and [managed PostgreSQL](/docs/products/databases/postgresql) and [MySQL](/docs/products/databases/mysql) with direct connections for your own ORM and extensions such as pgvector and PostGIS.
+- **Production-grade databases:** dedicated compute, up to five replicas with automatic failover, point-in-time recovery, branches for previews and CI, connection pooling, online resizing, and IP allowlists.
+- **Analytics and traffic control built in:** [Appwrite Analytics](/docs/products/analytics) tracks websites, mobile apps, and AI agents without cookies. [Firewall](/docs/products/firewall) rules deny, rate limit, or redirect traffic, and [Monitors](/docs/products/monitors) alert you on usage thresholds and failing endpoints.
+- **Mature managed cloud:** six [regions](/docs/products/network/regions) (Frankfurt, New York, San Francisco, Singapore, Sydney, Toronto), SOC 2 Type II, [GDPR](/docs/advanced/security/gdpr), a [HIPAA](/docs/advanced/security/hipaa) BAA on Pro and Enterprise, and a [budget cap](/docs/advanced/billing/payments#budget-cap) on Pro.
+- **Open source server:** you can inspect behavior, fork, and run the same APIs on your own servers for regulated workloads, air-gapped environments, or cost control at scale.
 - **Infra ownership:** when the abstraction leaks, you can debug down to the container boundary instead of stopping at a black-box API.
-- **Many function runtimes:** Node, Bun, Deno, Go, Python (incl. ML), Dart, PHP, Ruby, .NET, Java, Swift, Kotlin. Match each piece of business logic to the language it already wants.
+- **Many function runtimes:** Node, Bun, Deno, Go, Rust, Python (incl. ML), Dart, PHP, Ruby, .NET, Java, Swift, Kotlin. Match each piece of business logic to the language it already wants.
 - **Permissions on the resource, not in a DSL:** per-table and per-row ACLs you set with the same APIs, without a separate rules language to learn, lint, or unit-test.
 - **Realtime built in:** WebSocket subscriptions on database, storage, and account events without standing up a separate pub/sub layer.
 - **First-party migration paths:** documented [importers from Firebase, Supabase, and Nhost](/docs/advanced/migrations), plus self-hosted ↔ cloud; the off-ramp is part of the product.
 
 # Getting started
 
-Create a project in [Appwrite Cloud](https://cloud.appwrite.io/console) or follow [self-hosting](/docs/advanced/self-hosting), then use the [Quick starts](/docs/quick-starts) for your framework. Core API references live under [REST](/docs/apis/rest) and [Realtime](/docs/apis/realtime).
+Create a project in [Appwrite Cloud](https://cloud.appwrite.io/console) or follow [self-hosting](/docs/advanced/self-hosting), then use the [Quick starts](/docs/quick-starts) for your framework. Pick a database in the [Databases overview](/docs/products/databases), and add [Appwrite Analytics](/docs/products/analytics/quick-start) to see how people use your app. Core API references live under [REST](/docs/apis/rest) and [Realtime](/docs/apis/realtime).
 
 **Related on this site:** [Best backend as a service platforms](/blog/post/best-backend-as-a-service-platforms) · [BaaS vs custom backend](/blog/post/baas-vs-custom-backend)
