@@ -226,6 +226,27 @@ async fn test_memory_pool_delegates_without_requiring_timeouts() {
 }
 
 #[utopia_async::test]
+async fn test_shared_indexes_are_the_borrowed_adapters() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    pool.set_shared_tables(true);
+    pool.set_tenant(Value::Int(1));
+    pool.create_collection("_metadata", &[], &[]).await.unwrap();
+    for (tenant, indexes) in [(1, r#"[{"$id":"own"}]"#), (2, r#"[{"$id":"Listed"},{"$id":"titled"}]"#)] {
+        let mut definition = Array::new();
+        definition.set(ArrayKey::from("$id"), Value::Str(Str::from("books")));
+        definition.set(ArrayKey::from("$tenant"), Value::Int(tenant));
+        definition.set(ArrayKey::from("indexes"), Value::Str(Str::from(indexes)));
+        pool.create_document(&collection("_metadata"), Document::new(definition).unwrap()).await.unwrap();
+    }
+    probe.clear_calls();
+
+    assert_eq!(pool.shared_indexes("books", &Value::Int(1)).await.unwrap(), ["listed", "titled"]);
+    assert_eq!(pool.shared_indexes("books", &Value::Int(2)).await.unwrap(), ["own"]);
+    assert_eq!(probe.calls(), ["getSharedIndexes", "getSharedIndexes"]);
+}
+
+#[utopia_async::test]
 async fn test_defined_attributes_support_propagates_across_borrowed_adapters() {
     let first = Arc::new(Probe::new("first").schemaless());
     let second = Arc::new(Probe::new("second").schemaless());

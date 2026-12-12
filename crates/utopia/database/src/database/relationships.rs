@@ -4,7 +4,10 @@
 //! PHP: `Trait\Relationships` (`skipRelationships()` and
 //! `skipRelationshipsExistCheck()` are in `scopes.rs`).
 
-use super::attributes::{write_attributes, write_indexes};
+use std::slice;
+
+use super::attributes::{rename_indexed_attribute, write_attributes, write_indexes};
+use super::indexes::Shrink;
 use super::retry::Rollback;
 use super::{Database, METADATA};
 use crate::adapter::{self, Feature, Relationships as RelationshipStorage};
@@ -27,12 +30,8 @@ enum Restore {
     RenameStoredAttribute { collection: String, key: String, new: String },
     /// `renameRelationshipIndex($collection, $key, $new)`.
     RenameRelationshipIndex { collection: String, key: String, new: String },
-    /// `$adapter->updateRelationship(...)`.
-    UpdateRelationship { collection: String, relationship: Relationship, side: RelationshipSide, update: Update },
     /// `$adapter->createRelationship(...)`.
     CreateRelationship { collection: String, relationship: Relationship },
-    /// `silent(createIndex($collection, $index))`.
-    CreateIndex { collection: String, index: Index },
     /// `silent(createDocument(METADATA, $junction))`.
     CreateMetadata { document: Document },
 }
@@ -91,6 +90,7 @@ impl Database {
 
         let collection_id = collection.id().to_owned();
         let related_id = related.id().to_owned();
+        let self_referencing = collection_id == related_id;
         let key = or_else(relationship.key.as_deref(), || adapter::filter(&related_id));
         let two_way_key = or_else(relationship.two_way_key.as_deref(), || adapter::filter(&collection_id));
         let relationship = relationship.apply(&Update {
@@ -99,6 +99,10 @@ impl Database {
             ..Default::default()
         });
         let kind = relationship.kind;
+
+        if self_referencing && key.eq_ignore_ascii_case(&two_way_key) {
+            return Err(Error::duplicate("Related attribute already exists"));
+        }
 
         for attribute in collection.attributes()? {
             if attribute.key.eq_ignore_ascii_case(&key) {
@@ -120,7 +124,8 @@ impl Database {
         )?;
 
         self.check_attribute(&collection_id, &parent, &[]).await?;
-        self.check_attribute(&related_id, &child, &[]).await?;
+        self.check_attribute(&related_id, &child, if self_referencing { slice::from_ref(&parent) } else { &[] })
+            .await?;
 
         let mut junction = None;
         if kind == RelationshipType::ManyToMany {
@@ -130,8 +135,13 @@ impl Database {
                 Attribute::string(two_way_key.clone(), super::LENGTH_KEY).required(true),
             ];
             let junction_indexes = vec![
-                Index::key(format!("_index_{key}"), [key.clone()], Vec::new(), Vec::new())?,
-                Index::key(format!("_index_{two_way_key}"), [two_way_key.clone()], Vec::new(), Vec::new())?,
+                Index::key(format!("{}{key}", Index::RELATIONSHIP_PREFIX), [key.clone()], Vec::new(), Vec::new())?,
+                Index::key(
+                    format!("{}{two_way_key}", Index::RELATIONSHIP_PREFIX),
+                    [two_way_key.clone()],
+                    Vec::new(),
+                    Vec::new(),
+                )?,
             ];
             let definition = Collection::create(
                 name.clone(),
@@ -161,20 +171,14 @@ impl Database {
         let created = self.create_relationship_in_schema(&collection_id, &relationship, junction.as_deref()).await?;
 
         collection.set_with(collection::ATTRIBUTES, Value::from(parent.to_document()?), SetType::Append)?;
-        related.set_with(collection::ATTRIBUTES, Value::from(child.to_document()?), SetType::Append)?;
+        let child_side = if self_referencing { &mut collection } else { &mut related };
+        child_side.set_with(collection::ATTRIBUTES, Value::from(child.to_document()?), SetType::Append)?;
 
         self.silent(async {
             let mut committed_failure = None;
             let written = self
                 .with_retries(
-                    || async {
-                        self.with_transaction(|| async {
-                            self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                            self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                            Ok(())
-                        })
-                        .await
-                    },
+                    || async { self.with_transaction(|| self.update_related_collections(&collection, &related)).await },
                     3,
                     100,
                 )
@@ -182,7 +186,7 @@ impl Database {
             if let Err(error) = written {
                 if !self.may_have_committed(&error) {
                     forget_attribute(&mut collection, &key)?;
-                    forget_attribute(&mut related, &two_way_key)?;
+                    forget_attribute(if self_referencing { &mut collection } else { &mut related }, &two_way_key)?;
 
                     if created {
                         self.cleanup_created_relationship(&collection_id, &relationship, junction.as_deref()).await;
@@ -194,8 +198,8 @@ impl Database {
                 committed_failure = Some(error);
             }
 
-            let index_key = format!("_index_{key}");
-            let two_way_index_key = format!("_index_{two_way_key}");
+            let index_key = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
+            let two_way_index_key = format!("{}{two_way_key}", Index::RELATIONSHIP_PREFIX);
             let unique = |k: &str, a: &str| Index::unique(k, [a], Vec::new(), Vec::new());
             let keyed = |k: &str, a: &str| Index::key(k, [a], Vec::new(), Vec::new());
             let indexes: Vec<(String, Index)> = match relationship.kind {
@@ -230,14 +234,8 @@ impl Database {
                 }
 
                 forget_attribute(&mut collection, &key)?;
-                forget_attribute(&mut related, &two_way_key)?;
-                let removed = self
-                    .with_transaction(|| async {
-                        self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                        self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                        Ok(())
-                    })
-                    .await;
+                forget_attribute(if self_referencing { &mut collection } else { &mut related }, &two_way_key)?;
+                let removed = self.with_transaction(|| self.update_related_collections(&collection, &related)).await;
                 let definitions_removed = match removed {
                     Ok(()) => true,
                     Err(cleanup) => {
@@ -276,14 +274,20 @@ impl Database {
     /// Updates the relationship stored under `key` on `collection`, from
     /// either of its sides (`updateRelationship()`): the update is read from
     /// that side, its `key` renaming `key` and its `two_way_key` the key on
-    /// the related collection. Returns the relationship from the side of
-    /// `collection`.
+    /// the related collection. A one-to-one turned one way takes the child
+    /// key out of the child collection's indexes as a delete does, keeping
+    /// its relationship index; a failure puts them back. Returns the
+    /// relationship from the side of `collection`.
     ///
     /// Fails ([`crate::Kind::Database`]) for an adapter without
     /// relationships or a failed rename, ([`crate::Kind::Duplicate`]) for a
     /// key taken, ([`crate::Kind::NotFound`]) for a missing relationship,
-    /// and ([`crate::Kind::Refused`]) when the adapter does not rename the
-    /// relationship's columns.
+    /// ([`crate::Kind::Refused`]) when the adapter does not rename the
+    /// relationship's columns, as the engine does when the indexes cannot be
+    /// shrunk, and ([`crate::Kind::Database`]) with `Failed to restore
+    /// relationship '<key>' (rollback incomplete): ...` when a later step
+    /// fails and the adapter's rename cannot be undone, chaining the
+    /// failure of that step.
     pub async fn update_relationship(&self, collection: &str, key: &str, update: Update) -> Result<Relationship> {
         if let Some(parts) = self.mirror_parts() {
             return Box::pin(parts.update_relationship(collection, key, update)).await;
@@ -336,6 +340,9 @@ impl Database {
         let updated = current.apply(&update);
         let new_key = update.key.clone().unwrap_or_else(|| key.to_owned());
         let new_two_way_key = update.two_way_key.clone().unwrap_or_else(|| old_two_way_key.clone());
+        if collection_id == related_id && new_key.eq_ignore_ascii_case(&new_two_way_key) {
+            return Err(Error::duplicate("Related attribute already exists"));
+        }
         let altering = new_key != key || new_two_way_key != old_two_way_key;
         let renamed = updated.apply(&Update {
             key: Some(new_key.clone()),
@@ -364,15 +371,28 @@ impl Database {
             &new_two_way_key,
         );
 
+        let (child, child_key) = if side == RelationshipSide::Parent {
+            (related_id.as_str(), old_two_way_key.as_str())
+        } else {
+            (collection_id.as_str(), key)
+        };
+        let removals = if current.kind == RelationshipType::OneToOne && current.two_way && !updated.two_way {
+            vec![(child.to_owned(), vec![child_key.to_owned()])]
+        } else {
+            Vec::new()
+        };
+        let shrink = self
+            .shrink_indexes(&removals, None, &[format!("{}{child_key}", Index::RELATIONSHIP_PREFIX)], true, true)
+            .await?;
+
         let mut adapter_updated = false;
         if altering {
             match storage.update_relationship(&collection_id, &current, side, &rename).await {
                 Ok(done) => adapter_updated = done,
                 Err(error) => {
-                    let remaining = self.relationship_columns_left(&renames).await?;
                     let retried: Result<bool> = async {
-                        let remaining = match remaining {
-                            Some(r) if r.len() != renames.len() => r,
+                        let remaining = match self.relationship_columns_left(&renames).await? {
+                            Some(left) if left.len() != renames.len() => left,
                             _ => return Err(error),
                         };
                         if remaining.is_empty() {
@@ -398,10 +418,11 @@ impl Database {
                     .await;
                     match retried {
                         Ok(done) => adapter_updated = done,
-                        Err(failure) if failure.is_a(Kind::Duplicate) || failure.is_a(Kind::NotFound) => {
-                            return Err(failure);
-                        }
                         Err(failure) => {
+                            self.restore_indexes(shrink, Some(&failure)).await?;
+                            if failure.is_a(Kind::Duplicate) || failure.is_a(Kind::NotFound) {
+                                return Err(failure);
+                            }
                             return Err(Error::database(format!(
                                 "Failed to update relationship '{key}': {}",
                                 failure.message()
@@ -413,18 +434,20 @@ impl Database {
             }
 
             if !adapter_updated {
-                return Err(Error::refused(format!("Failed to update relationship '{key}'")));
+                let refused = Error::refused(format!("Failed to update relationship '{key}'"));
+                self.restore_indexes(shrink, Some(&refused)).await?;
+                return Err(refused);
             }
         }
-
-        let parent_after = Attribute::relationship(new_key.clone(), renamed.clone(), side)?;
-        let inverse_after =
-            Attribute::relationship(new_two_way_key.clone(), renamed.inverse(collection_id.clone()), inverse_side)?;
 
         let mut updated_attributes: Vec<(String, Attribute)> = Vec::new();
         let mut restores: Vec<Restore> = Vec::new();
 
         let replaced: Result<()> = async {
+            let parent_after = Attribute::relationship(new_key.clone(), renamed.clone(), side)?;
+            let inverse_after =
+                Attribute::relationship(new_two_way_key.clone(), renamed.inverse(collection_id.clone()), inverse_side)?;
+
             self.replace_attribute(&collection_id, key, parent_after.clone()).await?;
             updated_attributes.push((collection_id.clone(), parent_after.clone()));
             restores.push(Restore::ReplaceAttribute {
@@ -467,22 +490,12 @@ impl Database {
 
         if let Err(error) = replaced {
             self.best_effort(restores).await;
-
-            if adapter_updated {
-                self.best_effort(vec![Restore::UpdateRelationship {
-                    collection: collection_id.clone(),
-                    relationship: renamed.clone(),
-                    side,
-                    update: Update {
-                        key: Some(key.to_owned()),
-                        two_way_key: Some(old_two_way_key.clone()),
-                        two_way: Some(updated.two_way),
-                        on_delete: None,
-                    },
-                }])
-                .await;
-            }
-
+            let undo_failure = if adapter_updated {
+                undo_adapter_rename(storage, &collection_id, &renamed, side, key, &old_two_way_key).await
+            } else {
+                None
+            };
+            self.complete_rollback(key, undo_failure, shrink, &error).await?;
             return Err(error);
         }
 
@@ -497,21 +510,11 @@ impl Database {
         }
 
         if let Some(error) = failure {
-            if adapter_updated {
-                self.best_effort(vec![Restore::UpdateRelationship {
-                    collection: collection_id.clone(),
-                    relationship: renamed.clone(),
-                    side,
-                    update: Update {
-                        key: Some(key.to_owned()),
-                        two_way_key: Some(old_two_way_key.clone()),
-                        two_way: Some(current.two_way),
-                        on_delete: None,
-                    },
-                }])
-                .await;
-            }
-
+            let undo_failure = if adapter_updated {
+                undo_adapter_rename(storage, &collection_id, &renamed, side, key, &old_two_way_key).await
+            } else {
+                None
+            };
             self.best_effort(
                 renames_completed
                     .into_iter()
@@ -521,6 +524,7 @@ impl Database {
             )
             .await;
             self.best_effort(restores).await;
+            self.complete_rollback(key, undo_failure, shrink, &error).await?;
 
             return Err(Error::database(format!(
                 "Failed to update relationship indexes for '{key}': {}",
@@ -551,13 +555,26 @@ impl Database {
     ///
     /// Fails ([`crate::Kind::Database`]) for an adapter without
     /// relationships or a failed metadata write, ([`crate::Kind::NotFound`])
-    /// for a missing relationship, and ([`crate::Kind::Refused`]) when the
-    /// adapter does not drop the relationship.
+    /// for a missing relationship, ([`crate::Kind::Duplicate`]) when the
+    /// engine already holds an index rebuilt without the relationship's key,
+    /// and ([`crate::Kind::Refused`]) when the adapter does not drop the
+    /// relationship.
     pub async fn delete_relationship(&self, collection: &str, key: &str) -> Result<()> {
         if let Some(parts) = self.mirror_parts() {
             return crate::mirror::in_order!(&*parts, "deleteRelationship", |db| db
                 .delete_relationship(collection, key));
         }
+        self.drop_relationship(collection, key, None).await
+    }
+
+    /// Deletes a relationship and its inverse (`dropRelationship()`): the
+    /// indexes over either key shrunk, or dropped when unique, left on no
+    /// attribute or identical to another, those of the collection
+    /// `deleting` dropped and none rebuilt; then the junction definition,
+    /// the storage and both definitions. A failure puts the indexes back.
+    ///
+    /// Fails as [`Database::delete_relationship`] does.
+    pub(super) async fn drop_relationship(&self, collection: &str, key: &str, deleting: Option<&str>) -> Result<()> {
         self.relationship_storage()?;
 
         let collection = self.silent(self.get_collection(collection)).await?;
@@ -572,48 +589,59 @@ impl Database {
         let two_way_key = relationship.two_way_key.clone().unwrap_or_default();
         let collection_id = collection.id().to_owned();
         let related_id = related.id().to_owned();
+        let self_referencing = collection_id == related_id;
 
-        let collection_attributes = attribute_documents(collection.attributes()?, key)?;
-        let related_attributes = attribute_documents(related.attributes()?, &two_way_key)?;
+        let collection_attributes = if self_referencing {
+            attribute_documents(collection.attributes()?, &[key, &two_way_key])?
+        } else {
+            attribute_documents(collection.attributes()?, &[key])?
+        };
+        let related_attributes = attribute_documents(related.attributes()?, &[&two_way_key])?;
 
-        let mut deleted_indexes: Vec<(String, Index)> = Vec::new();
-        let mut deleted_junction: Option<Document> = None;
+        let removals = if self_referencing {
+            vec![(collection_id.clone(), vec![key.to_owned(), two_way_key.clone()])]
+        } else {
+            vec![(collection_id.clone(), vec![key.to_owned()]), (related_id.clone(), vec![two_way_key.clone()])]
+        };
+        let shrink = self.shrink_indexes(&removals, deleting, &[], false, false).await?;
 
-        self.silent(async {
-            if relationship.kind == RelationshipType::ManyToMany {
-                let junction = junction_collection(&collection, &related, side);
-
-                deleted_junction = Some(self.silent(self.get_document(METADATA, &junction, Vec::new(), false)).await?);
-                self.delete_document(METADATA, &junction).await?;
-
-                return Ok(());
+        let mut restores = Vec::new();
+        if relationship.kind == RelationshipType::ManyToMany {
+            let junction = junction_collection(&collection, &related, side);
+            let deleted = self
+                .silent(async {
+                    let document = self.get_document(METADATA, &junction, Vec::new(), false).await?;
+                    self.delete_document(METADATA, &junction).await?;
+                    Ok::<Document, Error>(document)
+                })
+                .await;
+            match deleted {
+                Ok(document) if !document.is_empty() => restores.push(Restore::CreateMetadata { document }),
+                Ok(_) => {}
+                Err(error) => {
+                    self.restore_indexes(shrink, Some(&error)).await?;
+                    return Err(error);
+                }
             }
+        }
 
-            for (index_collection, index) in relationship_indexes(
-                relationship.kind,
-                side,
-                relationship.two_way,
-                &collection_id,
-                &related_id,
-                key,
-                &two_way_key,
-            )? {
-                self.delete_index(&index_collection, &index.key).await?;
-                deleted_indexes.push((index_collection, index));
-            }
-            Ok::<(), Error>(())
-        })
-        .await?;
+        let dropped = async {
+            let mut collection = self.silent(self.get_collection(&collection_id)).await?;
+            let mut related = self.silent(self.get_collection(&related_id)).await?;
+            collection.set(collection::ATTRIBUTES, Value::Array(Array::from_list(collection_attributes)))?;
+            write_indexes(&mut collection, shrink.of(&collection_id))?;
+            related.set(collection::ATTRIBUTES, Value::Array(Array::from_list(related_attributes)))?;
+            write_indexes(&mut related, shrink.of(&related_id))?;
 
-        let mut collection = self.silent(self.get_collection(&collection_id)).await?;
-        let mut related = self.silent(self.get_collection(&related_id)).await?;
-        collection.set(collection::ATTRIBUTES, Value::Array(Array::from_list(collection_attributes)))?;
-        related.set(collection::ATTRIBUTES, Value::Array(Array::from_list(related_attributes)))?;
-
-        let should_rollback = match self.delete_relationship_from_schema(&collection_id, &relationship, side).await {
+            let should_rollback = self.delete_relationship_from_schema(&collection_id, &relationship, side).await?;
+            Ok::<(Collection, Collection, bool), Error>((collection, related, should_rollback))
+        }
+        .await;
+        let (collection, related, should_rollback) = match dropped {
             Ok(dropped) => dropped,
             Err(error) => {
-                self.best_effort(relationship_definition_restores(&deleted_indexes, deleted_junction.as_ref())).await;
+                self.best_effort(restores).await;
+                self.restore_indexes(shrink, Some(&error)).await?;
                 return Err(error);
             }
         };
@@ -621,12 +649,7 @@ impl Database {
         let written = self
             .with_retries(
                 || async {
-                    self.silent(self.with_transaction(|| async {
-                        self.update_document(METADATA, &collection_id, collection.document().clone()).await?;
-                        self.update_document(METADATA, &related_id, related.document().clone()).await?;
-                        Ok(())
-                    }))
-                    .await
+                    self.silent(self.with_transaction(|| self.update_related_collections(&collection, &related))).await
                 },
                 3,
                 100,
@@ -651,14 +674,16 @@ impl Database {
                     }
                 });
             }
-            steps.extend(relationship_definition_restores(&deleted_indexes, deleted_junction.as_ref()));
+            steps.extend(restores);
             self.best_effort(steps).await;
 
-            return Err(Error::database(format!(
+            let failure = Error::database(format!(
                 "Failed to persist metadata after retries for relationship deletion '{key}': {}",
                 error.message()
             ))
-            .with_previous(error));
+            .with_previous(error);
+            self.restore_indexes(shrink, Some(&failure)).await?;
+            return Err(failure);
         }
 
         self.purge_committed_collection(&collection_id).await?;
@@ -670,6 +695,17 @@ impl Database {
         })
         .await?;
 
+        Ok(())
+    }
+
+    /// Writes the metadata of both sides of a relationship, once for a
+    /// collection related to itself, whose `collection` must then hold the
+    /// changes of both sides (`updateRelatedCollections()`).
+    async fn update_related_collections(&self, collection: &Collection, related: &Collection) -> Result<()> {
+        self.update_document(METADATA, collection.id(), collection.document().clone()).await?;
+        if related.id() != collection.id() {
+            self.update_document(METADATA, related.id(), related.document().clone()).await?;
+        }
         Ok(())
     }
 
@@ -694,16 +730,8 @@ impl Database {
             Restore::RenameRelationshipIndex { collection, key, new } => {
                 self.rename_relationship_index(&collection, &key, &new).await
             }
-            Restore::UpdateRelationship { collection, relationship, side, update } => self
-                .relationship_storage()?
-                .update_relationship(&collection, &relationship, side, &update)
-                .await
-                .map(|_| ()),
             Restore::CreateRelationship { collection, relationship } => {
                 self.relationship_storage()?.create_relationship(&collection, &relationship).await.map(|_| ())
-            }
-            Restore::CreateIndex { collection, index } => {
-                Box::pin(self.silent(self.create_index(&collection, index))).await.map(|_| ())
             }
             Restore::CreateMetadata { document } => {
                 self.silent(self.create_document(METADATA, document)).await.map(|_| ())
@@ -812,20 +840,25 @@ impl Database {
     /// Fails ([`crate::Kind::NotFound`]) for a missing index.
     async fn rename_relationship_index(&self, collection: &str, key: &str, new_key: &str) -> Result<()> {
         let mut definition = self.silent(self.get_collection(collection)).await?;
-        let index_key = format!("_index_{key}");
+        let index_key = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
 
         let mut indexes = definition.indexes()?.to_vec();
         let Some(position) = indexes.iter().position(|i| i.key == index_key) else {
             return Err(Error::not_found("Index not found"));
         };
-        indexes[position] = super::attributes::with_indexed_attributes(&indexes[position], &[new_key.to_owned()])?;
+        indexes[position] = indexes[position].with_attributes(vec![new_key.to_owned()]);
 
         write_indexes(&mut definition, &indexes)?;
         self.update_metadata(&definition, Rollback::None, false, &format!("index metadata update '{index_key}'"))
             .await?;
         self.with_retries(|| self.purge_cached_collection(collection), 3, 100).await?;
 
-        Box::pin(self.silent(self.rename_index(collection, &index_key, &format!("_index_{new_key}")))).await
+        Box::pin(self.silent(self.rename_index(
+            collection,
+            &index_key,
+            &format!("{}{new_key}", Index::RELATIONSHIP_PREFIX),
+        )))
+        .await
     }
 
     /// Stores `attribute` in place of the attribute stored under `key` on
@@ -842,6 +875,16 @@ impl Database {
         attributes[position] = attribute.clone();
 
         write_attributes(&mut definition, &attributes)?;
+        if attribute.key != key {
+            let relationship_index = format!("{}{key}", Index::RELATIONSHIP_PREFIX);
+            let stored = definition.indexes()?.to_vec();
+            let indexes: Vec<Index> = rename_indexed_attribute(&stored, key, &attribute.key)
+                .into_iter()
+                .zip(&stored)
+                .map(|(renamed, index)| if index.key == relationship_index { index.clone() } else { renamed })
+                .collect();
+            write_indexes(&mut definition, &indexes)?;
+        }
         self.update_metadata(&definition, Rollback::None, false, &format!("attribute metadata update '{key}'")).await?;
         self.with_retries(|| self.purge_cached_collection(collection), 3, 100).await?;
 
@@ -870,6 +913,10 @@ impl Database {
     /// engine's schema under its new name and no longer under its old one,
     /// so a retry renames only what is left; `None` when a column is under
     /// both names or neither, or the schema cannot be read.
+    ///
+    /// Fails as the engine does when reading the schema raises an engine
+    /// error ([`Error::is_engine_error`]); any other failure to read it is
+    /// `None`.
     async fn relationship_columns_left(
         &self,
         renames: &[(String, String, String)],
@@ -878,6 +925,18 @@ impl Database {
             return Ok(None);
         }
 
+        match self.relationship_columns_moved(renames).await {
+            Err(error) if !error.is_engine_error() => Ok(None),
+            inspected => inspected,
+        }
+    }
+
+    /// [`Database::relationship_columns_left`] once the schema can be
+    /// inspected.
+    async fn relationship_columns_moved(
+        &self,
+        renames: &[(String, String, String)],
+    ) -> Result<Option<Vec<(String, String, String)>>> {
         let mut left = Vec::new();
         for rename in renames {
             let (renamed_collection, from, to) = rename;
@@ -893,6 +952,35 @@ impl Database {
         Ok(Some(left))
     }
 
+    /// Restores the shrunk indexes after `error` (`completeRollback()`).
+    /// When the adapter's rename could not be undone they are still
+    /// restored, and the rollback is reported incomplete.
+    ///
+    /// Fails ([`crate::Kind::Database`]) with `Failed to restore
+    /// relationship '<key>' (rollback incomplete): <undo failure>`, then
+    /// ` | <restore failure>` when the indexes could not be restored either,
+    /// then ` | Cause: <error>`, chaining `error`; otherwise as
+    /// [`Database::restore_indexes`] does.
+    async fn complete_rollback(
+        &self,
+        key: &str,
+        undo_failure: Option<Error>,
+        shrink: Shrink,
+        error: &Error,
+    ) -> Result<()> {
+        let Some(undo_failure) = undo_failure else {
+            return self.restore_indexes(shrink, Some(error)).await;
+        };
+
+        let mut message =
+            format!("Failed to restore relationship '{key}' (rollback incomplete): {}", undo_failure.message());
+        if let Err(restore_failure) = self.restore_indexes(shrink, None).await {
+            message.push_str(&format!(" | {}", restore_failure.message()));
+        }
+        message.push_str(&format!(" | Cause: {}", error.message()));
+        Err(Error::database(message).with_previous(error.clone()))
+    }
+
     /// Whether the engine's schema of `collection` has a column for `key`
     /// (`hasSchemaColumn()`).
     async fn has_schema_column(&self, collection: &str, key: &str) -> Result<bool> {
@@ -901,23 +989,33 @@ impl Database {
     }
 }
 
-/// The steps that put back what [`Database::delete_relationship`] removed
-/// before dropping the relationship: its indexes, or the definition of its
-/// junction collection (`relationshipDefinitionRestores()`).
-fn relationship_definition_restores(
-    deleted_indexes: &[(String, Index)],
-    deleted_junction: Option<&Document>,
-) -> Vec<Restore> {
-    let mut restores: Vec<Restore> = deleted_indexes
-        .iter()
-        .map(|(collection, index)| Restore::CreateIndex { collection: collection.clone(), index: index.clone() })
-        .collect();
-    if let Some(junction) = deleted_junction
-        && !junction.is_empty()
-    {
-        restores.push(Restore::CreateMetadata { document: junction.clone() });
+/// Renames the fields the adapter moved to the keys of `renamed` back to
+/// `key` and `two_way_key`, in the direction the forward rename was made in
+/// (`undoAdapterRename()`): the failure that left them moved, an adapter
+/// that does not rename them back failing ([`crate::Kind::Refused`]) with
+/// `Failed to rename relationship '<new key>' back to '<key>'`.
+async fn undo_adapter_rename(
+    storage: &dyn RelationshipStorage,
+    collection: &str,
+    renamed: &Relationship,
+    side: RelationshipSide,
+    key: &str,
+    two_way_key: &str,
+) -> Option<Error> {
+    let undo = Update {
+        key: Some(key.to_owned()),
+        two_way_key: Some(two_way_key.to_owned()),
+        two_way: Some(renamed.two_way),
+        on_delete: None,
+    };
+    match storage.update_relationship(collection, renamed, side, &undo).await {
+        Ok(true) => None,
+        Ok(false) => Some(Error::refused(format!(
+            "Failed to rename relationship '{}' back to '{key}'",
+            renamed.key.as_deref().unwrap_or_default()
+        ))),
+        Err(failure) => Some(failure),
     }
-    restores
 }
 
 /// The junction collection of a many-to-many relationship seen from `side`
@@ -928,46 +1026,6 @@ fn junction_collection(collection: &Document, related: &Document, side: Relation
     } else {
         format!("_{}_{}", sequence(related), sequence(collection))
     }
-}
-
-/// The indexes [`Database::create_relationship`] creates for a
-/// relationship, by the collection each is on, seen from `side`
-/// (`relationshipIndexes()`).
-fn relationship_indexes(
-    kind: RelationshipType,
-    side: RelationshipSide,
-    two_way: bool,
-    collection: &str,
-    related_collection: &str,
-    key: &str,
-    two_way_key: &str,
-) -> Result<Vec<(String, Index)>> {
-    let parent = side == RelationshipSide::Parent;
-    let own = (collection, format!("_index_{key}"), key);
-    let other = (related_collection, format!("_index_{two_way_key}"), two_way_key);
-
-    let (unique, keyed) = match kind {
-        RelationshipType::OneToOne => (
-            if two_way {
-                if parent { vec![own, other] } else { vec![other, own] }
-            } else {
-                vec![if parent { own } else { other }]
-            },
-            Vec::new(),
-        ),
-        RelationshipType::OneToMany => (Vec::new(), vec![if parent { other } else { own }]),
-        RelationshipType::ManyToOne => (Vec::new(), vec![if parent { own } else { other }]),
-        RelationshipType::ManyToMany => (Vec::new(), Vec::new()),
-    };
-
-    let mut indexes = Vec::new();
-    for (index_collection, index_key, indexed) in unique {
-        indexes.push((index_collection.to_owned(), Index::unique(index_key, [indexed], Vec::new(), Vec::new())?));
-    }
-    for (index_collection, index_key, indexed) in keyed {
-        indexes.push((index_collection.to_owned(), Index::key(index_key, [indexed], Vec::new(), Vec::new())?));
-    }
-    Ok(indexes)
 }
 
 /// The relationship indexes a rename of its keys renames, as
@@ -1036,19 +1094,19 @@ fn rename_left(left: &[(String, String, String)], collection: &str, from: &str, 
 /// Removes the attribute stored under `key` from the collection's
 /// metadata, without writing it (`forgetAttribute()`).
 fn forget_attribute(collection: &mut Collection, key: &str) -> Result<()> {
-    let documents = attribute_documents(collection.attributes()?, key)?;
+    let documents = attribute_documents(collection.attributes()?, &[key])?;
     collection.set(collection::ATTRIBUTES, Value::Array(Array::from_list(documents)))?;
     Ok(())
 }
 
-/// The stored form of `attributes`, the first one under `without` left out
-/// (`attributeDocuments()`).
-fn attribute_documents(attributes: &[Attribute], without: &str) -> Result<Vec<Value>> {
+/// The stored form of `attributes`, the first one under each key in
+/// `without` left out (`attributeDocuments()`).
+fn attribute_documents(attributes: &[Attribute], without: &[&str]) -> Result<Vec<Value>> {
+    let mut without = without.to_vec();
     let mut documents = Vec::with_capacity(attributes.len());
-    let mut removed = false;
     for attribute in attributes {
-        if !removed && attribute.key == without {
-            removed = true;
+        if let Some(position) = without.iter().position(|key| *key == attribute.key) {
+            without.swap_remove(position);
             continue;
         }
         documents.push(Value::from(attribute.to_document()?));
@@ -1058,7 +1116,7 @@ fn attribute_documents(attributes: &[Attribute], without: &str) -> Result<Vec<Va
 
 /// The relationship attribute stored under `key`; `None` when the
 /// attribute under `key` is not a relationship (`relationshipAttribute()`).
-fn relationship_attribute<'a>(attributes: &'a [Attribute], key: &str) -> Option<&'a Attribute> {
+pub(super) fn relationship_attribute<'a>(attributes: &'a [Attribute], key: &str) -> Option<&'a Attribute> {
     let attribute = attributes.iter().find(|a| a.key == key)?;
     attribute.relationship.as_ref().map(|_| attribute)
 }

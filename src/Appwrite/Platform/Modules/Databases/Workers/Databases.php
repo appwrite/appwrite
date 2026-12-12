@@ -21,7 +21,6 @@ use Utopia\Database\Exception\Unique;
 use Utopia\Database\Index as IndexObject;
 use Utopia\Database\Query;
 use Utopia\Database\Relationship;
-use Utopia\Database\SetType;
 use Utopia\Platform\Action;
 use Utopia\Query\OrderDirection;
 use Utopia\Query\Schema\ColumnType;
@@ -380,58 +379,13 @@ class Databases extends Action
                 throw $e;
             }
 
-            // The underlying database removes/rebuilds indexes when attribute is removed
-            // Update indexes table with changes
-            /** @var Document[] $indexes */
-            $indexes = $collection->getAttribute('indexes', []);
+            $this->syncIndexes($database, $collection, $dbForProject, $dbForDatabases);
 
-            foreach ($indexes as $index) {
-                /** @var string[] $attributes */
-                $attributes = $index->getAttribute('attributes', []);
-                $lengths = $index->getAttribute('lengths', []);
-                $orders = $index->getAttribute('orders', []);
+            if (!$relatedCollection->isEmpty() && $relatedCollection->getId() !== $collectionId) {
+                $related = $dbForProject->getDocument('database_' . $database->getSequence(), $relatedCollection->getId());
 
-                $found = \array_search($key, $attributes, true);
-
-                if ($found !== false) {
-                    // A length and an order belong to the attribute at their own position, so the removed
-                    // attribute takes the ones at its position with it. Pruning by value instead drops every
-                    // length and order equal to them, leaving the index covering more attributes than it has
-                    // lengths or orders.
-                    \array_splice($attributes, $found, 1);
-                    \array_splice($lengths, $found, 1);
-                    \array_splice($orders, $found, 1);
-
-                    if (empty($attributes)) {
-                        $dbForProject->deleteDocument('indexes', $index->getId());
-                    } else {
-                        $index
-                            ->setAttribute('attributes', $attributes, SetType::Assign)
-                            ->setAttribute('lengths', $lengths, SetType::Assign)
-                            ->setAttribute('orders', $orders, SetType::Assign);
-
-                        $exists = false;
-                        foreach ($indexes as $existing) {
-                            if (
-                                $existing->getAttribute('key') !== $index->getAttribute('key')
-                                && $existing->getAttribute('attributes') === $index->getAttribute('attributes')
-                                && $existing->getAttribute('orders') === $index->getAttribute('orders')
-                            ) {
-                                $exists = true;
-                                break;
-                            }
-                        }
-
-                        if ($exists) {
-                            $this->deleteIndex($database, $collection, $index, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
-                        } else {
-                            $dbForProject->updateDocument('indexes', $index->getId(), new Document([
-                                'attributes' => $index->getAttribute('attributes'),
-                                'lengths' => $index->getAttribute('lengths'),
-                                'orders' => $index->getAttribute('orders'),
-                            ]));
-                        }
-                    }
+                if (!$related->isEmpty()) {
+                    $this->syncIndexes($database, $related, $dbForProject, $dbForDatabases);
                 }
             }
         } finally {
@@ -444,6 +398,49 @@ class Databases extends Action
             }
 
             $this->trigger($database, $collection, $project, $event, $queueForRealtime, $attribute);
+        }
+    }
+
+    private function syncIndexes(Document $database, Document $collection, Database $dbForProject, Database $dbForDatabases): void
+    {
+        $records = \array_filter(
+            $collection->getAttribute('indexes', []),
+            static fn (mixed $record): bool => $record instanceof Document && $record->getAttribute('status') === 'available',
+        );
+
+        if ($records === []) {
+            return;
+        }
+
+        $definition = $dbForDatabases->findCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence());
+
+        if ($definition === null) {
+            return;
+        }
+
+        $indexes = [];
+        foreach ($definition->indexes() as $index) {
+            $indexes[$index->key] = $index->toDocument();
+        }
+
+        foreach ($records as $record) {
+            $index = $indexes[$record->getAttribute('key')] ?? null;
+
+            if ($index === null) {
+                $dbForProject->deleteDocument('indexes', $record->getId());
+                continue;
+            }
+
+            $changes = [];
+            foreach (['attributes', 'lengths', 'orders'] as $field) {
+                if ($index->isSet($field) && $index->getAttribute($field) !== $record->getAttribute($field, [])) {
+                    $changes[$field] = $index->getAttribute($field);
+                }
+            }
+
+            if ($changes !== []) {
+                $dbForProject->updateDocument('indexes', $record->getId(), new Document($changes));
+            }
         }
     }
 
@@ -607,7 +604,7 @@ class Databases extends Action
 
     protected function deleteDatabase(Document $database, Database $dbForProject, Database $dbForDatabases): void
     {
-        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function ($collection) use ($database, $dbForProject, $dbForDatabases) {
+        $this->deleteByGroup('database_' . $database->getSequence(), [], $dbForProject, function (Document $collection) use ($database, $dbForProject, $dbForDatabases): void {
             $this->deleteCollection($database, $collection, $dbForProject, $dbForDatabases);
         });
 
@@ -639,9 +636,6 @@ class Databases extends Action
 
         $dbForDatabases->deleteCollection('database_' . $databaseInternalId . '_collection_' . $collection->getSequence());
 
-        /**
-         * Related collections relating to current collection
-         */
         $this->deleteByGroup(
             'attributes',
             [
@@ -651,8 +645,22 @@ class Databases extends Action
                 Query::containsAny('options', ['"relatedCollection":"'. $collectionId .'"']),
             ],
             $dbForProject,
-            function ($attribute) use ($dbForProject, $dbForDatabases, $databaseInternalId) {
-                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $attribute->getAttribute('collectionId'));
+            function (Document $attribute) use ($database, $collectionId, $dbForProject, $dbForDatabases, $databaseInternalId): void {
+                $owningCollectionId = $attribute->getAttribute('collectionId');
+
+                if ($owningCollectionId !== $collectionId) {
+                    $owningCollection = $dbForProject->getDocument('database_' . $databaseInternalId, $owningCollectionId);
+
+                    if (!$owningCollection->isEmpty()) {
+                        try {
+                            $this->syncIndexes($database, $owningCollection, $dbForProject, $dbForDatabases);
+                        } catch (\Throwable $e) {
+                            Span::add('database.collection.sync_indexes.error', $e->getMessage());
+                        }
+                    }
+                }
+
+                $dbForProject->purgeCachedDocument('database_' . $databaseInternalId, $owningCollectionId);
                 $dbForDatabases->purgeCachedCollection('database_' . $databaseInternalId . '_collection_' . $attribute->getAttribute('collectionInternalId'));
             }
         );

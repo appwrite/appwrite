@@ -966,6 +966,14 @@ fn is_valid(v: &V, a: &Args) -> R<Obj> {
     each!(v, x => x.is_valid(&value).verdict())
 }
 
+/// `IndexDefinition::isValidStored($value)`.
+fn is_valid_stored(x: &IndexDefinition, a: &Args) -> R<Obj> {
+    if let Some(index) = model::<Index>(a)? {
+        return ok(x.check_stored(&index));
+    }
+    ok(x.is_valid_stored(&value_arg(a)?))
+}
+
 /// The `value` argument as a model object of type `T`, if it is one.
 fn model<T: Clone + 'static>(a: &Args) -> R<Option<T>> {
     Ok(a.obj("value")?.and_then(|o| o.into_result().downcast_ref::<T>().cloned()))
@@ -1162,10 +1170,14 @@ fn attribute_definition_method(x: &AttributeDefinition, method: &str, a: &Args) 
 
 /// The public `check*` steps of `IndexDefinition`.
 fn index_definition_method(x: &IndexDefinition, method: &str, a: &Args) -> R<Option<Obj>> {
+    if method == "isValidStored" {
+        return is_valid_stored(x, a).map(Some);
+    }
     let i = index(a, "index");
     let result = match method {
         "checkValidIndex" => x.check_valid_index(&i?),
         "checkValidAttributes" => x.check_valid_attributes(&i?),
+        "checkRelationshipIndexes" => x.check_relationship_indexes(&i?),
         "checkEmptyIndexAttributes" => x.check_empty_index_attributes(&i?),
         "checkDuplicatedAttributes" => x.check_duplicated_attributes(&i?),
         "checkFulltextIndexNonString" => x.check_fulltext_index_non_string(&i?),

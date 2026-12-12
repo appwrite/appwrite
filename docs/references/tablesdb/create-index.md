@@ -1,2 +1,3 @@
 Creates an index on the columns listed. Your index should include all the columns you will query in a single request.
 Type can be `key`, `fulltext`, `unique`, `spatial`, or `trigram`. `trigram` is only available on PostgreSQL and lets `contains`, `startsWith`, and `endsWith` queries on string columns use an index.
+Relationship columns can be indexed only on the side that stores the related ID on this table: either side of a one-to-one, the parent side of a many-to-one, or the child side of a one-to-many. Many-to-many relationships, the parent side of a one-to-many, and the child side of a many-to-one store nothing on this table and cannot be indexed.
