@@ -61,7 +61,7 @@ export const UPGRADE_ENTRY_TEST: AbTest = {
   ],
   startsAt: '2026-12-06T14:00:00Z',
   endsAt: '2026-12-20T14:00:00Z',
-  report: 'upgrade-entry-experiment-report',
+  report: 'ab-tests-dashboard',
 }
 
 /**
@@ -94,7 +94,7 @@ export const HOME_HERO_TEST: AbTest = {
   ],
   startsAt: '2026-12-13T00:00:00Z',
   endsAt: '2027-01-12T00:00:00Z',
-  report: 'home-hero-experiment-report',
+  report: 'ab-tests-dashboard',
 }
 
 /** Every A/B test, running or not. Keep ended ones until their code is gone. */
