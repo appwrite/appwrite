@@ -7,6 +7,7 @@
 
 mod events;
 mod hooks;
+mod preimages;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};

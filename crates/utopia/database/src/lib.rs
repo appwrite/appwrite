@@ -112,6 +112,7 @@ pub mod mirror;
 pub mod operator;
 pub mod permission;
 #[cfg(feature = "engine")]
+pub mod preimage;
 mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
@@ -156,6 +157,8 @@ pub use index::Index;
 #[cfg(feature = "engine")]
 pub use operator::Operator;
 pub use permission::{Permission, PermissionType};
+#[cfg(feature = "engine")]
+pub use preimage::Preimage;
 #[cfg(feature = "engine")]
 pub use profiler::Profiler;
 #[cfg(feature = "engine")]

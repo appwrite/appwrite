@@ -14,11 +14,11 @@ use utopia_database::document::{self, Document};
 use utopia_database::event::{Domain, Event};
 use utopia_database::filter::Codec;
 use utopia_database::hook::relationships::Relationships;
-use utopia_database::hook::{Decorator, Lifecycle, Named, Nested, Queries, Selective, Tenancy, Transform};
+use utopia_database::hook::{Decorator, Lifecycle, Named, Nested, Preimages, Queries, Selective, Tenancy, Transform};
 use utopia_database::query::Query;
 use utopia_database::validator::structure::formats;
 use utopia_database::value::{self, Array, ArrayKey, Str, Value};
-use utopia_database::{Database, Error, Kind};
+use utopia_database::{Database, Error, Kind, Preimage};
 use utopia_query::schema::ColumnType;
 
 use super::calls::Cb;
@@ -480,6 +480,7 @@ pub fn hook_class(name: &str) -> String {
         "Decorator" | "DecoratorHook" => std::any::type_name::<DecoratorHook>().to_owned(),
         "Queries" | "QueriesHook" => std::any::type_name::<QueriesHook>().to_owned(),
         "JoinTables" | "JoinTablesHook" => std::any::type_name::<JoinTablesHook>().to_owned(),
+        "Preimages" | "PreimagesHook" => std::any::type_name::<PreimagesHook>().to_owned(),
         "Invalidator" => std::any::type_name::<utopia_database::cache::Invalidator>().to_owned(),
         _ => name.to_owned(),
     }
@@ -572,8 +573,34 @@ pub fn make_hook(spec: &Json) -> R<HookObj> {
             })),
             class: "JoinTablesHook",
         },
+        "Preimages" => HookObj { hook: Hook::preimages(Arc::new(PreimagesHook)), class: "PreimagesHook" },
         _ => return fault(format!("no hook fixture `{name}`")),
     })
+}
+
+/// A pre-images hook logging every captured pre-image (`PreimagesHook`).
+pub struct PreimagesHook;
+
+#[async_trait]
+impl Preimages for PreimagesHook {
+    async fn capture(&self, preimage: Preimage) -> utopia_database::Result<()> {
+        let existed = preimage.existed();
+        let before = preimage.before.as_ref().map(codec::encode_document);
+        let tenant = preimage.tenant.as_ref().map(codec::encode);
+        let sequence = preimage.sequence.as_ref().map(codec::encode);
+        log(json!({
+            "preimage": {
+                "collection": preimage.collection,
+                "id": preimage.id,
+                "existed": existed,
+                "before": before,
+                "tenant": tenant,
+                "sequence": sequence,
+                "confirmed": preimage.confirmed,
+            }
+        }));
+        Ok(())
+    }
 }
 
 /// A lifecycle hook logging every event it receives (`LogHook`,

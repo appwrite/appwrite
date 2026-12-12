@@ -3,6 +3,7 @@
 use md5::{Digest, Md5};
 
 use super::super::keys::json;
+use super::super::transactions::{AfterCommit, PreimageEntry};
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
 use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, CachedDefinition, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
@@ -20,6 +21,17 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// Orders two sequences as the adapter assigns them: an integer sequence by
+/// its value, at any length, and any other, such as MongoDB's fixed-length
+/// hexadecimal ObjectIds, by its characters.
+fn compare_sequences(a: &str, b: &str) -> std::cmp::Ordering {
+    if !a.is_empty() && !b.is_empty() && a.bytes().all(|c| c.is_ascii_digit()) && b.bytes().all(|c| c.is_ascii_digit())
+    {
+        return a.len().cmp(&b.len()).then_with(|| a.cmp(b));
+    }
+    a.cmp(b)
 }
 
 /// What a read found in a cache slot: a definition's document, or a
@@ -91,6 +103,78 @@ impl Prefetched {
 }
 
 impl Database {
+    /// Queues a pre-image for the registered [`Preimages`](crate::hook::Preimages)
+    /// hooks, to be given once the outermost transaction of the write that is
+    /// running has committed (`capturePreimage()`).
+    pub(crate) fn capture_preimage(
+        &self,
+        collection: &Collection,
+        id: &str,
+        before: Option<&Document>,
+        sequence: Option<&Value>,
+    ) {
+        if !self.has_preimage_hooks() || collection.id() == METADATA {
+            return;
+        }
+        let Some(context) = self.context() else {
+            return;
+        };
+        let hooks = self.preimage_hooks();
+        let tenant = match self.inner.adapter.tenant() {
+            Value::Null => None,
+            other => Some(other),
+        };
+        let sequence = sequence.filter(|v| !matches!(v, Value::Null)).cloned();
+        context.state().after_commit.push(AfterCommit::Preimage(PreimageEntry {
+            hooks,
+            collection: collection.id().to_owned(),
+            id: id.to_owned(),
+            before: before.cloned(),
+            tenant,
+            sequence,
+        }));
+    }
+
+    /// Queues the pre-images of a batch a write found before its transaction
+    /// started (`captureBatchPreimages()`): with a hook registered, each row
+    /// is read again, for update, in the transaction the caller runs this in,
+    /// ordered by sequence.
+    pub(crate) async fn capture_batch_preimages(&self, collection: &Collection, documents: &[Document]) -> Result<()> {
+        if !self.has_preimage_hooks() || collection.id() == METADATA {
+            return Ok(());
+        }
+
+        let mut candidates: Vec<&Document> = if self.shared_tables() && self.tenant_per_document() {
+            // Without its tenant a found document cannot be told from another tenant's row under the same id.
+            documents.iter().filter(|d| d.tenant().is_some_and(|t| !matches!(t, Value::Null))).collect()
+        } else {
+            documents.iter().collect()
+        };
+
+        candidates.sort_by(|a, b| {
+            let sa = a.sequence().map(crate::value::to_text).unwrap_or_default();
+            let sb = b.sequence().map(crate::value::to_text).unwrap_or_default();
+            compare_sequences(&sa, &sb)
+        });
+
+        let authorization = self.authorization();
+        for document in candidates {
+            let expected_seq = document.sequence().map(crate::value::to_text).unwrap_or_default();
+            self.with_document_tenant(document, async {
+                let row = authorization
+                    .skip(self.inner.adapter.get_document(collection, document.id(), Vec::new(), true))
+                    .await?;
+                if !row.is_empty() && row.sequence().map(crate::value::to_text).unwrap_or_default() == expected_seq {
+                    self.capture_preimage(collection, document.id(), Some(&row), None);
+                }
+                Ok::<(), Error>(())
+            })
+            .await?;
+        }
+
+        Ok(())
+    }
+
     /// Reads a document (`getDocument()`): an empty document when it does
     /// not exist or the caller cannot read it. `queries` select attributes,
     /// join, ...; `for_update` locks the row.
@@ -528,6 +612,9 @@ impl Database {
             None => (reading.await?, None),
         };
         let mut document = document;
+        if for_update && queries.is_empty() && joins.is_empty() && !document.is_empty() {
+            self.capture_preimage(collection, document.id(), Some(&document), None);
+        }
         if self.is_read_from_replica() {
             fill_epoch = None;
             fill_definition = false;

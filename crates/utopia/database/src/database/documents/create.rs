@@ -55,6 +55,13 @@ impl Database {
                         }
 
                         let document = self.inner.adapter.create_document(collection, document).await?;
+                        if self.has_preimage_hooks() {
+                            self.with_document_tenant(&document, async {
+                                self.capture_preimage(collection, document.id(), None, document.sequence());
+                                Ok::<(), Error>(())
+                            })
+                            .await?;
+                        }
                         self.join(Event::DocumentCreate, || Domain::DocumentCreated {
                             collection: collection.id().to_owned(),
                             document: document.clone(),
@@ -242,6 +249,16 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    if self.has_preimage_hooks() {
+                        let copies = batch.clone();
+                        for created in self.inner.adapter.get_sequences(collection, copies).await? {
+                            self.with_document_tenant(&created, async {
+                                self.capture_preimage(collection, created.id(), None, created.sequence());
+                                Ok::<(), Error>(())
+                            })
+                            .await?;
+                        }
+                    }
                     self.join(Event::DocumentsCreate, || Domain::DocumentBatchCreated {
                         collection: collection.id().to_owned(),
                         count: batch.len() as i64,
@@ -348,8 +365,8 @@ impl Database {
                 self.block_mutation(Event::DocumentCreate, created).await?;
             }
 
-            // A hook in the write's transaction gets one even when the parents' has not begun.
-            if self.joins(Event::DocumentCreate).is_empty() {
+            // A hook in the write's transaction (or a pre-images hook) gets one even when the parents' has not begun.
+            if self.joins(Event::DocumentCreate).is_empty() && !self.has_preimage_hooks() {
                 self.write_created(&documents).await
             } else {
                 self.with_transaction(|| self.write_created(&documents)).await
@@ -362,6 +379,13 @@ impl Database {
     async fn write_created(&self, documents: &[(Collection, Document)]) -> Result<()> {
         for (collection, document) in documents {
             let document = self.inner.adapter.create_document(collection, document.clone()).await?;
+            if self.has_preimage_hooks() {
+                self.with_document_tenant(&document, async {
+                    self.capture_preimage(collection, document.id(), None, document.sequence());
+                    Ok::<(), Error>(())
+                })
+                .await?;
+            }
             self.join(Event::DocumentCreate, || Domain::DocumentCreated {
                 collection: collection.id().to_owned(),
                 document: document.clone(),

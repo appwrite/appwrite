@@ -112,7 +112,7 @@ use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::filter::Registry;
 use crate::hook::relationships::Relationships;
-use crate::hook::{Decorator, Lifecycle, Nested, Queries};
+use crate::hook::{Decorator, Lifecycle, Nested, Preimages, Queries};
 use crate::profiler::Profiler;
 use crate::state::Scoped;
 use crate::validator::authorization::Authorization;
@@ -299,6 +299,8 @@ pub(crate) struct Settings {
     pub(crate) nested_hooks: Vec<Registered<dyn Nested>>,
     /// `$queryHooks`.
     pub(crate) query_hooks: Vec<Registered<dyn Queries>>,
+    /// `$preimageHooks`.
+    pub(crate) preimage_hooks: Vec<Registered<dyn Preimages>>,
     /// `$relationshipHook`.
     pub(crate) relationship_hook: Option<Arc<Relationships>>,
     /// `$dropUnknownAttributes`.
@@ -361,6 +363,7 @@ impl Database {
                     decorators: Vec::new(),
                     nested_hooks: Vec::new(),
                     query_hooks: Vec::new(),
+                    preimage_hooks: Vec::new(),
                     relationship_hook: None,
                     drop_unknown_attributes: false,
                     max_query_values: 5000,

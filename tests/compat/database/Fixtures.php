@@ -319,6 +319,7 @@ namespace Tests\Compat\Database {
             'Decorator' => Fixture\DecoratorHook::class,
             'Queries' => Fixture\QueriesHook::class,
             'JoinTables' => Fixture\JoinTablesHook::class,
+            'Preimages' => Fixture\PreimagesHook::class,
         ];
 
         public static function make(mixed $spec): \Utopia\Query\Hook
@@ -346,6 +347,7 @@ namespace Tests\Compat\Database {
                 'Decorator' => new Fixture\DecoratorHook((string) ($spec['attribute'] ?? ''), Values::decode($spec['value'] ?? null)),
                 'Queries' => new Fixture\QueriesHook((int) ($spec['limit'] ?? 25)),
                 'JoinTables' => new Fixture\JoinTablesHook(array_map('strval', (array) ($spec['tables'] ?? []))),
+                'Preimages' => new Fixture\PreimagesHook(),
                 default => throw new Fault("no hook fixture `{$name}`"),
             };
         }
@@ -474,6 +476,25 @@ namespace Tests\Compat\Database\Fixture {
     class EmulatedSQLite extends SQLite
     {
         protected bool $emulateMySQL = true;
+    }
+
+    /** A pre-images hook logging every captured pre-image. */
+    final class PreimagesHook implements \Utopia\Database\Hook\Preimages
+    {
+        public function capture(\Utopia\Database\Preimage $preimage): void
+        {
+            Core::log([
+                'preimage' => [
+                    'collection' => $preimage->collection,
+                    'id' => $preimage->id,
+                    'existed' => $preimage->existed(),
+                    'before' => $preimage->before !== null ? Values::encode($preimage->before) : null,
+                    'tenant' => Values::encode($preimage->tenant),
+                    'sequence' => Values::encode($preimage->sequence),
+                    'confirmed' => $preimage->confirmed,
+                ],
+            ]);
+        }
     }
 
     /** A lifecycle hook logging every event it receives. */
