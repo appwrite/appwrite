@@ -134,7 +134,7 @@ type OAuth2ServerUpdatePayload = {
   publicRefreshTokenDuration?: number
   installationAccessTokenDuration?: number
   confidentialPkce: boolean
-  verificationUrl: string
+  verificationUrl?: string
   userCodeLength?: number
   userCodeFormat: string
   deviceCodeDuration?: number
@@ -218,8 +218,10 @@ function sectionSnapshot(
  * The API replaces the whole configuration on every call and resets any
  * omitted parameter to its default, so every field is always sent: the
  * saved card's values come from the form, everything else from the server.
+ * The one exception is an empty verification URL (device flow off): the API
+ * rejects `''` as an invalid URL, so it is omitted, which clears it instead.
  */
-function buildUpdatePayload(
+export function buildUpdatePayload(
   server: OAuth2ServerFormState,
   form: OAuth2ServerFormState,
   section: OAuth2ServerSection,
@@ -234,6 +236,7 @@ function buildUpdatePayload(
   const scopes = mergeOAuth2Scopes(merged.scopes)
   const seconds = (input: OAuth2ServerDurationInput) =>
     oauth2DurationInputToSeconds(input) ?? undefined
+  const verificationUrl = merged.verificationUrl.trim()
 
   return {
     enabled: merged.enabled,
@@ -249,7 +252,7 @@ function buildUpdatePayload(
     publicRefreshTokenDuration: seconds(merged.publicRefreshToken),
     installationAccessTokenDuration: seconds(merged.installationAccessToken),
     confidentialPkce: merged.confidentialPkce,
-    verificationUrl: merged.verificationUrl.trim(),
+    ...(verificationUrl ? { verificationUrl } : {}),
     userCodeLength: merged.userCodeLength ?? undefined,
     userCodeFormat: merged.userCodeFormat,
     deviceCodeDuration: seconds(merged.deviceCode),
