@@ -226,7 +226,7 @@ class Create extends Action
         }
 
         $collection = $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId));
-        if ($collection->isEmpty() || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection) || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -394,9 +394,12 @@ class Create extends Action
             $this->validateTimestamps($document->getArrayCopy(), $dbForDatabases);
         }
 
-        $writes = Operations::writes($collection, $documents, fn (string $id): Document => $authorization->skip(
-            fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $id)
-        ));
+        $writes = Operations::writes($collection, $documents, function (string $id) use ($authorization, $dbForProject, $database): Document {
+            $related = $authorization->skip(
+                fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $id)
+            );
+            return $this->isCollectionDeleted($related) ? new Document() : $related;
+        });
         $created = [];
         try {
             $dbForDatabases->withPreserveDates(
@@ -426,7 +429,8 @@ class Create extends Action
                 ? $this->getBatchDuplicateException($dbForDatabases, $collectionTableId, $documents, $e)
                 : new Exception($this->getDuplicateException(), previous: $e, params: [$documentId]);
         } catch (NotFoundException $e) {
-            if ($authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId))->isEmpty()) {
+            $currentCollection = $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId));
+            if ($currentCollection->isEmpty() || $this->isCollectionDeleted($currentCollection)) {
                 throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
             }
             // The table exists, so a column the write's schema listed was deleted or renamed before the insert ran

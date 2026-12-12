@@ -267,8 +267,8 @@ class Request extends UtopiaRequest
         return match ($this->getServer('REQUEST_METHOD', '')) {
             self::METHOD_POST,
             self::METHOD_PUT,
-            self::METHOD_PATCH,
-            self::METHOD_DELETE => $this->payload,
+            self::METHOD_PATCH => $this->payload,
+            self::METHOD_DELETE => array_merge($this->queryString, $this->payload),
             default => $this->queryString,
         };
     }

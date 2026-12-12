@@ -19,6 +19,7 @@ use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Indexes\Creat
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Indexes\Delete as DeleteIndex;
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Indexes\Get as GetIndex;
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Indexes\XList as ListIndexes;
+use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Status\Update as UpdateCollectionStatus;
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\Update as UpdateCollection;
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Collections\XList as ListCollections;
 use Appwrite\Platform\Modules\Databases\Http\VectorsDB\Create as CreateVectorDatabase;
@@ -59,6 +60,7 @@ class VectorsDB extends Base
         $service->addAction('createVectorsDBCollection', CreateCollection::class);
         $service->addAction('getVectorsDBCollection', GetCollection::class);
         $service->addAction('updateVectorsDBCollection', UpdateCollection::class);
+        $service->addAction('updateVectorsDBCollectionStatus', UpdateCollectionStatus::class);
         $service->addAction('deleteVectorsDBCollection', DeleteCollection::class);
         $service->addAction('listVectorsDBCollections', ListCollections::class);
     }

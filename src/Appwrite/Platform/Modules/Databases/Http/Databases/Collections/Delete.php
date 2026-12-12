@@ -13,9 +13,12 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
+use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
+use Utopia\Validator\Boolean;
 
 class Delete extends Action
 {
@@ -62,6 +65,7 @@ class Delete extends Action
             ))
             ->param('databaseId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Database ID.', false, ['dbForProject'])
             ->param('collectionId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Collection ID.', false, ['dbForProject'])
+            ->param('force', false, new Boolean(true), 'When true, immediately purge the collection instead of waiting for the soft-delete grace period.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
@@ -71,7 +75,7 @@ class Delete extends Action
             ->callback($this->action(...));
     }
 
-    public function action(string $databaseId, string $collectionId, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void
+    public function action(string $databaseId, string $collectionId, bool $force, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, DatabasePublisher $publisherForDatabase, Event $queueForEvents, Authorization $authorization): void
     {
         $database = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
         if ($database->isEmpty() || $this->isDatabaseTypeMismatch($database)) {
@@ -79,17 +83,27 @@ class Delete extends Action
         }
 
         $collection = $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || ($this->isCollectionDeleted($collection) && !$force)) {
             throw new Exception($this->getNotFoundException(), params: [$collectionId]);
         }
 
-        if (!$dbForProject->deleteDocument('database_' . $database->getSequence(), $collectionId)) {
-            $type = $this->getContext();
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, "Failed to remove $type from DB");
+        $databaseKey = 'database_' . $database->getSequence();
+        if ($force) {
+            if (!$dbForProject->deleteDocument($databaseKey, $collectionId)) {
+                $type = $this->getContext();
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, "Failed to remove $type from DB");
+            }
+        } else {
+            $collection = $dbForProject->updateDocument($databaseKey, $collectionId, new Document([
+                'deletedAt' => DateTime::now(),
+            ]));
         }
 
+        $dbForProject->purgeCachedDocument($databaseKey, $collectionId);
+        $this->purgeListCache($dbForProject, $database, $collectionId);
+
         $dbForDatabases = $getDatabasesDB($database, $collection);
-        $dbForDatabases->purgeCachedCollection('database_' . $database->getSequence() . '_collection_' . $collection->getSequence());
+        $dbForDatabases->purgeCachedCollection($databaseKey . '_collection_' . $collection->getSequence());
 
         $queueForEvents
             ->setParam('databaseId', $databaseId)
@@ -97,14 +111,16 @@ class Delete extends Action
             ->setParam($this->getEventsParamKey(), $collection->getId())
             ->setPayload($response->output($collection, $this->getResponseModel()));
 
-        $publisherForDatabase->enqueue(new DatabaseMessage(
-            project: $queueForEvents->getProject(),
-            type: DATABASE_TYPE_DELETE_COLLECTION,
-            database: $database,
-            collection: $this->isCollectionsAPI() ? $collection : null,
-            table: $this->isCollectionsAPI() ? null : $collection,
-            events: Event::generateEvents($queueForEvents->getEvent(), $queueForEvents->getParams()),
-        ));
+        if ($force) {
+            $publisherForDatabase->enqueue(new DatabaseMessage(
+                project: $queueForEvents->getProject(),
+                type: DATABASE_TYPE_DELETE_COLLECTION,
+                database: $database,
+                collection: $this->isCollectionsAPI() ? $collection : null,
+                table: $this->isCollectionsAPI() ? null : $collection,
+                events: Event::generateEvents($queueForEvents->getEvent(), $queueForEvents->getParams()),
+            ));
+        }
 
         $response->noContent();
     }

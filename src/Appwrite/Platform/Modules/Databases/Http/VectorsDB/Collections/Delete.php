@@ -10,6 +10,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Validator\UID;
 use Utopia\Http\Adapter\Swoole\Response as SwooleResponse;
+use Utopia\Validator\Boolean;
 
 class Delete extends CollectionDelete
 {
@@ -52,6 +53,7 @@ class Delete extends CollectionDelete
             ))
             ->param('databaseId', '', new UID(), 'Database ID.')
             ->param('collectionId', '', new UID(), 'Collection ID.')
+            ->param('force', false, new Boolean(true), 'When true, immediately purge the collection instead of waiting for the soft-delete grace period.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')

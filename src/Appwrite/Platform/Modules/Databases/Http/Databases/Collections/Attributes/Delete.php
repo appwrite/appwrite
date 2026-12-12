@@ -87,7 +87,7 @@ class Delete extends Action
         $dbForDatabases = $getDatabasesDB($db);
 
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
-        if ($collection->isEmpty()) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 

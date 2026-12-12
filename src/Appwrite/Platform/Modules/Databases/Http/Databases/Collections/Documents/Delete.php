@@ -122,7 +122,7 @@ class Delete extends Action
 
         $collection = $authorization->skip(fn () => $dbForProject->getDocument('database_' . $database->getSequence(), $collectionId));
 
-        if ($collection->isEmpty() || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
+        if ($collection->isEmpty() || $this->isCollectionDeleted($collection) || (!$collection->getAttribute('enabled', false) && !$isAPIKey && !$isPrivilegedUser)) {
             throw new Exception($this->getParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -285,7 +285,7 @@ class Delete extends Action
                 'database_' . $database->getSequence(),
                 $attribute->getAttribute('relatedCollection')
             ));
-            if ($relatedCollection->isEmpty()) {
+            if ($relatedCollection->isEmpty() || $this->isCollectionDeleted($relatedCollection)) {
                 continue;
             }
 

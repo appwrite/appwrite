@@ -63,6 +63,7 @@ use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Rows\Queries\Create
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Rows\Update as UpdateRow;
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Rows\Upsert as UpsertRow;
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Rows\XList as ListRows;
+use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Status\Update as UpdateTableStatus;
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\Update as UpdateTable;
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Tables\XList as ListTables;
 use Appwrite\Platform\Modules\Databases\Http\TablesDB\Transactions\Create as CreateTransaction;
@@ -110,6 +111,7 @@ class TablesDB extends Base
         $service->addAction('createTable', CreateTable::class);
         $service->addAction('getTable', GetTable::class);
         $service->addAction('updateTable', UpdateTable::class);
+        $service->addAction('updateTableStatus', UpdateTableStatus::class);
         $service->addAction('deleteTable', DeleteTable::class);
         $service->addAction('listTables', ListTables::class);
     }

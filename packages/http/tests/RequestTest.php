@@ -121,6 +121,16 @@ final class RequestTest extends TestCase
         $this->assertSame('test', $this->request->getPayload('unknown', 'test'));
     }
 
+    public function testDeleteMergesQueryStringAndPayload(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'DELETE';
+        $request = new Request();
+        $request->setQueryString(['force' => 'true', 'shared' => 'query']);
+        $request->setPayload(['shared' => 'body']);
+
+        $this->assertSame(['force' => 'true', 'shared' => 'body'], $request->getParams());
+    }
+
     public function testCanGetRawPayload(): void
     {
         $this->assertSame('', $this->request->getRawPayload());

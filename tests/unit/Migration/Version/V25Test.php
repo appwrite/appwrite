@@ -731,7 +731,11 @@ final class V25Test extends TestCase
         $this->assertEmpty($database->getDocument('certificates', \md5($gone))->getAttribute('expireDate'));
     }
 
+<<<<<<< HEAD
     public function testMovesMonitorsToProjectScopedIds(): void
+=======
+    public function testAddsDeletedAtToExistingDatabaseCollections(): void
+>>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
     {
         $authorization = new Authorization();
         $authorization->disable();
@@ -741,6 +745,7 @@ final class V25Test extends TestCase
             ->setDatabase('migrationTests')
             ->setNamespace('v25_' . \uniqid());
         $database->create();
+<<<<<<< HEAD
         $database->setValidation(false);
 
         $collections = Config::getParam('collections', [])['console'];
@@ -940,6 +945,51 @@ final class V25Test extends TestCase
                 $this->dbForProject = $database;
                 $this->project = new Document(['$id' => 'project', '$sequence' => '1']);
                 $this->collections = ['projects' => ['tokens' => $tokens]];
+=======
+
+        $collections = Config::getParam('collections', []);
+        $databasesCollection = $collections['projects']['databases'];
+        $collectionsSchema = $collections['databases']['collections'];
+
+        $database->createCollection(Collection::create(
+            id: 'databases',
+            attributes: $databasesCollection['attributes'],
+            indexes: $databasesCollection['indexes'],
+        ));
+
+        $dbDoc = $database->createDocument('databases', new Document([
+            '$id' => 'db1',
+            'name' => 'DB 1',
+            'enabled' => true,
+        ]));
+        $databaseTable = 'database_' . $dbDoc->getSequence();
+
+        $database->createCollection(Collection::create(
+            id: $databaseTable,
+            attributes: \array_values(\array_filter(
+                $collectionsSchema['attributes'],
+                static fn (Attribute $attribute): bool => $attribute->key !== 'deletedAt'
+            )),
+            indexes: \array_values(\array_filter(
+                $collectionsSchema['indexes'],
+                static fn (Index $index): bool => $index->key !== '_key_deletedAt'
+            )),
+        ));
+
+        $migration = new class ($database, $databasesCollection, $collectionsSchema) extends V25 {
+            public function __construct(Database $database, array $databasesCollection, array $collectionsSchema)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'proj1', '$sequence' => '1']);
+                $this->collections = [
+                    'projects' => [
+                        'databases' => $databasesCollection,
+                    ],
+                    'databases' => [
+                        'collections' => $collectionsSchema,
+                    ],
+                ];
+>>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
             }
         };
 
@@ -951,11 +1001,23 @@ final class V25Test extends TestCase
             \ob_end_clean();
         }
 
+<<<<<<< HEAD
         $indexKeys = \array_map(
             static fn (Index $index): string => $index->key,
             $database->getCollection('tokens')->indexes(),
         );
 
         $this->assertContains('_key_expire', $indexKeys);
+=======
+        $migrated = $database->getCollection($databaseTable);
+        $this->assertContains('deletedAt', \array_map(
+            static fn (Attribute $attribute): string => $attribute->key,
+            $migrated->attributes(),
+        ));
+        $this->assertContains('_key_deletedAt', \array_map(
+            static fn (Index $index): string => $index->key,
+            $migrated->indexes(),
+        ));
+>>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
     }
 }

@@ -509,6 +509,9 @@ abstract class Action extends DatabasesAction
                         'database_' . $database->getSequence(),
                         (string) $relationship->getAttribute('relatedCollection', '')
                     ));
+                    if ($relatedCollection->isEmpty() || $this->isCollectionDeleted($relatedCollection)) {
+                        throw new Exception($this->getParentNotFoundException(), params: [(string) $relationship->getAttribute('relatedCollection', '')]);
+                    }
                     if ($staged) {
                         $relation = (new UniqueId())->prepare($relatedCollection, new Document($relation))->getArrayCopy();
                     }
