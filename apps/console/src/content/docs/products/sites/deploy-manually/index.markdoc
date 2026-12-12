@@ -44,6 +44,12 @@ Next, navigate to your Appwrite Console and upload the site.
 6. Select **Activate deployment after build**.
 7. Click on the **Create** button.
 
+## Deploy a static Kobweb export
+
+For a Kobweb frontend, run `kobweb export --layout static` from the application module containing the `.kobweb` directory. Open the generated site directory (by default `.kobweb/site`) and check that it contains `index.html`. Package the contents of that directory using the tar command above so that `index.html` is at the archive root. Use a static site and upload the archive through the **Deployments** tab. Features that depend on a running Kobweb server require a server deployment.
+
+See the [Kobweb project guide](https://kobweb.varabyte.com/docs/getting-started/kobweb-project) for export options.
+
 # Debugging
 
 - If you updated your site's configuration but the deployment is not working as expected, you may need to first redeploy your site before the changes take effect.
