@@ -48,10 +48,14 @@ function pageQueries({ page, limit }: AdminPaging, extra: string[]) {
   return [...extra, Query.limit(limit), Query.offset((page - 1) * limit)]
 }
 
-function equalFilters(filters: Record<string, string | undefined>) {
-  return Object.entries(filters)
-    .filter(([, value]) => !!value?.trim())
-    .map(([key, value]) => Query.equal(key, [value!.trim()]))
+/** One equal query per filter set; a list matches any of its values. */
+function equalFilters(filters: Record<string, string | string[] | undefined>) {
+  return Object.entries(filters).flatMap(([key, value]) => {
+    const values = (Array.isArray(value) ? value : [value ?? ''])
+      .map((item) => item.trim())
+      .filter(Boolean)
+    return values.length ? [Query.equal(key, values)] : []
+  })
 }
 
 /**
@@ -282,6 +286,37 @@ export function adminOrganizationProjectQueryOptions(
     },
     enabled: !!organizationId && !!projectId,
     staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+/** Pages read when looking for an organization's blocked projects. */
+const BLOCKED_PROJECTS_MAX_PAGES = 20
+
+/**
+ * An organization's projects with a block on them or on a resource in them.
+ * Blocks have no organization, but every project the Admin API lists carries
+ * its blocks, so this reads all of the organization's projects.
+ */
+export function adminOrganizationBlockedProjectsQueryOptions(organizationId: string) {
+  return queryOptions({
+    queryKey: ['admin', 'organization', organizationId, 'blocked-projects'],
+    queryFn: async () => {
+      const limit = 100
+      const blocked: Models.Project[] = []
+      for (let page = 0; page < BLOCKED_PROJECTS_MAX_PAGES; page++) {
+        const { projects } = await sdk.forAdmin().listOrganizationProjects({
+          organizationId,
+          queries: [Query.limit(limit), Query.offset(page * limit)],
+          total: false,
+        })
+        blocked.push(...projects.filter((project) => project.blocks?.length))
+        if (projects.length < limit) break
+      }
+      return blocked
+    },
+    enabled: !!organizationId,
+    staleTime: 15 * 1000,
     retry: false,
   })
 }
@@ -524,7 +559,8 @@ export function adminThreatQueryOptions(threatId: string) {
 }
 
 export type AdminBlockFilters = {
-  projectId?: string
+  /** One project, or any of several: Cloud takes up to 100 values. */
+  projectId?: string | string[]
   resourceType?: string
   resourceId?: string
   threatId?: string
@@ -795,6 +831,10 @@ export type AdminUserOrganization = {
   /** The user's membership; missing when it could not be read. */
   membershipId?: string
   name: string
+  /** Billing plan; missing without billing. */
+  plan?: string
+  /** Organization status (`active`, `readonly`, …); missing without billing. */
+  status?: string
   members: number
   roles: string[]
   confirm: boolean
@@ -832,6 +872,9 @@ export function adminUserOrganizationsQueryOptions(
             $id: team.$id,
             membershipId: membership?.$id,
             name: team.name,
+            // Organizations carry these; plain teams (no billing) do not.
+            plan: (team as { billingPlan?: string }).billingPlan,
+            status: (team as { status?: string }).status,
             members: team.total,
             roles: membership?.roles ?? [],
             confirm: membership?.confirm ?? true,

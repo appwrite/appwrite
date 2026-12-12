@@ -1,19 +1,25 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BlockMode, BlockResourceType, Query } from '@appwrite.io/console'
+import { BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
+import { TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
+import { DateTooltip } from '@/components/global/shared/DateTooltip'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
+import { isReadOnlyBlock } from '@/lib/admin/blocks'
 import { BLOCK_MODES, BLOCK_RESOURCE_TYPES, isOneOf } from '@/lib/admin/labels'
 import type { AdminSearch } from '@/lib/admin/search'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
   useUpdateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
+import { useAdminSearch } from '../_components/use-admin-search'
 import {
   ActionDialog,
   Field,
@@ -51,6 +57,26 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
   const [expiredAt, setExpiredAt] = useState<string | null>(search.expiredAt ?? null)
   const isProject = resourceType === BlockResourceType.Projects
   const canReadOnly = resourceType === BlockResourceType.Databases
+  const { openAction } = useAdminSearch()
+
+  // Cloud keeps one block per project, type and resource ID, expired or not.
+  const lookupId = useDebouncedValue(projectId.trim(), 300)
+  const blocks = useQuery({
+    queryKey: ['admin', 'blocks', 'existing', lookupId],
+    queryFn: () =>
+      sdk.forAdmin().listBlocks({
+        queries: [Query.equal('projectId', [lookupId]), Query.limit(100)],
+      }),
+    enabled: !!lookupId,
+  })
+  const existing =
+    lookupId === projectId.trim()
+      ? blocks.data?.blocks.find(
+          (block) =>
+            block.resourceType === resourceType &&
+            (block.resourceId || '') === (isProject ? '' : resourceId.trim()),
+        )
+      : undefined
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -83,7 +109,7 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       confirmLabel="Block"
       destructive
       pending={mutation.isPending}
-      disabled={!projectId.trim()}
+      disabled={!projectId.trim() || !!existing}
       onConfirm={() => mutation.mutate()}
       onClose={onClose}
       share={{
@@ -110,6 +136,18 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
           />
         </Field>
       )}
+      {existing ? (
+        <ExistingBlock
+          block={existing}
+          onRemove={() =>
+            openAction('unblock', {
+              projectId: target.projectId ? search.projectId : projectId.trim(),
+              resourceType,
+              resourceId: existing.resourceId || undefined,
+            })
+          }
+        />
+      ) : null}
       <Field label="What to block" htmlFor="block-type">
         <OptionSelect
           id="block-type"
@@ -156,6 +194,62 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
         />
       </Field>
     </ActionDialog>
+  )
+}
+
+/** The block already on what the form names: Cloud refuses a second one. */
+function ExistingBlock({
+  block,
+  onRemove,
+}: {
+  block: Models.AdminBlock
+  onRemove: () => void
+}) {
+  const kind = block.resourceType.endsWith('s')
+    ? block.resourceType.slice(0, -1)
+    : block.resourceType
+  const expired = !!block.expiredAt && new Date(block.expiredAt).getTime() <= Date.now()
+  return (
+    <Alert className="border-amber-500/30 bg-transparent">
+      <TriangleAlert className="text-amber-600 dark:text-amber-400" />
+      <AlertTitle className="text-[13px] font-medium text-amber-700 dark:text-amber-400">
+        {block.resourceType === BlockResourceType.Projects
+          ? 'This project is already blocked'
+          : block.resourceId
+            ? `This ${kind} is already blocked`
+            : `Every ${kind} in this project is already blocked`}
+      </AlertTitle>
+      <AlertDescription className="text-[12px] leading-snug text-muted-foreground">
+        <p>
+          {isReadOnlyBlock(block) ? 'Read-only' : 'Full'} block placed{' '}
+          <DateTooltip date={block.$createdAt} showFormattedDate />
+          {block.expiredAt ? (
+            <>
+              , {expired ? 'expired' : 'expires'}{' '}
+              <DateTooltip date={block.expiredAt} showFormattedDate />
+            </>
+          ) : (
+            ', no expiry'
+          )}
+          .
+        </p>
+        {block.reason ? (
+          <p className="line-clamp-2" title={block.reason}>
+            {block.reason}
+          </p>
+        ) : null}
+        <p>
+          Remove it to place a new one.{' '}
+          <button
+            type="button"
+            onClick={onRemove}
+            className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
+          >
+            Remove block
+          </button>
+        </p>
+      </AlertDescription>
+    </Alert>
   )
 }
 

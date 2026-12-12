@@ -14,6 +14,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react'
+import type { BlockState } from './blocks'
 
 /** What the Admin explorer opens: a console user, an organization or a project. */
 export type AdminEntityKind = 'user' | 'organization' | 'project'
@@ -26,6 +27,8 @@ export type AdminEntity = {
   detail?: string
   /** Projects: the organization that owns it, so its page can load it. */
   organizationId?: string
+  /** Live block state, for lists; never kept with recent entities. */
+  blocked?: BlockState
 }
 
 export const ADMIN_ENTITY_LABELS: Record<AdminEntityKind, string> = {
@@ -46,6 +49,7 @@ export const USER_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: UserRound, group: 'User' },
   { id: 'organizations', label: 'Organizations', icon: Building2, group: 'User' },
   { id: 'sessions', label: 'Sessions', icon: KeyRound, group: 'Security' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Security' },
 ] as const
 
 export const ORGANIZATION_SECTIONS = [
@@ -57,6 +61,7 @@ export const ORGANIZATION_SECTIONS = [
   { id: 'credits', label: 'Credits', icon: Wallet, group: 'Billing' },
   { id: 'invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
   { id: 'payments', label: 'Payments', icon: CreditCard, group: 'Billing' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
   { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
 ] as const
 
@@ -188,7 +193,7 @@ export function recordAdminEntity(entity: AdminEntity) {
   const merged: AdminEntity = {
     ...previous,
     ...Object.fromEntries(
-      Object.entries(entity).filter(([, value]) => value !== undefined),
+      Object.entries(entity).filter(([key, value]) => value !== undefined && key !== 'blocked'),
     ),
   } as AdminEntity
   if (
@@ -239,7 +244,7 @@ export function useAdminEntities() {
       PINNED_KEY,
       list.some((item) => adminEntityKey(item) === key)
         ? list.filter((item) => adminEntityKey(item) !== key)
-        : [...list, entity],
+        : [...list, { ...entity, blocked: undefined }],
     )
   }, [])
 

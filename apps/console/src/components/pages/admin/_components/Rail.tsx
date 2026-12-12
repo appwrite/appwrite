@@ -26,6 +26,7 @@ import {
   type AdminEntity,
   type AdminEntityKind,
 } from '@/lib/admin/entities'
+import { organizationBlockState, userBlockState, type BlockState } from '@/lib/admin/blocks'
 import { apiNavItemClassName } from '@/lib/api-explorer/nav-styles'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
@@ -35,6 +36,7 @@ import {
 import { cn } from '@/lib/utils'
 import { getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
+import { BlockedBadge, useAdminNames } from './Cells'
 import { useAdminColumns } from './Columns'
 import { useEntityMenu } from './EntityMenu'
 import {
@@ -65,12 +67,14 @@ function organizationEntity(org: {
   $id: string
   name: string
   billingPlan?: string
+  status?: string
 }): AdminEntity {
   return {
     kind: 'organization',
     id: org.$id,
     name: org.name || undefined,
     detail: getPlanDisplayName(getPlanNameFromTier(org.billingPlan)),
+    blocked: organizationBlockState(org),
   }
 }
 
@@ -79,13 +83,35 @@ function userEntity(user: {
   name: string
   email: string
   phone: string
+  status?: boolean
 }): AdminEntity {
   return {
     kind: 'user',
     id: user.$id,
     name: user.name || user.email || user.phone || undefined,
     detail: user.name ? user.email || user.phone : undefined,
+    blocked: userBlockState(user),
   }
+}
+
+/**
+ * Block state of the pinned and recent entities, which are kept without it:
+ * one batched lookup per kind, cached, so the rail never waits on it.
+ */
+function useListedBlocks(entities: AdminEntity[]) {
+  const names = useAdminNames({
+    users: entities.filter((e) => e.kind === 'user').map((e) => e.id),
+    organizations: entities.filter((e) => e.kind === 'organization').map((e) => e.id),
+    projects: entities
+      .filter((e) => e.kind === 'project')
+      .map((e) => ({ organizationId: e.organizationId, projectId: e.id })),
+  })
+  return (entity: AdminEntity): BlockState | undefined =>
+    entity.kind === 'user'
+      ? names.blocked.user(entity.id)
+      : entity.kind === 'organization'
+        ? names.blocked.organization(entity.id)
+        : names.blocked.project(entity.id)
 }
 
 /**
@@ -189,6 +215,7 @@ export function AdminRail() {
   const pending = searching && (debounced !== term.trim() || search.isFetching)
 
   const recentOnly = recent.filter((entity) => !isPinned(entity))
+  const blockedOf = useListedBlocks([...pinned, ...recentOnly])
 
   if (collapsed) {
     return (
@@ -309,6 +336,7 @@ export function AdminRail() {
                     entity={entity}
                     active={isEntityPath(pathname, entity)}
                     pinned
+                    blocked={blockedOf(entity)}
                     onOpen={open}
                     onTogglePin={togglePinned}
                   />
@@ -334,6 +362,7 @@ export function AdminRail() {
                     entity={entity}
                     active={isEntityPath(pathname, entity)}
                     pinned={false}
+                    blocked={blockedOf(entity)}
                     onOpen={open}
                     onTogglePin={togglePinned}
                   />
@@ -414,8 +443,9 @@ function SearchResults({
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-foreground">
-                  {item.entity.name ?? item.entity.id}
+                <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                  <span className="truncate">{item.entity.name ?? item.entity.id}</span>
+                  <BlockedBadge state={item.entity.blocked} compact />
                 </span>
                 <span className="block truncate text-[11px] font-normal text-muted-foreground">
                   {item.entity.detail ?? ADMIN_ENTITY_LABELS[item.entity.kind]}
@@ -435,12 +465,14 @@ function EntityRow({
   entity,
   active,
   pinned,
+  blocked,
   onOpen,
   onTogglePin,
 }: {
   entity: AdminEntity
   active: boolean
   pinned: boolean
+  blocked: BlockState | undefined
   onOpen: (entity: AdminEntity) => void
   onTogglePin: (entity: AdminEntity) => void
 }) {
@@ -474,6 +506,7 @@ function EntityRow({
       >
         <Icon className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{entity.name ?? entity.id}</span>
+        <BlockedBadge state={blocked} compact />
       </button>
       <button
         type="button"
