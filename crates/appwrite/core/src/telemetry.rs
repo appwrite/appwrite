@@ -286,10 +286,14 @@ fn commit(pools: &utopia_pools::Timings) -> Duration {
 /// a project's) overlap, so the parts can add up to more than `total`; `other` is what no
 /// connection was held for.
 pub fn write_parts(total: Duration, pools: &utopia_pools::Timings) -> [(WritePart, Duration); 6] {
-    let (mut console, mut project, mut wait) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+    let (mut console, mut project, mut wait, mut covered) =
+        (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
     for pool in pools.pools() {
         wait += pool.wait();
-        let held = pool.held().saturating_sub(pool.wait());
+        // `held` counts the wait of the pops that took a connection only: a failed pop's wait
+        // is in `wait` alone.
+        covered += pool.held() + pool.failed_wait();
+        let held = pool.held().saturating_sub(pool.wait().saturating_sub(pool.failed_wait()));
         if pool.name() == CONSOLE_POOL { console += held } else { project += held }
     }
     let queries: Duration = pools.calls().iter().filter(|c| c.pool() != CONSOLE_POOL).map(|c| c.took()).sum();
@@ -303,7 +307,7 @@ pub fn write_parts(total: Duration, pools: &utopia_pools::Timings) -> [(WritePar
         (WritePart::Queries, queries),
         (WritePart::Commit, commit),
         (WritePart::Held, held),
-        (WritePart::Other, total.saturating_sub(pools.held())),
+        (WritePart::Other, total.saturating_sub(covered)),
     ]
 }
 
@@ -742,6 +746,32 @@ mod tests {
         // A stale second counts against the current one and does not reset it.
         assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 9);
         assert!(!within_budget(&logged, 8, 10));
+    }
+
+    /// A pop that times out waits without holding a connection: its wait is `pool_wait`, and
+    /// not `other` as well.
+    #[utopia_async::test]
+    async fn a_failed_pop_s_wait_is_counted_once() {
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            "database_db_main",
+            1,
+            || async { Ok::<_, std::io::Error>(()) },
+            0.05,
+        )
+        .unwrap();
+        let taken = pool.pop().await.unwrap();
+        let timings = Arc::new(utopia_pools::Timings::default());
+        let started = Instant::now();
+        let refused = timings.clone().scope(async { pool.pop().await.is_err() }).await;
+        let total = started.elapsed();
+        drop(taken);
+        assert!(refused);
+        let parts: std::collections::HashMap<&str, Duration> =
+            write_parts(total, &timings).into_iter().map(|(part, took)| (part.name(), took)).collect();
+        assert!(parts["pool_wait"] >= Duration::from_millis(40), "{parts:?}");
+        assert!(parts["other"] < Duration::from_millis(10), "{parts:?}");
+        assert_eq!(parts["queries"] + parts["commit"] + parts["held"] + parts["console"], Duration::ZERO, "{parts:?}");
     }
 
     #[test]
