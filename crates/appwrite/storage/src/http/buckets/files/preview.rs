@@ -114,6 +114,32 @@ pub const ROUTE: Route = Route {
 
 /// The preview: a cached one when there is one, else one rendered here or refused to PHP.
 pub async fn action(context: &mut Context) -> Result<Response> {
+    let mut load = None;
+    let served = serve(context, &mut load).await;
+    // A refused request goes to PHP, whose init hook loads (and counts) the entry again.
+    let refused = context.response_headers.iter().any(|(name, _)| *name == appwrite_core::unported::HEADER);
+    if let Some(result) = load
+        && !refused
+    {
+        context.state.telemetry.counter(LOADS, None, None).add(1, &[("result", result.into())]);
+    }
+    served
+}
+
+/// The cache entries the init hook loads, by `result` (`hit` or `miss`): PHP's counter, so one
+/// query reads both.
+const LOADS: &str = "storage.cache.operations.load";
+
+/// How long a preview took to decode, transform and encode, in seconds. PHP logs it as the span
+/// attribute `storage.timing.rendering_seconds`; this histogram exports as
+/// `storage_timing_rendering_seconds`.
+const RENDERING: &str = "storage.timing.rendering";
+
+/// The bounds of [`RENDERING`]'s buckets, in seconds.
+const RENDERING_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
+
+/// The action, noting in `load` whether the cache entry was a hit or a miss.
+async fn serve(context: &mut Context, load: &mut Option<&'static str>) -> Result<Response> {
     // Cloud's billing refuses previews on a plan without them (`APILimits`).
     let privileged = context.is_privileged();
     let blocked = context.state.hooks.plan(context).is_some_and(|plan| {
@@ -134,8 +160,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         context.request.header_or_empty("x-appwrite-project"),
     );
     let store = Store::of(&context.state.config.storage_cache, &context.project.id, &key)?;
-    if !shadow && let Some(response) = hit(context, &store, &key, !negotiated.is_empty()).await? {
-        return Ok(response);
+    if !shadow {
+        let hit = hit(context, &store, &key, !negotiated.is_empty()).await?;
+        *load = Some(if hit.is_some() { "hit" } else { "miss" });
+        if let Some(response) = hit {
+            return Ok(response);
+        }
     }
 
     let bucket_id = context.required_str("bucketId", &uid())?;
@@ -219,6 +249,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         ..Transform::default()
     };
     let quality = (quality != -1).then_some(quality as u8);
+    let rendering = std::time::Instant::now();
     let rendered = utopia_async::spawn_blocking(move || -> std::result::Result<Vec<u8>, utopia_image::Error> {
         let canvas = Canvas::decode(&source, limits())?;
         canvas.apply(transform)?.encode(format, quality)
@@ -226,7 +257,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     .await
     .map_err(|error| Error::internal(error.to_string()))?;
     let data = match rendered {
-        Ok(data) => Bytes::from(data),
+        Ok(data) => {
+            let histogram = context.state.telemetry.histogram(RENDERING, Some("s"), None, Some(&RENDERING_BUCKETS));
+            histogram.record(rendering.elapsed().as_secs_f64(), &[]);
+            Bytes::from(data)
+        }
         // PHP names the source's declared size in its message: left to PHP.
         Err(utopia_image::Error::LimitExceeded) => return Err(refuse(context, Unported::Resolution)),
         Err(error) => return Err(Error::with_message(ErrorType::StorageFileTypeUnsupported, error.to_string())),
