@@ -17,6 +17,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "announcing-github-installation-reuse",
+    "href": "/blog/post/announcing-github-installation-reuse",
+    "title": "Announcing GitHub installation reuse for new projects",
+    "description": "New Appwrite projects now reuse the GitHub organizations your other projects already connected, so you can deploy without installing the GitHub App again.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 5,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-github-installation-reuse/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-2-8-self-hosted",
     "href": "/blog/post/appwrite-2-8-self-hosted",
     "title": "Appwrite 2.8 is now available for self-hosting",
