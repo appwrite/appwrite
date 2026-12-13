@@ -25,7 +25,7 @@ pub const ROUTE: Route = route!(
 /// attributes a `select` names (`ListSelection`).
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let function_id = context.required_str("functionId", &crate::http::uid(&db))?;
+    let function_id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
     let validator = collections::DEPLOYMENTS.validator_selecting(collections::DEPLOYMENTS_SELECTABLE);
     let mut queries = context.queries_validated(&validator)?;
     let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
@@ -38,7 +38,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if !search.is_empty() {
         queries.push(Query::search("search", &search));
     }
-    queries.push(crate::http::resource_internal_id(&function));
+    queries.push(appwrite_core::database::documents::resource_internal_id(&function));
     queries.push(Query::equal("resourceType", ["functions"]));
     resolve_cursor(&db, "deployments", &mut queries, "Deployment").await?;
     let grouped = Query::group_by_type(&queries)?;
@@ -50,5 +50,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
 /// The attributes the `select` queries name (`ListSelection`'s `$selected`).
 fn selected(selections: &[Query]) -> Vec<String> {
-    selections.iter().flat_map(|query| query.values().values().map(crate::http::text)).collect()
+    selections
+        .iter()
+        .flat_map(|query| query.values().values().map(appwrite_core::database::documents::query_text))
+        .collect()
 }

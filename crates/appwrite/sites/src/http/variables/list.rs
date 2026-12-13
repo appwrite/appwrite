@@ -10,7 +10,8 @@ use appwrite_core::{Error, ErrorType, Result};
 use appwrite_functions::model::{self, VARIABLE};
 
 use crate::READ;
-use crate::http::{resource_internal_id, uid};
+use appwrite_core::database::documents::resource_internal_id;
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/sites/:siteId/variables",
@@ -24,7 +25,7 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/sites/:siteId/variables`: the site's variables, oldest first.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let site_id = context.required_str("siteId", &uid(&db))?;
+    let site_id = context.required_str("siteId", &uid_for(&db))?;
     let mut queries = context.queries(&collections::VARIABLES)?;
     let include_total = context.optional_bool("total", true)?;
 

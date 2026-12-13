@@ -23,8 +23,8 @@ pub const ROUTE: Route = route!(
 /// (untyped deployments predate Sites and are the function's).
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let function_id = context.required_str("functionId", &crate::http::uid(&db))?;
-    let deployment_id = context.required_str("deploymentId", &crate::http::uid(&db))?;
+    let function_id = context.required_str("functionId", &appwrite_core::validators::uid_for(&db))?;
+    let deployment_id = context.required_str("deploymentId", &appwrite_core::validators::uid_for(&db))?;
     let function = db.get_document("functions", &function_id, Vec::new(), false).await?;
     if function.is_empty() {
         return Err(Error::new(ErrorType::FunctionNotFound));
@@ -37,8 +37,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         None | Some(Value::Null) => false,
         Some(value) => utopia_database::value::to_plain(value).truthy(),
     };
-    if !crate::http::is_text(&deployment, "resourceId", function.id())
-        || (typed && !crate::http::is_text(&deployment, "resourceType", "functions"))
+    if !appwrite_core::database::documents::is_text(&deployment, "resourceId", function.id())
+        || (typed && !appwrite_core::database::documents::is_text(&deployment, "resourceType", "functions"))
     {
         return Err(Error::new(ErrorType::DeploymentNotFound));
     }
