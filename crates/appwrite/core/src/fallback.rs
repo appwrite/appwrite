@@ -20,12 +20,18 @@
 //! time, which only the first of them writes. A switched-off route is refused before any hook
 //! runs.
 //!
-//! `fallback.requests` {`outcome` (`forwarded`, `failed` or `looped`), `reason`, `http.route`}
-//! counts the declined requests sent on, or that could not be, with why this process declined
-//! them (the [`HEADER`] a [`Reason`] names: `projectLists`, `poolWait`, `join`, ...).
+//! A route `_APP_RUST_FALLBACK_RETIRED` names (a module, or `METHOD path`) is past its fallback's
+//! expiry: what it declines is never sent on, and the refusal is the answer, as without an
+//! endpoint. The rest of the process still falls back.
+//!
+//! `fallback.requests` {`outcome` (`forwarded`, `failed`, `looped` or `retired`), `reason`,
+//! `http.route`} counts the declined requests sent on, or that could not be or were not, with
+//! why this process declined them (the [`HEADER`] a [`Reason`] names: `projectLists`,
+//! `poolWait`, `join`, ...).
 //!
 //! A shadow process never falls back: it must not write.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use utopia_client::Client;
@@ -81,6 +87,8 @@ enum Outcome {
     Failed,
     /// It came from a fallback, so it was not sent on again.
     Looped,
+    /// Its route's fallback is retired (`_APP_RUST_FALLBACK_RETIRED`), so the refusal answered it.
+    Retired,
 }
 
 impl Outcome {
@@ -89,6 +97,7 @@ impl Outcome {
             Outcome::Forwarded => "forwarded",
             Outcome::Failed => "failed",
             Outcome::Looped => "looped",
+            Outcome::Retired => "retired",
         }
     }
 }
@@ -99,13 +108,21 @@ pub struct Fallback {
     endpoint: String,
     /// `fallback.requests`.
     requests: Counter,
+    /// The routes, by method and path, whose fallback is retired.
+    retired: HashSet<(String, &'static str)>,
 }
 
 impl Fallback {
     /// Falls back to the PHP API at `endpoint` (`http://appwrite`), counting in `requests`.
     pub fn new(endpoint: &str, requests: Counter) -> Self {
         let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
-        Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests }
+        Self { client, endpoint: endpoint.trim_end_matches('/').to_owned(), requests, retired: HashSet::new() }
+    }
+
+    /// Never sends on what the routes `retired` (method and path, as registered) decline.
+    pub fn retiring(mut self, retired: impl IntoIterator<Item = (String, &'static str)>) -> Self {
+        self.retired = retired.into_iter().map(|(method, path)| (method.to_ascii_uppercase(), path)).collect();
+        self
     }
 
     /// Whether this process declined `response`'s request.
@@ -121,7 +138,14 @@ impl Fallback {
         if reason == NotFound.name() && !matches!(request.method(), "GET" | "HEAD") {
             return declined;
         }
-        let route = declined.extensions().get::<Matched>().and_then(|matched| matched.route).unwrap_or("/*");
+        let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
+        let route = matched.unwrap_or("/*");
+        if let Some(path) = matched
+            && self.retired.contains(&(request.method().to_ascii_uppercase(), path))
+        {
+            self.count(Outcome::Retired, &reason, route);
+            return declined;
+        }
         if request.has_header(MARKER) {
             tracing::error!(reason, path = request.uri(), "fallback endpoint routes back to Rust");
             self.count(Outcome::Looped, &reason, route);

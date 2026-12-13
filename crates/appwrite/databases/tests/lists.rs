@@ -402,14 +402,16 @@ async fn php_serves_what_rust_declines() {
     let redis = support::fake_redis(support::Commands::default());
     let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let php = fake_php(sent.clone());
-    let platform = |fallback: Option<String>, disabled: &[&str]| {
+    let platform = |fallback: Option<String>, disabled: &[&str], retired: &[&str]| {
         let cache = std::sync::Arc::new(utopia_cache::Memory::new());
         let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
+        let retired: Vec<String> = retired.iter().map(|entry| (*entry).to_owned()).collect();
         let pools = pools.clone();
         async move {
             let configure = |config: &mut appwrite_core::config::Config| {
                 config.fallback = fallback;
                 config.routes_disabled = disabled;
+                config.fallback_retired = retired;
             };
             let hooks = std::sync::Arc::new(Elsewhere);
             support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
@@ -429,7 +431,7 @@ async fn php_serves_what_rust_declines() {
     let body = json!({"sent": "as is"});
 
     // Test for SUCCESS
-    let live = platform(Some(php.clone()), &[]).await;
+    let live = platform(Some(php.clone()), &[], &[]).await;
     let answer = support::send_json(&live, "GET", &target, &headers, Some(&body)).await;
     assert_eq!((answer.status, answer.raw.as_str()), (200, r#"{"php":true}"#));
     assert_eq!(answer.headers.get("set-cookie").map(String::as_str), Some("a=1, b=2"));
@@ -455,19 +457,26 @@ async fn php_serves_what_rust_declines() {
     assert_eq!(served.body["$id"], "r1", "a read Rust serves stays on Rust");
 
     let route = "GET /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId";
-    let switched = platform(Some(php.clone()), &[route]).await;
+    let switched = platform(Some(php.clone()), &[route], &[]).await;
     let answer = support::get(&switched, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
     assert_eq!(answer.raw, r#"{"php":true}"#);
     assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
 
     // Test for FAILURE
     for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
-        let declining = platform(fallback, &[disabled]).await;
+        let declining = platform(fallback, &[disabled], &[]).await;
         let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
     }
-    let refused = platform(None, &[]).await;
+    // `_APP_RUST_FALLBACK_RETIRED`: the route's own refusal answers, though PHP would.
+    for retired in ["databases", route] {
+        let retiring = platform(Some(php.clone()), &[route], &[retired]).await;
+        let answer = support::get(&retiring, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{retired}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
+    }
+    let refused = platform(None, &[], &[]).await;
     let answer = support::get(&refused, BOOKS, &headers[..1]).await;
     assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
     assert!(sent.lock().unwrap().is_empty(), "PHP got a request it was not sent");
