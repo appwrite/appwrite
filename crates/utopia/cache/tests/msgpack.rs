@@ -7,7 +7,7 @@
 use bytes::Bytes;
 use php_std::igbinary;
 use php_std::types::{ArrayKey, Value};
-use utopia_cache::{Codec, Envelope, Igbinary, Json, MessagePack};
+use utopia_cache::{AnyCodec, Codec, Compat, Envelope, Igbinary, Json, MessagePack};
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
@@ -100,4 +100,57 @@ fn refuses_a_deflate_bomb() {
     // And what it would refuse to read, it does not write.
     let huge: Value = Value::Str(php_std::types::Str::from(vec![b'a'; MessagePack::MAX_INFLATED as usize]));
     assert!(MessagePack.encode(&huge).is_err());
+}
+
+/// Leading bytes → the format `Compat` reads them as and what it reads. PHP's
+/// `MessagePackCodecTest::test_compat_reads_by_leading_bytes` asserts the same table.
+const COMPAT_TABLE: [(&str, &str, Option<i64>); 6] = [
+    ("000000020601", "igbinary", Some(1)),
+    ("f54d010001", "msgpack", Some(1)),
+    ("31", "json", Some(1)),
+    ("000000010601", "unsupported", None),
+    ("f54e0100", "json", None),
+    ("", "json", None),
+];
+
+#[test]
+fn compat_reads_every_format_and_writes_its_writer_s() {
+    for (bytes, format, value) in COMPAT_TABLE {
+        let bytes = hex(bytes);
+        assert_eq!(Compat::format(&bytes), format, "{bytes:02x?}");
+        for writer in [AnyCodec::Igbinary, AnyCodec::Json, AnyCodec::MessagePack] {
+            let read = Compat::new(writer).decode(&bytes).ok();
+            assert_eq!(read, value.map(Value::Int), "{bytes:02x?} with a {writer:?} writer");
+        }
+    }
+    // PHP's MessagePack entries, through Compat, whatever it writes.
+    for (name, value, php) in cases() {
+        for writer in [AnyCodec::Igbinary, AnyCodec::Json] {
+            assert!(same(&Compat::new(writer).decode(&php).unwrap(), &value), "{name}: {writer:?} writer");
+        }
+        // Writes are exactly the writer's: an igbinary Compat stores what igbinary does.
+        assert_eq!(Compat::new(AnyCodec::Igbinary).encode(&value).unwrap(), Igbinary.encode(&value).unwrap(), "{name}");
+        let envelope = Compat::new(AnyCodec::Igbinary).encode_envelope(7, &value).unwrap();
+        assert_eq!(envelope, Igbinary.encode_envelope(7, &value).unwrap(), "{name}: envelope");
+    }
+}
+
+#[test]
+fn compat_counts_decodes_by_format() {
+    use std::sync::Arc;
+    use utopia_cache::telemetry::{Kind, MemoryTelemetry};
+
+    let compat = Compat::new(AnyCodec::Igbinary);
+    assert!(compat.decode(&hex("31")).is_ok(), "no telemetry: nothing to count");
+    let telemetry = MemoryTelemetry::new();
+    compat.set_telemetry(Arc::new(telemetry.clone()));
+    for (bytes, _, _) in COMPAT_TABLE {
+        let _ = compat.decode(&hex(bytes));
+    }
+    let points = telemetry.points(Kind::Counter, "cache.decode").expect("recorded");
+    let formats: Vec<String> = points.iter().map(|p| format!("{:?}", p.attributes)).collect();
+    assert_eq!(points.len(), COMPAT_TABLE.len(), "{formats:?}");
+    for (format, point) in COMPAT_TABLE.iter().map(|(_, f, _)| f).zip(&formats) {
+        assert!(point.contains(format), "{point} names {format}");
+    }
 }

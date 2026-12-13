@@ -49,7 +49,7 @@
 //! | `Adapter\Sharding` | [`Sharding`] |
 //! | `Adapter\Pool` (over `Utopia\Pools\Pool`) | [`Pool`] over a [`utopia_pools::Pool`] |
 //! | `Adapter\CircuitBreaker` (over `Utopia\CircuitBreaker\CircuitBreaker`) | [`CircuitBreaker`] over a [`utopia_circuit_breaker::CircuitBreaker`] |
-//! | `Codec`, `Codec\Json`, `Codec\Igbinary`, `Codec\MessagePack` | [`Codec`], [`Json`], [`Igbinary`], [`MessagePack`] |
+//! | `Codec`, `Codec\Json`, `Codec\Igbinary`, `Codec\MessagePack`, `Codec\Compat` | [`Codec`], [`Json`], [`Igbinary`], [`MessagePack`], [`Compat`] |
 //! | `Envelope` | [`Envelope`] |
 //! | (Rust only) | [`Native`], [`Cache::load_native`], [`Cache::save_native`], [`Cache::save_native_with_lease`], [`Adapter::load_bytes`], [`Adapter::save_bytes`], [`Adapter::compare_and_swap_bytes`] |
 //! | `Utopia\Telemetry\Adapter` | [`telemetry::Telemetry`] (the `utopia-telemetry` crate) |
@@ -99,7 +99,7 @@ pub use utopia_telemetry as telemetry;
 pub use adapter::{Adapter, BoxFuture, DynAdapter, Fields, Retry, Snapshot};
 pub use breaker::CircuitBreaker;
 pub use cache::{Cache, Purges};
-pub use codec::{AnyCodec, Codec, Igbinary, Json, MessagePack};
+pub use codec::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
 pub use envelope::Envelope;
 pub use error::{Error, Result};
 #[cfg(feature = "filesystem")]
