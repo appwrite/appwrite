@@ -70,6 +70,7 @@ fn tells_formats_apart() {
         (b"\xf5M\x01\x01\xa5hello".to_vec(), "flagged deflated, but not"),
         (b"\xf5M\x01\x00\x92\x01".to_vec(), "truncated"),
         (b"\xf5M\x01".to_vec(), "header only"),
+        (b"\xf5M\x01\x00\xa5hellojunk".to_vec(), "trailing bytes"),
     ] {
         assert!(MessagePack.decode(&bytes).is_err(), "{why}");
     }
@@ -96,4 +97,7 @@ fn refuses_a_deflate_bomb() {
     let bomb = out.finish().unwrap();
     assert!(bomb.len() < 1 << 20);
     assert!(MessagePack.decode(&bomb).is_err());
+    // And what it would refuse to read, it does not write.
+    let huge: Value = Value::Str(php_std::types::Str::from(vec![b'a'; MessagePack::MAX_INFLATED as usize]));
+    assert!(MessagePack.encode(&huge).is_err());
 }

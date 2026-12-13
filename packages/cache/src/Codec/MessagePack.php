@@ -22,8 +22,10 @@ use Utopia\Cache\Codec;
  * of igbinary's size compressed.
  *
  * Bytes without the header, of another version, with unknown flags, that
- * inflate past {@see self::MAX_INFLATED} or that are not one MessagePack value
- * throw, which adapters treat as a miss.
+ * inflate past {@see self::MAX_INFLATED} or that are not exactly one
+ * MessagePack value (the extension warns on extra bytes, and its warnings are
+ * thrown) throw, which adapters treat as a miss. A value that packs past
+ * {@see self::MAX_INFLATED} is not encoded.
  *
  * The extension must keep `msgpack.php_only` on (its default): without it an
  * object's properties come back as a list, and `{}` as `[]`.
@@ -53,6 +55,10 @@ final class MessagePack implements Codec
     public function encode(mixed $value): string
     {
         $payload = self::guarded(static fn (): string => msgpack_pack($value));
+        if (\strlen($payload) > self::MAX_INFLATED) {
+            // Readers refuse to inflate past the limit: never store what they cannot read.
+            throw new RuntimeException('Value packs past the MessagePack payload limit.');
+        }
         if (\strlen($payload) < self::COMPRESS_FROM) {
             return self::MARKER.\chr(self::VERSION)."\x00".$payload;
         }

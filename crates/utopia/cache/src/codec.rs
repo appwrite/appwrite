@@ -183,7 +183,8 @@ impl Codec for Igbinary {
 /// larger uncompressed and a third to a sixth of igbinary's size compressed.
 ///
 /// Bytes without the header, of another version, with unknown flags, or that
-/// inflate past [`MessagePack::MAX_INFLATED`] are a decode failure: a miss.
+/// inflate past [`MessagePack::MAX_INFLATED`] are a decode failure: a miss. A
+/// value that packs past that limit is not encoded at all.
 ///
 /// ```
 /// use php_std::types::Value;
@@ -214,13 +215,18 @@ impl MessagePack {
     pub const DEFLATED: u8 = 0x01;
     /// Payloads this long or longer are compressed.
     pub const COMPRESS_FROM: usize = 1024;
-    /// The most a compressed payload may inflate to.
+    /// The most a payload may hold: larger values are not encoded, and a
+    /// compressed payload may not inflate past it.
     pub const MAX_INFLATED: u64 = 64 << 20;
 }
 
 impl Codec for MessagePack {
     fn encode(&self, value: &Value) -> Result<Vec<u8>> {
         let payload = php_std::msgpack::pack(value).map_err(|e| Error::Runtime(e.to_string()))?;
+        if payload.len() as u64 > Self::MAX_INFLATED {
+            // Readers refuse to inflate past the limit: never store what they cannot read.
+            return Err(Error::Runtime("Value packs past the MessagePack payload limit.".into()));
+        }
         let header = |flags| [Self::MARKER[0], Self::MARKER[1], Self::VERSION, flags];
         if payload.len() < Self::COMPRESS_FROM {
             return Ok([&header(0)[..], &payload].concat());

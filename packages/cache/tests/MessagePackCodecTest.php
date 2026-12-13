@@ -92,6 +92,7 @@ final class MessagePackCodecTest extends TestCase
             'flagged deflated, but not' => "\xF5M\x01\x01\xa5hello",
             'truncated' => "\xF5M\x01\x00\x92\x01",
             'header only' => "\xF5M\x01\x00",
+            'trailing bytes' => "\xF5M\x01\x00\xa5hellojunk",
             'empty' => '',
         ];
         if (\function_exists('igbinary_serialize')) {
