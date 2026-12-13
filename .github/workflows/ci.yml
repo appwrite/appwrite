@@ -74,6 +74,30 @@ jobs:
     with:
       runs-on: ubuntu-24.04
 
+  # cargo-deny on the Rust workspace's lock file (deny.toml): licences, bans (duplicate versions, wildcards) and sources
+  # fail the check. Advisories run too but do not fail it, since a newly published advisory would otherwise block
+  # every pull request, the PHP-only ones included; their findings show on the step. No build: it reads Cargo.lock.
+  rust-dependencies:
+    name: Checks / Rust dependencies (${{ matrix.checks }})
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, bans licenses sources]
+    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check ${{ matrix.checks }}
+
   security:
     name: Checks / Image
     needs: changes

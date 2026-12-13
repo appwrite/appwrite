@@ -6,5 +6,21 @@
     "packages/**",
     "tests/e2e/**",
     "tests/unit/**"
+  ],
+  "packageRules": [
+    {
+      "description": "Rust crates: one weekly pull request for every minor and patch update, Monday morning UTC. Security updates are not held to the schedule.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Rust crates (minor and patch)",
+      "groupSlug": "rust-crates-minor-patch",
+      "schedule": ["before 6am on monday"]
+    },
+    {
+      "description": "Rust crates: major updates, one weekly pull request each, as they can change APIs.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["major"],
+      "schedule": ["before 6am on monday"]
+    }
   ]
 }
