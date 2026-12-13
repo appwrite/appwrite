@@ -38,19 +38,15 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: $namespace,
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
     // A write: its event (`None` for one the action sets), audit and rate limits, which a shadow
@@ -67,19 +63,17 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: $namespace,
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
             event: $event,
             audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, abuse: $abuse, dry_run: true, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }
