@@ -15,6 +15,7 @@ import { GSTIN_PATTERN } from '@/lib/billing/gstin'
 import { canManageOrgBilling } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
+  localeQueryOptions,
   useBillingPlans,
   useOrganizationById,
   useOrganizationScopes,
@@ -26,7 +27,7 @@ import { getErrorMessage } from '@/lib/utils/error-formatting'
 /**
  * Blocks a paid organization whose primary card has no billing address until
  * its owner adds one, if they manage billing: the address endpoint is
- * account-scoped, so nobody else can. Cloud copies that address onto the
+ * account-scoped, so nobody else can. Indian cards only, for now. Cloud copies that address onto the
  * organization as `billingAddressId`. With `checkCard`, the card itself is
  * read from Stripe too: switching to a card without one keeps the old id.
  */
@@ -53,11 +54,14 @@ export function BillingAddressCurtain({
     (plans[organization?.billingPlan ?? '']?.price ?? 0) > 0 &&
     canManageOrgBilling(access, features)
   const { paymentMethods } = usePaymentMethods({ enabled: eligible })
-  const owned = paymentMethods.some((pm) => pm.$id === paymentMethodId)
+  const card = paymentMethods.find((pm) => pm.$id === paymentMethodId)
+  // Cache-only: an empty card country falls back to a locale already fetched.
+  const { data: locale } = useQuery({ ...localeQueryOptions(), enabled: false })
+  const india = !!card && (card.country || locale?.countryCode) === 'IN'
   const { data: cardAddress } = useQuery({
     queryKey: ['payment-method', paymentMethodId, 'billing-address'],
     queryFn: () => fetchCardBillingAddress(paymentMethodId!),
-    enabled: checkCard && eligible && owned && !!organization?.billingAddressId,
+    enabled: checkCard && eligible && india && !!organization?.billingAddressId,
     retry: false,
   })
 
@@ -65,7 +69,7 @@ export function BillingAddressCurtain({
     !organization ||
     !paymentMethodId ||
     !eligible ||
-    !owned ||
+    !india ||
     savedId === paymentMethodId ||
     (organization.billingAddressId && cardAddress !== null)
   ) {

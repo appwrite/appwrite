@@ -4,8 +4,9 @@ import { env } from './config/env'
 import { appwriteApiPath } from './helpers/appwrite-url'
 
 /**
- * A paid organization whose primary card has no billing address is blocked by
- * a curtain for the card's owner until they add one (mocked API and Stripe.js).
+ * A paid organization whose primary card, issued in India, has no billing
+ * address is blocked by a curtain for the card's owner until they add one
+ * (mocked API and Stripe.js).
  */
 
 const ORG_ID = 'org-address'
@@ -35,6 +36,7 @@ const CARD = {
   expired: false,
   failed: false,
   userId: ACCOUNT.$id,
+  country: 'IN',
 }
 
 const ADDRESS = {
@@ -293,6 +295,21 @@ test('a postal code over 10 characters blocks saving', async ({ page }) => {
 
 test('a member who does not own the card sees no curtain', async ({ page }) => {
   await mockApis(page, initialState([]))
+  const methods = page.waitForResponse((response) =>
+    response.url().endsWith('/account/payment-methods'),
+  )
+  await page.goto(`/organizations/${ORG_ID}`)
+  await methods
+  await expect(page.getByText('Asha Labs').first()).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(curtain(page)).toHaveCount(0)
+})
+
+test('the owner of a card issued outside India sees no curtain', async ({
+  page,
+}) => {
+  await mockApis(page, initialState([{ ...CARD, country: 'US' }]))
   const methods = page.waitForResponse((response) =>
     response.url().endsWith('/account/payment-methods'),
   )
