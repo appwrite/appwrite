@@ -90,6 +90,7 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod transaction;
 pub mod unported;
 mod write;
 
