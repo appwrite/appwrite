@@ -152,12 +152,6 @@ abstract class Base extends VideosAction
 
         $provider = $this->provider($system, $dbForProject, $authorization);
 
-        // A provider that issues keys can only license the ones it made: its
-        // licence server derives them, and would derive another one here.
-        if ($provider->issues() && (string) $row->getAttribute('providerId', '') !== $provider->id()) {
-            throw new Exception(Exception::VIDEO_PROTECTION_UNAVAILABLE, 'The key of this video was not made by the provider that licenses ' . $system . '.');
-        }
-
         $iv = (string) $row->getAttribute('iv', '');
 
         $key = new Key(

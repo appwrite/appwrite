@@ -645,14 +645,12 @@ return [
             Attribute::string(key: 'scheme', size: 16, required: true),
             // Key ID, 32 hex characters. Public: it appears in manifests.
             Attribute::string(key: 'kid', size: 32, required: true),
-            // The content key, 32 hex characters before encryption.
+            // The content key, 32 hex characters before encryption. Appwrite makes it,
+            // and every provider licenses it.
             Attribute::string(key: 'value', size: 512, required: true, filters: ['encrypt']),
             // cbcs only, 32 hex characters. Not a secret: every init segment carries it,
             // which is why it is stored in the clear, like a file's openSSLIV.
             Attribute::string(key: 'iv', size: 32),
-            // The provider that issued the key. Empty when Appwrite generated it.
-            Attribute::string(key: 'providerId'),
-            Attribute::string(key: 'providerInternalId'),
         ],
         'indexes' => [
             // On the internal ID: a video recreated under the same custom ID must not find the old key.

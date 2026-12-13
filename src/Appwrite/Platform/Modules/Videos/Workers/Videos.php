@@ -18,9 +18,7 @@ use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Response\Model\Video as VideoModel;
 use Appwrite\Utopia\Response\Model\VideoCaption as VideoCaptionModel;
 use Appwrite\Utopia\Response\Model\VideoRendition as VideoRenditionModel;
-use Appwrite\Utopia\Video\Transport;
 use Appwrite\Video\Dash as DashManifest;
-use Appwrite\Video\Provider;
 use Appwrite\Video\Uploader;
 use Captioning\Format\SubripFile;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
@@ -186,7 +184,6 @@ class Videos extends Action
             ->inject('usage')
             ->inject('publisherForUsage')
             ->inject('telemetry')
-            ->inject('clientForVideos')
             ->callback($this->action(...));
     }
 
@@ -201,7 +198,6 @@ class Videos extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
-        Client $clientForVideos,
     ): void {
         $payload = $message->getPayload();
 
@@ -279,8 +275,7 @@ class Videos extends Action
                     $publisherForUsage,
                     $project,
                     $videoMessage,
-                    $telemetry,
-                    $clientForVideos
+                    $telemetry
                 ),
             }, APP_VIDEOS_SUBQUERIES);
         } finally {
@@ -752,8 +747,7 @@ class Videos extends Action
         UsagePublisher $publisherForUsage,
         Document $project,
         VideoMessage $videoMessage,
-        Telemetry $telemetry,
-        Client $clientForVideos
+        Telemetry $telemetry
     ): void {
         $rendition = $videoMessage->rendition;
         $profile = $videoMessage->profile;
@@ -856,16 +850,14 @@ class Videos extends Action
             // says now. Taken before the download, so a key that cannot be made
             // costs no transfer.
             $encryption = (string) $rendition->getAttribute('encryption', '');
-            $issuer = '';
             Span::add('protection.scheme', $encryption);
             if ($encryption !== '') {
                 $stage = 'protect';
                 if ($encryption !== Base::encryption($output)) {
                     throw new \Exception('Rendition asks for ' . $encryption . ' on ' . $output . ', which packages ' . (Base::encryption($output) ?: 'nothing encrypted'));
                 }
-                [$protection, $issuer] = $this->protection($dbForProject, $video, $encryption, $clientForVideos);
+                $protection = $this->protection($dbForProject, $video, $encryption);
                 Span::add('protection.systems', \implode(',', $protection->systems));
-                Span::add('provider.id', $issuer);
             }
 
             $stage = 'download';
@@ -1174,7 +1166,7 @@ class Videos extends Action
                 $output
             );
             if ($protection !== null) {
-                $metadata['protection'] = $this->signalling($package, $protection, $issuer);
+                $metadata['protection'] = $this->signalling($package, $protection);
             }
             $this->phase($telemetry, VideoAction::Encode->value, 'persist', $phaseStart);
             Span::add('rendition.segments', \count($package->segments()));
@@ -2404,14 +2396,13 @@ class Videos extends Action
      * The video's content key for $scheme, made the first time a rendition needs it.
      *
      * One key per video per scheme, shared by every rendition and track: a
-     * licence for one rendition plays them all, and plays no other video. The
-     * one enabled provider that issues keys makes it when there is one, and it
-     * is random otherwise. Two renditions racing to make it both insert, and
-     * the one that loses reads the key that won.
-     *
-     * @return array{0: Protection, 1: string} The protection, and the provider that issued the key, empty when Appwrite made it.
+     * licence for one rendition plays them all, and plays no other video.
+     * Appwrite makes it at random and every provider licenses it, so a provider
+     * connected later licenses the video without encoding it again. Two
+     * renditions racing to make it both insert, and the one that loses reads
+     * the key that won.
      */
-    private function protection(Database $dbForProject, Document $video, string $scheme, Client $clientForVideos): array
+    private function protection(Database $dbForProject, Document $video, string $scheme): Protection
     {
         $find = fn () => $dbForProject->findOne('videosDrmKeys', [
             Query::equal('videoInternalId', [$video->getSequence()]),
@@ -2421,28 +2412,18 @@ class Videos extends Action
         $row = $find();
 
         if ($row->isEmpty()) {
+            $key = ContentKey::random(iv: $scheme === Protection::CBCS);
+
             try {
-                // One transaction from the provider to the key: the provider
-                // that makes the key stays locked until the key is stored.
-                $row = $dbForProject->withTransaction(function () use ($dbForProject, $video, $scheme, $clientForVideos): Document {
-                    $issuer = $this->issuer($dbForProject);
-
-                    $key = $issuer === null
-                        ? ContentKey::random(iv: $scheme === Protection::CBCS)
-                        : (new Provider($issuer))->adapter(new Transport($clientForVideos))->key($video->getId(), $scheme);
-
-                    return $dbForProject->createDocument('videosDrmKeys', new Document([
-                        '$id' => Id::unique(),
-                        'videoId' => $video->getId(),
-                        'videoInternalId' => $video->getSequence(),
-                        'scheme' => $scheme,
-                        'kid' => $key->id,
-                        'value' => $key->value(),
-                        'iv' => $key->iv,
-                        'providerId' => $issuer?->getId() ?? '',
-                        'providerInternalId' => $issuer?->getSequence() ?? '',
-                    ]));
-                });
+                $row = $dbForProject->createDocument('videosDrmKeys', new Document([
+                    '$id' => Id::unique(),
+                    'videoId' => $video->getId(),
+                    'videoInternalId' => $video->getSequence(),
+                    'scheme' => $scheme,
+                    'kid' => $key->id,
+                    'value' => $key->value(),
+                    'iv' => $key->iv,
+                ]));
             } catch (DuplicateException) {
                 $row = $find();
             }
@@ -2459,60 +2440,18 @@ class Videos extends Action
         $iv = (string) $row->getAttribute('iv', '');
         $key = new ContentKey((string) $row->getAttribute('kid', ''), $value, $iv === '' ? null : $iv);
 
-        return [new Protection($scheme, $key), (string) $row->getAttribute('providerId', '')];
-    }
-
-    /**
-     * The enabled provider that makes the content keys, or null when Appwrite
-     * makes them itself.
-     *
-     * A provider derives a key from its key seed, and its licence server
-     * derives it again for every licence, so the key has to be stored while
-     * the seed is still the one it was made from. The provider's row is
-     * therefore read under a lock, held until the caller's transaction ends,
-     * that a change to the provider takes too: a seed change waits for the key
-     * and is then refused, or the key waits for the change and is made from
-     * the new seed.
-     *
-     * A provider with no seed makes no keys, so it is not locked. A seed it is
-     * given while a key is being made is a seed given after that key, as it is
-     * for every key made earlier: the video keeps its key, and the provider's
-     * systems are named and licensed only for the keys it made itself.
-     */
-    private function issuer(Database $dbForProject): ?Document
-    {
-        $enabled = $dbForProject->find('videosDrmProviders', [
-            Query::equal('enabled', [true]),
-            Query::limit(APP_LIMIT_SUBQUERY),
-        ]);
-
-        foreach ($enabled as $document) {
-            if (!(new Provider($document))->issues()) {
-                continue;
-            }
-
-            $locked = $dbForProject->getDocument('videosDrmProviders', $document->getId(), forUpdate: true);
-            $provider = new Provider($locked);
-
-            // Disabled, deleted or left without its seed before the lock was
-            // granted: it makes no keys any more.
-            if ($provider->enabled() && $provider->issues()) {
-                return $locked;
-            }
-        }
-
-        return null;
+        return new Protection($scheme, $key);
     }
 
     /**
      * What the manifests of a protected rendition name, as the packager read it
-     * back: the scheme, the key ID, the provider that issued the key, and each
-     * system's PSSH box, with PlayReady's header. All of it is public; the key
-     * itself never reaches the rendition.
+     * back: the scheme, the key ID, and each system's PSSH box, with
+     * PlayReady's header. All of it is public; the key itself never reaches the
+     * rendition.
      *
-     * @return array{scheme: string, kid: string, issuer: string, systems: array<string, array<string, string>>}
+     * @return array{scheme: string, kid: string, systems: array<string, array<string, string>>}
      */
-    private function signalling(Package $package, Protection $protection, string $issuer): array
+    private function signalling(Package $package, Protection $protection): array
     {
         if (!$package->encrypted($protection->key->id) || $package->pssh() === []) {
             throw new \Exception('The packager returned a protected rendition without its signalling');
@@ -2530,7 +2469,6 @@ class Videos extends Action
         return [
             'scheme' => $protection->scheme,
             'kid' => $protection->key->id,
-            'issuer' => $issuer,
             'systems' => $systems,
         ];
     }

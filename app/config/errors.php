@@ -1854,12 +1854,7 @@ return [
     ],
     Exception::VIDEO_PROVIDER_CONFLICT => [
         'name' => Exception::VIDEO_PROVIDER_CONFLICT,
-        'description' => 'The video provider cannot be enabled together with the providers already enabled: only one may license each DRM system, and only one may issue keys.',
-        'code' => 409,
-    ],
-    Exception::VIDEO_PROVIDER_IN_USE => [
-        'name' => Exception::VIDEO_PROVIDER_IN_USE,
-        'description' => 'The key seed of a video provider cannot change while videos hold keys made from it: they could no longer be licensed. Delete those videos, or remove their protection, first.',
+        'description' => 'The video provider cannot be enabled together with the providers already enabled: only one may license each DRM system.',
         'code' => 409,
     ],
     Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED => [

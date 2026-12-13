@@ -17,7 +17,6 @@ final class DashTest extends TestCase
         return [
             'scheme' => 'cbcs',
             'kid' => '9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e',
-            'issuer' => '',
             'systems' => [
                 'widevine' => ['pssh' => 'V0lERVZJTkU='],
                 'playready' => ['pssh' => 'UFJCT1g=', 'pro' => 'UFJP'],

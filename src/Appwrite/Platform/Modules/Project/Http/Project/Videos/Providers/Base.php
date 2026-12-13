@@ -109,10 +109,9 @@ abstract class Base extends Action
         Event $queueForEvents,
         Client $clientForVideos,
     ): void {
-        // The provider's row is the lock, held from the read to the write. The
-        // videos worker takes it too while it makes a key from the seed, so a
-        // seed change and a new key never overlap: the key is stored first and
-        // refuses the change below, or it is made from the changed seed.
+        // The provider's row is the lock, held from the read to the write, so
+        // two changes to one provider never overwrite each other: each merges
+        // into what the other stored.
         $provider = $dbForProject->withTransaction(function () use ($type, $providerId, $name, $enabled, $credentials, $options, $dbForProject, $authorization, $clientForVideos): Document {
             $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId, forUpdate: true));
 
@@ -156,20 +155,6 @@ abstract class Base extends Action
             }
 
             $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $clientForVideos);
-
-            // Keys this provider issued were derived from its key seed, and its
-            // licence server derives them again for every licence: under another
-            // seed it would derive other keys. So the seed stays, neither changed
-            // nor cleared, for as long as a video holds a key made from it.
-            if ((new Provider($provider))->issues() && $updates['credentials'] !== $stored) {
-                $issued = $authorization->skip(fn () => $dbForProject->findOne('videosDrmKeys', [
-                    Query::equal('providerInternalId', [$provider->getSequence()]),
-                ]));
-
-                if (!$issued->isEmpty()) {
-                    throw new Exception(Exception::VIDEO_PROVIDER_IN_USE);
-                }
-            }
 
             return $authorization->skip(fn () => $dbForProject->updateDocument('videosDrmProviders', $provider->getId(), new Document($updates)));
         });

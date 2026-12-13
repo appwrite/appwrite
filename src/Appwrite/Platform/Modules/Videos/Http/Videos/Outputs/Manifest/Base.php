@@ -111,14 +111,13 @@ abstract class Base extends VideosAction
      * The licence URL of every system the project can license a protected
      * video's $output in, by system, for the systems the manifest can name.
      *
-     * A provider that makes the keys licenses only its own, so the systems of
-     * one are named only for a video whose key it made. A video keyed before
-     * the provider made keys stays on the other systems.
+     * Every provider licenses the key Appwrite made, and the packager signals
+     * every system, so a provider connected after the video was encoded is
+     * named from its next manifest on.
      *
      * A protected manifest with no system to ask is refused rather than served:
      * a player would download media it can never open.
      *
-     * @param array<string, mixed> $signalling What the video's renditions were packaged with.
      * @param list<string> $named Systems the manifest format can signal.
      * @return array<string, string>
      */
@@ -128,7 +127,6 @@ abstract class Base extends VideosAction
         Request $request,
         Document $video,
         string $output,
-        array $signalling,
         array $named
     ): array {
         $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
@@ -136,13 +134,12 @@ abstract class Base extends VideosAction
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));
 
-        $issuer = \is_string($signalling['issuer'] ?? null) ? $signalling['issuer'] : '';
         $served = [];
 
         foreach ($enabled as $document) {
             $provider = new Provider($document);
 
-            if (!Provider::allowed($provider->type()) || ($provider->issues() && $provider->id() !== $issuer)) {
+            if (!Provider::allowed($provider->type())) {
                 continue;
             }
 
@@ -436,7 +433,7 @@ abstract class Base extends VideosAction
             $signalling = $this->signalling($renditions);
             $keys = $this->keys(
                 $signalling,
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
             );
         }
 
@@ -596,7 +593,7 @@ abstract class Base extends VideosAction
             $signalling = $this->signalling($renditions);
             $protection = Dash::protection(
                 $signalling,
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::WIDEVINE, Protection::PLAYREADY, Protection::CLEARKEY])
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::WIDEVINE, Protection::PLAYREADY, Protection::CLEARKEY])
             );
         }
 
@@ -813,7 +810,7 @@ abstract class Base extends VideosAction
             $signalling = $this->signalling([$rendition]);
             $keys = $this->keys(
                 $signalling,
-                $this->licenses($dbForProject, $authorization, $request, $video, $output, $signalling, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
+                $this->licenses($dbForProject, $authorization, $request, $video, $output, [Protection::FAIRPLAY, Protection::WIDEVINE, Protection::PLAYREADY])
             );
         }
 

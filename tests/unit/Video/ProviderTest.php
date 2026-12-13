@@ -25,9 +25,6 @@ final class ProviderTest extends TestCase
 
     private const IV = 'd58ce954203b7c9a9a9d467f59839249';
 
-    /** Microsoft's published test key seed. */
-    private const SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
-
     private const KEY_SERVER_SECRET = 'a-secret-shared-with-the-key-server';
 
     private string $mode = Http::MODE_TYPE_PRODUCTION;
@@ -117,17 +114,10 @@ final class ProviderTest extends TestCase
     public function testNamesWhatItStillLacks(): void
     {
         $this->assertSame(['secret', 'iv', 'signer'], $this->provider(Provider::WIDEVINE)->missing());
-        $this->assertSame(['endpoint'], $this->provider(Provider::PLAYREADY, ['seed' => self::SEED])->missing());
+        $this->assertSame(['endpoint'], $this->provider(Provider::PLAYREADY)->missing());
         $this->assertSame(['certificate', 'secret', 'endpoint'], $this->provider(Provider::FAIRPLAY)->missing());
         $this->assertSame([], $this->provider(Provider::CLEARKEY)->missing());
         $this->assertSame([], $this->widevine()->missing());
-    }
-
-    public function testOnlyAPlayReadySeedIssuesKeys(): void
-    {
-        $this->assertTrue($this->provider(Provider::PLAYREADY, ['seed' => self::SEED], ['endpoint' => 'https://playready.example.test/'])->issues());
-        $this->assertFalse($this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/'])->issues());
-        $this->assertFalse($this->widevine()->issues());
     }
 
     public function testFitsBesideProvidersOfOtherSystems(): void
@@ -148,17 +138,6 @@ final class ProviderTest extends TestCase
         $this->assertStringContainsString('already licenses widevine', $conflict);
     }
 
-    /**
-     * Only a seeded PlayReady account issues keys today, so two issuers also
-     * share a system; either rule keeps the second one off.
-     */
-    public function testRefusesASecondProviderThatIssuesKeys(): void
-    {
-        $seeded = fn (string $id) => $this->provider(Provider::PLAYREADY, ['seed' => self::SEED], ['endpoint' => 'https://playready.example.test/'], id: $id);
-
-        $this->assertNotNull($seeded('one')->conflict([$seeded('two')]));
-    }
-
     public function testTurnsItsDurationIntoAPolicy(): void
     {
         $this->assertNull($this->widevine()->policy());
@@ -170,7 +149,7 @@ final class ProviderTest extends TestCase
         $transport = new Transport();
 
         $this->assertInstanceOf(Widevine::class, $this->widevine()->adapter($transport));
-        $this->assertInstanceOf(PlayReady::class, $this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/'])->adapter($transport));
+        $this->assertInstanceOf(PlayReady::class, $this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/?key={key:base64}'])->adapter($transport));
         $this->assertInstanceOf(FairPlay::class, $this->fairplay()->adapter($transport));
         $this->assertInstanceOf(ClearKey::class, $this->provider(Provider::CLEARKEY)->adapter($transport));
     }
@@ -183,7 +162,7 @@ final class ProviderTest extends TestCase
     public function testReachesItsServerThroughTheTransportItIsGiven(): void
     {
         $transport = new Transport('<licence/>');
-        $playready = $this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/?kid={kid}']);
+        $playready = $this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/?kid={kid}&key={key:hex}']);
 
         $playready->adapter($transport)->license(
             Protection::PLAYREADY,
@@ -191,7 +170,19 @@ final class ProviderTest extends TestCase
             new Protection(Protection::CENC, new Key('9f3c1a0e5b7d4c2a8e6f0d1b2a3c4d5e', '6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c')),
         );
 
-        $this->assertSame('https://playready.example.test/?kid=9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e', $transport->sent[0]['url']);
+        $this->assertSame('https://playready.example.test/?kid=9f3c1a0e-5b7d-4c2a-8e6f-0d1b2a3c4d5e&key=6b2f8e4c1a9d7e3f5b0c2d4e6f8a1b3c', $transport->sent[0]['url']);
+    }
+
+    /**
+     * Appwrite makes every key, so a PlayReady licence server learns it from
+     * the request or not at all: an endpoint without it could license nothing.
+     */
+    public function testRefusesAPlayReadyEndpointWithoutTheKey(): void
+    {
+        $this->expectException(Input::class);
+        $this->expectExceptionMessage('{key:base64} or {key:hex}');
+
+        $this->provider(Provider::PLAYREADY, [], ['endpoint' => 'https://playready.example.test/?kid={kid}'])->adapter(new Transport());
     }
 
     /**

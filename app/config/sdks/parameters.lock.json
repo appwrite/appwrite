@@ -3303,7 +3303,6 @@
             "providerId",
             "name",
             "endpoint",
-            "seed",
             "enabled"
         ],
         "project.createSMTPTest": [
@@ -3924,7 +3923,6 @@
             "providerId",
             "name",
             "endpoint",
-            "seed",
             "enabled"
         ],
         "project.updatePrefs": [
@@ -7944,7 +7942,6 @@
             "providerId",
             "name",
             "endpoint",
-            "seed",
             "enabled"
         ],
         "project.createSMTPTest": [
@@ -8565,7 +8562,6 @@
             "providerId",
             "name",
             "endpoint",
-            "seed",
             "enabled"
         ],
         "project.updatePrefs": [

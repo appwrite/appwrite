@@ -45,7 +45,7 @@ class Create extends Base
                 group: 'providers',
                 name: 'createPlayReadyVideoProvider',
                 description: <<<EOT
-                Connect a PlayReady licence server, so protected videos play in Edge and on Windows, Xbox and smart TVs. Appwrite forwards each device's licence request to the server. The endpoint may carry placeholders that are filled in for each request: `{kid}`, `{kid:base64}`, `{key:base64}`, `{key:hex}` and `{type}`. Give a key seed instead when the server derives keys from one: the key then never travels.
+                Connect a PlayReady licence server, so protected videos play in Edge and on Windows, Xbox and smart TVs. Appwrite forwards each device's licence request to the server, and the endpoint hands it the video's key: Appwrite makes every key, so the endpoint has to carry `{key:base64}` or `{key:hex}`. It may also carry `{kid}`, `{kid:base64}` and `{type}`. All are filled in for each request.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -57,8 +57,7 @@ class Create extends Base
             ))
             ->param('providerId', '', new CustomId(), 'Video provider ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars.')
             ->param('name', '', new Text(128), 'Video provider name. Max length: 128 chars.')
-            ->param('endpoint', '', new Text(2048), 'PlayReady licence server URL. It may carry the placeholders `{kid}`, `{kid:base64}`, `{key:base64}`, `{key:hex}` and `{type}`.')
-            ->param('seed', '', new Text(256, 0), 'Key seed the licence server derives content keys from, base64 of at least 30 bytes. When set, Appwrite derives each video\'s key from its ID the same way. Stored encrypted and never returned.', true)
+            ->param('endpoint', '', new Text(2048), 'PlayReady licence server URL, carrying the content key as `{key:base64}` or `{key:hex}`. It may also carry `{kid}`, `{kid:base64}` and `{type}`.')
             ->param('enabled', true, new Boolean(), 'Whether the provider licenses protected videos.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -74,7 +73,6 @@ class Create extends Base
         string $providerId,
         string $name,
         string $endpoint,
-        string $seed,
         bool $enabled,
         Response $response,
         Database $dbForProject,
@@ -91,7 +89,7 @@ class Create extends Base
             $providerId,
             $name,
             $enabled,
-            ['seed' => $seed],
+            [],
             ['endpoint' => $endpoint],
             $response,
             $dbForProject,

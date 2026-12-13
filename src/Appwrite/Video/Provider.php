@@ -18,8 +18,8 @@ use Utopia\Video\Transport;
  * One of a project's video DRM providers: a row of `videosDrmProviders`.
  *
  * The row keeps its secrets apart from its settings. `credentials`, encrypted
- * at rest, holds what is never read back: signing keys, seeds, shared secrets,
- * and the FairPlay certificate, which devices fetch from a route of their own.
+ * at rest, holds what is never read back: signing keys, shared secrets, and
+ * the FairPlay certificate, which devices fetch from a route of their own.
  * `options` holds what is safe to show: the Widevine signer, a licence or key
  * server's endpoint, a licence duration.
  */
@@ -127,20 +127,9 @@ final readonly class Provider
     }
 
     /**
-     * Whether this provider makes the content keys itself. A PlayReady account
-     * given a key seed does: its licence server derives every key from its ID,
-     * so a key made anywhere else could not be licensed.
-     */
-    public function issues(): bool
-    {
-        return $this->type() === self::PLAYREADY && ($this->values('credentials')['seed'] ?? '') !== '';
-    }
-
-    /**
      * Why this provider cannot be enabled beside the ones already enabled, or
      * null when it can. One provider licenses each system, so a request never
-     * has two answers, and one at most issues keys, because every system has
-     * to license the same key.
+     * has two answers.
      *
      * @param list<Provider> $enabled
      */
@@ -155,10 +144,6 @@ final readonly class Provider
 
             if ($shared !== []) {
                 return 'Provider "' . $other->id() . '" already licenses ' . \implode(', ', $shared) . '.';
-            }
-
-            if ($this->issues() && $other->issues()) {
-                return 'Provider "' . $other->id() . '" already issues the keys.';
             }
         }
 
@@ -193,10 +178,7 @@ final readonly class Provider
                 (string) ($credentials['iv'] ?? ''),
                 (string) ($options['endpoint'] ?? Widevine::ENDPOINT),
             ),
-            self::PLAYREADY => new PlayReady(
-                (string) ($options['endpoint'] ?? ''),
-                ($credentials['seed'] ?? '') !== '' ? (string) $credentials['seed'] : null,
-            ),
+            self::PLAYREADY => $this->playReady((string) ($options['endpoint'] ?? '')),
             self::FAIRPLAY => new FairPlay(
                 (string) \base64_decode((string) ($credentials['certificate'] ?? ''), true),
                 (string) ($options['endpoint'] ?? ''),
@@ -209,6 +191,21 @@ final readonly class Provider
         $drm->setTransport($transport);
 
         return $drm;
+    }
+
+    /**
+     * Appwrite makes every content key, so a PlayReady licence server learns
+     * the key from the request or not at all: its endpoint has to carry it.
+     *
+     * @throws Input
+     */
+    private function playReady(string $endpoint): PlayReady
+    {
+        if (!\str_contains($endpoint, '{key:base64}') && !\str_contains($endpoint, '{key:hex}')) {
+            throw new Input('A PlayReady endpoint has to carry the content key, as {key:base64} or {key:hex}: Appwrite makes every key, so the licence server learns it from the request.');
+        }
+
+        return new PlayReady($endpoint);
     }
 
     /**

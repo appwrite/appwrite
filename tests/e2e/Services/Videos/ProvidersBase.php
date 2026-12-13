@@ -21,9 +21,6 @@ trait ProvidersBase
 
     private const WIDEVINE_IV = 'd58ce954203b7c9a9a9d467f59839249';
 
-    /** Microsoft's published test key seed. */
-    private const PLAYREADY_SEED = 'XVBovsmzhP9gRIZxWfFta3VVRPzVEWmJsazEJ46I';
-
     /** A key server's address: never called by these tests, only validated. */
     private const FAIRPLAY_ENDPOINT = 'https://example.com/fairplay';
 
@@ -78,7 +75,7 @@ trait ProvidersBase
     {
         $body = (string) \json_encode($response['body']);
 
-        foreach ([self::WIDEVINE_SECRET, self::WIDEVINE_IV, self::PLAYREADY_SEED, self::FAIRPLAY_SECRET] as $secret) {
+        foreach ([self::WIDEVINE_SECRET, self::WIDEVINE_IV, self::FAIRPLAY_SECRET] as $secret) {
             $this->assertStringNotContainsString($secret, $body);
         }
 
@@ -116,11 +113,11 @@ trait ProvidersBase
     {
         $this->clearProviders();
 
-        $created = $this->createProvider('playready', ['seed' => self::PLAYREADY_SEED]);
+        $created = $this->createProvider('playready');
 
         $this->assertSame(201, $created['headers']['status-code']);
         $this->assertSame('playready', $created['body']['provider']);
-        $this->assertStringContainsString('{kid}', $created['body']['options']['endpoint']);
+        $this->assertStringContainsString('contentkey:{key:base64}', $created['body']['options']['endpoint']);
         $this->assertNoSecrets($created);
     }
 
@@ -301,25 +298,56 @@ trait ProvidersBase
         $this->assertSame(400, $notHex['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $notHex['body']['type']);
 
-        $shortSeed = $this->createProvider('playready', ['seed' => \base64_encode('short')]);
-        $this->assertSame(400, $shortSeed['headers']['status-code']);
-
         $notBase64 = $this->createProvider('fairplay', ['certificate' => '***']);
         $this->assertSame(400, $notBase64['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $notBase64['body']['type']);
 
-        $unknownPlaceholder = $this->createProvider('playready', ['endpoint' => 'https://test.playready.microsoft.com/?k={secret}']);
+        $unknownPlaceholder = $this->createProvider('playready', ['endpoint' => 'https://test.playready.microsoft.com/?k={secret}&ck={key:base64}']);
         $this->assertSame(400, $unknownPlaceholder['headers']['status-code']);
 
         $list = $this->client->call(Client::METHOD_GET, '/project/videos/providers', $this->providerHeaders());
         $this->assertSame(0, $list['body']['total']);
     }
 
+    /**
+     * Appwrite makes every key, so a PlayReady licence server can only learn
+     * it from the endpoint: one without the key is refused, created or updated.
+     */
+    public function testAPlayReadyEndpointWithoutTheKeyIsRefused(): void
+    {
+        $this->clearProviders();
+        $withoutKey = 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},ckt:{type})';
+
+        // Test for FAILURE
+
+        $created = $this->createProvider('playready', ['endpoint' => $withoutKey]);
+        $this->assertSame(400, $created['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $created['body']['type']);
+        $this->assertStringContainsString('{key:base64} or {key:hex}', $created['body']['message']);
+
+        $id = $this->createProvider('playready')['body']['$id'];
+        $path = '/project/videos/providers/playready/' . $id;
+
+        $updated = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), ['endpoint' => $withoutKey]);
+        $this->assertSame(400, $updated['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $updated['body']['type']);
+
+        // Test for SUCCESS
+
+        // The key in hex serves as well as in base64.
+        $hex = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), [
+            'endpoint' => 'https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(kid:{kid},contentkey:{key:hex},ckt:{type})',
+        ]);
+        $this->assertSame(200, $hex['headers']['status-code'], \json_encode($hex['body']) ?: '');
+        $this->assertStringContainsString('contentkey:{key:hex}', $hex['body']['options']['endpoint']);
+    }
+
     public function testALicenceServerOnAPrivateAddressIsRefused(): void
     {
         $this->clearProviders();
 
-        foreach (['http://10.0.0.1/licence', 'https://192.168.1.10/licence', 'http://localhost.example/licence'] as $endpoint) {
+        // Each carries the key, so only its address can be what is refused.
+        foreach (['http://10.0.0.1/licence?ck={key:base64}', 'https://192.168.1.10/licence?ck={key:base64}', 'http://localhost.example/licence?ck={key:base64}'] as $endpoint) {
             $response = $this->createProvider('playready', ['endpoint' => $endpoint]);
             $this->assertSame(400, $response['headers']['status-code'], $endpoint);
         }
