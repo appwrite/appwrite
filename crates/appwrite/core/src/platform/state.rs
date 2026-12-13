@@ -60,8 +60,6 @@ pub struct State {
     pub unported: Counter,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
-    /// Optional Frankfurt live Users usage decision diagnostic.
-    pub users_usage_decisions: Option<Counter>,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
@@ -158,18 +156,6 @@ impl State {
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
         self.fallback = fallback(&*telemetry);
-        self.users_usage_decisions = if !self.is_shadow()
-            && self.config.region == "fra"
-            && self.config.telemetry_service == "appwrite-rust-live"
-            && utopia_system::env("_APP_FRA_RUST_USERS_USAGE_DECISIONS").as_deref() == Some("enabled")
-        {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                telemetry.counter("users.rust.usage.decisions", Some("{request}"), None)
-            }))
-            .ok()
-        } else {
-            None
-        };
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
@@ -280,7 +266,6 @@ impl State {
             execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
-            users_usage_decisions: None,
             profiler: None,
             runtime_delay: None,
             executions,
