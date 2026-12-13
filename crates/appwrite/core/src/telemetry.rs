@@ -214,10 +214,41 @@ impl HttpInstruments {
     }
 }
 
+/// How many [`log_unauthorized`] lines a process writes a second at most: any client can send
+/// a credential header, so the lines are bounded; the counter still counts every 401.
+const UNAUTHORIZED_LOGS: u64 = 10;
+
+/// The second [`log_unauthorized`] last wrote in (high 44 bits, since [`EPOCH`]) and how many
+/// lines it wrote in it (low 20).
+static UNAUTHORIZED_LOGGED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static EPOCH: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+
+/// Whether a line may be written in the second `now` (seconds since [`EPOCH`]): at most
+/// `most` a second.
+fn within_budget(logged: &std::sync::atomic::AtomicU64, now: u64, most: u64) -> bool {
+    use std::sync::atomic::Ordering;
+    let mut current = logged.load(Ordering::Relaxed);
+    loop {
+        let (second, count) = (current >> 20, current & 0xF_FFFF);
+        let next = if second == now { count + 1 } else { 1 };
+        if next > most {
+            return false;
+        }
+        match logged.compare_exchange_weak(current, (now << 20) | next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+}
+
 /// Logs a 401 answered to a request that carried a credential (a guest's are only counted),
-/// with the kinds it carried and the error type: never a credential's value.
+/// with the kinds it carried and the error type: never a credential's value. At most
+/// [`UNAUTHORIZED_LOGS`] a second.
 pub fn log_unauthorized(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
     if served.status != 401 || served.auth == "none" {
+        return;
+    }
+    if !within_budget(&UNAUTHORIZED_LOGGED, EPOCH.elapsed().as_secs(), UNAUTHORIZED_LOGS) {
         return;
     }
     tracing::info!(
@@ -605,6 +636,13 @@ mod tests {
             forwarded: None,
             auth: "none",
         }
+    }
+
+    #[test]
+    fn unauthorized_lines_are_bounded_a_second() {
+        let logged = std::sync::atomic::AtomicU64::new(0);
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 10);
+        assert!(within_budget(&logged, 8, 10));
     }
 
     #[test]
