@@ -1065,6 +1065,7 @@ dependencies = [
 name = "codec-bench"
 version = "0.1.0"
 dependencies = [
+ "appwrite-core",
  "bitcode",
  "bytes",
  "flate2",
@@ -1075,6 +1076,7 @@ dependencies = [
  "serde",
  "serde_json",
  "utopia-cache",
+ "utopia-database",
  "utopia-php-std",
  "zstd",
 ]

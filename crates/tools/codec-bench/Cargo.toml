@@ -9,6 +9,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+appwrite-core.workspace = true
 bitcode = { version = "0.6.9", features = ["serde"] }
 bytes.workspace = true
 flate2.workspace = true
@@ -20,4 +21,5 @@ rmp = "0.8.15"
 serde.workspace = true
 serde_json.workspace = true
 utopia-cache.workspace = true
+utopia-database.workspace = true
 zstd = "0.14"
