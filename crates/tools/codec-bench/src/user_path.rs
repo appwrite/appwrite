@@ -8,10 +8,15 @@
 //!   (decoded once, uncached), then what `get_document` does with it
 //!   (`from_plain_ref`, `Document::from_storage`), then `User::from`. As
 //!   igbinary (today) and as the MessagePack codec's entry (after step 3:
-//!   deflated from 1 KiB).
-//! - **shared, warm:** the same payload read again: `decoded.rs` and the
-//!   database's built-document memo serve the `Document`, which is cloned,
-//!   then `User::from`. `(clone)` is the clone alone.
+//!   deflated from 1 KiB). A real miss also inserts into `decoded.rs`, which
+//!   is not counted, so cold is slightly *understated*.
+//! - **shared, warm:** the same payload read again, through the real
+//!   memoised codecs (`Igbinary::decode` / `MessagePack::decode`, a
+//!   `decoded.rs` hit: hash and byte comparison), then the `Document` the
+//!   database's built-document memo keeps, cloned, then `User::from`. The
+//!   memo's own lookup (a mutex, a map get, a pointer check) is crate-private
+//!   and not counted, so warm is slightly *understated*. `(clone)` is the
+//!   clone alone.
 //! - **native:** a `utopia_cache::Native` entry (header, time, postcard)
 //!   decoded straight into a typed user. The struct is this bench's
 //!   `typed::User`, a stand-in: core's `User` has no serde yet (stage 2 PR 2),
@@ -25,7 +30,7 @@ use appwrite_core::database::documents::User;
 use php_std::igbinary;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, Value};
-use utopia_cache::{Codec, MessagePack, Native};
+use utopia_cache::{Codec, Igbinary, MessagePack, Native};
 use utopia_database::Document;
 
 use crate::{best, document, key, session, typed, with_document};
@@ -53,20 +58,22 @@ fn typed_of(doc: &Array) -> typed::User {
 
 pub fn run(base: &Value, iterations: u32) {
     println!(
-        "{:>8} {:>9} {:>9} {:>9}   {:>12} {:>12} {:>12} {:>10} {:>12}   {:>9} {:>9} {:>9}",
+        "{:>8} {:>9} {:>9} {:>9}   {:>12} {:>12} {:>12} {:>12} {:>10} {:>12}   {:>9} {:>9} {:>9}",
         "sessions",
         "igb B",
         "mp+z B",
         "native B",
         "cold igb ns",
         "cold mp+z ns",
-        "warm ns",
+        "warm igb ns",
+        "warm mp+z ns",
         "(clone ns)",
         "native ns",
         "igb/nat",
         "mp+z/nat",
         "warm/nat"
     );
+    // `warm/nat` is the faster warm path (the one a reader would meet) over native.
     let now = 1_700_000_000;
     for sessions in [1usize, 5, 32, 300] {
         let mut doc = document(base).clone();
@@ -100,9 +107,17 @@ pub fn run(base: &Value, iterations: u32) {
             };
             Document::from_storage(plain).unwrap()
         };
-        let warm = best(iterations, || {
+        // Fill `decoded.rs` once, so every timed read below is a hit.
+        assert!(Igbinary.decode(&igb).unwrap() == entry && MessagePack.decode(&mpz).unwrap() == entry);
+        let warm_igb = best(iterations, || {
+            black_box(Igbinary.decode(black_box(&igb)).unwrap());
             black_box(User::from(&black_box(&built).clone()));
         });
+        let warm_mpz = best(iterations, || {
+            black_box(MessagePack.decode(black_box(&mpz)).unwrap());
+            black_box(User::from(&black_box(&built).clone()));
+        });
+        let warm = warm_igb.min(warm_mpz);
         let clone = best(iterations, || {
             black_box(black_box(&built).clone());
         });
@@ -110,7 +125,7 @@ pub fn run(base: &Value, iterations: u32) {
             black_box(Native.decode::<typed::User>(black_box(&native), 60, now).unwrap());
         });
         println!(
-            "{sessions:>8} {:>9} {:>9} {:>9}   {cold_igb:>12.0} {cold_mpz:>12.0} {warm:>12.0} {clone:>10.0} {nat:>12.0}   {:>8.1}x {:>8.1}x {:>8.1}x",
+            "{sessions:>8} {:>9} {:>9} {:>9}   {cold_igb:>12.0} {cold_mpz:>12.0} {warm_igb:>12.0} {warm_mpz:>12.0} {clone:>10.0} {nat:>12.0}   {:>8.1}x {:>8.1}x {:>8.1}x",
             igb.len(),
             mpz.len(),
             native.len(),
