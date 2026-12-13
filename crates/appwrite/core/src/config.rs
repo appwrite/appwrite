@@ -285,6 +285,11 @@ pub struct Config {
     /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
     /// ([`crate::fallback`]); `None` answers the refusal.
     pub fallback: Option<String>,
+    /// `_APP_RUST_FALLBACK_RETIRED`: modules (`users`) and routes (`GET /v1/users/:userId`)
+    /// whose declined requests this process answers itself rather than sending to the
+    /// fallback, comma-separated as `_APP_RUST_ROUTES_DISABLED`: a route family past its
+    /// fallback's expiry ([`crate::fallback`]). Empty, the default, retires nothing.
+    pub fallback_retired: Vec<String>,
     /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
     /// (`GET /v1/functions/:functionId`) declined as not implemented
     /// ([`crate::unported::Disabled`]), comma-separated.
@@ -500,6 +505,7 @@ impl Config {
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
+            fallback_retired: list(env("_APP_RUST_FALLBACK_RETIRED")),
             routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
             profiling: crate::profiling::Settings::from_env(),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),

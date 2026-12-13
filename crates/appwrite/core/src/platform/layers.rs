@@ -686,6 +686,26 @@ mod tests {
     }
 
     #[utopia_async::test]
+    async fn a_retired_route_answers_its_own_refusal_and_counts_it() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+        assert_eq!(answer(&mut service, "HEAD", &[]).await, (405, true), "a HEAD is its GET route's");
+        assert_eq!(answer(&mut service, "POST", &[]).await, (200, false));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["retired", "retired", "forwarded"]);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        let retired = points.iter().find(|point| point.attributes.iter().any(|(_, value)| *value == "retired".into()));
+        assert!(
+            retired.unwrap().attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into())
+        );
+    }
+
+    #[utopia_async::test]
     async fn without_a_fallback_a_declined_request_is_refused() {
         let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });
 
