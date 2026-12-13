@@ -129,10 +129,13 @@ abstract class Base extends Action
             $settings = (array) $provider->getAttribute('options', []);
 
             // A secret is write-only, so it is only reused for the licence server
-            // it was given for. Pointed elsewhere, it has to be given again.
+            // it was given for: pointed at another server, it has to be given
+            // again. A cleared endpoint points it at no server the caller chose
+            // (Widevine falls back to Google's own service), so clearing one
+            // needs no secret.
             $endpoint = $options['endpoint'] ?? null;
 
-            if ($endpoint !== null && $endpoint !== ($settings['endpoint'] ?? '')) {
+            if ($endpoint !== null && $endpoint !== '' && $endpoint !== ($settings['endpoint'] ?? '')) {
                 foreach (Provider::NEEDS[$type]['credentials'] as $secret) {
                     if (($credentials[$secret] ?? null) === null && ($stored[$secret] ?? '') !== '') {
                         throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "' . $secret . '" is required when changing the endpoint.');

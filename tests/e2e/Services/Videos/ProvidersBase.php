@@ -177,6 +177,40 @@ trait ProvidersBase
     }
 
     /**
+     * A cleared endpoint points the stored certificate and secret at no server,
+     * so clearing it needs neither again. Pointing it at a server afterwards does.
+     */
+    public function testClearingTheFairPlayKeyServerNeedsNoCredentials(): void
+    {
+        $this->clearProviders();
+        $id = $this->createProvider('fairplay')['body']['$id'];
+        $path = '/project/videos/providers/fairplay/' . $id;
+
+        // Test for SUCCESS
+
+        $cleared = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), [
+            'endpoint' => '',
+            'enabled' => false,
+        ]);
+        $this->assertSame(200, $cleared['headers']['status-code'], \json_encode($cleared['body']) ?: '');
+        $this->assertFalse($cleared['body']['enabled']);
+        $this->assertArrayNotHasKey('endpoint', $cleared['body']['options']);
+        $this->assertNoSecrets($cleared);
+
+        // Test for FAILURE
+
+        // Without a key server, the provider cannot be enabled.
+        $enabled = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), ['enabled' => true]);
+        $this->assertSame(400, $enabled['headers']['status-code']);
+        $this->assertSame('video_provider_missing_credentials', $enabled['body']['type']);
+
+        // Pointed at a server again, the credentials have to come with it.
+        $pointed = $this->client->call(Client::METHOD_PATCH, $path, $this->providerHeaders(), ['endpoint' => self::FAIRPLAY_ENDPOINT]);
+        $this->assertSame(400, $pointed['headers']['status-code']);
+        $this->assertStringContainsString('"certificate" is required when changing the endpoint', $pointed['body']['message']);
+    }
+
+    /**
      * The e2e stack runs in development mode, the only one that offers it.
      */
     public function testCreateClearKeyProvider(): void
