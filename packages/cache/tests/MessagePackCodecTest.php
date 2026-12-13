@@ -34,7 +34,7 @@ final class MessagePackCodecTest extends TestCase
         if (! is_file(self::FIXTURE) || ! \function_exists('igbinary_unserialize')) {
             $this->markTestSkipped('The shared fixture needs the Appwrite repository and igbinary.');
         }
-        $codec = new MessagePack;
+        $codec = new MessagePack();
         /** @var array{cases: list<array{name: string, igbinary: string, entry: string}>} $fixture */
         $fixture = json_decode((string) file_get_contents(self::FIXTURE), true, flags: JSON_THROW_ON_ERROR);
         $cases = $fixture['cases'];
@@ -57,8 +57,8 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_keeps_objects_floats_and_binary(): void
     {
-        $codec = new MessagePack;
-        $value = ['prefs' => new stdClass, 'theme' => (object) ['dark' => true], 'one' => 1.0, 'bytes' => "\xff\x00", 'list' => [], 'map' => [1 => 'a']];
+        $codec = new MessagePack();
+        $value = ['prefs' => new stdClass(), 'theme' => (object) ['dark' => true], 'one' => 1.0, 'bytes' => "\xff\x00", 'list' => [], 'map' => [1 => 'a']];
         $this->assertSame(var_export($value, true), var_export($codec->decode($codec->encode($value)), true));
         $this->assertNull($codec->decode($codec->encode(null)));
         $this->assertFalse($codec->decode($codec->encode(false)));
@@ -66,7 +66,7 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_compresses_from_the_threshold(): void
     {
-        $codec = new MessagePack;
+        $codec = new MessagePack();
         // str16: three bytes of header, so 1020 bytes pack to 1023 and 1021 to 1024.
         $this->assertSame("\x00", $codec->encode(str_repeat('a', 1020))[3]);
         $this->assertSame("\x01", $codec->encode(str_repeat('a', 1021))[3]);
@@ -75,7 +75,7 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_refuses_to_write_what_it_would_not_read(): void
     {
-        $codec = new MessagePack;
+        $codec = new MessagePack();
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('payload limit');
         // A 64 MiB string and its packed copy: more than a default memory_limit.
@@ -91,7 +91,7 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_carries_the_envelope(): void
     {
-        $envelope = new Envelope(new MessagePack);
+        $envelope = new Envelope(new MessagePack());
         $stored = $envelope->encode('hello', 1700000000);
         $this->assertStringStartsWith(MessagePack::MARKER, $stored);
         $this->assertSame('hello', $envelope->decode($stored, 60, 1700000059));
@@ -100,7 +100,7 @@ final class MessagePackCodecTest extends TestCase
 
     public function test_refuses_what_it_did_not_write(): void
     {
-        $codec = new MessagePack;
+        $codec = new MessagePack();
         $foreign = [
             'json' => new Json()->encode('hello'),
             'version 2' => "\xF5M\x02\x00\xa5hello",
