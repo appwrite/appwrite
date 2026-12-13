@@ -230,11 +230,13 @@ fn within_budget(logged: &std::sync::atomic::AtomicU64, now: u64, most: u64) -> 
     let mut current = logged.load(Ordering::Relaxed);
     loop {
         let (second, count) = (current >> 20, current & 0xF_FFFF);
-        let next = if second == now { count + 1 } else { 1 };
+        // A caller that read the clock before another wrote a later second counts against that
+        // second: the stored second never goes back.
+        let (second, next) = if now > second { (now, 1) } else { (second, count + 1) };
         if next > most {
             return false;
         }
-        match logged.compare_exchange_weak(current, (now << 20) | next, Ordering::Relaxed, Ordering::Relaxed) {
+        match logged.compare_exchange_weak(current, (second << 20) | next, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => return true,
             Err(actual) => current = actual,
         }
@@ -643,6 +645,9 @@ mod tests {
         let logged = std::sync::atomic::AtomicU64::new(0);
         assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 10);
         assert!(within_budget(&logged, 8, 10));
+        // A stale second counts against the current one and does not reset it.
+        assert_eq!((0..15).filter(|_| within_budget(&logged, 7, 10)).count(), 9);
+        assert!(!within_budget(&logged, 8, 10));
     }
 
     #[test]
