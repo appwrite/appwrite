@@ -73,6 +73,22 @@ final class MessagePackCodecTest extends TestCase
         $this->assertSame(str_repeat('a', 1021), $codec->decode($codec->encode(str_repeat('a', 1021))));
     }
 
+    public function test_refuses_to_write_what_it_would_not_read(): void
+    {
+        // A 64 MiB string and its packed copy: more than a default memory_limit.
+        $limit = (string) ini_get('memory_limit');
+        ini_set('memory_limit', '512M');
+        try {
+            // Packs to MAX_INFLATED plus its str32 header: past what a reader inflates.
+            new MessagePack()->encode(str_repeat('a', MessagePack::MAX_INFLATED));
+            $this->fail('encoded a value past the payload limit');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('payload limit', $e->getMessage());
+        } finally {
+            ini_set('memory_limit', $limit);
+        }
+    }
+
     public function test_carries_the_envelope(): void
     {
         $envelope = new Envelope(new MessagePack);
