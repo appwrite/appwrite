@@ -382,6 +382,7 @@ where
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
+        let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let mut unfinished = Unfinished {
             slow,
             start,
@@ -414,6 +415,7 @@ where
                 duration: start.elapsed(),
                 pool_wait: pools.wait(),
                 forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+                auth: &auth,
             };
             http.ended(&served);
             if served.status == 408 && http.list_timeouts_enabled() {
@@ -422,6 +424,8 @@ where
             drop(active);
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
+            let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
+            telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
             Ok(response)
         })
     }

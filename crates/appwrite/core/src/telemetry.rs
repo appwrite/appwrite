@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
-use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
+use utopia_telemetry::{Counter, Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
 use crate::database::documents::User;
@@ -62,7 +62,32 @@ pub struct HttpInstruments {
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
+    /// 401s by route and the kinds of credential the request carried ([`auth_scheme`]), so the
+    /// share a credential kind is refused can be compared with PHP's. Not in PHP.
+    unauthorized: Counter,
     pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
+}
+
+/// The error type an error response answered (`ErrorType::name`), left in the response's
+/// extensions for the metrics layer.
+#[derive(Clone, Copy)]
+pub struct ErrorKind(pub &'static str);
+
+/// The credential headers by kind, in the order and with the names PHP's shadow transport logs
+/// them (`Transport::CREDENTIALS`): the kinds name the header present, never its value.
+const CREDENTIALS: [(&str, &[&str]); 4] = [
+    ("key", &["x-appwrite-key"]),
+    ("jwt", &["x-appwrite-jwt"]),
+    ("session", &["x-appwrite-session", "cookie", "x-fallback-cookies"]),
+    ("bearer", &["authorization"]),
+];
+
+/// The kinds of credential a request carries, by header presence, joined with `+`
+/// (`bearer`, `key+session`, ...), or `none`. At most 15 values.
+pub fn auth_scheme(header: impl Fn(&str) -> bool) -> String {
+    let kinds: Vec<&str> =
+        CREDENTIALS.iter().filter(|(_, names)| names.iter().any(|name| header(name))).map(|(kind, _)| *kind).collect();
+    if kinds.is_empty() { "none".to_owned() } else { kinds.join("+") }
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
@@ -111,6 +136,8 @@ pub struct Served<'a> {
     pub pool_wait: Duration,
     /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
     pub forwarded: Option<&'a str>,
+    /// The kinds of credential it carried ([`auth_scheme`]).
+    pub auth: &'a str,
 }
 
 impl HttpInstruments {
@@ -127,6 +154,7 @@ impl HttpInstruments {
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
+            unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
         }
     }
 
@@ -175,7 +203,32 @@ impl HttpInstruments {
         self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
+        if served.status == 401 {
+            let mut attributes = vec![("http.request.method", Value::from(served.method))];
+            if let Some(route) = served.route {
+                attributes.push(("http.route", Value::from(route)));
+            }
+            attributes.push(("auth.scheme", Value::from(served.auth)));
+            self.unauthorized.add(1, &attributes);
+        }
     }
+}
+
+/// Logs a 401 answered to a request that carried a credential (a guest's are only counted),
+/// with the kinds it carried and the error type: never a credential's value.
+pub fn log_unauthorized(served: &Served<'_>, project: &str, request_mode: &str, error: Option<ErrorKind>) {
+    if served.status != 401 || served.auth == "none" {
+        return;
+    }
+    tracing::info!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        request_mode,
+        auth = served.auth,
+        error = error.map_or("", |e| e.0),
+        "unauthorized"
+    );
 }
 
 pub struct Active {
@@ -550,7 +603,34 @@ mod tests {
             duration: Duration::from_millis(30),
             pool_wait: Duration::ZERO,
             forwarded: None,
+            auth: "none",
         }
+    }
+
+    #[test]
+    fn credentials_are_named_by_the_headers_present_and_401s_counted_by_them() {
+        let present = |names: &'static [&'static str]| move |name: &str| names.contains(&name);
+        assert_eq!(auth_scheme(present(&[])), "none");
+        assert_eq!(auth_scheme(present(&["authorization"])), "bearer");
+        assert_eq!(auth_scheme(present(&["cookie", "x-appwrite-key"])), "key+session");
+        assert_eq!(
+            auth_scheme(present(&["x-appwrite-jwt", "authorization", "x-fallback-cookies"])),
+            "jwt+session+bearer"
+        );
+
+        let telemetry = MemoryTelemetry::new();
+        let instruments = HttpInstruments::new(&telemetry);
+        instruments.ended(&served(Some("/v1/users")));
+        assert!(telemetry.points(Kind::Counter, "http.server.unauthorized").is_none_or(|p| p.is_empty()));
+        instruments.ended(&Served { status: 401, auth: "bearer", ..served(Some("/v1/users")) });
+        let points = telemetry.points(Kind::Counter, "http.server.unauthorized").unwrap();
+        let attributes: Vec<(String, String)> =
+            points[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
+        assert_eq!(
+            attributes.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            ["http.request.method", "http.route", "auth.scheme"]
+        );
+        assert!(attributes[2].1.contains("bearer"), "{attributes:?}");
     }
 
     #[test]
