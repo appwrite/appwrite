@@ -2,7 +2,7 @@
 //! `Modules/Databases/Http/Databases/Collections/Documents/XList.php`, which TablesDB's
 //! `listRows` extends ([`list`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -11,6 +11,7 @@ use futures_util::TryFutureExt;
 use serde_json::Value as Json;
 use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
+use utopia_database::query::ParsedQuery;
 use utopia_database::{Document, Kind as Failure, PermissionType, Query};
 use utopia_http::Response;
 use utopia_query::{CursorDirection, Method};
@@ -28,7 +29,7 @@ use crate::api::{self, METRIC_READS, Parents};
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
-use crate::transaction;
+use crate::transaction::{self, Staged};
 use crate::unported::{TimingOut, Unported};
 use crate::{Api, DOCUMENTS_READ};
 
@@ -84,18 +85,26 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
-    // A list within a transaction is served here only where the transaction stages nothing in
-    // the collection, so `TransactionState::listDocuments()` reads the stored rows as a plain
-    // list does. Its `find()` keeps relationships a plain list skips, and it refuses
-    // aggregations: both stay with PHP, as does any list over staged rows.
+    // A list within a transaction that stages nothing in the collection reads the stored rows
+    // as a plain list does (`TransactionState::listDocuments()`). One that stages rows there
+    // lays them over the stored ones (`listPlainDocuments()`), served here for the queries
+    // `transaction::listable()` accepts and the operations `transaction::replay_table()`
+    // replays. Its `find()` keeps relationships a plain list skips, and it refuses
+    // aggregations: both stay with PHP, as does any other list over staged rows.
+    let mut staged = None;
     if let Json::String(transaction_id) = &transaction_id {
         if parents.has_relationships() {
             return Err(refuse(context, Unported::Transaction));
         }
-        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await?
-            && transaction::touches(&transaction::logs(&db, &transaction).await?, &parents.table)
-        {
-            return Err(refuse(context, Unported::Transaction));
+        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await? {
+            let logs = transaction::logs(&db, &transaction).await?;
+            if transaction::touches(&logs, &parents.table) {
+                match transaction::replay_table(&logs, &parents.table) {
+                    Some(entries) if entries.is_empty() => {}
+                    Some(entries) if transaction::listable(&queries, &parents.collection) => staged = Some(entries),
+                    _ => return Err(refuse(context, Unported::Transaction)),
+                }
+            }
         }
     }
     if queries.iter().any(|q| q.method().is_join()) {
@@ -182,7 +191,22 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
 
     // A list within a transaction is never cached (`XList.php`).
-    let (documents, total, reads) = if ttl > 0 && transaction_id.is_null() {
+    let (documents, total, reads) = if let Some(staged) = staged {
+        if let Some(in_flight) = &in_flight {
+            in_flight.reading();
+        }
+        let listed = staged_list(&databases_db, &parents, &queries, &parsed, &staged, include_total);
+        let Some((mut documents, total)) = listed.await.map_err(&fail)? else {
+            return Err(refuse(context, Unported::Transaction));
+        };
+        // `stampTransactionRead()`.
+        for document in &mut documents {
+            document.put("$databaseId", database_id.as_str().into());
+            document.put(api.context_attribute(), collection_id.as_str().into());
+        }
+        let reads = counts(&documents).iter().sum();
+        (documents, total, reads)
+    } else if ttl > 0 && transaction_id.is_null() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
         let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
@@ -280,6 +304,87 @@ async fn read(
     }
     let find = db.find(&parents.table, queries.to_vec(), PermissionType::Read);
     if selects { find.await } else { db.skip_relationships(find).await }
+}
+
+/// `TransactionState::listPlainDocuments()` and `countDocuments()` over `staged`, the rows the
+/// transaction stages in the collection ([`transaction::replay_table()`]), for the queries
+/// [`transaction::listable()`] accepts: the page and its total (`0` without `total`). The
+/// filters pick the staged rows and the database the stored ones, read past the staged rows
+/// (`limit` raised by their number, so dropping every one still leaves the page full); the
+/// order, offset and limit apply to the merged set. `None` where the staged rows hold values
+/// Rust does not match or order as PHP does.
+async fn staged_list(
+    db: &utopia_database::Database,
+    parents: &Parents,
+    queries: &[Query],
+    parsed: &ParsedQuery,
+    staged: &[(String, Staged)],
+    include_total: bool,
+) -> utopia_database::Result<Option<(Vec<Document>, i64)>> {
+    // `resolveStaged()`: the staged rows stored and readable by the caller, then those of them
+    // the filters match.
+    let ids: Vec<String> = staged.iter().map(|(id, _)| id.clone()).collect();
+    let read = vec![Query::equal("$id", ids.clone()), Query::limit(ids.len() as i64)];
+    let stored = db.find(&parents.table, read, PermissionType::Read).await?;
+    let mut stored_matches = HashSet::new();
+    if !stored.is_empty() {
+        let stored_ids: Vec<String> = stored.iter().map(|row| row.id().to_owned()).collect();
+        let mut filtered = parsed.filters.clone();
+        filtered.push(Query::equal("$id", stored_ids.clone()));
+        filtered.push(Query::limit(stored_ids.len() as i64));
+        for row in db.find(&parents.table, filtered, PermissionType::Read).await? {
+            stored_matches.insert(row.id().to_owned());
+        }
+    }
+    let stored: HashMap<String, Document> = stored.into_iter().map(|row| (row.id().to_owned(), row)).collect();
+    let Some(resolved) = transaction::resolve(staged, &stored, &stored_matches, &parsed.filters) else {
+        return Ok(None);
+    };
+
+    let limit = parsed.limit.unwrap_or(transaction::DEFAULT_LIMIT);
+    let offset = parsed.offset.unwrap_or(0);
+    if offset.saturating_add(limit) > LIMIT_COUNT {
+        return Err(utopia_database::Error::query(format!(
+            "Offset and limit together cannot exceed {LIMIT_COUNT} when reading a transaction's uncommitted changes. Use cursor pagination instead."
+        )));
+    }
+    let mut window: Vec<Query> = queries
+        .iter()
+        .filter(|q| !matches!(q.method(), Method::Limit | Method::Offset | Method::CursorAfter | Method::CursorBefore))
+        .cloned()
+        .collect();
+    window.push(Query::limit(offset + limit + staged.len() as i64));
+
+    let orders = transaction::orders(&parsed.order_attributes, &parsed.order_types);
+    let staged_ids: HashSet<&str> = staged.iter().map(|(id, _)| id.as_str()).collect();
+    let mut rows = Vec::new();
+    for row in db.find(&parents.table, window, PermissionType::Read).await? {
+        if !staged_ids.contains(row.id()) {
+            let key = transaction::sort_key(&row, &orders, None);
+            rows.push((row, key));
+        }
+    }
+    let matching = resolved.iter().filter(|row| row.matches).count() as i64;
+    for row in resolved.into_iter().filter(|row| row.matches) {
+        let key = transaction::sort_key(&row.document, &orders, row.pending);
+        rows.push((row.document, key));
+    }
+    let keys: Vec<&[transaction::Key]> = rows.iter().map(|(_, key)| key.as_slice()).collect();
+    if !transaction::sortable(&keys, orders.len()) {
+        return Ok(None);
+    }
+    // `usort()` is stable, as is `sort_by()`.
+    rows.sort_by(|(_, a), (_, b)| transaction::compare_keys(a, b, &orders));
+    let page = rows.into_iter().skip(offset.max(0) as usize).take(limit.max(0) as usize).map(|(row, _)| row).collect();
+
+    // `countDocuments()`: the stored count, less the staged rows it counted, plus those that match.
+    let total = if include_total {
+        let counted = db.count(&parents.table, queries.to_vec(), Some(LIMIT_COUNT)).await?;
+        (counted - stored_matches.len() as i64 + matching).max(0)
+    } else {
+        0
+    };
+    Ok(Some((page, total)))
 }
 
 /// Leave to read the page and its total on a connection each, when `db` can lend both without
