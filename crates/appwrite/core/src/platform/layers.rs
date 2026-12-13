@@ -660,6 +660,7 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"; 6]);
         let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
         assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
+        assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
     }
 
     #[utopia_async::test]
