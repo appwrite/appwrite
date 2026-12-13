@@ -11,7 +11,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { DateRange } from 'react-day-picker'
 import { fetchProjectAlertsFiredOverview } from '@/lib/usage/alerts-usage'
 import {
@@ -57,6 +57,10 @@ import {
   USAGE_BREAKDOWN_DRAWER_LIMIT,
 } from '@/lib/usage/breakdown-limits'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
+import {
+  readProjectListRequests,
+  writeProjectListRequests,
+} from '@/lib/usage/project-list-requests-cache'
 import {
   PremiumGeoRequiredError,
   type PremiumGeoState,
@@ -2735,6 +2739,8 @@ export type ProjectListRequestsUsageEntry = {
   isLoading: boolean
   isError: boolean
   data: ProjectRequestsChartOverview | undefined
+  /** `data` is the line from the last visit; the fresh one is still loading. */
+  isRefreshing?: boolean
   /** Skip fetch / show unavailable UI (e.g. org budget-locked projects). */
   unavailable?: boolean
 }
@@ -2765,15 +2771,42 @@ export function useProjectListRequestsUsage(
   )
 
   const queries = useQueries({
-    queries: uniqueIds.map((projectId) => ({
-      ...requestsChartOverviewQueryOptions(
+    queries: uniqueIds.map((projectId) => {
+      const options = requestsChartOverviewQueryOptions(
         projectId,
         dateRange,
         chartInterval,
-      ),
-      enabled: enabled && !!projectId,
-    })),
+      )
+      const keepPrevious =
+        keepPreviousUsageChartDataForProject<ProjectRequestsChartOverview>(
+          projectId,
+        )
+      return {
+        ...options,
+        enabled: enabled && !!projectId,
+        // Far regions answer seconds after the list paints: show the line
+        // this browser had last time until the fresh one arrives.
+        placeholderData: enabled
+          ? (
+              previousData: ProjectRequestsChartOverview | undefined,
+              previousQuery: Query<ProjectRequestsChartOverview> | undefined,
+            ) =>
+              keepPrevious(previousData, previousQuery) ??
+              readProjectListRequests(projectId)
+          : undefined,
+      }
+    }),
   })
+
+  useEffect(() => {
+    writeProjectListRequests(
+      uniqueIds.flatMap((projectId, index) => {
+        const query = queries[index]
+        if (!query?.isSuccess || query.isPlaceholderData) return []
+        return [{ projectId, data: query.data, savedAt: query.dataUpdatedAt }]
+      }),
+    )
+  }, [uniqueIds, queries])
 
   return useMemo(() => {
     const map = new Map<string, ProjectListRequestsUsageEntry>()
@@ -2783,6 +2816,7 @@ export function useProjectListRequestsUsage(
         isLoading: query.isPending && !query.data && !query.isError,
         isError: query.isError,
         data: query.data,
+        isRefreshing: query.isPlaceholderData,
       })
     })
     return map

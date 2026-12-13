@@ -1590,26 +1590,23 @@ export async function fetchProjectUsageChartOverview(
     }
   }
 
-  const currentGroups = await listUsageEventGroupsForMetrics(
-    projectId,
-    metrics,
-    {
+  // Both windows at once: a far region would otherwise cost two round trips.
+  const [currentGroups, previousGroups] = await Promise.all([
+    listUsageEventGroupsForMetrics(projectId, metrics, {
       interval: resolvedInterval,
       startAt: from.toISOString(),
       endAt: to.toISOString(),
       queries,
-    },
-  )
-
-  const previousGroups =
+    }),
     comparisonMode === 'prior_window'
-      ? await listUsageEventGroupsForMetrics(projectId, metrics, {
+      ? listUsageEventGroupsForMetrics(projectId, metrics, {
           interval: resolvedInterval,
           startAt: previousFrom.toISOString(),
           endAt: previousTo.toISOString(),
           queries,
         })
-      : []
+      : Promise.resolve([]),
+  ])
 
   const chartPoints = fillChartPointsGaps(
     mergeValuesByTime(currentGroups),
