@@ -6,7 +6,7 @@ mod support;
 
 use serde_json::json;
 use support::{ADA, BOB, Stack, document, key, remove_databases, stack};
-use utopia_database::{Attribute, Collection, Value};
+use utopia_database::{Attribute, Collection, Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 
@@ -258,7 +258,7 @@ async fn unported_transaction_reads_go_to_php() {
 /// that stages nothing in the collection (none at all, only in another collection, or no longer
 /// pending) lists the stored rows exactly as a plain list does, total included, and is never
 /// served from the list cache. A key naming a missing transaction is refused as not found; a
-/// list over staged rows still goes to PHP.
+/// list over staged rows, and any aggregation or `groupBy` within a transaction, still goes to PHP.
 #[utopia_async::test]
 async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     let stack = serving("tx-lists").await;
@@ -284,6 +284,19 @@ async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     let staged = stack.get(&format!("{BOOKS}?transactionId=here"), &keyed).await;
     assert_eq!((staged.status, staged.kind()), (405, "general_not_implemented"), "{}", staged.raw);
     assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+
+    // An aggregation or `groupBy` within a transaction stays on PHP even when nothing is staged.
+    for query in [Query::sum("pages", "pages"), Query::group_by(["available"])] {
+        let query = urlencode(&query.to_json().unwrap());
+        let target = format!("{BOOKS}?transactionId=empty&queries[]={query}");
+        let answer = stack.get(&target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
+        assert_eq!(
+            answer.headers.get("x-appwrite-unported-reason").map(String::as_str),
+            Some("transaction"),
+            "{target}"
+        );
+    }
     remove_databases("tx-lists");
 }
 
