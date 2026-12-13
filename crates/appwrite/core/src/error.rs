@@ -120,6 +120,7 @@ error_types! {
     TableNotFound => ("table_not_found", 404, "Table with the requested ID '%s' could not be found."),
     DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),
     RowNotFound => ("row_not_found", 404, "Row with the requested ID '%s' could not be found."),
+    TransactionNotFound => ("transaction_not_found", 404, "Transaction with the requested ID '%s' could not be found."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
     DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     RowAlreadyExists => ("row_already_exists", 409, "Row with the requested ID '%s' already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
