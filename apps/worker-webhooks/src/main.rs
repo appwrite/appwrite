@@ -274,8 +274,9 @@ async fn connect(config: Config) -> Result<(WebhookRunner<LivePlatformStore, Liv
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
             // Reads igbinary, MessagePack and JSON entries, as PHP's and the API's
-            // readers do, so a writer can move off igbinary; writes stay igbinary.
-            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Compat::new(AnyCodec::Igbinary))));
+            // readers do; writes what `_APP_CACHE_CODEC` names, as they do.
+            let writer = AnyCodec::named(&config.redis.cache_codec).map_err(start_err)?;
+            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Compat::new(writer))));
             let cache = if config.redis.cache_namespace.is_empty() {
                 raw
             } else {

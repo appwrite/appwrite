@@ -301,6 +301,29 @@ pub enum AnyCodec {
     MessagePack,
 }
 
+impl AnyCodec {
+    /// The writer `_APP_CACHE_CODEC` names, as Cloud PHP's `Cloud\Cache::codec()`
+    /// reads it: igbinary when empty. Any other name is an error, so a process
+    /// stops at startup rather than leave the runtimes writing different formats
+    /// unnoticed.
+    ///
+    /// ```
+    /// use utopia_cache::AnyCodec;
+    ///
+    /// assert_eq!(AnyCodec::named(""), Ok(AnyCodec::Igbinary));
+    /// assert_eq!(AnyCodec::named(" MsgPack "), Ok(AnyCodec::MessagePack));
+    /// assert!(AnyCodec::named("protobuf").is_err());
+    /// ```
+    pub fn named(name: &str) -> std::result::Result<Self, String> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "" | "igbinary" => Ok(AnyCodec::Igbinary),
+            "json" => Ok(AnyCodec::Json),
+            "msgpack" => Ok(AnyCodec::MessagePack),
+            other => Err(format!("Unknown _APP_CACHE_CODEC '{other}'; allowed: json, igbinary, msgpack.")),
+        }
+    }
+}
+
 impl Codec for AnyCodec {
     fn encode(&self, value: &Value) -> Result<Vec<u8>> {
         match self {
