@@ -112,7 +112,7 @@ pub mod mirror;
 pub mod operator;
 pub mod permission;
 #[cfg(feature = "engine")]
-mod phase;
+pub mod phase;
 #[cfg(feature = "engine")]
 pub mod profiler;
 #[cfg(feature = "engine")]

@@ -194,6 +194,20 @@ async fn get(platform: &Platform, path: &str) -> u16 {
     service.call(request).await.unwrap().into_http().status().as_u16()
 }
 
+/// `method path` with a JSON `body` in project `active` with its key: the status.
+async fn send(platform: &Platform, method: &str, path: &str, body: &str) -> u16 {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [
+        ("host", "localhost"),
+        ("x-appwrite-project", "active"),
+        ("x-appwrite-key", KEY),
+        ("content-type", "application/json"),
+    ];
+    let request = utopia_http::Request::new(method, path, headers, Bytes::from(body.to_owned()));
+    service.call(request).await.unwrap().into_http().status().as_u16()
+}
+
 /// The `(name, value)` attributes of each `http.server.request.duration` point.
 fn durations(telemetry: &MemoryTelemetry) -> Vec<Vec<(String, String)>> {
     telemetry
@@ -296,6 +310,48 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert!(!line.contains(KEY), "{line}");
 
     remove_databases("slow");
+}
+
+/// A write this process answers records where its time went, `http.server.write.part.duration`
+/// by method, route and part, whatever its status; a read records none. Its slow line names
+/// `commit_ms` and the `sql_begin` and `sql_commit` phases.
+#[utopia_async::test]
+async fn a_write_records_its_parts() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = scoped_pools("write-parts", &*telemetry, &["users.read", "users.write"]).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |_| {}).await;
+
+    // Refused by its parameters: answered here all the same.
+    let status = send(&platform, "POST", "/v1/users", r#"{"userId":"u1","email":"not-an-email"}"#).await;
+    assert_eq!(status, 400);
+    // A read, whatever it answers, records no part.
+    get(&platform, "/v1/users").await;
+
+    let points = telemetry.points(Kind::Histogram, "http.server.write.part.duration").unwrap();
+    let attribute = |point: &utopia_telemetry::Point, name: &str| {
+        point.attributes.iter().find(|(k, _)| k == name).map(|(_, v)| format!("{v:?}")).unwrap_or_default()
+    };
+    let parts: Vec<String> = points.iter().map(|p| attribute(p, "part")).collect();
+    assert_eq!(parts.len(), 6, "{parts:?}");
+    for part in ["pool_wait", "console", "queries", "commit", "held", "other"] {
+        assert!(parts.iter().any(|p| p.contains(part)), "{part} not in {parts:?}");
+    }
+    assert!(points.iter().all(|p| attribute(p, "http.request.method").contains("POST")));
+    assert!(points.iter().all(|p| attribute(p, "http.route").contains("\"/v1/users\"")));
+
+    let lines = captured.lines();
+    let post = lines.iter().find(|l| l.contains("slow request") && l.contains("method=\"POST\"")).unwrap();
+    // The key's `accessedAt` is written in a transaction: its `BEGIN` and `COMMIT` are named.
+    assert!(post.contains("commit_ms="), "{post}");
+    let phases = post.split("phases=").nth(1).unwrap();
+    assert!(phases.contains("sql_begin{count:1") && phases.contains("sql_commit{count:1"), "{post}");
+
+    remove_databases("write-parts");
 }
 
 #[utopia_async::test]

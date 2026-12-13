@@ -65,6 +65,8 @@ pub struct HttpInstruments {
     /// 401s by route and the kinds of credential the request carried ([`auth_scheme`]), so the
     /// share a credential kind is refused can be compared with PHP's. Not in PHP.
     unauthorized: Counter,
+    /// Where a write's time went ([`WritePart`]), by method and route. Not in PHP.
+    write_parts: Histogram,
     pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
 }
 
@@ -155,6 +157,7 @@ impl HttpInstruments {
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
             unauthorized: telemetry.counter("http.server.unauthorized", Some("{request}"), None),
+            write_parts: telemetry.histogram("http.server.write.part.duration", Some("s"), None, Some(&PART_BUCKETS)),
         }
     }
 
@@ -212,6 +215,96 @@ impl HttpInstruments {
             self.unauthorized.add(1, &attributes);
         }
     }
+
+    /// Records where a write's time went ([`write_parts`]): a `POST`, `PUT`, `PATCH` or
+    /// `DELETE` this process answered (not one PHP answered).
+    pub fn write_ended(&self, served: &Served<'_>, pools: &utopia_pools::Timings) {
+        if !matches!(served.method, "POST" | "PUT" | "PATCH" | "DELETE") || served.forwarded.is_some() {
+            return;
+        }
+        let Some(route) = served.route else { return };
+        for (part, took) in write_parts(served.duration, pools) {
+            let attributes = [
+                ("http.request.method", Value::from(served.method)),
+                ("http.route", Value::from(route)),
+                ("part", Value::from(part.name())),
+            ];
+            self.write_parts.record(took.as_secs_f64(), &attributes);
+        }
+    }
+}
+
+/// `http.server.write.part.duration`'s buckets: finer than [`DURATION_BUCKETS`] under 250 ms,
+/// where a write's parts fall.
+const PART_BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1.0];
+
+/// The console's pool: the platform's documents (projects, keys, platforms, ...).
+const CONSOLE_POOL: &str = "console";
+
+/// A part of a write's time ([`write_parts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WritePart {
+    /// Waiting for a connection, any pool.
+    PoolWait,
+    /// Holding a console connection: the platform's documents.
+    Console,
+    /// The project's database calls (`createDocuments`, `getSequences`, ...), each until it ends.
+    Queries,
+    /// `BEGIN` and `COMMIT`, which no call times.
+    Commit,
+    /// Holding a project database connection outside its calls and the commit: the work done
+    /// between statements of a transaction.
+    Held,
+    /// The rest: holding no connection.
+    Other,
+}
+
+impl WritePart {
+    pub fn name(self) -> &'static str {
+        match self {
+            WritePart::PoolWait => "pool_wait",
+            WritePart::Console => "console",
+            WritePart::Queries => "queries",
+            WritePart::Commit => "commit",
+            WritePart::Held => "held",
+            WritePart::Other => "other",
+        }
+    }
+}
+
+/// How long `commit_ms` on the slow line names: `BEGIN` and `COMMIT`.
+fn commit(pools: &utopia_pools::Timings) -> Duration {
+    pools
+        .phases()
+        .iter()
+        .filter(|p| matches!(p.phase(), utopia_database::phase::SQL_BEGIN | utopia_database::phase::SQL_COMMIT))
+        .map(|p| p.took())
+        .sum()
+}
+
+/// A request's `total` time in [`WritePart`]s. Connections held at once (a console read beside
+/// a project's) overlap, so the parts can add up to more than `total`; `other` is what no
+/// connection was held for.
+pub fn write_parts(total: Duration, pools: &utopia_pools::Timings) -> [(WritePart, Duration); 6] {
+    let (mut console, mut project, mut wait) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+    for pool in pools.pools() {
+        wait += pool.wait();
+        let held = pool.held().saturating_sub(pool.wait());
+        if pool.name() == CONSOLE_POOL { console += held } else { project += held }
+    }
+    let queries: Duration = pools.calls().iter().filter(|c| c.pool() != CONSOLE_POOL).map(|c| c.took()).sum();
+    let commit = commit(pools);
+    let queries = queries.min(project);
+    let commit = commit.min(project - queries);
+    let held = project - queries - commit;
+    [
+        (WritePart::PoolWait, wait),
+        (WritePart::Console, console),
+        (WritePart::Queries, queries),
+        (WritePart::Commit, commit),
+        (WritePart::Held, held),
+        (WritePart::Other, total.saturating_sub(pools.held())),
+    ]
 }
 
 /// How many [`log_unauthorized`] lines a process writes a second at most: any client can send
@@ -311,6 +404,7 @@ pub fn log_if_slow(
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
         other_ms = millis(other),
+        commit_ms = millis(commit(pools)),
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),

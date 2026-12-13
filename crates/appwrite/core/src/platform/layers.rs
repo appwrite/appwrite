@@ -418,6 +418,7 @@ where
                 auth: &auth,
             };
             http.ended(&served);
+            http.write_ended(&served, &pools);
             if served.status == 408 && http.list_timeouts_enabled() {
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
             }

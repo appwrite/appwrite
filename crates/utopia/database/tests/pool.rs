@@ -173,6 +173,19 @@ async fn test_transaction_replaces_stateful_write_hook_on_reused_adapter() {
     assert_eq!(probe.tenant_hook().unwrap().column(), "new_tenant_column");
 }
 
+/// A transaction's `BEGIN` and `COMMIT`, which no delegated call times, are counted as their
+/// own phases in the request's timings (`commit_ms` on the slow-request line).
+#[utopia_async::test]
+async fn test_transaction_begin_and_commit_are_timed_as_phases() {
+    let probe = Arc::new(Probe::new("memory"));
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
 #[utopia_async::test]
 async fn test_delegate_and_transaction_remove_a_write_hook_removed_from_the_pool() {
     let probe = Arc::new(Probe::new("memory"));

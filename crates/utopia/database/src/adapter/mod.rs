@@ -1350,7 +1350,10 @@ where
     for attempt in 0..=RETRIES {
         let mut started = false;
         let result: Result<T> = async {
-            adapter.start_transaction().await?;
+            let begun = std::time::Instant::now();
+            let start = adapter.start_transaction().await;
+            crate::phase::record(crate::phase::SQL_BEGIN, begun.elapsed());
+            start?;
             started = true;
             let value = callback().await?;
             if in_transaction() <= depth {
@@ -1358,7 +1361,10 @@ where
                     "Failed to commit transaction: the transaction was lost before the callback returned",
                 ));
             }
-            adapter.commit_transaction().await?;
+            let committing = std::time::Instant::now();
+            let commit = adapter.commit_transaction().await;
+            crate::phase::record(crate::phase::SQL_COMMIT, committing.elapsed());
+            commit?;
             Ok(value)
         }
         .await;
