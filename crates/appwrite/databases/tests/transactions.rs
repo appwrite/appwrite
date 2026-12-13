@@ -54,12 +54,14 @@ async fn stage(
 ) {
     // `books`' table is `database_<legacy>_collection_<books>`.
     let collection = stack.seeded.books.rsplit('_').next().unwrap().to_owned();
-    stage_in(stack, &collection, id, status, readers, operations).await;
+    stage_in(stack, &stack.seeded.legacy, &collection, id, status, readers, operations).await;
 }
 
-/// As `stage()`, with the operations staged in the collection of sequence `collection`.
+/// As `stage()`, with the operations staged in the collection of sequence `collection` of the
+/// database of sequence `database`.
 async fn stage_in(
     stack: &Stack,
+    database: &str,
     collection: &str,
     id: &str,
     status: &str,
@@ -78,7 +80,7 @@ async fn stage_in(
     for (n, (action, document_id, data)) in operations.iter().enumerate() {
         let mut fields = vec![
             ("transactionInternalId", Value::from(sequence.as_str())),
-            ("databaseInternalId", Value::from(stack.seeded.legacy.as_str())),
+            ("databaseInternalId", Value::from(database)),
             ("collectionInternalId", Value::from(collection)),
             ("action", Value::from(*action)),
             ("data", Value::from(data.to_string().as_str())),
@@ -264,7 +266,16 @@ async fn unported_transaction_reads_go_to_php() {
 async fn lists_where_nothing_is_staged_read_the_stored_rows() {
     let stack = serving("tx-lists").await;
     stage(&stack, "empty", "pending", &[], &[]).await;
-    stage_in(&stack, "999999", "elsewhere", "pending", &[], &[("update", Some("x1"), json!({"title": "Other"}))]).await;
+    stage_in(
+        &stack,
+        &stack.seeded.legacy,
+        "999999",
+        "elsewhere",
+        "pending",
+        &[],
+        &[("update", Some("x1"), json!({"title": "Other"}))],
+    )
+    .await;
     stage(&stack, "done", "committed", &[], &[("update", Some("b1"), json!({"title": "Never"}))]).await;
     // `replay()` keys a create without an ID nowhere: the collection's state stays empty
     // (`TransactionState.php:744-753`), and `listDocuments()` reads the stored rows (`:139-141`).
@@ -545,4 +556,34 @@ fn urlencode(text: &str) -> String {
             b => format!("%{b:02X}"),
         })
         .collect()
+}
+
+/// The same staged list through TablesDB: `GET /v1/tablesdb/.../rows` answers `rows`, each
+/// stamped with `$tableId` and `$databaseId` (`stampTransactionRead()`), never `$collectionId`.
+#[utopia_async::test]
+async fn staged_lists_through_tablesdb_answer_rows() {
+    let stack = serving("tx-staged-rows").await;
+    // `people`'s table is `database_<tables>_collection_<people>`.
+    let table = stack.seeded.people.clone();
+    let mut parts = table.split('_');
+    let (database, collection) = (parts.nth(1).unwrap().to_owned(), parts.nth(1).unwrap().to_owned());
+    let operations =
+        [("update", Some("r1"), json!({"name": "Grace"})), ("create", Some("r2"), json!({"$id": "r2", "name": "Lin"}))];
+    stage_in(&stack, &database, &collection, "rows", "pending", &[], &operations).await;
+    let key = key(&["rows.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let order = urlencode(r#"{"method":"orderAsc","attribute":"name"}"#);
+    let target = format!("/v1/tablesdb/tables/tables/people/rows?transactionId=rows&queries[]={order}");
+    let listed = stack.get(&target, &keyed).await;
+    assert_eq!(listed.status, 200, "{}", listed.raw);
+    assert_eq!(listed.body["total"], 2, "{}", listed.raw);
+    assert!(listed.body.get("documents").is_none(), "{}", listed.raw);
+    let rows = listed.body["rows"].as_array().unwrap_or_else(|| panic!("{}", listed.raw));
+    let read: Vec<_> = rows.iter().map(|row| (row["$id"].clone(), row["name"].clone())).collect();
+    assert_eq!(read, [(json!("r1"), json!("Grace")), (json!("r2"), json!("Lin"))], "{}", listed.raw);
+    for row in rows {
+        assert_eq!((&row["$tableId"], &row["$databaseId"]), (&json!("people"), &json!("tables")), "{}", listed.raw);
+        assert!(row.get("$collectionId").is_none(), "{}", listed.raw);
+    }
+    remove_databases("tx-staged-rows");
 }
