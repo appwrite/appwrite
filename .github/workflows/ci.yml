@@ -1482,9 +1482,16 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
           # `route reason` lines, each a refusal the suites are expected to reach: the Account
-          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported),
+          # and the Storage suite's previews past the resize-only port (appwrite_storage::unported):
+          # autogravity, borders, radius, opacity, rotation and backgrounds, AVIF output, and
+          # image-bomb.png's 60000x1, whose error PHP words with the declared size.
           EXPECTED: |-
             /v1/account/tokens/oauth2/:provider oauth2Provider
+            /v1/storage/buckets/:bucketId/files/:fileId/preview previewAutogravity
+            /v1/storage/buckets/:bucketId/files/:fileId/preview previewTransformation
+            /v1/storage/buckets/:bucketId/files/:fileId/preview previewCodec
+            /v1/storage/buckets/:bucketId/files/:fileId/preview previewResolution
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
