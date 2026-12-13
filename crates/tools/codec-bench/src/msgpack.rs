@@ -206,6 +206,7 @@ impl Reader<'_> {
             let key = match self.value(depth + 1)? {
                 Value::Int(i) => ArrayKey::Int(i),
                 // PHP turns "7" into the integer key 7, as decoding into an array does.
+                Value::Str(s) if object => ArrayKey::Str(s),
                 Value::Str(s) => ArrayKey::normalize(s),
                 _ => return Err(Invalid("map key is not an int or a string")),
             };

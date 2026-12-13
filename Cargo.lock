@@ -1074,6 +1074,7 @@ dependencies = [
  "rmp",
  "serde",
  "serde_json",
+ "utopia-cache",
  "utopia-php-std",
  "zstd",
 ]

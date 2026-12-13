@@ -58,6 +58,43 @@ typed! {
 }
 
 typed! {
+    pub struct Token {
+        #[serde(rename = "$id")] pub id: String,
+        #[serde(rename = "$sequence")] pub sequence: String,
+        #[serde(rename = "$createdAt")] pub created_at: String,
+        #[serde(rename = "$updatedAt")] pub updated_at: String,
+        #[serde(rename = "$permissions")] pub permissions: Vec<String>,
+        #[serde(rename = "userInternalId")] pub user_internal_id: String,
+        #[serde(rename = "userId")] pub user_id: String,
+        #[serde(rename = "type")] pub kind: i64,
+        pub secret: String,
+        pub expire: String,
+        #[serde(rename = "userAgent")] pub user_agent: String,
+        pub ip: String,
+    }
+}
+
+typed! {
+    pub struct Membership {
+        #[serde(rename = "$id")] pub id: String,
+        #[serde(rename = "$sequence")] pub sequence: String,
+        #[serde(rename = "$createdAt")] pub created_at: String,
+        #[serde(rename = "$updatedAt")] pub updated_at: String,
+        #[serde(rename = "$permissions")] pub permissions: Vec<String>,
+        #[serde(rename = "userInternalId")] pub user_internal_id: String,
+        #[serde(rename = "userId")] pub user_id: String,
+        #[serde(rename = "teamInternalId")] pub team_internal_id: String,
+        #[serde(rename = "teamId")] pub team_id: String,
+        pub roles: Vec<String>,
+        pub invited: Option<String>,
+        pub joined: Option<String>,
+        pub confirm: bool,
+        pub secret: String,
+        pub search: String,
+    }
+}
+
+typed! {
     pub struct User {
         #[serde(rename = "$id")] pub id: String,
         #[serde(rename = "$sequence")] pub sequence: String,
@@ -83,8 +120,8 @@ typed! {
         /// JSON text: the client's own shape.
         pub prefs: String,
         pub sessions: Vec<Session>,
-        pub tokens: Vec<Session>,
-        pub memberships: Vec<String>,
+        pub tokens: Vec<Token>,
+        pub memberships: Vec<Membership>,
         pub targets: Vec<Target>,
         pub search: String,
         #[serde(rename = "accessedAt")] pub accessed_at: String,

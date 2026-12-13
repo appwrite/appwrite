@@ -6,9 +6,11 @@
 //!
 //! Payloads: the cache entries of `php-std/tests/fixtures/igbinary/` (a user
 //! document and collection definitions with 20 and 80 attributes, written by
-//! PHP's igbinary), and two built from them: the user with 300 sessions (the
-//! large documents the cache keeps decoded) and a list of 25 users (a list
-//! cache entry). Every format must decode to the value igbinary decodes to.
+//! PHP's igbinary), and two built from them: the user with 300 sessions, two
+//! tokens, two memberships and the empty-object `prefs` a new user has (the
+//! large documents the cache keeps decoded), and a list of 25 such users
+//! without sessions (a list cache entry). Every format must decode to the
+//! value igbinary decodes to, `stdClass` included.
 //! Each time is the best of five runs, in nanoseconds per call.
 
 mod cbor;
@@ -23,6 +25,7 @@ use bytes::Bytes;
 use php_std::igbinary;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, ArrayKey, Value};
+use utopia_cache::Codec;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -114,6 +117,51 @@ fn session(user: &Array, n: usize) -> Value {
     Value::Array(Array::from_entries(fields.into_iter().map(|(k, v)| (key(k), v)), None))
 }
 
+fn document_of(fields: Vec<(&str, Value)>) -> Value {
+    Value::Array(Array::from_entries(fields.into_iter().map(|(k, v)| (key(k), v)), None))
+}
+
+fn owner_fields(user: &Array, n: usize) -> Vec<(&'static str, Value)> {
+    vec![
+        ("$id", s(&format!("{:020x}", 0x7000 + n))),
+        ("$sequence", s(&(2_000_000 + n).to_string())),
+        ("$createdAt", s("2026-11-02T08:11:12.000+00:00")),
+        ("$updatedAt", s("2026-11-02T08:11:12.000+00:00")),
+        ("$permissions", Value::Array(Array::from_list(vec![s("read(\"user:abc\")")]))),
+        ("userInternalId", user.get(&key("$sequence")).cloned().unwrap()),
+        ("userId", user.get(&key("$id")).cloned().unwrap()),
+    ]
+}
+
+/// A token document as the tokens collection stores it.
+fn token(user: &Array, n: usize) -> Value {
+    let mut fields = owner_fields(user, n);
+    fields.extend([
+        ("type", Value::Int(2)),
+        ("secret", s("{\"data\":\"xxxxxxxxxxxxxxxxxxxxxxxx\",\"method\":\"aes-128-gcm\"}")),
+        ("expire", s("2026-11-02T09:11:12.000+00:00")),
+        ("userAgent", s("Mozilla/5.0")),
+        ("ip", s("203.0.113.7")),
+    ]);
+    document_of(fields)
+}
+
+/// A membership document as the memberships collection stores it.
+fn membership(user: &Array, n: usize) -> Value {
+    let mut fields = owner_fields(user, n + 10);
+    fields.extend([
+        ("teamInternalId", s(&(300 + n).to_string())),
+        ("teamId", s(&format!("team{n}"))),
+        ("roles", Value::Array(Array::from_list(vec![s("owner")]))),
+        ("invited", s("2026-11-02T08:11:12.000+00:00")),
+        ("joined", s("2026-11-02T08:11:12.000+00:00")),
+        ("confirm", Value::Bool(true)),
+        ("secret", s("")),
+        ("search", s("team0 jane")),
+    ]);
+    document_of(fields)
+}
+
 struct Payload {
     name: &'static str,
     value: Value,
@@ -144,7 +192,11 @@ fn payloads() -> Vec<Payload> {
         include_bytes!("../../../utopia/php-std/tests/fixtures/igbinary/definition-80.json"),
     );
 
-    let doc = document(&user.value).clone();
+    // A new user's `prefs` is an empty `stdClass`: every format must keep it an object.
+    let mut doc = document(&user.value).clone();
+    doc.set(key("prefs"), Value::Object(Array::new()));
+    doc.set(key("tokens"), Value::Array(Array::from_list((0..2).map(|n| token(&doc, n)).collect())));
+    doc.set(key("memberships"), Value::Array(Array::from_list((0..2).map(|n| membership(&doc, n)).collect())));
     let mut big = doc.clone();
     big.set(key("sessions"), Value::Array(Array::from_list((0..300).map(|n| session(&doc, n)).collect())));
     let large = with_document(&user.value, Value::Array(big));
@@ -190,15 +242,16 @@ fn main() {
         });
         row(p.name, "igbinary", n, n, d, e);
 
-        let js = Bytes::from(json::encode(v, Flags::NONE, 512).unwrap().into_bytes());
-        assert!(json::decode(&js, Some(true), 512, Flags::NONE).unwrap() == *v, "{}: json", p.name);
+        // The cache's own JSON codec: it keeps empty objects as `stdClass`.
+        let js = utopia_cache::Json.encode(v).unwrap();
+        assert!(utopia_cache::Json.decode(&js).unwrap() == *v, "{}: json", p.name);
         let d = best(iterations, || {
-            black_box(json::decode(black_box(&js), Some(true), 512, Flags::NONE).unwrap());
+            black_box(utopia_cache::Json.decode(black_box(&js)).unwrap());
         });
         let e = best(iterations, || {
-            black_box(json::encode(black_box(v), Flags::NONE, 512).unwrap());
+            black_box(utopia_cache::Json.encode(black_box(v)).unwrap());
         });
-        row(p.name, "json (php_std)", js.len(), n, d, e);
+        row(p.name, "json (cache codec)", js.len(), n, d, e);
 
         let mp = Bytes::from(msgpack::encode(v));
         assert!(msgpack::decode(&mp).unwrap() == *v, "{}: msgpack", p.name);

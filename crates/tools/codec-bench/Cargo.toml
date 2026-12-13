@@ -19,4 +19,5 @@ rkyv = { version = "0.8.18", features = ["bytecheck"] }
 rmp = "0.8.15"
 serde.workspace = true
 serde_json.workspace = true
+utopia-cache.workspace = true
 zstd = "0.14"

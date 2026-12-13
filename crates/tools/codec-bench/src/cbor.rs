@@ -1,6 +1,7 @@
 //! CBOR (RFC 8949) for PHP values: the same layout as [`crate::msgpack`]
-//! (list → array, other arrays → map, floats as float 64), strings as text
-//! when they are UTF-8 and as byte strings otherwise.
+//! (list → array, other arrays → map, `stdClass` → a map whose first key is
+//! null, mapped to the class name, floats as float 64), strings as text when
+//! they are UTF-8 and as byte strings otherwise.
 
 use bytes::Bytes;
 use php_std::types::{Array, ArrayKey, KeyRef, Str, Value};
@@ -58,7 +59,19 @@ fn write(out: &mut Vec<u8>, value: &Value) {
                 write(out, item)
             }
         }
-        Value::Array(items) | Value::Object(items) => {
+        Value::Object(items) => {
+            head(out, 5, items.len() as u64 + 1);
+            out.push(0xf6);
+            string(out, b"stdClass");
+            for (key, item) in items.iter() {
+                match key {
+                    KeyRef::Int(i) => int(out, i),
+                    KeyRef::Str(s) => string(out, s),
+                }
+                write(out, item);
+            }
+        }
+        Value::Array(items) => {
             head(out, 5, items.len() as u64);
             for (key, item) in items.iter() {
                 match key {
@@ -141,17 +154,29 @@ impl Reader<'_> {
                     }
                     Value::Array(Array::from_list(items))
                 } else {
+                    // `{null: "stdClass", ...}`: an object.
+                    let object = n > 0 && self.bytes.get(self.at) == Some(&0xf6);
+                    let mut n = n;
+                    if object {
+                        self.at += 1;
+                        match self.value(depth + 1)? {
+                            Value::Str(class) if class.as_bytes() == b"stdClass" => {}
+                            _ => return Err(Invalid("an object of another class")),
+                        }
+                        n -= 1;
+                    }
                     let mut items = Array::with_capacity(n);
                     for _ in 0..n {
                         let key = match self.value(depth + 1)? {
                             Value::Int(i) => ArrayKey::Int(i),
+                            Value::Str(s) if object => ArrayKey::Str(s),
                             Value::Str(s) => ArrayKey::normalize(s),
                             _ => return Err(Invalid("map key")),
                         };
                         let v = self.value(depth + 1)?;
                         items.set(key, v);
                     }
-                    Value::Array(items)
+                    if object { Value::Object(items) } else { Value::Array(items) }
                 }
             }
             7 => match info {
