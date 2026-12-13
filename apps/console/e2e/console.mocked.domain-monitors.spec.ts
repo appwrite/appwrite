@@ -7,8 +7,10 @@ import { expect, test } from './fixtures'
  * shows the state of the HTTP monitor that requests each domain and links to
  * it; a verified domain with none offers Monitor uptime, which opens Create
  * monitor on an HTTP check of the domain. The row's menu and context menu
- * offer the same. A domain whose DNS is not verified yet waits, and an email
- * domain gets nothing. With monitors off, the column is gone.
+ * offer the same, and so does the context menu of the site or function in
+ * its list, with a domain to pick. A domain whose DNS is not verified yet
+ * waits, and an email domain gets nothing. With monitors off, the column is
+ * gone.
  *
  * The Appwrite API is mocked at the network layer.
  */
@@ -239,12 +241,13 @@ async function mockAppwriteApi(
     }
     if (apiPath === '/alerts') return json(200, { total: 0, alerts: [] })
     if (apiPath === '/proxy/rules') {
-      const forFunction = decodeURIComponent(url.search).includes(
-        FUNCTION.$id,
-      )
+      const forFunction = decodeURIComponent(url.search).includes(FUNCTION.$id)
       const rules = forFunction ? FUNCTION_RULES : SITE_RULES
       return json(200, { total: rules.length, rules })
     }
+    if (apiPath === '/sites') return json(200, { total: 1, sites: [SITE] })
+    if (apiPath === '/functions')
+      return json(200, { total: 1, functions: [FUNCTION] })
     if (apiPath === `/sites/${SITE.$id}`) return json(200, SITE)
     if (apiPath === `/functions/${FUNCTION.$id}`) return json(200, FUNCTION)
     if (apiPath.endsWith('/deployments'))
@@ -307,14 +310,14 @@ async function mockAppwriteApi(
   })
 }
 
-/** Pins the console profile, with or without monitors. */
-async function useProfile(page: Page, alerts: boolean) {
-  await page.addInitScript((alerts) => {
+/** Pins the Cloud console profile. */
+async function useProfile(page: Page) {
+  await page.addInitScript(() => {
     window.localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { alerts } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
-  }, alerts)
+  })
 }
 
 async function attachScreenshot(page: Page, name: string) {
@@ -332,7 +335,7 @@ test.describe('domain monitors', () => {
     page,
   }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(`/projects/${PROJECT_ID}/sites/${SITE.$id}/domains`, {
       waitUntil: 'domcontentloaded',
@@ -381,7 +384,11 @@ test.describe('domain monitors', () => {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     await expect.poll(() => created.length).toBe(1)
-    const body = created[0] as { monitorId?: string; name?: string; url?: string }
+    const body = created[0] as {
+      monitorId?: string
+      name?: string
+      url?: string
+    }
     expect(body.name).toBe(`Uptime · ${DOMAINS.unmonitored}`)
     expect(body.url).toBe(`https://${DOMAINS.unmonitored}`)
     await expect(page).toHaveURL(
@@ -393,7 +400,7 @@ test.describe('domain monitors', () => {
     page,
   }) => {
     const created: unknown[] = []
-    await useProfile(page, true)
+    await useProfile(page)
     await mockAppwriteApi(page, { created })
     await page.goto(
       `/projects/${PROJECT_ID}/functions/${FUNCTION.$id}/domains`,
@@ -402,9 +409,9 @@ test.describe('domain monitors', () => {
 
     const api = row(page, DOMAINS.api)
     const email = row(page, DOMAINS.email)
-    await expect(api.getByRole('button', { name: 'Monitor uptime' })).toBeVisible(
-      { timeout: 30_000 },
-    )
+    await expect(
+      api.getByRole('button', { name: 'Monitor uptime' }),
+    ).toBeVisible({ timeout: 30_000 })
 
     // An email domain answers no HTTP request: nothing to monitor.
     await expect(email).not.toContainText('Monitor uptime')
@@ -413,6 +420,12 @@ test.describe('domain monitors', () => {
     await expect(
       page.getByRole('menuitem', { name: /Monitor uptime/ }),
     ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+
+    await api.click({ button: 'right', position: { x: 400, y: 10 } })
+    await expect(
+      page.getByRole('menuitem', { name: 'Monitor uptime' }),
+    ).toBeVisible()
     await page.keyboard.press('Escape')
 
     await api.getByRole('button', { name: 'Actions' }).click()
@@ -428,19 +441,77 @@ test.describe('domain monitors', () => {
     expect(body.url).toBe(`https://${DOMAINS.api}`)
   })
 
-  test('shows no Monitor column while monitors are off', async ({ page }) => {
-    await useProfile(page, false)
-    await mockAppwriteApi(page)
-    await page.goto(`/projects/${PROJECT_ID}/sites/${SITE.$id}/domains`, {
+  test('a site in the sites list monitors a domain from its context menu', async ({
+    page,
+  }) => {
+    const created: unknown[] = []
+    await useProfile(page)
+    await mockAppwriteApi(page, { created })
+    await page.goto(`/projects/${PROJECT_ID}/sites`, {
       waitUntil: 'domcontentloaded',
     })
 
-    await expect(row(page, DOMAINS.unmonitored)).toBeVisible({
-      timeout: 30_000,
-    })
+    const site = page.getByText(SITE.name, { exact: true }).first()
+    await expect(site).toBeVisible({ timeout: 30_000 })
+    await site.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Monitor uptime' }).hover()
+
+    // The watched domain shows its monitor's state; an unverified one waits.
     await expect(
-      page.getByRole('columnheader', { name: 'Monitor', exact: true }),
+      page.getByRole('menuitem', { name: `${DOMAINS.monitored} Firing` }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: new RegExp(DOMAINS.pending) }),
+    ).toBeDisabled()
+    await attachScreenshot(page, 'sites-list-menu')
+
+    await page
+      .getByRole('menuitem', { name: DOMAINS.unmonitored, exact: true })
+      .click()
+    await expect(
+      page.locator(`input[value="https://${DOMAINS.unmonitored}"]`),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect.poll(() => created.length).toBe(1)
+    const body = created[0] as { name?: string; url?: string }
+    expect(body.name).toBe(`Uptime · ${DOMAINS.unmonitored}`)
+    expect(body.url).toBe(`https://${DOMAINS.unmonitored}`)
+  })
+
+  test('a function in the functions list monitors a domain from its context menu', async ({
+    page,
+  }) => {
+    const created: unknown[] = []
+    await useProfile(page)
+    await mockAppwriteApi(page, { created })
+    await page.goto(`/projects/${PROJECT_ID}/functions`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    const func = page.getByText(FUNCTION.name, { exact: true }).first()
+    await expect(func).toBeVisible({ timeout: 30_000 })
+    await func.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Monitor uptime' }).hover()
+
+    // The email domain answers no HTTP request, so it is not offered.
+    const domain = page.getByRole('menuitem', {
+      name: DOMAINS.api,
+      exact: true,
+    })
+    await expect(domain).toBeVisible()
+    await expect(
+      page.getByRole('menuitem', { name: DOMAINS.email }),
     ).toHaveCount(0)
-    await expect(page.getByText('Monitor uptime')).toHaveCount(0)
+    await domain.click()
+    await expect(
+      page.locator(`input[value="https://${DOMAINS.api}"]`),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Create', exact: true }).click()
+
+    await expect.poll(() => created.length).toBe(1)
+    const body = created[0] as { name?: string; url?: string }
+    expect(body.name).toBe(`Uptime · ${DOMAINS.api}`)
+    expect(body.url).toBe(`https://${DOMAINS.api}`)
   })
 })

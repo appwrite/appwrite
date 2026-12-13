@@ -279,9 +279,12 @@ const usageEventsQueryOptionsBase = {
   },
 }
 
+/** Key scope: chart + breakdown, chart only, or breakdown only. */
 function usageOverviewQueryScope(
   includeBreakdown: boolean,
-): 'overview' | 'chart' {
+  includeChart = true,
+): 'overview' | 'chart' | 'breakdown' {
+  if (!includeChart) return 'breakdown'
   return includeBreakdown ? 'overview' : 'chart'
 }
 
@@ -319,6 +322,7 @@ export function bandwidthOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -328,11 +332,11 @@ export function bandwidthOverviewQueryOptions(
       [
         'usage-events',
         'bandwidth',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -342,7 +346,7 @@ export function bandwidthOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -456,6 +460,7 @@ export function requestsOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -465,11 +470,11 @@ export function requestsOverviewQueryOptions(
       [
         'usage-events',
         'requests',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -479,7 +484,7 @@ export function requestsOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -502,6 +507,7 @@ export function executionsOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -511,11 +517,11 @@ export function executionsOverviewQueryOptions(
       [
         'usage-events',
         'executions',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -525,7 +531,7 @@ export function executionsOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -793,6 +799,7 @@ export function gbHoursOverviewQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  includeChart = true,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -802,11 +809,11 @@ export function gbHoursOverviewQueryOptions(
       [
         'usage-events',
         'gb-hours',
-        usageOverviewQueryScope(includeBreakdown),
+        usageOverviewQueryScope(includeBreakdown, includeChart),
         'project',
         projectId,
         rangeKeyPart,
-        interval,
+        includeChart ? interval : null,
       ],
       filterQueries,
     ),
@@ -816,7 +823,7 @@ export function gbHoursOverviewQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(
-          { includeBreakdown },
+          { includeBreakdown, includeChart },
           filterQueries,
           logRetentionHours,
         ),
@@ -1385,6 +1392,7 @@ export function useProjectBandwidthOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1402,21 +1410,25 @@ export function useProjectBandwidthOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectBandwidthOverview>(
-      queryClient,
-      projectId,
-      bandwidthOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectBandwidthOverview>(
+          queryClient,
+          projectId,
+          bandwidthOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1427,6 +1439,7 @@ export function useProjectRequestsOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1444,21 +1457,25 @@ export function useProjectRequestsOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectRequestsOverview>(
-      queryClient,
-      projectId,
-      requestsOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectRequestsOverview>(
+          queryClient,
+          projectId,
+          requestsOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1469,6 +1486,7 @@ export function useProjectExecutionsOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1486,21 +1504,25 @@ export function useProjectExecutionsOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectExecutionsOverview>(
-      queryClient,
-      projectId,
-      executionsOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectExecutionsOverview>(
+          queryClient,
+          projectId,
+          executionsOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 
@@ -1587,6 +1609,7 @@ export function useProjectGbHoursOverview(
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
   includeBreakdown = true,
   logRetentionHoursOverride?: number,
+  includeChart = true,
 ) {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries(
     'events',
@@ -1604,21 +1627,25 @@ export function useProjectGbHoursOverview(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      includeChart,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
-    placeholderData: usageOverviewPlaceholderData<ProjectGbHoursOverview>(
-      queryClient,
-      projectId,
-      gbHoursOverviewQueryOptions(
-        projectId,
-        dateRange,
-        interval,
-        !includeBreakdown,
-        filterQueries,
-        logRetentionHours,
-      dateRangePresetId,
-      ).queryKey,
-    ),
+    // Breakdown-only: show the list's skeleton, never a stale or empty list.
+    placeholderData: includeChart
+      ? usageOverviewPlaceholderData<ProjectGbHoursOverview>(
+          queryClient,
+          projectId,
+          gbHoursOverviewQueryOptions(
+            projectId,
+            dateRange,
+            interval,
+            !includeBreakdown,
+            filterQueries,
+            logRetentionHours,
+            dateRangePresetId,
+          ).queryKey,
+        )
+      : undefined,
   })
 }
 

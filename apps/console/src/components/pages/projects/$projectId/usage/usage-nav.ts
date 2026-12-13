@@ -61,8 +61,6 @@ export type UsageNavGroup = UsageNavGroupConfig & {
 }
 
 export type UsageNavOptions = {
-  /** Videos is a flagged product; its category shows only while enabled. */
-  videos?: boolean
   /** AI shows only on plans with the AI service; see `planSupportsAI`. */
   ai?: boolean
 }
@@ -72,9 +70,7 @@ export function getUsageNavGroups(
   options: UsageNavOptions = {},
 ): UsageNavGroup[] {
   const categories = getUsageCategories(plan).filter(
-    (category) =>
-      (category.id !== 'videos' || options.videos === true) &&
-      (category.id !== 'ai' || options.ai === true),
+    (category) => category.id !== 'ai' || options.ai === true,
   )
   const categoryById = new Map(categories.map((category) => [category.id, category]))
 

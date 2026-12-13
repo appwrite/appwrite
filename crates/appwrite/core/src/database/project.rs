@@ -162,6 +162,7 @@ impl Project {
             auths.insert(key.into(), Value::Bool(false));
         }
         auths.insert("invalidateSessions".into(), Value::Bool(true));
+        auths.insert("qr".into(), Value::Bool(false));
         // `PasskeyConsole::getAuths($platform['consoleUrl'], _APP_CONSOLE_PASSKEY_ORIGINS)`.
         let domain = utopia_system::env_or("_APP_DOMAIN", "localhost").into_owned();
         let console_domain = utopia_system::env_or("_APP_CONSOLE_DOMAIN", &domain).into_owned();

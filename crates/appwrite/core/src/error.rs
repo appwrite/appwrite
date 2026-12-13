@@ -30,6 +30,17 @@ macro_rules! error_types {
             pub const fn description(self) -> &'static str {
                 match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
+
+            /// Whether a server error of this type is logged and reported (`errors.php`'s
+            /// `publish`, `Exception::isPublishable()`): every type but those whose entry says
+            /// `'publish' => false`.
+            pub const fn publish(self) -> bool {
+                match self {
+                    ErrorType::UserAuthMethodUnsupported => false,
+                    ErrorType::Custom(t) => t.publish,
+                    _ => true,
+                }
+            }
         }
     };
 }
@@ -198,13 +209,27 @@ error_types! {
 }
 
 /// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
-/// code and description.
+/// code, description, and whether a server error of it is logged and reported.
 #[derive(Debug, PartialEq, Eq)]
 pub struct CustomType {
     pub name: &'static str,
     pub code: u16,
     pub description: &'static str,
+    /// `'publish'`: `false` for an entry that says `'publish' => false`, which PHP's span
+    /// exporters then leave out (`Exception::isPublishable()`); `true` otherwise.
+    pub publish: bool,
 }
+
+/// The type of a request a database pool lent no connection in time
+/// ([`utopia_database::adapter::pool::is_exhausted`]): CE's `general_unknown`, 500, as PHP's
+/// `Http::error()` wraps the pool's `\Exception`, kept apart so an edition can answer it with
+/// its own ([`crate::platform::Hooks::pool_exhausted`]).
+pub static POOL_EXHAUSTED: CustomType = CustomType {
+    name: ErrorType::GeneralUnknown.name(),
+    code: 500,
+    description: ErrorType::GeneralUnknown.description(),
+    publish: true,
+};
 
 /// Status codes that pass through to clients; everything else becomes 500.
 const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
@@ -284,6 +309,11 @@ impl Error {
     pub fn is_server_error(&self) -> bool {
         self.status() >= 500
     }
+
+    /// Whether a database pool lent the request no connection in time ([`POOL_EXHAUSTED`]).
+    pub fn is_pool_exhausted(&self) -> bool {
+        self.kind == ErrorType::Custom(&POOL_EXHAUSTED)
+    }
 }
 
 impl fmt::Display for Error {
@@ -305,6 +335,10 @@ impl From<utopia_database::Error> for Error {
             // A shadow process's long read, shed: counted and logged as such
             // ([`crate::shadow::Shadow::shed`]), and its request answered as shed.
             return Error::internal(err.message().to_owned());
+        }
+        if utopia_database::adapter::pool::is_exhausted(&err) {
+            tracing::warn!(error = err.message(), "database pool exhausted");
+            return Error::with_code(ErrorType::Custom(&POOL_EXHAUSTED), err.message().to_owned(), 500);
         }
         if err.is_a(Kind::Duplicate) {
             return Error::with_message(ErrorType::DocumentAlreadyExists, err.message().to_owned());
@@ -343,6 +377,25 @@ mod tests {
         assert_eq!(e.kind.name(), "user_not_found");
     }
 
+    /// A database pool that lent no connection in time answers `general_unknown`, 500, as PHP's
+    /// `Http::error()` wraps the pool's `\Exception`, told apart from other failures.
+    #[test]
+    fn a_pool_exhaustion_is_general_unknown_told_apart() {
+        let exhausted = utopia_database::Error::new(
+            utopia_database::Kind::Exception,
+            "Pool 'database_db_main' could not provide a connection within 10s (size 24, active 24, idle 0)",
+        )
+        .with_string_code(utopia_database::adapter::pool::EXHAUSTED_STATE.as_bytes());
+        let error = Error::from(exhausted);
+        assert!(error.is_pool_exhausted());
+        assert_eq!(error.kind.name(), "general_unknown");
+        assert_eq!(error.status(), 500);
+        assert_eq!(error.public_message(), "Server Error");
+        let other = Error::from(utopia_database::Error::new(utopia_database::Kind::Exception, "Pool 'x' broke"));
+        assert!(!other.is_pool_exhausted());
+        assert_eq!(other.kind, ErrorType::GeneralUnknown);
+    }
+
     #[test]
     fn params_fill_the_description_as_sprintf_does() {
         let e = Error::with_params(ErrorType::DocumentNotFound, &["d1"]);
@@ -352,8 +405,12 @@ mod tests {
 
     #[test]
     fn a_custom_type_carries_its_own_name_code_and_description() {
-        static PAUSED: CustomType =
-            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        static PAUSED: CustomType = CustomType {
+            name: "project_paused",
+            code: 403,
+            description: "The project has been paused.",
+            publish: true,
+        };
         let e = Error::new(ErrorType::Custom(&PAUSED));
         assert_eq!(e.kind.name(), "project_paused");
         assert_eq!(e.status(), 403);

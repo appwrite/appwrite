@@ -1,7 +1,8 @@
 //! What the Databases routes refuse as not implemented ([`appwrite_core::unported`]): a
 //! request PHP serves through a part of the module this port does not have yet, or a list this
 //! process leaves to PHP while its database's connections are taken ([`Unported::ProjectLists`],
-//! [`Unported::PoolWait`]).
+//! [`Unported::PoolWait`]), or answers as timed out while its project's lists time out
+//! ([`TimingOut`]).
 
 use appwrite_core::unported::Reason;
 
@@ -56,6 +57,22 @@ impl Reason for Unported {
             Unported::ProjectLists => "This project's lists hold their share of the database's connections here.",
             Unported::PoolWait => "Lists wait long for the database's connections here.",
         }
+    }
+}
+
+/// A list answered `database_timeout` at once, where it would be left to PHP, while its
+/// project's lists on its database time out here: PHP would time out on it too. Only counted
+/// (`unported.requests`), never named in a response, so PHP is not sent it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimingOut;
+
+impl Reason for TimingOut {
+    fn name(self) -> &'static str {
+        "timingOut"
+    }
+
+    fn message(self) -> &'static str {
+        "This project's lists time out on the database here."
     }
 }
 

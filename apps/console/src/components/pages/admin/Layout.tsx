@@ -8,11 +8,12 @@ import {
 } from '@tanstack/react-router'
 import { AppwriteException } from '@appwrite.io/console'
 import { UnmatchedNotFound } from '@/components/error/NotFound'
-import { EyeOff, ShieldCheck, UserPlus } from 'lucide-react'
+import { Eye, EyeOff, ShieldCheck, UserPlus } from 'lucide-react'
 import { RequireAuth } from '@/components/global/auth/RequireAuth'
 import { ConsoleLayout } from '@/components/global/layout/ConsoleLayout'
 import { PhotoAvatar } from '@/components/global/shared/Avatar'
 import { EmptyState } from '@/components/global/shared/EmptyState'
+import { ImpersonateConsoleUserDialog } from '@/components/global/shared/ImpersonateConsoleUserDialog'
 import { RESOURCE_CARD_BASE_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import { Button } from '@/components/ui/button'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -187,14 +188,9 @@ function AdminHeader({
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted/40">
           <ShieldCheck className="h-4 w-4 text-muted-foreground" />
         </span>
-        <div className="min-w-0">
-          <h1 className="m-0 truncate text-[14px] font-semibold leading-tight text-foreground">
-            Admin
-          </h1>
-          <p className="truncate text-[12px] leading-tight text-muted-foreground">
-            Appwrite Cloud
-          </p>
-        </div>
+        <h1 className="m-0 min-w-0 truncate text-[14px] font-semibold leading-tight text-foreground">
+          Admin
+        </h1>
       </div>
       <ToggleGroup
         type="single"
@@ -215,6 +211,7 @@ function AdminHeader({
       </ToggleGroup>
       <div className="flex h-8 min-w-0 items-center justify-end gap-3">
         <StaffStack />
+        <ImpersonateButton />
       </div>
     </div>
   )
@@ -287,6 +284,25 @@ function StaffStack() {
         <UserPlus className="h-3.5 w-3.5" />
         Add staff
       </Button>
+    </>
+  )
+}
+
+/** Opens the Console as any user, from the same picker as the account menu. */
+function ImpersonateButton() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-8 cursor-pointer gap-2 border-border text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground"
+        onClick={() => setOpen(true)}
+      >
+        <Eye className="h-3.5 w-3.5" />
+        Impersonate
+      </Button>
+      <ImpersonateConsoleUserDialog open={open} onOpenChange={setOpen} />
     </>
   )
 }

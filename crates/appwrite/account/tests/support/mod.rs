@@ -484,6 +484,7 @@ async fn user_collections(db: &Database) {
                 Attribute::string("token", 512),
                 Attribute::string("code", 64),
                 Attribute::datetime("expire"),
+                filtered("qr", "json"),
             ],
         ),
         ("authenticators", authenticators),

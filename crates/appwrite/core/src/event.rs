@@ -606,14 +606,18 @@ impl<'a> WebhookMessage<'a> {
     }
 }
 
-/// Realtime publish message.
+/// Realtime publish message, or `None` when there is none to send (`Realtime::send()`): a
+/// target without channels or roles, which no connection could receive, or no project.
 pub fn realtime_message(
     project_id: &str,
     target: &RealtimeTarget,
     user_id: Option<&str>,
     events: &[String],
     payload: &RawValue,
-) -> Vec<u8> {
+) -> Option<Vec<u8>> {
+    if target.channels.is_empty() || target.roles.is_empty() || project_id.is_empty() {
+        return None;
+    }
     #[derive(Serialize)]
     struct Data<'a> {
         events: &'a [String],
@@ -638,7 +642,7 @@ pub fn realtime_message(
         user_id,
         data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
     };
-    php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
+    Some(php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()))
 }
 
 /// Deletes queue message (`Message\Delete::toArray`).
@@ -835,6 +839,26 @@ mod tests {
         assert!(target.roles.is_empty());
         assert!(database_realtime_target("databases.db.collections.c.update", "db", &payload, &[], false).is_none());
         assert!(database_realtime_target("users.u1.create", "db", &payload, &[], false).is_none());
+    }
+
+    /// `Realtime::send()` publishes nothing for a target no connection can receive: no roles
+    /// (a collection nobody reads, a document without read permissions), no channels, or no
+    /// project.
+    #[test]
+    fn a_message_no_connection_can_receive_is_not_sent() {
+        let events = ["databases.db.collections.c.documents.d.update".to_owned()];
+        let payload = RawValue::from_string(r#"{"$id":"d"}"#.to_owned()).unwrap();
+        let target = |channels: &[&str], roles: &[&str]| RealtimeTarget {
+            channels: channels.iter().map(|c| (*c).to_owned()).collect(),
+            roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+            permissions_changed: false,
+        };
+        let sent = realtime_message("p1", &target(&["documents"], &["any"]), None, &events, &payload).unwrap();
+        let sent: Value = serde_json::from_slice(&sent).unwrap();
+        assert_eq!(sent["roles"], json!(["any"]));
+        assert!(realtime_message("p1", &target(&["documents"], &[]), None, &events, &payload).is_none());
+        assert!(realtime_message("p1", &target(&[], &["any"]), None, &events, &payload).is_none());
+        assert!(realtime_message("", &target(&["documents"], &["any"]), None, &events, &payload).is_none());
     }
 
     fn body(json: &str) -> String {

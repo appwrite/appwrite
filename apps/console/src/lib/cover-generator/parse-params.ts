@@ -1053,6 +1053,8 @@ export function createDefaultCoverData(
     : {}
 
   const defaults = parseCoverRenderData(
+    // Every spread above is `condition ? { ... } : {}` of strings, so no value
+    // is undefined: TypeScript only types the empty branch as `key?: undefined`.
     new URLSearchParams({
       template,
       theme: resolvedTheme,
@@ -1102,7 +1104,7 @@ export function createDefaultCoverData(
             posYRatio: String(angled3dDefaults.posYRatio),
           }
         : {}),
-    }),
+    } as Record<string, string>),
   )
   return defaults
 }

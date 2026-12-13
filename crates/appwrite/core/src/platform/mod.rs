@@ -158,6 +158,7 @@ pub enum Authentication {
     /// `email-otp`
     EmailOtp,
     Passkey,
+    Qr,
 }
 
 /// `impersonation`: what an impersonator may do through the route.
@@ -637,6 +638,17 @@ pub trait Hooks: Send + Sync + 'static {
     /// abandoned (`setCacheWriterTimeout()` in an edition's `Factory::platform()`). `None` is
     /// CE's: the library's default, [`utopia_database::cache::Scope::WRITER_TIMEOUT`].
     fn platform_cache_writer_timeout(&self) -> Option<i64> {
+        None
+    }
+
+    /// The type a request is answered with when a database pool lent it no connection in time
+    /// ([`crate::Error::is_pool_exhausted`]): an edition that answers it as a refusal (Cloud's
+    /// `Pool::borrowAndInvoke()` throws `database_unavailable`, 503, for
+    /// `Failure::isPoolExhaustion()`, and `database_outcome_unknown` once the request applied a
+    /// write). `may_have_applied` is whether a write or transaction of the request got a
+    /// connection before ([`utopia_database::adapter::pool::may_have_applied`]).
+    /// `None` is CE's: `general_unknown`, 500, as `Http::error()` wraps the pool's `\Exception`.
+    fn pool_exhausted(&self, _may_have_applied: bool) -> Option<crate::ErrorType> {
         None
     }
 

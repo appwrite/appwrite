@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
-use utopia_cache::{Cache, Igbinary, None as NoCache, Redis as RedisCache};
+use utopia_cache::{Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
@@ -350,8 +350,11 @@ impl ScreenshotRunner {
             )
             .await;
 
-        let site_updated =
-            self.store.update_site_screenshots(project, site_id, &light_file_id, &dark_file_id).await.map_err(|e| {
+        let site_updated = self
+            .store
+            .update_site_screenshots(project, site_id, deployment_id, &light_file_id, &dark_file_id)
+            .await
+            .map_err(|e| {
                 *uploaded_files = captured.clone();
                 CaptureError::Transient(e)
             })?;
@@ -560,6 +563,29 @@ fn main() -> ExitCode {
     code
 }
 
+/// Igbinary cache codec without `utopia-cache`'s process-wide decoded LRU.
+///
+/// `utopia_cache::Igbinary` keeps up to 3 MiB of raw igbinary payloads (~45–65 MiB once expanded
+/// to `php_std::Value`) permanently in static caches tuned for the API server. This worker mounts
+/// Redis primarily to invalidate keys on document updates and reads deployments once (each with
+/// potentially large `buildLogs`), so retaining decoded payloads in process RAM only bloats RSS.
+#[derive(Debug, Clone, Copy, Default)]
+struct DirectIgbinary;
+
+impl Codec for DirectIgbinary {
+    fn encode(&self, value: &php_std::Value) -> utopia_cache::Result<Vec<u8>> {
+        Ok(php_std::igbinary::serialize(value))
+    }
+
+    fn decode(&self, bytes: &[u8]) -> utopia_cache::Result<php_std::Value> {
+        if bytes.is_empty() {
+            return Err(CacheError::Runtime("Value is not an igbinary payload.".into()));
+        }
+        let owned = bytes::Bytes::copy_from_slice(bytes);
+        php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
+    }
+}
+
 pub(crate) fn configure_cache(raw: Cache, config: &Config) -> Arc<Cache> {
     let cache_ns = config.cache_namespace();
     let cache = if cache_ns.is_empty() { raw } else { raw.with_namespace(&cache_ns) };
@@ -576,7 +602,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary))), &config)
+            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectIgbinary))), &config)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
@@ -584,7 +610,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
     let store: Arc<dyn ScreenshotStore> = Arc::new(Databases::connect(&config, cache).await.map_err(start_err)?);
     let realtime: Arc<dyn RealtimePublisher> =
         Arc::new(RedisRealtimePublisher::connect(config.pubsub_dsn().as_deref()).await.map_err(start_err)?);
-    let storage: Arc<dyn ScreenshotStorage> = Arc::new(UtopiaScreenshotStorage::new(config.storage.clone()));
+    let storage: Arc<dyn ScreenshotStorage> =
+        Arc::new(UtopiaScreenshotStorage::new(&config.storage).map_err(start_err)?);
     let browser: Arc<dyn BrowserClient> = Arc::new(HttpBrowserClient::new(
         config.screenshots.browser_host.clone(),
         Duration::from_secs(config.screenshots.timeout),
@@ -757,6 +784,7 @@ mod tests {
             &self,
             _p: &ProjectContext,
             id: &str,
+            _deployment_id: &str,
             _light: &str,
             _dark: &str,
         ) -> Result<bool, String> {
@@ -1053,5 +1081,19 @@ mod tests {
         store.sites.lock().unwrap().remove("site1");
         runner.handle_payload(&make_payload("dep1"), false, &Span::new("screenshots")).await.unwrap();
         assert!(browser.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn direct_igbinary_codec_matches_utopia_igbinary_wire_format() {
+        let mut arr = php_std::Array::new();
+        arr.set(php_std::ArrayKey::from("time"), php_std::Value::Int(1_700_000_000));
+        arr.set(php_std::ArrayKey::from("data"), php_std::Value::from("screenshot"));
+        let val = php_std::Value::Array(arr);
+
+        let expected_bytes = utopia_cache::Igbinary.encode(&val).unwrap();
+        let actual_bytes = DirectIgbinary.encode(&val).unwrap();
+        assert_eq!(actual_bytes, expected_bytes);
+        assert_eq!(DirectIgbinary.decode(&expected_bytes).unwrap(), val);
+        assert!(DirectIgbinary.decode(b"").is_err());
     }
 }

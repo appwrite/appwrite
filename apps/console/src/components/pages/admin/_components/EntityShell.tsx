@@ -34,6 +34,8 @@ export type EntityAction = {
   icon: LucideIcon
   fields?: AdminActionSearch
   destructive?: boolean
+  /** A submenu in place of an action, for what must not be one click away. */
+  items?: EntityAction[]
 }
 
 /**
@@ -74,7 +76,7 @@ export function EntityShell({
               <div className="flex h-[22px] items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2 text-[12px] text-muted-foreground">
                   <Icon className="h-3.5 w-3.5 shrink-0" />
-                  {ADMIN_ENTITY_LABELS[entity.kind]}
+                  <span className="truncate">{ADMIN_ENTITY_LABELS[entity.kind]}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">{badges}</div>
               </div>
@@ -129,12 +131,15 @@ function ActionsMenu({
 }) {
   const { openAction } = useAdminSearch()
   const entityMenu = useEntityMenu()
-  const item = (entry: EntityAction): AdminMenuItem => ({
-    label: entry.label,
-    icon: entry.icon,
-    onSelect: () =>
-      entry.action ? openAction(entry.action, entry.fields) : entry.onSelect?.(),
-  })
+  const item = (entry: EntityAction): AdminMenuItem =>
+    entry.items
+      ? { label: entry.label, icon: entry.icon, items: entry.items.map(item) }
+      : {
+          label: entry.label,
+          icon: entry.icon,
+          onSelect: () =>
+            entry.action ? openAction(entry.action, entry.fields) : entry.onSelect?.(),
+        }
   const menu = {
     ...entityMenu(entity, {
       actions: actions.filter((entry) => !entry.destructive).map(item),

@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import { DomainsSearchBackground } from '@/components/pages/domains/DomainsSearchSoftLights'
@@ -52,7 +52,13 @@ export function View({
   } = useAuth()
   const account = accountUnknown as Models.User | undefined
   const authReady = isFetched && !isLoading
-  const showAuthFooter = authReady && !isAuthenticated
+  // Defer rendering the guest footer until after mount so a fast 401 from
+  // `account.get()` cannot flip the DOM before this lazy route hydrates.
+  const [showAuthFooter, setShowAuthFooter] = useState(false)
+
+  useEffect(() => {
+    setShowAuthFooter(authReady && !isAuthenticated)
+  }, [authReady, isAuthenticated])
 
   const continueToBuyWizard = useCallback(
     async (domain: string) => {

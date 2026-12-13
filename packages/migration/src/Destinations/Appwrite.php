@@ -3188,23 +3188,11 @@ class Appwrite extends Destination
                     throw new \Exception('Invalid Build Runtime: ' . $resource->getBuildRuntime(), Exception::CODE_VALIDATION, $e);
                 }
 
-                $framework = match ($resource->getFramework()) {
-                    'analog' => Framework::ANALOG(),
-                    'angular' => Framework::ANGULAR(),
-                    'astro' => Framework::ASTRO(),
-                    'flutter', 'flutter-web' => Framework::FLUTTER(),
-                    'lynx' => Framework::LYNX(),
-                    'nextjs' => Framework::NEXTJS(),
-                    'nuxt' => Framework::NUXT(),
-                    'react' => Framework::REACT(),
-                    'react-native' => Framework::REACTNATIVE(),
-                    'remix' => Framework::REMIX(),
-                    'svelte-kit' => Framework::SVELTEKIT(),
-                    'tanstack-start' => Framework::TANSTACKSTART(),
-                    'vite' => Framework::VITE(),
-                    'vue' => Framework::VUE(),
-                    default => Framework::OTHER(),
-                };
+                try {
+                    $framework = Framework::from($resource->getFramework());
+                } catch (\InvalidArgumentException|\ValueError $e) {
+                    throw new \Exception('Invalid Framework: ' . $resource->getFramework(), Exception::CODE_VALIDATION, $e);
+                }
 
                 $adapter = match ($resource->getAdapter()) {
                     'static' => Adapter::STATIC(),

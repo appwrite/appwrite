@@ -409,3 +409,105 @@ async fn a_transaction_in_the_query_string_is_refused() {
     assert_eq!(kept.body["title"], "Dune");
     remove_databases("transaction-query");
 }
+
+fn format(name: &str, options: Json) -> utopia_database::attribute::Format {
+    let (utopia_database::Value::Array(options) | utopia_database::Value::Object(options)) =
+        utopia_database::Value::from_json(&options)
+    else {
+        unreachable!()
+    };
+    utopia_database::attribute::Format::new(name, options).unwrap()
+}
+
+/// `app/init/database/formats.php`: an attribute's `enum`, `intRange` and `floatRange` format
+/// checks what a create or an update writes, refused as PHP's `Structure` words it.
+#[utopia_async::test]
+async fn attribute_formats_check_what_is_written() {
+    use utopia_database::Attribute;
+    let stack = stack("attribute-formats").await;
+    support::collection_of(
+        &stack.seeded.db,
+        &stack.seeded.legacy,
+        "legacy",
+        "orders",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            support::column(
+                Attribute::string("status", 16).format(format("enum", json!({"elements": ["draft", "paid"]}))),
+                "string",
+            ),
+            support::column(
+                Attribute::integer("units").format(format("intRange", json!({"min": 1, "max": 10}))),
+                "integer",
+            ),
+            support::column(
+                Attribute::double("ratio").format(format("floatRange", json!({"min": 0, "max": 1}))),
+                "double",
+            ),
+            support::column(Attribute::string("contact", 64).format(format("email", json!({}))), "string"),
+        ],
+    )
+    .await;
+    const ORDERS: &str = "/v1/databases/legacy/collections/orders/documents";
+    let created = keyed(
+        &stack,
+        "POST",
+        ORDERS,
+        json!({"documentId": "o1", "data": {"status": "draft", "units": 3, "ratio": 0.5, "contact": "ada@example.com"}}),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let updated =
+        keyed(&stack, "PATCH", &format!("{ORDERS}/o1"), json!({"data": {"status": "paid", "units": 10}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    for (data, message) in [
+        (
+            json!({"status": "Paid"}),
+            "Invalid document structure: Attribute \"status\" has invalid format. Value must be one of (draft, paid)",
+        ),
+        (
+            json!({"units": 11}),
+            "Invalid document structure: Attribute \"units\" has invalid format. Value must be a valid range between 1 and 10",
+        ),
+        (
+            json!({"ratio": 1.5}),
+            "Invalid document structure: Attribute \"ratio\" has invalid format. Value must be a valid range between 0 and 1",
+        ),
+        (
+            json!({"contact": "ada"}),
+            "Invalid document structure: Attribute \"contact\" has invalid format. Value must be a valid email address",
+        ),
+    ] {
+        let refused = keyed(&stack, "PATCH", &format!("{ORDERS}/o1"), json!({ "data": data })).await;
+        assert_eq!(refused.error(), (400, "document_invalid_structure", 400, message), "{data}");
+    }
+    let refused = keyed(&stack, "POST", ORDERS, json!({"documentId": "o2", "data": {"status": "lost"}})).await;
+    assert_eq!(refused.kind(), "document_invalid_structure", "{}", refused.raw);
+    remove_databases("attribute-formats");
+}
+
+/// `Realtime::send()`: a write no connection could hear of publishes nothing. `notes` has no
+/// collection permission, so a note without read permissions reaches no role; one Ada reads
+/// reaches her.
+#[utopia_async::test]
+async fn a_write_nobody_can_read_publishes_no_realtime_message() {
+    let stack = stack("realtime-unread").await;
+    let created =
+        keyed(&stack, "POST", NOTES, json!({"documentId": "n7", "data": {"text": "private"}, "permissions": []})).await;
+    assert_eq!(created.status, 201, "{}", created.raw);
+    let updated = keyed(&stack, "PATCH", &format!("{NOTES}/n7"), json!({"data": {"text": "still private"}})).await;
+    assert_eq!(updated.status, 200, "{}", updated.raw);
+    let deleted = keyed(&stack, "DELETE", &format!("{NOTES}/n7"), json!({})).await;
+    assert_eq!(deleted.status, 204, "{}", deleted.raw);
+    settle().await;
+    assert_eq!(realtime(&stack), Vec::<Json>::new());
+    let read = keyed(&stack, "PATCH", &format!("{NOTES}/n1"), json!({"data": {"text": "Ada's"}})).await;
+    assert_eq!(read.status, 200, "{}", read.raw);
+    settle().await;
+    let published = realtime(&stack);
+    assert_eq!(published.len(), 1, "{published:?}");
+    assert_eq!(published[0]["roles"], json!(["user:u1"]));
+    remove_databases("realtime-unread");
+}

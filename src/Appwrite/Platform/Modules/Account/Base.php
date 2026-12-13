@@ -143,6 +143,57 @@ abstract class Base extends Action
         return [$account, false];
     }
 
+    /**
+     * The challenge a QR token is stored as, empty when $tokenId names none. The ID may name any other challenge, which
+     * is no QR token. It belongs to no user until it is approved, so it is read past its permissions.
+     */
+    protected function getQRToken(string $tokenId, Database $dbForProject, Authorization $authorization, bool $forUpdate = false): Document
+    {
+        $challenge = $authorization->skip(fn () => $dbForProject->getDocument('challenges', $tokenId, forUpdate: $forUpdate));
+
+        return $challenge->getAttribute('type') === CHALLENGE_TYPE_QR ? $challenge : new Document();
+    }
+
+    /**
+     * What the API shows of a QR token: never its secret, and the device asking to be signed in by name.
+     */
+    protected function getQRTokenOutput(Document $token, Locale $locale): Document
+    {
+        $qr = $token->getAttribute('qr', []);
+        $detector = new Detector($qr['userAgent'] ?? '');
+
+        return new Document(\array_merge(
+            [
+                '$id' => $token->getId(),
+                '$createdAt' => $token->getCreatedAt(),
+                'url' => $qr['url'] ?? '',
+                'phrase' => $qr['phrase'] ?? '',
+                'status' => $this->getQRTokenStatus($token),
+                'expire' => $token->getAttribute('expire'),
+                'ip' => $qr['ip'] ?? '',
+                'countryCode' => $qr['countryCode'] ?? '',
+                'countryName' => $locale->getText('countries.' . ($qr['countryCode'] ?? ''), $locale->getText('locale.country.unknown')),
+            ],
+            $detector->getOS(),
+            $detector->getClient(),
+            $detector->getDevice()
+        ));
+    }
+
+    /**
+     * The status a QR token reads as. Nothing stores `expired`: a token still pending past its expiry reads as expired,
+     * and a decision made in time stays the decision.
+     */
+    protected function getQRTokenStatus(Document $token): string
+    {
+        $status = $token->getAttribute('qr', [])['status'] ?? QR_TOKEN_STATUS_PENDING;
+        if ($status === QR_TOKEN_STATUS_PENDING && DateTime::formatTz($token->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
+            return QR_TOKEN_STATUS_EXPIRED;
+        }
+
+        return $status;
+    }
+
     protected function createSession(string $tokenId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
@@ -187,6 +238,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => Type::PHONE,
             TOKEN_TYPE_GENERIC => 'token',
             TOKEN_TYPE_PASSKEY => Type::PASSKEY,
+            TOKEN_TYPE_QR => 'qr',
             default => throw new Exception(Exception::USER_INVALID_TOKEN)
         });
 
@@ -195,6 +247,7 @@ abstract class Base extends Action
             TOKEN_TYPE_PHONE => SESSION_PROVIDER_PHONE,
             TOKEN_TYPE_OAUTH2 => $oauthProvider,
             TOKEN_TYPE_PASSKEY => SESSION_PROVIDER_PASSKEY,
+            TOKEN_TYPE_QR => SESSION_PROVIDER_QR,
             default => SESSION_PROVIDER_TOKEN,
         };
 
@@ -279,6 +332,16 @@ abstract class Base extends Action
             $session
                 ->setAttribute('factors', [Type::PASSKEY, Type::USER_VERIFICATION])
                 ->setAttribute('mfaUpdatedAt', DateTime::now());
+        }
+
+        // The device that approved holds the second factor already, so the user is not asked for it again. Nothing was
+        // verified on this device, so mfaUpdatedAt stays empty and changing MFA settings here still needs a challenge
+        if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_QR) {
+            $qrToken = $this->getQRToken($verifiedToken->getId(), $dbForProject, $authorization);
+
+            if ($qrToken->getAttribute('qr', [])['mfa'] ?? false) {
+                $session->setAttribute('factors', [$factor, 'mfa']);
+            }
         }
 
         $authorization->addRole(Role::user($user->getId())->toString());

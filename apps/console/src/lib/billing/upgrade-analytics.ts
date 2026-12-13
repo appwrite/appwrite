@@ -3,10 +3,14 @@
  *
  * Every event sent while the page is open, clicks included, carries the page
  * context:
- * - `source`: the tagged button that opened the page (`header-upgrade`,
- *   `pricing-start-pro`), `external` when the page was loaded from outside the
- *   Console (email, bookmark, another site), or `untagged` for an in-app link
- *   without an analytics tag.
+ * - `source`: what opened the page: the tagged button (`header-upgrade`,
+ *   `pricing-start-pro`), `untagged` for a control without an analytics tag
+ *   or a navigation without a click, `history` for back or forward, or
+ *   `external` when the page was loaded from outside the Console (email,
+ *   bookmark, another site, a reload).
+ * - `from`: the page before it, as a route template
+ *   (`/organizations/$orgId/settings/billing`), or `none` when the page was
+ *   the first one loaded. It traces the visits whose source is `untagged`.
  * - `mode`: `create` (new organization) or `change` (existing organization).
  * - `from_plan`: the organization's plan when the page opened (`none` to create).
  * - `experiment` / `variant`: the A/B test in `UPGRADE_EXPERIMENT` (`none`
@@ -24,6 +28,8 @@ import { isAppwriteException } from '@/lib/appwrite/exception'
 import { type AbTest, UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
 import {
   type AnalyticsProps,
+  UNTAGGED_ACTION,
+  getAnalyticsReferrerRoute,
   getRecentAnalyticsAction,
   trackEvent,
 } from '@/lib/analytics'
@@ -31,12 +37,16 @@ import {
   ANALYTICS_ACTIONS,
   type AnalyticsActionId,
 } from '@/lib/analytics-actions'
-import { StripePaymentError } from '@/lib/utils/stripe'
+import { StripePaymentError } from '@/lib/utils/stripe-error'
 
 export const UPGRADE_PAGE_ROUTE = '/upgrade'
 
-/** A tagged click older than this did not open the page. */
-const SOURCE_MAX_AGE_MS = 30_000
+/**
+ * A click or history step older than this did not open the page. Every click
+ * and history step replaces the last one, so this only has to outlast a slow
+ * load: about 15% of visits took over 8s to show the plans in December 2026.
+ */
+const SOURCE_MAX_AGE_MS = 120_000
 
 export type UpgradePageEventId = Extract<
   AnalyticsActionId,
@@ -56,35 +66,53 @@ export function trackUpgradePageEvent(
 
 export type UpgradePageEntry = {
   source: string
+  /** The page before this one, as a route template; `none` if landed on. */
+  from: string
   /** Epoch ms the visit started: the click, or the document load. */
   startedAt: number
 }
 
 /**
- * What opened the page and when. A tagged click in the last 30 seconds wins,
- * unless it was on the page itself (`upgrade-*`): a reload after one of those
- * is not a new entry.
+ * What opened the page, from where, and when. The last click or history
+ * step in the 2 minutes before wins (`untagged` and `history` included),
+ * unless it was on the page itself (`upgrade-*`). A page loaded as a
+ * document counts only a tagged click: anything else, a reload included, is
+ * `external`.
  */
 export function getUpgradePageEntry({
   now = Date.now(),
   recent = getRecentAnalyticsAction(),
-  landedOnPage = isDocumentLoadedAt(UPGRADE_PAGE_ROUTE),
+  from = getAnalyticsReferrerRoute(UPGRADE_PAGE_ROUTE),
+  // The document's first page: coming back to it later, in the same
+  // document, is an in-app visit like any other.
+  landedOnPage = from === 'none' && isDocumentLoadedAt(UPGRADE_PAGE_ROUTE),
   documentStartedAt = getDocumentStartedAt(),
 }: {
   now?: number
   recent?: { action: string; at: number } | null
+  from?: string
   landedOnPage?: boolean
   documentStartedAt?: number
 } = {}): UpgradePageEntry {
-  if (
+  const opener =
     recent &&
     now - recent.at <= SOURCE_MAX_AGE_MS &&
     !recent.action.startsWith('upgrade-')
-  ) {
-    return { source: recent.action, startedAt: recent.at }
+      ? recent
+      : null
+
+  if (landedOnPage) {
+    return opener && isTaggedAction(opener.action)
+      ? { source: opener.action, from, startedAt: opener.at }
+      : { source: 'external', from, startedAt: documentStartedAt }
   }
-  if (landedOnPage) return { source: 'external', startedAt: documentStartedAt }
-  return { source: 'untagged', startedAt: now }
+  if (opener) return { source: opener.action, from, startedAt: opener.at }
+  return { source: UNTAGGED_ACTION, from, startedAt: now }
+}
+
+/** A catalog id, rather than `untagged` or `history`. */
+function isTaggedAction(action: string) {
+  return action in ANALYTICS_ACTIONS
 }
 
 /** Whether this document was loaded at `pathname` (a landing or a reload). */

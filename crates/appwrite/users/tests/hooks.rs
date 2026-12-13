@@ -23,16 +23,19 @@ use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Document, Value};
 
 static PAUSED: CustomType =
-    CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
-static KEPT: CustomType = CustomType { name: "plan_kept", code: 409, description: "The plan was kept." };
-static NO_PLAN: CustomType = CustomType { name: "plan_missing", code: 404, description: "No plan was kept." };
+    CustomType { name: "project_paused", code: 403, description: "The project has been paused.", publish: true };
+static KEPT: CustomType = CustomType { name: "plan_kept", code: 409, description: "The plan was kept.", publish: true };
+static NO_PLAN: CustomType =
+    CustomType { name: "plan_missing", code: 404, description: "No plan was kept.", publish: true };
 static SERVED: CustomType =
-    CustomType { name: "environment_served", code: 409, description: "The environment was served." };
+    CustomType { name: "environment_served", code: 409, description: "The environment was served.", publish: true };
 
 /// What signs ephemeral keys (`_APP_OPENSSL_KEY_V1`) in these tests.
 const OPENSSL_KEY: &str = "hooks-test-openssl-key";
-static REACHED: CustomType = CustomType { name: "reached", code: 409, description: "The request reached init." };
-static KEY_REFUSED: CustomType = CustomType { name: "key_refused", code: 401, description: "No key resolved." };
+static REACHED: CustomType =
+    CustomType { name: "reached", code: 409, description: "The request reached init.", publish: true };
+static KEY_REFUSED: CustomType =
+    CustomType { name: "key_refused", code: 401, description: "No key resolved.", publish: true };
 
 const KEY: &str = "standard_0123456789abcdef";
 
