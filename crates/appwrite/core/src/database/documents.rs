@@ -765,13 +765,14 @@ pub fn typed_user(document: &Document) -> User {
         return User::from(document);
     }
     let key = format!("{}\0{}", document.tenant().map(|t| format!("{t:?}")).unwrap_or_default(), document.id());
-    let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((source, user)) = typed.get(&key)
-        && source.is(attributes)
-    {
-        return User::clone(user);
+    let kept = {
+        let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
+        typed.get(&key).filter(|(source, _)| source.is(attributes)).map(|(_, user)| Arc::clone(user))
+    };
+    // Cloned outside the lock, so requests reading other users never wait on this copy.
+    if let Some(user) = kept {
+        return User::clone(&user);
     }
-    drop(typed);
     let user = User::from(document);
     if user.sessions.count() <= TYPED_USER_SESSIONS {
         let mut typed = TYPED.lock().unwrap_or_else(|e| e.into_inner());
