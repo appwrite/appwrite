@@ -13,6 +13,7 @@
 //! without sessions (a list cache entry). Every format must decode to the
 //! value igbinary decodes to, `stdClass` included.
 //! Each time is the best of five runs, in nanoseconds per call.
+#![forbid(unsafe_code)]
 
 mod cbor;
 mod msgpack;

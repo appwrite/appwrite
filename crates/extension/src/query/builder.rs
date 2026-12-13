@@ -1094,6 +1094,7 @@ impl<C: Native> Overrides for Subclass<C> {
         // SAFETY: the crate lends its `Builder<C::Dialect>` for this call, and its owner is the
         // live PHP object `running()` set, which holds the builder.
         let object = unsafe { (*builder.cast::<Builder<C::Dialect>>()).owner() as *mut ZendObject };
+        // SAFETY: null, or the live PHP object that owns the builder (see above).
         let function = unsafe { object.as_ref() }.map(|object| declared(object.get_class_entry())[step as usize])?;
         if function.is_null() {
             return None;

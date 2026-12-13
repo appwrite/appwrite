@@ -41,6 +41,7 @@ dbg_macro = "warn"
 todo = "warn"
 # Unsafe code and raw pointers.
 as_ptr_cast_mut = "warn"
+undocumented_unsafe_blocks = "deny"
 missing_safety_doc = "warn"
 ptr_cast_constness = "warn"
 unnecessary_safety_doc = "warn"

@@ -1124,6 +1124,7 @@ impl Query {
             let value = value.indirect().unwrap_or(value);
             if let ext_php_rs::types::ArrayKey::String(name) = &name
                 && value.get_type() != DataType::Undef
+                // SAFETY: `out` is a live table and `name` holds `name.len()` bytes.
                 && unsafe { zend_hash_str_find(&raw const *out, name.as_ptr().cast(), name.len()) }.is_null()
             {
                 insert(&mut out, name.as_bytes(), value.shallow_clone());
