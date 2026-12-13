@@ -5,7 +5,7 @@ pub mod hash;
 
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use utopia_database::validator::key::Key;
 use utopia_database::validator::uid::Uid;
 use utopia_validators::object::Validator;
@@ -324,14 +324,6 @@ pub fn load_dictionary(path: &std::path::Path) -> HashSet<String> {
             tracing::warn!(path = %path.display(), error = %e, "password dictionary unavailable");
             HashSet::new()
         }
-    }
-}
-
-/// `Assoc` helper re-export for prefs.
-pub fn object_or_list(value: &Value) -> Map<String, Value> {
-    match value {
-        Value::Object(m) => m.clone(),
-        _ => Map::new(),
     }
 }
 
