@@ -646,7 +646,7 @@ final class DeletesTest extends TestCase
     private function seedSoftDeleteDatabases(bool $withPhysicalCollections = false): array
     {
         $collections = Config::getParam('collections', []);
-        foreach (['targets', 'sessions', 'tokens', 'challenges', 'transactions', 'transactionLogs', 'presenceLogs', 'pushLedger', 'sites', 'deployments', 'migrations', 'rules', 'videosRenditions', 'videosCaptions', 'buckets', 'databases', 'attributes', 'indexes'] as $id) {
+        foreach (['targets', 'sessions', 'tokens', 'challenges', 'transactions', 'transactionLogs', 'presenceLogs', 'pushLedger', 'sites', 'deployments', 'migrations', 'rules', 'videosRenditions', 'videosCaptions', 'reviews', 'buckets', 'databases', 'attributes', 'indexes'] as $id) {
             $schema = $collections['console'][$id] ?? $collections['projects'][$id];
             $this->database->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
         }

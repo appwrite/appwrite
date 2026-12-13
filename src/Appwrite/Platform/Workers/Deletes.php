@@ -110,12 +110,9 @@ class Deletes extends Action
             ->inject('executionStore')
             ->inject('queueForRealtime')
             ->inject('locks')
-<<<<<<< HEAD
             ->inject('logs')
-            ->inject('uploads');
-=======
+            ->inject('uploads')
             ->inject('publisherForDatabase');
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -151,12 +148,9 @@ class Deletes extends Action
         Store $executionStore,
         Realtime $queueForRealtime,
         callable $locks,
-<<<<<<< HEAD
         Logs $logs,
         Uploads $uploads,
-=======
         DatabasePublisher $publisherForDatabase,
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -195,12 +189,9 @@ class Deletes extends Action
             $executionStore,
             $queueForRealtime,
             $locks,
-<<<<<<< HEAD
             $logs,
             $uploads,
-=======
             $publisherForDatabase,
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -299,12 +290,9 @@ class Deletes extends Action
         Store $executionStore,
         Realtime $queueForRealtime,
         ?callable $locks = null,
-<<<<<<< HEAD
         ?Logs $logs = null,
         ?Uploads $uploads = null,
-=======
         ?DatabasePublisher $publisherForDatabase = null,
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
     ): void {
         $payload = $message->getPayload();
 
@@ -451,11 +439,8 @@ class Deletes extends Action
                 $this->updateProcessingMigrations($project, $getProjectDB);
                 $this->abortStaleRenditions($project, $getProjectDB, $telemetry);
                 $this->abortStaleCaptions($project, $getProjectDB, $telemetry);
-<<<<<<< HEAD
                 $this->failStaleReviews($project, $getProjectDB, $publisherForUsage);
-=======
                 $this->deleteExpiredCollections($project, $getProjectDB, $publisherForDatabase);
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
                 break;
             case DELETE_TYPE_REPORT:
                 $this->deleteReport($dbForPlatform, $project, $document);
@@ -3125,7 +3110,6 @@ class Deletes extends Action
         }
     }
 
-<<<<<<< HEAD
     /**
      * Fail reviews the review service never finished. A worker that dies under a review on every
      * delivery leaves its message dead-lettered by the queue and the review queued or processing
@@ -3209,7 +3193,8 @@ class Deletes extends Action
         }
 
         Span::add('reviews.stale.failed', \array_sum(\array_column($failed, 'count')));
-=======
+    }
+
     private function deleteExpiredCollections(Document $project, callable $getProjectDB, ?DatabasePublisher $publisherForDatabase): void
     {
         if ($publisherForDatabase === null) {
@@ -3255,6 +3240,5 @@ class Deletes extends Action
                 Console::error("Failed to delete expired collections for database {$database->getId()}: " . $th->getMessage());
             }
         });
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
     }
 }

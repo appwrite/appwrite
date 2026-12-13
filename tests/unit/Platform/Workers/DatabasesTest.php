@@ -17,10 +17,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Exception\NotFound;
-<<<<<<< HEAD
 use Utopia\Database\Exception\Timeout;
-=======
->>>>>>> 9b74c8dbce (feat: add soft delete and restore for tables and collections)
 use Utopia\Database\Relationship;
 use Utopia\Database\RelationshipDeleteAction;
 use Utopia\Database\RelationshipType;
