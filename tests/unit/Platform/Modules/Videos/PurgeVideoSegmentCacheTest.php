@@ -81,6 +81,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
             'vid1',
             $name,
             $permissions,
+            null,
             $this->okResponse($updated),
             $db,
             new User(),

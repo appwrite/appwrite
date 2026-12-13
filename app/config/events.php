@@ -775,5 +775,19 @@ return [
                 '$description' => 'This event triggers when a video profile is deleted.',
             ],
         ],
+        'providers' => [
+            '$model' => Response::MODEL_VIDEO_PROVIDER,
+            '$resource' => true,
+            '$description' => 'This event triggers on any project video provider event.',
+            'create' => [
+                '$description' => 'This event triggers when a video provider is created.',
+            ],
+            'update' => [
+                '$description' => 'This event triggers when a video provider is updated.',
+            ],
+            'delete' => [
+                '$description' => 'This event triggers when a video provider is deleted.',
+            ],
+        ],
     ],
 ];

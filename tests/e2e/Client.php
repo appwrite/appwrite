@@ -451,6 +451,9 @@ class Client
             'application/graphql' => $params[0],
             'text/plain' => $params,
             'image/png' => $params,
+            // DRM licence requests go up exactly as the device's DRM module wrote them.
+            'application/octet-stream' => $params,
+            'text/xml; charset=utf-8' => $params,
             default => http_build_query($params),
         };
 

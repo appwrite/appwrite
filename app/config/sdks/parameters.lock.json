@@ -916,7 +916,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -925,6 +926,22 @@
             "name",
             "language",
             "default"
+        ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
+            "output"
         ],
         "videos.delete": [
             "videoId"
@@ -964,6 +981,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -1011,7 +1032,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -3243,9 +3265,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createClearKeyVideoProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
+        ],
+        "project.createFairPlayVideoProvider": [
+            "providerId",
+            "name",
+            "certificate",
+            "endpoint",
+            "secret",
+            "duration",
+            "enabled"
         ],
         "project.createKey": [
             "keyId",
@@ -3262,6 +3298,12 @@
         "project.createMockPhone": [
             "number",
             "otp"
+        ],
+        "project.createPlayReadyVideoProvider": [
+            "providerId",
+            "name",
+            "endpoint",
+            "enabled"
         ],
         "project.createSMTPTest": [
             "emails"
@@ -3287,6 +3329,16 @@
             "name",
             "hostname"
         ],
+        "project.createWidevineVideoProvider": [
+            "providerId",
+            "name",
+            "signer",
+            "secret",
+            "iv",
+            "endpoint",
+            "duration",
+            "enabled"
+        ],
         "project.createWindowsPlatform": [
             "platformId",
             "name",
@@ -3309,6 +3361,9 @@
         ],
         "project.deleteVideoProfile": [
             "profileId"
+        ],
+        "project.deleteVideoProvider": [
+            "providerId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -3336,6 +3391,9 @@
         ],
         "project.getVideoProfile": [
             "profileId"
+        ],
+        "project.getVideoProvider": [
+            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -3369,6 +3427,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProviders": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -3382,6 +3444,11 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [
@@ -3408,6 +3475,15 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateFairPlayVideoProvider": [
+            "providerId",
+            "name",
+            "certificate",
+            "endpoint",
+            "secret",
+            "duration",
+            "enabled"
         ],
         "project.updateKey": [
             "keyId",
@@ -3843,6 +3919,12 @@
             "number",
             "symbols"
         ],
+        "project.updatePlayReadyVideoProvider": [
+            "providerId",
+            "name",
+            "endpoint",
+            "enabled"
+        ],
         "project.updatePrefs": [
             "prefs"
         ],
@@ -3900,6 +3982,16 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWidevineVideoProvider": [
+            "providerId",
+            "name",
+            "signer",
+            "secret",
+            "iv",
+            "endpoint",
+            "duration",
+            "enabled"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
@@ -5501,7 +5593,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -5511,9 +5604,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -5554,6 +5663,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -5601,7 +5714,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",
@@ -7797,9 +7911,23 @@
             "name",
             "bundleIdentifier"
         ],
+        "project.createClearKeyVideoProvider": [
+            "providerId",
+            "name",
+            "enabled"
+        ],
         "project.createEphemeralKey": [
             "scopes",
             "duration"
+        ],
+        "project.createFairPlayVideoProvider": [
+            "providerId",
+            "name",
+            "certificate",
+            "endpoint",
+            "secret",
+            "duration",
+            "enabled"
         ],
         "project.createLinuxPlatform": [
             "platformId",
@@ -7809,6 +7937,12 @@
         "project.createMockPhone": [
             "number",
             "otp"
+        ],
+        "project.createPlayReadyVideoProvider": [
+            "providerId",
+            "name",
+            "endpoint",
+            "enabled"
         ],
         "project.createSMTPTest": [
             "emails"
@@ -7834,6 +7968,16 @@
             "name",
             "hostname"
         ],
+        "project.createWidevineVideoProvider": [
+            "providerId",
+            "name",
+            "signer",
+            "secret",
+            "iv",
+            "endpoint",
+            "duration",
+            "enabled"
+        ],
         "project.createWindowsPlatform": [
             "platformId",
             "name",
@@ -7856,6 +8000,9 @@
         ],
         "project.deleteVideoProfile": [
             "profileId"
+        ],
+        "project.deleteVideoProvider": [
+            "providerId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -7883,6 +8030,9 @@
         ],
         "project.getVideoProfile": [
             "profileId"
+        ],
+        "project.getVideoProvider": [
+            "providerId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -7916,6 +8066,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProviders": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -7929,6 +8083,11 @@
         ],
         "project.updateAuthMethod": [
             "methodId",
+            "enabled"
+        ],
+        "project.updateClearKeyVideoProvider": [
+            "providerId",
+            "name",
             "enabled"
         ],
         "project.updateDenyAliasedEmailPolicy": [
@@ -7955,6 +8114,15 @@
             "senderEmail",
             "replyToEmail",
             "replyToName"
+        ],
+        "project.updateFairPlayVideoProvider": [
+            "providerId",
+            "name",
+            "certificate",
+            "endpoint",
+            "secret",
+            "duration",
+            "enabled"
         ],
         "project.updateKey": [
             "keyId",
@@ -8390,6 +8558,12 @@
             "number",
             "symbols"
         ],
+        "project.updatePlayReadyVideoProvider": [
+            "providerId",
+            "name",
+            "endpoint",
+            "enabled"
+        ],
         "project.updatePrefs": [
             "prefs"
         ],
@@ -8447,6 +8621,16 @@
             "platformId",
             "name",
             "hostname"
+        ],
+        "project.updateWidevineVideoProvider": [
+            "providerId",
+            "name",
+            "signer",
+            "secret",
+            "iv",
+            "endpoint",
+            "duration",
+            "enabled"
         ],
         "project.updateWindowsPlatform": [
             "platformId",
@@ -9922,7 +10106,8 @@
             "bucketId",
             "fileId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.createCaption": [
             "videoId",
@@ -9932,9 +10117,25 @@
             "language",
             "default"
         ],
+        "videos.createClearKeyLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createFairPlayLicense": [
+            "videoId",
+            "output"
+        ],
+        "videos.createPlayReadyLicense": [
+            "videoId",
+            "output"
+        ],
         "videos.createRendition": [
             "videoId",
             "profileId",
+            "output"
+        ],
+        "videos.createWidevineLicense": [
+            "videoId",
             "output"
         ],
         "videos.delete": [
@@ -9975,6 +10176,10 @@
         ],
         "videos.getDashManifest": [
             "videoId"
+        ],
+        "videos.getFairPlayCertificate": [
+            "videoId",
+            "output"
         ],
         "videos.getHlsManifest": [
             "videoId"
@@ -10022,7 +10227,8 @@
         "videos.update": [
             "videoId",
             "name",
-            "permissions"
+            "permissions",
+            "protection"
         ],
         "videos.updateCaption": [
             "videoId",

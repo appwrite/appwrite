@@ -40,6 +40,9 @@ return [
         'X-SDK-Platform',
         'X-SDK-GraphQL',
         'X-SDK-Profile',
+        // DRM: a PlayReady device posts its licence request with a SOAP action,
+        // so a browser asks for it in the preflight of a video licence route.
+        'SOAPAction',
         // Caching
         'Range',
         'Cache-Control',

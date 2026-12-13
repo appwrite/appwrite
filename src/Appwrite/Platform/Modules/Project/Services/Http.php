@@ -144,6 +144,17 @@ use Appwrite\Platform\Modules\Project\Http\Project\Videos\Profiles\Delete as Del
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Profiles\Get as GetProfile;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Profiles\Update as UpdateProfile;
 use Appwrite\Platform\Modules\Project\Http\Project\Videos\Profiles\XList as ListProfiles;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\ClearKey\Create as CreateClearKeyProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\ClearKey\Update as UpdateClearKeyProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Delete as DeleteProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\FairPlay\Create as CreateFairPlayProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\FairPlay\Update as UpdateFairPlayProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Get as GetProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\PlayReady\Create as CreatePlayReadyProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\PlayReady\Update as UpdatePlayReadyProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Widevine\Create as CreateWidevineProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\Widevine\Update as UpdateWidevineProvider;
+use Appwrite\Platform\Modules\Project\Http\Project\Videos\Providers\XList as ListProviders;
 use Utopia\Platform\Service;
 
 class Http extends Service
@@ -249,6 +260,19 @@ class Http extends Service
         $this->addAction(GetProfile::getName(), new GetProfile());
         $this->addAction(UpdateProfile::getName(), new UpdateProfile());
         $this->addAction(DeleteProfile::getName(), new DeleteProfile());
+
+        // Video DRM providers
+        $this->addAction(CreateWidevineProvider::getName(), new CreateWidevineProvider());
+        $this->addAction(UpdateWidevineProvider::getName(), new UpdateWidevineProvider());
+        $this->addAction(CreatePlayReadyProvider::getName(), new CreatePlayReadyProvider());
+        $this->addAction(UpdatePlayReadyProvider::getName(), new UpdatePlayReadyProvider());
+        $this->addAction(CreateFairPlayProvider::getName(), new CreateFairPlayProvider());
+        $this->addAction(UpdateFairPlayProvider::getName(), new UpdateFairPlayProvider());
+        $this->addAction(CreateClearKeyProvider::getName(), new CreateClearKeyProvider());
+        $this->addAction(UpdateClearKeyProvider::getName(), new UpdateClearKeyProvider());
+        $this->addAction(ListProviders::getName(), new ListProviders());
+        $this->addAction(GetProvider::getName(), new GetProvider());
+        $this->addAction(DeleteProvider::getName(), new DeleteProvider());
 
         // Auth Methods
         $this->addAction('updateProjectAuthMethod', UpdateAuthMethod::class);

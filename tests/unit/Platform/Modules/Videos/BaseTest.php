@@ -50,6 +50,27 @@ final class BaseTest extends TestCase
         yield 'unknown output' => [Base::CODEC_H264, 'mkv', false];
     }
 
+    #[DataProvider('encryptionMatrix')]
+    public function testEncryptionFollowsTheOutput(string $output, string $expected): void
+    {
+        $this->assertSame($expected, Base::encryption($output));
+    }
+
+    /**
+     * DASH reaches no Apple device, so it takes cenc, which every DASH player
+     * reads; CMAF is played by HLS too, so it takes cbcs, the one scheme
+     * FairPlay decrypts; HLS segments are MPEG-TS and are never encrypted.
+     *
+     * @return \Iterator<string, array{string, string}>
+     */
+    public static function encryptionMatrix(): \Iterator
+    {
+        yield 'dash' => [Base::OUTPUT_DASH, 'cenc'];
+        yield 'cmaf' => [Base::OUTPUT_CMAF, 'cbcs'];
+        yield 'hls' => [Base::OUTPUT_HLS, ''];
+        yield 'unknown output' => ['mkv', ''];
+    }
+
     public function testEnabledCodecsOmitsDisabled(): void
     {
         $this->assertSame([Base::CODEC_H264], Base::enabledCodecs());

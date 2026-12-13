@@ -19,6 +19,7 @@ use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
 use Utopia\Query\Method as QueryMethod;
+use Utopia\Video\Protection;
 
 /**
  * Shared behaviour for the Videos module.
@@ -132,6 +133,27 @@ abstract class Base extends Action
         if (!self::codecSupportsOutput($codec, $output)) {
             throw new Exception(Exception::VIDEO_CODEC_OUTPUT_UNSUPPORTED);
         }
+    }
+
+    public const PROTECTION_NONE = 'none';
+    public const PROTECTION_DRM = 'drm';
+
+    /** How a video can be protected. */
+    public const PROTECTIONS = [self::PROTECTION_NONE, self::PROTECTION_DRM];
+
+    /**
+     * The encryption scheme a protected video's rendition of $output is packaged
+     * with: `cenc` for DASH, which every DASH player reads, and `cbcs` for CMAF,
+     * the one scheme FairPlay plays as well. Empty for HLS: its MPEG-TS segments
+     * cannot be protected.
+     */
+    public static function encryption(string $output): string
+    {
+        return match ($output) {
+            self::OUTPUT_DASH => Protection::CENC,
+            self::OUTPUT_CMAF => Protection::CBCS,
+            default => '',
+        };
     }
 
     /**
@@ -639,20 +661,25 @@ abstract class Base extends Action
      *
      * The video comes back without its renditions and captions lists unless
      * `$nested` is set. Only the master manifests read them.
+     *
+     * With `$lock`, the row stays locked until the caller's transaction ends,
+     * so what the caller reads on the video and then writes under it cannot
+     * change in between.
      */
     public static function getAuthorizedVideo(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
         string $videoId,
-        bool $nested = false
+        bool $nested = false,
+        bool $lock = false
     ): Document {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
 
         $read = fn () => ($isAPIKey || $isPrivilegedUser)
-            ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
-            : $dbForProject->getDocument('videos', $videoId);
+            ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId, forUpdate: $lock))
+            : $dbForProject->getDocument('videos', $videoId, forUpdate: $lock);
 
         // Every other read skips the list filters, so it neither loads the child
         // rows nor fills the cache slot the manifests read.
