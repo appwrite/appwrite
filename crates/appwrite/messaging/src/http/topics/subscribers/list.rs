@@ -12,8 +12,9 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use super::with_target;
 use crate::SUBSCRIBERS_READ;
-use crate::http::{sequence, uid};
 use crate::model::{self, SUBSCRIBER};
+use appwrite_core::database::documents::sequence_text;
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/topics/:topicId/subscribers",
@@ -27,7 +28,7 @@ pub const ROUTE: Route = route!(
 /// and its user's name, read together (`batch()`).
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let topic_id = context.required_str("topicId", &uid(&db))?;
+    let topic_id = context.required_str("topicId", &uid_for(&db))?;
     let mut queries = context.queries(&collections::SUBSCRIBERS)?;
     let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
     let include_total = context.optional_bool("total", true)?;
@@ -39,7 +40,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if topic.is_empty() {
         return Err(Error::new(ErrorType::TopicNotFound));
     }
-    queries.push(Query::equal("topicInternalId", [sequence(&topic)]));
+    queries.push(Query::equal("topicInternalId", [sequence_text(&topic)]));
 
     resolve_cursor_skipping_authorization(&db, "subscribers", &mut queries, "Subscriber").await?;
     let filters = Query::group_by_type(&queries)?.filters;

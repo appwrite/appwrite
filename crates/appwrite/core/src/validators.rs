@@ -64,6 +64,12 @@ pub fn uid() -> Uid {
     Uid::new(MAX_UID)
 }
 
+/// `new UID($dbForProject->getMaxUidLength())`: the modules that size ids by the project's adapter
+/// (Functions, Sites, Messaging) rather than the fixed 36 of [`uid`].
+pub fn uid_for(db: &utopia_database::Database) -> Uid {
+    Uid::new(db.max_uid_length())
+}
+
 /// `KeywordId($keyword)`: the keyword or a valid UID.
 #[derive(Debug, Clone, Copy)]
 pub struct KeywordId(pub &'static str);

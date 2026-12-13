@@ -9,8 +9,9 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::READ;
-use crate::http::{resource_internal_id, uid};
 use crate::model::{self, VARIABLE};
+use appwrite_core::database::documents::resource_internal_id;
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/functions/:functionId/variables",
@@ -24,7 +25,7 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/functions/:functionId/variables`: the function's variables, oldest first.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let function_id = context.required_str("functionId", &uid(&db))?;
+    let function_id = context.required_str("functionId", &uid_for(&db))?;
     let mut queries = context.queries(&collections::VARIABLES)?;
     let include_total = context.optional_bool("total", true)?;
 

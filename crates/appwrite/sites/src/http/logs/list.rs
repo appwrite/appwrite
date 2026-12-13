@@ -13,7 +13,8 @@ use appwrite_functions::model::{self, EXECUTION};
 
 use crate::LOG_READ;
 use crate::http::logs::{fail_when_timed_out, site, timeout};
-use crate::http::{is_text, resource_internal_id, text, uid};
+use appwrite_core::database::documents::{is_text, query_text, resource_internal_id};
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/sites/:siteId/logs",
@@ -29,7 +30,7 @@ pub const ROUTE: Route = route!(
 /// asked for another status.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let site_id = context.required_str("siteId", &uid(&db))?;
+    let site_id = context.required_str("siteId", &uid_for(&db))?;
     let mut queries = context.queries(&collections::LOGS)?;
     let include_total = context.optional_bool("total", true)?;
     let site = site(&db, &site_id).await?;
@@ -60,10 +61,13 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         .map_err(|e| Error::internal(e.message().to_string()))?;
 
     let is_status = |query: &Query| query.method() == Method::Equal && query.attribute() == "status";
-    let requested: Vec<String> =
-        queries.iter().filter(|query| is_status(query)).flat_map(|query| query.values().values().map(text)).collect();
+    let requested: Vec<String> = queries
+        .iter()
+        .filter(|query| is_status(query))
+        .flat_map(|query| query.values().values().map(query_text))
+        .collect();
     if let Some(index) =
-        queries.iter().position(|query| is_status(query) && query.values().values().any(|v| text(v) == "failed"))
+        queries.iter().position(|query| is_status(query) && query.values().values().any(|v| query_text(v) == "failed"))
     {
         let query = queries[index].clone();
         queries[index] = Query::or([

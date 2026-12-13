@@ -764,6 +764,21 @@ pub fn sequence_text(document: &Document) -> String {
     document.sequence().map(to_text).unwrap_or_default()
 }
 
+/// `$document->getAttribute($key) === $text`: a string equal to `text`.
+pub fn is_text(document: &Document, key: &str, text: &str) -> bool {
+    matches!(document.get(key), Some(Value::Str(value)) if value.as_bytes() == text.as_bytes())
+}
+
+/// `Query::equal('resourceInternalId', [$resource->getSequence()])`, as PHP casts it.
+pub fn resource_internal_id(resource: &Document) -> utopia_database::Query {
+    utopia_database::Query::equal("resourceInternalId", [sequence_text(resource)])
+}
+
+/// A query value as text (`(string)`).
+pub fn query_text(value: &utopia_query::Value) -> String {
+    to_text(&utopia_database::value::from_query(value))
+}
+
 impl User {
     /// `User::revokeCredentials($dbForProject, $user, $project, $proven)`: every
     /// way into the account but the address just proven revoked (password,
