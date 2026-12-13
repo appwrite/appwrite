@@ -5,7 +5,7 @@ use utopia_database::{PermissionType, Query};
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
-use appwrite_core::database::cursor::{cursor_id, set_cursor};
+use appwrite_core::database::cursor::resolve_cursor_skipping_authorization;
 use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
@@ -41,16 +41,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     queries.push(Query::equal("topicInternalId", [sequence(&topic)]));
 
-    if let Some(id) = cursor_id(&queries)? {
-        let cursor = db.authorization().skip(db.get_document("subscribers", &id, Vec::new(), false)).await?;
-        if cursor.is_empty() {
-            return Err(Error::with_message(
-                ErrorType::GeneralCursorNotFound,
-                format!("Subscriber '{id}' for the 'cursor' value not found."),
-            ));
-        }
-        set_cursor(&mut queries, cursor);
-    }
+    resolve_cursor_skipping_authorization(&db, "subscribers", &mut queries, "Subscriber").await?;
     let filters = Query::group_by_type(&queries)?.filters;
     let subscribers = db.find("subscribers", queries, PermissionType::Read).await?;
     let subscribers =
