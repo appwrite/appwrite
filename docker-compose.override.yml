@@ -733,6 +733,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+  # On top of docker-compose.yml's appwrite-rust: opt-in (the `rust` profile), built locally,
+  # and published on 9530.
   appwrite-rust:
     profiles:
       - rust

@@ -28,6 +28,7 @@ final class GeneratorTest extends TestCase
 
         $this->assertArrayHasKey('mariadb', $compose['services']);
         $this->assertArrayNotHasKey('mongodb', $compose['services']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
         $this->assertArrayNotHasKey('postgresql', $compose['services']);
         $this->assertArrayHasKey('appwrite-mariadb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
@@ -41,6 +42,7 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('postgresql', $compose['services']);
         $this->assertArrayNotHasKey('mongodb', $compose['services']);
         $this->assertArrayNotHasKey('mariadb', $compose['services']);
+        $this->assertArrayHasKey('appwrite-rust', $compose['services']);
         $this->assertArrayHasKey('appwrite-postgresql', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mongodb', $compose['volumes']);
         $this->assertArrayNotHasKey('appwrite-mariadb', $compose['volumes']);
@@ -109,6 +111,8 @@ final class GeneratorTest extends TestCase
 
         $this->assertContains('./mongo-init.js:/mongo-init.js:ro', $compose['services']['mongodb']['volumes']);
         $this->assertContains('./mongo-entrypoint.sh:/mongo-entrypoint.sh:ro', $compose['services']['mongodb']['volumes']);
+        // The Rust API runs on SQL engines only: a MongoDB install keeps every route on PHP.
+        $this->assertArrayNotHasKey('appwrite-rust', $compose['services']);
     }
 
     public function testAddsLocalHostPathMount(): void

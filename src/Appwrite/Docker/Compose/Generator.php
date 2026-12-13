@@ -40,6 +40,16 @@ class Generator
     ];
 
     /**
+     * Services left out for a selected database they cannot run on: the Rust API serves
+     * MariaDB, MySQL and PostgreSQL, so a MongoDB install keeps every route on the PHP API.
+     */
+    private const array UNSUPPORTED_SERVICE_GROUPS = [
+        'database' => [
+            'mongodb' => ['appwrite-rust'],
+        ],
+    ];
+
+    /**
      * Services behind a profile that are kept, without the profile, only when their param is true.
      */
     private const array OPTIONAL_SERVICE_GROUPS = [
@@ -198,6 +208,12 @@ class Generator
                 } else {
                     unset($services[$name]);
                 }
+            }
+        }
+
+        foreach (self::UNSUPPORTED_SERVICE_GROUPS as $param => $selections) {
+            foreach ($selections[$this->params[$param]] ?? [] as $name) {
+                unset($services[$name]);
             }
         }
 

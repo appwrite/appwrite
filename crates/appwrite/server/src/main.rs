@@ -290,22 +290,25 @@ mod tests {
     /// live module routes it.
     #[test]
     fn the_traefik_rule_is_generated_from_the_live_modules() {
-        let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
         let printed = super::traefik().replace('$', "$$");
-        // Line for line, so the file keeps one matcher per line.
-        let lines: Vec<&str> = compose.lines().map(str::trim).collect();
         let printed_lines: Vec<&str> = printed.lines().collect();
-        assert!(
-            lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
-            "replace the rule's matcher lines with the output of `appwrite-rust traefik`, each `$` doubled"
-        );
         let generated = normalised(&printed);
-        for router in ["appwrite_rust_http", "appwrite_rust_https"] {
-            let rule = normalised(&compose_rule(&compose, router));
+        // Self-hosted installs' (docker-compose.yml) and dev's, which repeats it.
+        for file in ["docker-compose.yml", "docker-compose.override.yml"] {
+            let compose = std::fs::read_to_string(root().join(file)).unwrap();
+            // Line for line, so the file keeps one matcher per line.
+            let lines: Vec<&str> = compose.lines().map(str::trim).collect();
             assert!(
-                rule.contains(&format!(" && ({generated}) && ")),
-                "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
+                lines.windows(printed_lines.len()).any(|window| window == printed_lines.as_slice()),
+                "{file}: replace the rule's matcher lines with the output of `appwrite-rust traefik`, each `$` doubled"
             );
+            for router in ["appwrite_rust_http", "appwrite_rust_https"] {
+                let rule = normalised(&compose_rule(&compose, router));
+                assert!(
+                    rule.contains(&format!(" && ({generated}) && ")),
+                    "{file}: {router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
+                );
+            }
         }
     }
 
