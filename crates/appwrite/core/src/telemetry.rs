@@ -40,13 +40,29 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     }
 }
 
+/// The operation whose timeout was returned to the list caller.
+#[derive(Clone, Copy)]
+pub enum ListTimeoutStage {
+    Parent,
+    Tenant,
+    Graph,
+    Cursor,
+    Page,
+    Count,
+    Refusal,
+}
+
 /// utopia-php/http's server instruments.
 #[derive(Clone)]
 pub struct HttpInstruments {
     request_duration: Histogram,
+    /// `http.server.request.pool_wait`: how long a request waited for database connections,
+    /// all its pops together. Not in PHP.
+    pool_wait: Histogram,
     active_requests: UpDownCounter,
     request_body_size: Histogram,
     response_body_size: Histogram,
+    pub(crate) list_timeouts: Option<utopia_telemetry::Counter>,
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
@@ -91,21 +107,55 @@ pub struct Served<'a> {
     pub request_size: usize,
     pub response_size: usize,
     pub duration: Duration,
+    /// How long it waited for database connections.
+    pub pool_wait: Duration,
+    /// Why this process declined it, when PHP answered it ([`crate::fallback::Forwarded`]).
+    pub forwarded: Option<&'a str>,
 }
 
 impl HttpInstruments {
     pub fn new(telemetry: &dyn Telemetry) -> Self {
         Self {
+            list_timeouts: None,
             request_duration: telemetry.histogram(
                 "http.server.request.duration",
                 Some("s"),
                 None,
                 Some(&DURATION_BUCKETS),
             ),
+            pool_wait: telemetry.histogram("http.server.request.pool_wait", Some("s"), None, Some(&DURATION_BUCKETS)),
             active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
             request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
             response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
         }
+    }
+
+    pub fn list_timeouts_enabled(&self) -> bool {
+        self.list_timeouts.is_some()
+    }
+
+    pub(crate) fn list_timeout(&self, served: &Served<'_>, stage: Option<ListTimeoutStage>) {
+        let Some(counter) = &self.list_timeouts else { return };
+        if served.method != "GET"
+            || served.route != Some("/v1/databases/:databaseId/collections/:collectionId/documents")
+        {
+            return;
+        }
+        let source = if served.forwarded.is_some() {
+            "forwarded"
+        } else {
+            match stage {
+                Some(ListTimeoutStage::Parent) => "parent",
+                Some(ListTimeoutStage::Tenant) => "tenant",
+                Some(ListTimeoutStage::Graph) => "graph",
+                Some(ListTimeoutStage::Cursor) => "cursor",
+                Some(ListTimeoutStage::Page) => "page",
+                Some(ListTimeoutStage::Count) => "count",
+                Some(ListTimeoutStage::Refusal) => "refusal",
+                None => "unknown",
+            }
+        };
+        counter.add(1, &[("source", Value::from(source))]);
     }
 
     /// The request stays active until the guard drops, completed or cancelled.
@@ -122,6 +172,7 @@ impl HttpInstruments {
         }
         attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
         self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.pool_wait.record(served.pool_wait.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
     }
@@ -169,6 +220,7 @@ pub fn log_if_slow(
         user_targets = user.targets,
         user_memberships = user.memberships,
         status = served.status,
+        forwarded = served.forwarded.unwrap_or(""),
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
         database_ms = millis(database),
@@ -176,6 +228,7 @@ pub fn log_if_slow(
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request"
     );
 }
@@ -205,6 +258,7 @@ pub fn log_unfinished(
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
         calls = %ByCall(&pools.calls()),
+        phases = %ByPhase(&pools.phases()),
         "slow request dropped unfinished"
     );
 }
@@ -257,6 +311,26 @@ impl fmt::Display for ByCall<'_> {
             f.write_str("@")?;
             name(f, call.pool())?;
             write!(f, "{{calls:{},ms:{},max_ms:{}}}", call.calls(), millis(call.took()), millis(call.longest()))?;
+        }
+        Ok(())
+    }
+}
+
+/// The steps of the request's reads, as `sql_bind{count:1,ms:2,max_ms:2},sql_decode{...}`, in the
+/// order first run: writing statements' values in, waiting for their rows, turning rows into
+/// documents, resolving relationship filters, populating relationships, and casting and decoding
+/// documents (the last three include the reads they make). A step holding the thread shows here
+/// with the time it held it.
+struct ByPhase<'a>(&'a [utopia_pools::PhaseTimings]);
+
+impl fmt::Display for ByPhase<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, phase) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, phase.phase())?;
+            write!(f, "{{count:{},ms:{},max_ms:{}}}", phase.count(), millis(phase.took()), millis(phase.longest()))?;
         }
         Ok(())
     }
@@ -474,6 +548,8 @@ mod tests {
             request_size: 0,
             response_size: 12,
             duration: Duration::from_millis(30),
+            pool_wait: Duration::ZERO,
+            forwarded: None,
         }
     }
 
@@ -485,6 +561,7 @@ mod tests {
         instruments.ended(&served(Some("/v1/users/:userId")));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert_eq!(durations.len(), 1);
+        assert_eq!(telemetry.points(Kind::Histogram, "http.server.request.pool_wait").unwrap().len(), 1);
         let attributes: Vec<(String, String)> =
             durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
         let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
@@ -539,6 +616,20 @@ mod tests {
         assert!(mine[0].contains("phase:first,held_ms:2"), "{named}");
         assert!(mine[1].contains("phase:finishing,held_ms:2"), "{named}");
         assert!(held_during(Duration::ZERO).split("; ").all(|poll| !poll.contains(path)), "{named}");
+    }
+
+    #[test]
+    fn each_phase_is_named_with_its_count_and_times() {
+        let ms = Duration::from_millis;
+        let phases = [
+            utopia_pools::PhaseTimings::new("sql_bind", 3, ms(15210), ms(15100)),
+            utopia_pools::PhaseTimings::new("sql_decode", 3, ms(40), ms(30)),
+        ];
+        assert_eq!(
+            ByPhase(&phases).to_string(),
+            "sql_bind{count:3,ms:15210,max_ms:15100},sql_decode{count:3,ms:40,max_ms:30}"
+        );
+        assert_eq!(ByPhase(&[]).to_string(), "");
     }
 
     #[test]

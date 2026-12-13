@@ -28,11 +28,8 @@ import {
   Plug2,
   ArrowUpCircle,
   ArrowLeft,
-  DatabaseZap,
   PanelsTopLeft,
-  ShieldAlert,
   TriangleAlert,
-  Sparkles,
   Eye,
   EyeOff,
   Home,
@@ -58,7 +55,11 @@ import { analyticsAttrs, type AnalyticsActionId } from '@/lib/analytics-actions'
 import { useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
 import { FULL_ACCESS } from '@/lib/console-roles'
-import type { ConsoleHeaderDataSnapshot } from './ConsoleHeaderData'
+import type {
+  ConsoleHeaderData as ConsoleHeaderDataComponent,
+  ConsoleHeaderDataSnapshot,
+} from './ConsoleHeaderData'
+import type { ProjectSelector as ProjectSelectorComponent } from '@/components/pages/projects/$projectId/shared/ProjectSelector'
 
 const DEFAULT_CONSOLE_HEADER_DATA: ConsoleHeaderDataSnapshot = {
   project: undefined,
@@ -145,6 +146,8 @@ import { resolveInitHref } from '@/lib/init/links'
 import { usePlatform } from '@/hooks/use-keyboard-shortcuts'
 import { formatDisplayKeys } from '@/lib/keyboard-shortcuts/display'
 import { ShortcutGlyphs } from '@/components/global/shared/ShortcutGlyphs'
+import { BeepHeaderPromo } from '@/components/global/shared/beep-header/BeepHeaderPromo'
+import { TerraformPromoPopover } from '@/components/global/shared/TerraformPromoPopover'
 import { AGENT_TOGGLE_SHORTCUT_RAW } from '@/lib/assistant/agent-shortcuts'
 import { useChangelogNavBadge } from '@/hooks/use-changelog-nav-badge'
 import {
@@ -170,18 +173,51 @@ import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 
+// The header data bridge and project selector are code-split away from the
+// marketing bundles. Project routes preload them (preloadConsoleHeaderData) and
+// they render directly once loaded, so the selector does not pop in.
+let loadedConsoleHeaderData: typeof ConsoleHeaderDataComponent | undefined
+const loadConsoleHeaderData = () =>
+  import('./ConsoleHeaderData').then(
+    (m) => (loadedConsoleHeaderData = m.ConsoleHeaderData),
+  )
 const ConsoleHeaderDataLazy = lazy(() =>
-  import('./ConsoleHeaderData').then((m) => ({ default: m.ConsoleHeaderData })),
+  loadConsoleHeaderData().then((ConsoleHeaderData) => ({
+    default: ConsoleHeaderData,
+  })),
 )
+let loadedProjectSelector: typeof ProjectSelectorComponent | undefined
+const loadProjectSelector = () =>
+  import('@/components/pages/projects/$projectId/shared/ProjectSelector').then(
+    (m) => (loadedProjectSelector = m.ProjectSelector),
+  )
+const ProjectSelectorLazy = lazy(() =>
+  loadProjectSelector().then((ProjectSelector) => ({
+    default: ProjectSelector,
+  })),
+)
+
+/** Loads the header's code-split data bridge (and project selector) before render. */
+export async function preloadConsoleHeaderData({
+  project,
+}: {
+  project: boolean
+}): Promise<void> {
+  await Promise.all([
+    loadedConsoleHeaderData ?? loadConsoleHeaderData(),
+    project ? (loadedProjectSelector ?? loadProjectSelector()) : undefined,
+  ])
+}
+
+// Same size as the header's icon buttons, so they appear without moving the row.
+const HEADER_ICON_PLACEHOLDER = (
+  <span aria-hidden className="h-9 w-9 shrink-0" />
+)
+
 const PhotoAvatarLazy = lazy(() =>
   import('@/components/global/shared/Avatar').then((m) => ({
     default: m.PhotoAvatar,
   })),
-)
-const ProjectSelectorLazy = lazy(() =>
-  import('@/components/pages/projects/$projectId/shared/ProjectSelector').then(
-    (m) => ({ default: m.ProjectSelector }),
-  ),
 )
 const SupportPopoverLazy = lazy(() =>
   import('@/components/global/shared/SupportPopover').then((m) => ({
@@ -568,8 +604,13 @@ export function ConsoleHeader({
   const { theme, resolvedTheme } = useTheme()
 
   useEffect(() => {
-    setThemeMounted(true)
-  }, [])
+    if (
+      getConsoleHeaderLogoClass(theme, resolvedTheme, true) !==
+      getConsoleHeaderLogoClass(theme, resolvedTheme, false)
+    ) {
+      setThemeMounted(true)
+    }
+  }, [theme, resolvedTheme])
 
   const headerLogoClassName = getConsoleHeaderLogoClass(
     theme,
@@ -592,6 +633,9 @@ export function ConsoleHeader({
   const shouldValidateBackOrganizationLink =
     (isAccountScope || isAgentScope) && !!headerAccount
   const needsConsoleHeaderData = Boolean(projectId || headerAccount)
+  const ConsoleHeaderDataBridge =
+    loadedConsoleHeaderData ?? ConsoleHeaderDataLazy
+  const ProjectSelector = loadedProjectSelector ?? ProjectSelectorLazy
   const [consoleHeaderData, setConsoleHeaderData] =
     useState<ConsoleHeaderDataSnapshot>(DEFAULT_CONSOLE_HEADER_DATA)
   const activeConsoleData = needsConsoleHeaderData
@@ -654,8 +698,7 @@ export function ConsoleHeader({
   )
   const showMarketingNav = marketingNavItems.length > 0 && !preLaunch
   const showAgent = features.agent && !showMarketingNav && !preLaunch
-  const showNotifications =
-    features.notifications && !showMarketingNav && !preLaunch
+  const showNotifications = !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
   const t = useT()
   const canCreateProjectFlag =
@@ -785,7 +828,7 @@ export function ConsoleHeader({
       variant: upgradeVariant,
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
-  const showChangelogBadge = useChangelogNavBadge()
+  const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
   const showOrgDomainsLink = Boolean(
     orgId && canShowOrgDomainsTab(access, features),
   )
@@ -1090,7 +1133,7 @@ export function ConsoleHeader({
               {/* Project Selector */}
               <div className="hidden min-w-0 overflow-visible @[700px]:block">
                 <Suspense fallback={null}>
-                  <ProjectSelectorLazy
+                  <ProjectSelector
                     projectId={projectId}
                     className="max-w-full min-w-0"
                     onCreateOrganization={onCreateOrganization}
@@ -1100,15 +1143,23 @@ export function ConsoleHeader({
 
               {/* Connect button - only owners/developers; always visible regardless of project state */}
               {showConnectAndCreate && projectId && (
-                <button
-                  type="button"
-                  {...analyticsAttrs('connect-project')}
-                  className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
-                  onClick={() => projectConnectDialog?.openConnect()}
+                <TerraformPromoPopover
+                  projectId={projectId}
+                  // Same test as `isProjectActivated`, without its imports.
+                  activated={Boolean(project?.firstAccessedAt)}
+                  connectOpen={projectConnectDialog?.isOpen ?? false}
+                  onSetUp={() => projectConnectDialog?.openConnect('terraform')}
                 >
-                  <Plug2 className="h-4 w-4" />
-                  {headerCopy.actions.connect}
-                </button>
+                  <button
+                    type="button"
+                    {...analyticsAttrs('connect-project')}
+                    className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer hidden @[700px]:flex text-[13px]"
+                    onClick={() => projectConnectDialog?.openConnect()}
+                  >
+                    <Plug2 className="h-4 w-4" />
+                    {headerCopy.actions.connect}
+                  </button>
+                </TerraformPromoPopover>
               )}
 
               {/* Create Button - only owners and developers */}
@@ -1614,7 +1665,7 @@ export function ConsoleHeader({
               className={cn(
                 'flex min-w-0 items-center gap-1 @[640px]:gap-2',
                 fadeInAccountCluster &&
-                  'animate-in fade-in-0 duration-700 ease-out motion-reduce:animate-none',
+                  'animate-gpu-fade-in-slow motion-reduce:animate-none',
               )}
             >
           {showGuestHeader ? (
@@ -1783,7 +1834,7 @@ export function ConsoleHeader({
                       showMarketingLinks ? '@[1720px]:flex' : '@[800px]:flex',
                     )}
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                       <FeedbackPopoverLazy
                         source="navbar"
                         orgId={orgId}
@@ -1798,7 +1849,7 @@ export function ConsoleHeader({
                       showMarketingLinks ? '@[1720px]:flex' : '@[900px]:flex',
                     )}
                   >
-                    <Suspense fallback={null}>
+                    <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                       <SupportPopoverLazy orgId={orgId} />
                     </Suspense>
                   </div>
@@ -1807,16 +1858,19 @@ export function ConsoleHeader({
 
               {showExperiments ? (
                 <div className="flex shrink-0">
-                  <Suspense fallback={null}>
+                  <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                     <ExperimentsPopoverLazy />
                   </Suspense>
                 </div>
               ) : null}
 
+              {/* Appwrite Beep: a phone that buzzes beside Notifications, for three weeks */}
+              {showNotifications ? <BeepHeaderPromo /> : null}
+
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (
                 <div className="flex shrink-0">
-                  <Suspense fallback={null}>
+                  <Suspense fallback={HEADER_ICON_PLACEHOLDER}>
                     <NotificationCenterPopoverLazy />
                   </Suspense>
                 </div>
@@ -2267,31 +2321,7 @@ export function ConsoleHeader({
                       <DropdownMenuItem asChild>
                         <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <PanelsTopLeft className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.explorer}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/cache" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <DatabaseZap className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.cache}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link to="/blocks" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <ShieldAlert className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.blocks}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link
-                          to="/generator"
-                          className={ACCOUNT_MENU_ITEM_CLASS}
-                        >
-                          <Sparkles className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.generator}</span>
+                          <span>{headerCopy.accountMenu.dashboard}</span>
                         </Link>
                       </DropdownMenuItem>
 
@@ -2370,7 +2400,7 @@ export function ConsoleHeader({
       </header>
       {needsConsoleHeaderData ? (
         <Suspense fallback={null}>
-          <ConsoleHeaderDataLazy
+          <ConsoleHeaderDataBridge
             projectId={projectId}
             orgIdFromRoute={orgIdFromRoute}
             preferredOrgId={preferredOrgId}

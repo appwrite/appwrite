@@ -14,6 +14,14 @@ import {
   Users,
   Wallet,
 } from 'lucide-react'
+import { getPlanDisplayName } from '@/lib/utils/plan-badge'
+import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
+import {
+  organizationBlockState,
+  projectBlockState,
+  userBlockState,
+  type BlockState,
+} from './blocks'
 
 /** What the Admin explorer opens: a console user, an organization or a project. */
 export type AdminEntityKind = 'user' | 'organization' | 'project'
@@ -26,12 +34,71 @@ export type AdminEntity = {
   detail?: string
   /** Projects: the organization that owns it, so its page can load it. */
   organizationId?: string
+  /** Live block state, for lists; never kept with recent entities. */
+  blocked?: BlockState
 }
 
 export const ADMIN_ENTITY_LABELS: Record<AdminEntityKind, string> = {
   user: 'User',
   organization: 'Organization',
   project: 'Project',
+}
+
+export const ADMIN_ENTITY_ICONS: Record<AdminEntityKind, typeof UserRound> = {
+  user: UserRound,
+  organization: Building2,
+  project: Boxes,
+}
+
+/** An organization record as an entity, with its plan and block state. */
+export function organizationEntity(org: {
+  $id: string
+  name: string
+  billingPlan?: string
+  status?: string
+}): AdminEntity {
+  return {
+    kind: 'organization',
+    id: org.$id,
+    name: org.name || undefined,
+    detail: getPlanDisplayName(getPlanNameFromTier(org.billingPlan)),
+    blocked: organizationBlockState(org),
+  }
+}
+
+/** A console user as an entity: the name, else the email or phone. */
+export function userEntity(user: {
+  $id: string
+  name: string
+  email: string
+  phone: string
+  status?: boolean
+}): AdminEntity {
+  return {
+    kind: 'user',
+    id: user.$id,
+    name: user.name || user.email || user.phone || undefined,
+    detail: user.name ? user.email || user.phone : undefined,
+    blocked: userBlockState(user),
+  }
+}
+
+/** A project record as an entity, with its organization and region. */
+export function projectEntity(project: {
+  $id: string
+  name: string
+  teamId: string
+  region?: string
+  blocks?: { resourceType: string; resourceId?: string; mode?: string }[]
+}): AdminEntity {
+  return {
+    kind: 'project',
+    id: project.$id,
+    name: project.name || undefined,
+    organizationId: project.teamId || undefined,
+    detail: project.region?.toUpperCase(),
+    blocked: projectBlockState(project.blocks),
+  }
 }
 
 export function adminEntityKey(entity: Pick<AdminEntity, 'kind' | 'id'>) {
@@ -46,6 +113,7 @@ export const USER_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: UserRound, group: 'User' },
   { id: 'organizations', label: 'Organizations', icon: Building2, group: 'User' },
   { id: 'sessions', label: 'Sessions', icon: KeyRound, group: 'Security' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Security' },
 ] as const
 
 export const ORGANIZATION_SECTIONS = [
@@ -57,12 +125,14 @@ export const ORGANIZATION_SECTIONS = [
   { id: 'credits', label: 'Credits', icon: Wallet, group: 'Billing' },
   { id: 'invoices', label: 'Invoices', icon: Receipt, group: 'Billing' },
   { id: 'payments', label: 'Payments', icon: CreditCard, group: 'Billing' },
+  { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
   { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
 ] as const
 
 export const PROJECT_SECTIONS = [
   { id: 'overview', label: 'Overview', icon: Layers, group: 'Project' },
   { id: 'resources', label: 'Resources', icon: Boxes, group: 'Project' },
+  { id: 'usage', label: 'Usage', icon: Activity, group: 'Project' },
   { id: 'blocks', label: 'Blocks', icon: ShieldBan, group: 'Trust and safety' },
   { id: 'threats', label: 'Threats', icon: ShieldAlert, group: 'Trust and safety' },
 ] as const
@@ -188,7 +258,7 @@ export function recordAdminEntity(entity: AdminEntity) {
   const merged: AdminEntity = {
     ...previous,
     ...Object.fromEntries(
-      Object.entries(entity).filter(([, value]) => value !== undefined),
+      Object.entries(entity).filter(([key, value]) => value !== undefined && key !== 'blocked'),
     ),
   } as AdminEntity
   if (
@@ -239,7 +309,7 @@ export function useAdminEntities() {
       PINNED_KEY,
       list.some((item) => adminEntityKey(item) === key)
         ? list.filter((item) => adminEntityKey(item) !== key)
-        : [...list, entity],
+        : [...list, { ...entity, blocked: undefined }],
     )
   }, [])
 

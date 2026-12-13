@@ -11,6 +11,7 @@ pub mod collections;
 pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
@@ -130,7 +131,7 @@ impl Databases {
     /// `pools` by name (`console`, `database_<name>`), the platform database
     /// under `platform_namespace` (`_console`); registers Appwrite's filters
     /// with the signatures of the `filters.php` at `filters_path`
-    /// ([`filters::FILTERS_PHP`] in CE's image).
+    /// ([`filters::FILTERS_PHP`] in CE's image), and its attribute formats ([`formats`]).
     pub fn new(
         pools: HashMap<String, Connections>,
         cache: Arc<Cache>,
@@ -140,6 +141,7 @@ impl Databases {
         timeout: std::time::Duration,
     ) -> Self {
         filters::register(filters_path);
+        formats::register();
         Self {
             pools,
             cache,

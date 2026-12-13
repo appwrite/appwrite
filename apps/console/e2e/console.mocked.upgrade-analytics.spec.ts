@@ -150,9 +150,9 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-/** A Free org with a saved card; the price estimate fails, the upgrade works. */
-async function mockAppwriteApi(page: Page) {
-  let plan = ORGANIZATION.billingPlan
+/** An org with a saved card; the price estimate fails, the upgrade works. */
+async function mockAppwriteApi(page: Page, initialPlan = FREE_PLAN.$id) {
+  let plan = initialPlan
   await page.route(`${env.VITE_APPWRITE_ENDPOINT}/**`, async (route) => {
     const request = route.request()
     const method = request.method()
@@ -245,6 +245,7 @@ test.describe('upgrade page analytics', () => {
     const events = await capturedEvents(page)
     const context = {
       source: 'external',
+      from: 'none',
       mode: 'change',
       from_plan: 'free',
       // The A/B test the page reports, as it stands today.
@@ -310,6 +311,31 @@ test.describe('upgrade page analytics', () => {
     expect(propsOf(after, 'Upgrade Page Left')).toEqual([])
   })
 
+  test('back into the page is a new visit by history, from the page before', async ({
+    page,
+  }) => {
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await waitForEvent(page, 'Upgrade Page Viewed')
+
+    // Leave the page in the Console, then come back with the browser.
+    await page.getByRole('button', { name: 'Close wizard' }).click()
+    await page.waitForURL((url) => url.pathname !== '/upgrade')
+    await waitForEvent(page, 'Upgrade Page Left')
+    const left = new URL(page.url()).pathname
+    await page.evaluate(() => sessionStorage.removeItem('__analytics'))
+    await page.goBack()
+    await waitForEvent(page, 'Upgrade Page Viewed')
+
+    expect(left).toBe(`/organizations/${ORG_ID}/settings/billing`)
+    expect(propsOf(await capturedEvents(page), 'Upgrade Page Viewed')).toEqual([
+      expect.objectContaining({
+        source: 'history',
+        from: '/organizations/$orgId/settings/billing',
+        from_plan: 'free',
+      }),
+    ])
+  })
+
   test('a tagged button is the source, and leaving says how far the visit got', async ({
     page,
   }) => {
@@ -317,19 +343,19 @@ test.describe('upgrade page analytics', () => {
     await waitForEvent(page, 'Upgrade Page Viewed')
     await page.evaluate(() => sessionStorage.removeItem('__analytics'))
 
-    // A tagged entry point elsewhere in the Console, opening the page anew.
+    // A tagged entry point elsewhere in the Console, opening the page anew,
+    // clicked on its icon: the click lands on the SVG, not the link.
     await page.evaluate((orgId) => {
       const link = document.createElement('a')
       link.href = `/upgrade?orgId=${orgId}`
       link.dataset.analytics = 'header-upgrade'
+      link.style.cssText =
+        'position:fixed;top:0;left:0;z-index:2147483647;display:block'
+      link.innerHTML =
+        '<svg id="upgrade-icon" width="40" height="40"><rect width="40" height="40" /></svg>'
       document.body.append(link)
     }, ORG_ID)
-    // The page covers the Console, so click the link the way a script would.
-    await page.evaluate(() =>
-      document
-        .querySelector<HTMLAnchorElement>('[data-analytics="header-upgrade"]')
-        ?.click(),
-    )
+    await page.locator('#upgrade-icon').click()
     await waitForEvent(page, 'Upgrade Page Viewed')
 
     await page.getByRole('button', { name: 'Close wizard' }).click()
@@ -344,7 +370,11 @@ test.describe('upgrade page analytics', () => {
 
     const events = await capturedEvents(page)
     expect(propsOf(events, 'Upgrade Page Viewed')).toEqual([
-      expect.objectContaining({ source: 'header-upgrade', from_plan: 'free' }),
+      expect.objectContaining({
+        source: 'header-upgrade',
+        from: 'none',
+        from_plan: 'free',
+      }),
     ])
     expect(propsOf(events, 'Upgrade Cancel Clicked')).toContainEqual(
       expect.objectContaining({ source: 'header-upgrade' }),
@@ -359,6 +389,50 @@ test.describe('upgrade page analytics', () => {
     expect(propsOf(events, 'Upgrade Page Left')).toEqual([
       expect.objectContaining({ ...left, source: 'external' }),
       expect.objectContaining({ ...left, source: 'header-upgrade' }),
+    ])
+  })
+})
+
+test.describe('upgrade page downgrade', () => {
+  test.beforeEach(async ({ page }) => {
+    await captureAnalytics(page)
+    await mockAppwriteApi(page, PRO_PLAN.$id)
+  })
+
+  test('the plan change wizard carries on the visit of the plan cards', async ({
+    page,
+  }) => {
+    await page.goto(`/upgrade?orgId=${ORG_ID}`)
+    await waitForEvent(page, 'Upgrade Page Viewed')
+
+    // Free's card hands the downgrade to the plan change wizard.
+    await page.locator('[data-analytics="upgrade-select-free"]').click()
+    await page.waitForURL(/plan=tier-0/)
+    await expect(
+      page.getByRole('button', { name: 'Close wizard' }),
+    ).toBeVisible()
+    await page.waitForTimeout(500)
+
+    // Test for SUCCESS: one visit, still open, with its source.
+    let events = await capturedEvents(page)
+    expect(propsOf(events, 'Upgrade Page Viewed')).toEqual([
+      expect.objectContaining({ source: 'external', from_plan: 'pro' }),
+    ])
+    expect(propsOf(events, 'Upgrade Page Left')).toEqual([])
+
+    // Test for SUCCESS: leaving from the wizard ends that same visit.
+    await page.getByRole('button', { name: 'Close wizard' }).click()
+    await expect
+      .poll(
+        async () =>
+          propsOf(await capturedEvents(page), 'Upgrade Page Left').length,
+        { timeout: 30_000 },
+      )
+      .toBe(1)
+    events = await capturedEvents(page)
+    expect(propsOf(events, 'Upgrade Page Viewed')).toHaveLength(1)
+    expect(propsOf(events, 'Upgrade Page Left')).toEqual([
+      expect.objectContaining({ source: 'external', from_plan: 'pro' }),
     ])
   })
 })

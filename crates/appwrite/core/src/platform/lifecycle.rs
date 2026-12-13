@@ -32,7 +32,15 @@ use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
+///
+/// Tells apart whether its database calls may have applied something
+/// ([`utopia_database::adapter::pool::tracking_writes`]), which the error hook reads.
+pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+    utopia_database::adapter::pool::tracking_writes(Box::pin(dispatch(platform, request))).await
+}
+
+/// [`run`]'s request: a routed preflight ([`options`]) or one served.
+async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     if request.method() == Method::OPTIONS {
         return options(platform, request).await;
@@ -252,7 +260,15 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
     };
+    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
+        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
+    } else {
+        None
+    };
     let mut response = finalize(context, result);
+    if let Some(stage) = stage {
+        response.extensions_mut().insert(stage);
+    }
     response.extensions_mut().insert(matched);
     response
 }

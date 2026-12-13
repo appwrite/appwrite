@@ -16,12 +16,15 @@ import {
 import { useCallback } from 'react'
 import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
   RESOURCE_KINDS,
   type ResourceKind,
   type ResourceRow,
 } from '@/lib/admin/resources'
 import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
+import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export const ADMIN_PAGE_SIZE = ROWS_DEFAULT_PAGE_SIZE
 const SEARCH_LIMIT = 6
@@ -47,10 +50,14 @@ function pageQueries({ page, limit }: AdminPaging, extra: string[]) {
   return [...extra, Query.limit(limit), Query.offset((page - 1) * limit)]
 }
 
-function equalFilters(filters: Record<string, string | undefined>) {
-  return Object.entries(filters)
-    .filter(([, value]) => !!value?.trim())
-    .map(([key, value]) => Query.equal(key, [value!.trim()]))
+/** One equal query per filter set; a list matches any of its values. */
+function equalFilters(filters: Record<string, string | string[] | undefined>) {
+  return Object.entries(filters).flatMap(([key, value]) => {
+    const values = (Array.isArray(value) ? value : [value ?? ''])
+      .map((item) => item.trim())
+      .filter(Boolean)
+    return values.length ? [Query.equal(key, values)] : []
+  })
 }
 
 /**
@@ -285,6 +292,37 @@ export function adminOrganizationProjectQueryOptions(
   })
 }
 
+/** Pages read when looking for an organization's blocked projects. */
+const BLOCKED_PROJECTS_MAX_PAGES = 20
+
+/**
+ * An organization's projects with a block on them or on a resource in them.
+ * Blocks have no organization, but every project the Admin API lists carries
+ * its blocks, so this reads all of the organization's projects.
+ */
+export function adminOrganizationBlockedProjectsQueryOptions(organizationId: string) {
+  return queryOptions({
+    queryKey: ['admin', 'organization', organizationId, 'blocked-projects'],
+    queryFn: async () => {
+      const limit = 100
+      const blocked: Models.Project[] = []
+      for (let page = 0; page < BLOCKED_PROJECTS_MAX_PAGES; page++) {
+        const { projects } = await sdk.forAdmin().listOrganizationProjects({
+          organizationId,
+          queries: [Query.limit(limit), Query.offset(page * limit)],
+          total: false,
+        })
+        blocked.push(...projects.filter((project) => project.blocks?.length))
+        if (projects.length < limit) break
+      }
+      return blocked
+    },
+    enabled: !!organizationId,
+    staleTime: 15 * 1000,
+    retry: false,
+  })
+}
+
 /**
  * The organization of a project nobody named one for: a threat recorded on
  * the project carries it.
@@ -337,6 +375,107 @@ export function adminProjectResourcesQueryOptions(args: {
   })
 }
 
+/* Usage, read as a member of the organization */
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export type AdminProjectUsage = {
+  /** Daily points per event metric, oldest first. */
+  events: Map<string, Models.UsageDataPoint[]>
+  /** Daily points per gauge metric (users, storage), oldest first; empty when gauges fail. */
+  gauges: Map<string, Models.UsageDataPoint[]>
+  from: string
+  to: string
+}
+
+/**
+ * A project's usage over the last `days` days, a point a day, through the
+ * project's own usage API as `actorId` (`sdk.forProjectAs`): every event
+ * metric in one request, the gauges in another.
+ */
+export function adminProjectUsageQueryOptions(args: {
+  projectId: string
+  region: string | undefined
+  actorId: string | undefined
+  metrics: readonly string[]
+  gauges: readonly string[]
+  days: number
+}) {
+  const { projectId, region, actorId, metrics, gauges, days } = args
+  return queryOptions({
+    queryKey: ['admin', 'project', projectId, 'usage', actorId, region, days, metrics, gauges],
+    queryFn: async (): Promise<AdminProjectUsage> => {
+      const end = new Date()
+      const start = new Date(end.getTime() - (days - 1) * DAY_MS)
+      start.setUTCHours(0, 0, 0, 0)
+      const window = {
+        interval: '1d' as const,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        orderBy: 'time' as const,
+        orderDir: 'asc' as const,
+        limit: USAGE_API_MAX_LIMIT,
+      }
+      const usage = sdk.forProjectAs(projectId, region, actorId!).usage
+      const [events, levels] = await Promise.all([
+        usage.listEvents({ metrics: [...metrics], ...window }),
+        usage
+          .listGauges({ metrics: [...gauges], ...window })
+          .then(scaleGaugeList)
+          .catch(() => null),
+      ])
+      return {
+        events: new Map(events.metrics.map((m) => [m.metric, m.points])),
+        gauges: new Map((levels?.metrics ?? []).map((m) => [m.metric, m.points])),
+        from: window.startAt,
+        to: window.endAt,
+      }
+    },
+    enabled: !!projectId && !!actorId,
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+export type AdminOrganizationUsage = {
+  usage: Models.UsageOrganization | null
+  plan: Models.BillingPlan | null
+  aggregation: Models.AggregationTeam | null
+}
+
+/**
+ * An organization's usage in its current billing cycle, with its plan and
+ * the cycle's aggregation for limits, read as console user `actorId`
+ * (`sdk.forConsoleAs`). Each part fails alone: a plan without billing has
+ * no aggregation.
+ */
+export function adminOrganizationUsageQueryOptions(
+  organizationId: string,
+  actorId: string | undefined,
+  aggregationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['admin', 'organization', organizationId, 'usage', actorId, aggregationId],
+    queryFn: async (): Promise<AdminOrganizationUsage> => {
+      const organizations = sdk.forConsoleAs(actorId!).organizations
+      const [usage, plan, aggregation] = await Promise.all([
+        organizations.getUsage({ organizationId }).catch(() => null),
+        organizations.getPlan({ organizationId }).catch(() => null),
+        aggregationId
+          ? organizations
+              .getAggregation({ organizationId, aggregationId, limit: 1, offset: 0 })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ])
+      return { usage, plan, aggregation }
+    },
+    enabled: !!organizationId && !!actorId,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
 /* Staff */
 
 /**
@@ -382,6 +521,31 @@ export function adminUserLookupQueryOptions(term: string) {
         : matches
     },
     enabled: search.length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+/** Organizations matching a name or an ID, for pickers. */
+export function adminOrganizationLookupQueryOptions(term: string) {
+  const search = term.trim()
+  return queryOptions({
+    queryKey: ['admin', 'organization-lookup', search],
+    queryFn: async () => {
+      const [byId, matches] = await Promise.all([
+        isLookupTerm(search)
+          ? sdk.forAdmin().getOrganization({ organizationId: search }).catch(() => null)
+          : Promise.resolve(null),
+        sdk
+          .forAdmin()
+          .listOrganizations({ search, queries: [Query.limit(SEARCH_LIMIT)], total: false })
+          .then((r) => r.teams)
+          .catch(() => []),
+      ])
+      return byId ? [byId, ...matches.filter((team) => team.$id !== byId.$id)] : matches
+    },
+    enabled: search.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
@@ -523,7 +687,8 @@ export function adminThreatQueryOptions(threatId: string) {
 }
 
 export type AdminBlockFilters = {
-  projectId?: string
+  /** One project, or any of several: Cloud takes up to 100 values. */
+  projectId?: string | string[]
   resourceType?: string
   resourceId?: string
   threatId?: string
@@ -794,6 +959,10 @@ export type AdminUserOrganization = {
   /** The user's membership; missing when it could not be read. */
   membershipId?: string
   name: string
+  /** Billing plan; missing without billing. */
+  plan?: string
+  /** Organization status (`active`, `readonly`, …); missing without billing. */
+  status?: string
   members: number
   roles: string[]
   confirm: boolean
@@ -802,8 +971,10 @@ export type AdminUserOrganization = {
 
 /**
  * The organizations a console user belongs to, read as that user: the Users
- * API keeps memberships from impersonators. One more call per organization
- * reads the user's roles in it.
+ * API keeps memberships from impersonators. Cloud refuses `teams.list` on the
+ * console project, so it reads them from its organizations API, as the
+ * Console's own organization list does. One more call per organization reads
+ * the user's roles in it.
  */
 export function adminUserOrganizationsQueryOptions(
   userId: string,
@@ -812,7 +983,9 @@ export function adminUserOrganizationsQueryOptions(
   return queryOptions({
     ...adminList(['user', userId, 'organizations'], paging, async (queries) => {
       const consoleAs = sdk.forConsoleAs(userId)
-      const { teams, total } = await consoleAs.teams.list({ queries })
+      const { teams, total } = getActiveProfileFeatures().billing
+        ? await consoleAs.organizations.list({ queries })
+        : await consoleAs.teams.list({ queries })
       const items = await Promise.all(
         teams.map(async (team): Promise<AdminUserOrganization> => {
           const membership = await consoleAs.teams
@@ -827,6 +1000,9 @@ export function adminUserOrganizationsQueryOptions(
             $id: team.$id,
             membershipId: membership?.$id,
             name: team.name,
+            // Organizations carry these; plain teams (no billing) do not.
+            plan: (team as { billingPlan?: string }).billingPlan,
+            status: (team as { status?: string }).status,
             members: team.total,
             roles: membership?.roles ?? [],
             confirm: membership?.confirm ?? true,

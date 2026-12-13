@@ -212,11 +212,11 @@ export function applyEnvironmentHeader(
   }
 }
 
-// The SDK asks for the 2.3.0 response format, which leaves `passkey` out of
-// `project.authMethods` for clients that predate it. This console knows the
-// passkey method, so it asks for 2.4.0; servers without passkeys ignore it.
+// Response formats leave auth methods newer than themselves out of
+// `project.authMethods`: `passkey` before 2.4.0, `ldap` before 2.8.0 and `qr`
+// before 2.9.0. This console knows all of them; older servers ignore it.
 for (const client of [clientConsole, clientProject]) {
-  client.headers['X-Appwrite-Response-Format'] = '2.4.0'
+  client.headers['X-Appwrite-Response-Format'] = '2.9.0'
 }
 
 // Configure Console client
@@ -604,7 +604,7 @@ function memberSdkFor(
       .setProject(projectId)
       .setMode('admin')
       .setLocale(getActiveLanguage())
-    client.headers['X-Appwrite-Response-Format'] = '2.4.0'
+    client.headers['X-Appwrite-Response-Format'] = '2.9.0'
     applyImpersonateUserIdToClient(client, userId)
     projectSdk = wrapServiceObject(
       createProjectSdkRaw(client) as Record<string, unknown>,

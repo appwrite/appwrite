@@ -2,12 +2,11 @@ import {
   lazy,
   ReactNode,
   Suspense,
-  useState,
-  useEffect,
   useLayoutEffect,
   useRef,
 } from 'react'
-import { ConsoleHeader } from './Header'
+import { ConsoleHeader, preloadConsoleHeaderData } from './Header'
+import type { ConsoleSidebar as ConsoleSidebarComponent } from './Sidebar'
 import { ConsoleFooter } from './Footer'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
@@ -19,15 +18,29 @@ import { NetworkOfflineCurtain } from '@/components/global/shared/NetworkOffline
 import { SkipToContent } from './SkipToContent'
 import { APP_HEADER_HEIGHT_VAR } from '@/lib/layout/app-header-height'
 import { cn } from '@/lib/utils'
-import {
-  getDefaultDebugOverrides,
-  loadDebugOverrides,
-  subscribeToDebugOverrides,
-} from '@/lib/debug-overrides'
+import { useDebugOverrides } from '@/lib/debug-overrides'
 
+// The sidebar stays out of the marketing bundles, so it is code-split. Project
+// routes load it in `beforeLoad` (preloadProjectChrome) and render it directly:
+// behind Suspense alone it popped in a moment after the page, pushing it right.
+let loadedConsoleSidebar: typeof ConsoleSidebarComponent | undefined
+const loadConsoleSidebar = () =>
+  import('./Sidebar').then((m) => (loadedConsoleSidebar = m.ConsoleSidebar))
 const ConsoleSidebarLazy = lazy(() =>
-  import('./Sidebar').then((m) => ({ default: m.ConsoleSidebar })),
+  loadConsoleSidebar().then((ConsoleSidebar) => ({ default: ConsoleSidebar })),
 )
+
+/**
+ * Loads the project chrome (sidebar, project selector, header data) before a
+ * project page renders, so it paints with the page instead of after it.
+ */
+export async function preloadProjectChrome(): Promise<void> {
+  await Promise.all([
+    loadedConsoleSidebar ?? loadConsoleSidebar(),
+    preloadConsoleHeaderData({ project: true }),
+  ])
+}
+
 const CloudStatusBannerLazy = lazy(() =>
   import('./CloudStatusBanner').then((m) => ({ default: m.CloudStatusBanner })),
 )
@@ -158,13 +171,10 @@ export function ConsoleLayout({
       ? 'project-layout-container'
       : 'org-layout-container')
 
+  const ConsoleSidebar = loadedConsoleSidebar ?? ConsoleSidebarLazy
   const { account, isAuthenticated } = useAuth()
   const isOperator = isOperatorAccount(account as OperatorAccount | undefined)
-  const [overrides, setOverrides] = useState(getDefaultDebugOverrides)
-  useEffect(() => {
-    setOverrides(loadDebugOverrides())
-    return subscribeToDebugOverrides(setOverrides)
-  }, [])
+  const overrides = useDebugOverrides()
 
   const showNativeAppBar = overrides.showNativeAppBar
   const showAppHeader = !hideHeader
@@ -174,7 +184,8 @@ export function ConsoleLayout({
   const headerSectionRef = useRef<HTMLDivElement | null>(null)
 
   // Banners come and go at runtime, so columns that pin under the header read
-  // the live height instead of a hard-coded offset.
+  // the live height instead of a hard-coded offset. ResizeObserver fires
+  // after layout without forcing synchronous reflow during hydration.
   useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -185,16 +196,20 @@ export function ConsoleLayout({
       return
     }
 
-    const sync = () => {
-      const { height } = headerSection.getBoundingClientRect()
-      container.style.setProperty(
-        APP_HEADER_HEIGHT_VAR,
-        `${Math.round(height)}px`,
-      )
+    let lastHeight = -1
+    const applyHeight = (height: number) => {
+      const rounded = Math.round(height)
+      if (rounded === lastHeight) return
+      lastHeight = rounded
+      container.style.setProperty(APP_HEADER_HEIGHT_VAR, `${rounded}px`)
     }
 
-    sync()
-    const observer = new ResizeObserver(sync)
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      const borderHeight = entry.borderBoxSize?.[0]?.blockSize
+      applyHeight(borderHeight ?? entry.contentRect.height)
+    })
     observer.observe(headerSection)
     return () => observer.disconnect()
   }, [hasHeaderSection])
@@ -213,7 +228,13 @@ export function ConsoleLayout({
           className="sticky top-0 z-[110] flex shrink-0 flex-col overflow-visible bg-background"
         >
           {showNativeAppBar ? (
-            <Suspense fallback={null}>
+            // The bar's empty frame (h-8 row + py-1.5 + border) holds its place
+            // while the chunk loads, so the page does not drop when it lands.
+            <Suspense
+              fallback={
+                <div className="h-[45px] shrink-0 border-b border-border bg-background" />
+              }
+            >
               <NativeAppBarLazy />
             </Suspense>
           ) : null}
@@ -266,7 +287,7 @@ export function ConsoleLayout({
       <div className="console-layout-row @container flex flex-1 min-h-0 overflow-x-visible overflow-y-hidden">
         {sidebar && (
           <Suspense fallback={null}>
-            <ConsoleSidebarLazy
+            <ConsoleSidebar
               projectId={sidebar.projectId}
               activeSection={sidebar.activeSection}
               mobileOpen={sidebar.mobileOpen}

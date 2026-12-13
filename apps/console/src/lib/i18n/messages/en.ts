@@ -80,10 +80,7 @@ export const enCatalog = {
         docs: 'Docs',
         changelog: 'Changelog',
         admin: 'Admin',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'Dashboard',
         impersonate: 'Impersonate',
         hideHolidayDecorations: 'Hide holiday decorations',
       },
@@ -300,6 +297,20 @@ export const enCatalog = {
       announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
+      // The homepage hero title test (`HOME_HERO_TEST`); the lines above are its control.
+      heroTitleVariants: {
+        team: { lineOne: 'Build like a team', lineTwo: 'of hundreds' },
+        backend: {
+          lineOne: 'Backend and hosting',
+          lineTwo: 'for everything you build',
+        },
+        agent: { lineOne: 'Ship what your', lineTwo: 'AI agent builds' },
+        factory: { lineOne: 'Your software factory', lineTwo: 'starts here' },
+        'open-factory': {
+          lineOne: 'The open-source',
+          lineTwo: 'software factory',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:

@@ -1,8 +1,14 @@
 import type { Models } from '@appwrite.io/console'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Gauge } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ContextMenuItem } from '@/components/ui/context-menu'
+import {
+  ContextMenuItem,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
+} from '@/components/ui/context-menu'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import {
   Tooltip,
@@ -15,6 +21,10 @@ import {
 } from '@/components/global/shared/ContextMenuIcon'
 import type { ParsedMonitor } from '@/lib/appwrite/monitors'
 import { domainUrl } from '@/lib/domains/url'
+import {
+  functionDomainsQueryOptions,
+  siteDomainsQueryOptions,
+} from '@/lib/react-query/hooks'
 import { isSmtpRule } from '@/lib/function-smtp-domain'
 import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
@@ -216,6 +226,122 @@ export function DomainMonitorContextMenuItem({
     >
       <ContextMenuIcon icon={Gauge} />
       <MonitorUptimeLabel verified={verified} />
+    </ContextMenuItem>
+  )
+}
+
+/**
+ * A function's or site's context menu: Monitor uptime, with a domain to pick
+ * and, on a domain already watched, its monitor's state.
+ */
+export function DomainMonitorContextSub({
+  projectId,
+  resourceType,
+  resourceId,
+}: {
+  projectId: string
+  resourceType: 'function' | 'site'
+  resourceId: string
+}) {
+  const t = useT()
+  if (!useMonitorShortcuts()) return null
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger>
+        <ContextMenuIcon icon={Gauge} />
+        {t('Monitor uptime')}
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent className="w-72">
+        <DomainMonitorContextSubItems
+          projectId={projectId}
+          resourceType={resourceType}
+          resourceId={resourceId}
+        />
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  )
+}
+
+/** Mounts when the submenu opens, so a list loads a row's domains only then. */
+function DomainMonitorContextSubItems({
+  projectId,
+  resourceType,
+  resourceId,
+}: {
+  projectId: string
+  resourceType: 'function' | 'site'
+  resourceId: string
+}) {
+  const t = useT()
+  const { data, isLoading } = useQuery(
+    resourceType === 'site'
+      ? siteDomainsQueryOptions(projectId, resourceId, 0, 25, '')
+      : functionDomainsQueryOptions(projectId, resourceId, 0, 25, ''),
+  )
+  if (isLoading) {
+    return (
+      <ContextMenuItem disabled>{t('Loading domains...')}</ContextMenuItem>
+    )
+  }
+  const rules = (data?.rules ?? []).filter((rule) => !isSmtpRule(rule))
+  if (rules.length === 0) {
+    return (
+      <ContextMenuItem disabled>
+        {t('Add a domain to check its uptime.')}
+      </ContextMenuItem>
+    )
+  }
+  return rules.map((rule) => (
+    <DomainUptimeContextMenuItem
+      key={rule.$id}
+      projectId={projectId}
+      rule={rule}
+    />
+  ))
+}
+
+/** One domain in Monitor uptime: its monitor, or Create monitor on it. */
+function DomainUptimeContextMenuItem({
+  projectId,
+  rule,
+}: {
+  projectId: string
+  rule: Models.ProxyRule
+}) {
+  const t = useT()
+  const navigate = useNavigate()
+  const domain = useDomainMonitor(rule)
+  if (!domain) return null
+  const { monitor, create, verified } = domain
+
+  if (monitor) {
+    return (
+      <ContextMenuItem
+        onSelect={() =>
+          void navigate({
+            to: '/projects/$projectId/monitors/$monitorId',
+            params: { projectId, monitorId: monitor.$id },
+          })
+        }
+      >
+        <span className="min-w-0 flex-1 truncate">{rule.domain}</span>
+        <StatusPill status={ruleState(monitor)} className="shrink-0" />
+      </ContextMenuItem>
+    )
+  }
+  return (
+    <ContextMenuItem
+      disabled={!create || !verified}
+      onSelect={() => create && openDialogAfterOverlayCloses(create)}
+    >
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate">{rule.domain}</span>
+        {!verified && (
+          <span className="text-[12px] text-muted-foreground">
+            {t('Verify the domain to monitor its uptime.')}
+          </span>
+        )}
+      </span>
     </ContextMenuItem>
   )
 }

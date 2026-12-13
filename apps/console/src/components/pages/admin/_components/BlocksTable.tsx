@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import type { Models } from '@appwrite.io/console'
-import { Boxes, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { Ban, Boxes, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
@@ -12,8 +12,9 @@ import {
   useAdminRefresh,
   type AdminBlockFilters,
 } from '@/lib/react-query/hooks/admin'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { toastActionError } from '../actions/ActionDialog'
-import { AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
+import { AdminEmpty, AdminTable, useAdminPaging, type AdminColumn } from './AdminTable'
 import { EntityLink, ExpiryCell, ResourceCell, StatusBadge, When } from './Cells'
 import { useAdminSearch } from './use-admin-search'
 
@@ -21,10 +22,17 @@ import { useAdminSearch } from './use-admin-search'
 export function BlocksTable({
   filters,
   hideProject,
+  projects,
 }: {
   filters: AdminBlockFilters
   hideProject?: boolean
+  /** The projects the blocks are on, when known: names them and finds their pages. */
+  projects?: readonly Models.Project[]
 }) {
+  const projectsById = useMemo(
+    () => new Map((projects ?? []).map((project) => [project.$id, project])),
+    [projects],
+  )
   const [paging, setPaging] = useAdminPaging(filters)
   const query = useQuery(adminBlocksQueryOptions(filters, paging))
   const navigate = useNavigate()
@@ -64,7 +72,15 @@ export function BlocksTable({
             key: 'project',
             header: 'Project',
             cell: (b: Models.AdminBlock) => (
-              <EntityLink entity={{ kind: 'project', id: b.projectId }} withIcon />
+              <EntityLink
+                entity={{
+                  kind: 'project',
+                  id: b.projectId,
+                  name: projectsById.get(b.projectId)?.name || undefined,
+                  organizationId: projectsById.get(b.projectId)?.teamId,
+                }}
+                withIcon
+              />
             ),
           },
         ]),
@@ -130,6 +146,74 @@ export function BlocksTable({
         isConfirming={remove.isPending}
         onConfirm={() => removing && remove.mutate(removing.$id)}
       />
+    </>
+  )
+}
+
+/**
+ * A block that is not in the blocks list: a user's or an organization's own
+ * status. Sits above the project blocks of the same page.
+ */
+export function BlockNotice({
+  title,
+  children,
+  action,
+}: {
+  title: string
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <Alert className="border-red-500/30 bg-red-500/5">
+      <Ban className="text-red-600 dark:text-red-400" />
+      <AlertTitle className="text-[13px] font-medium text-red-700 dark:text-red-400">
+        {title}
+      </AlertTitle>
+      <AlertDescription className="text-[12px] leading-snug text-muted-foreground">
+        {children}
+        {action ? <div className="mt-1.5">{action}</div> : null}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+/** Cloud takes up to this many values in one equal query. */
+const PROJECT_IDS_MAX = 100
+
+/**
+ * Every block that reaches a user or an organization: notices for statuses
+ * that block, then the blocks on their projects and the resources in them.
+ */
+export function ProjectsBlocks({
+  notices,
+  projects,
+  pending,
+  scope,
+}: {
+  notices: ReactNode[]
+  /** Projects with a block, from their organizations' project lists. */
+  projects: readonly Models.Project[]
+  pending: boolean
+  /** Whose projects: `this organization's`, `this user's organizations'`. */
+  scope: string
+}) {
+  const ids = projects.map((project) => project.$id).slice(0, PROJECT_IDS_MAX)
+  return (
+    <>
+      {notices.length ? (
+        <div className="space-y-2 border-b border-border p-4">{notices}</div>
+      ) : null}
+      {pending ? (
+        <p className="p-4 text-[13px] text-muted-foreground">Looking for blocked projects</p>
+      ) : ids.length ? (
+        <BlocksTable filters={{ projectId: ids }} projects={projects} />
+      ) : (
+        <AdminEmpty
+          icon={ShieldCheck}
+          title="No project is blocked"
+          description={`Blocks on ${scope} projects and the resources in them appear here.`}
+        />
+      )}
     </>
   )
 }

@@ -3,8 +3,10 @@
  *
  * Accounts are split by a hash of the test id and the account id, so a person
  * sees the same variant on every device and the reports can recompute who got
- * what. Outside a test's window everyone gets its control and events report
- * `none`.
+ * what. Pages guests see (the homepage) split visitors instead: the first view
+ * picks a variant at random and a cookie keeps it, and a new account records
+ * it in its prefs so the reports can follow it to activation and payment.
+ * Outside a test's window everyone gets its control and events report `none`.
  *
  * Debug → A/B tests lists every test with its window and your variant, and
  * picks another variant for this browser. A picked variant also applies
@@ -32,6 +34,11 @@ export type AbTest = {
   endsAt?: string
   /** Scheduled task that reports on it. */
   report?: string
+  /**
+   * Who is split: `account` (default) by the account id hash, `visitor` at
+   * random on a guest's first view, kept in a cookie (see `ab-test-visitor`).
+   */
+  unit?: 'account' | 'visitor'
 }
 
 /**
@@ -54,11 +61,44 @@ export const UPGRADE_ENTRY_TEST: AbTest = {
   ],
   startsAt: '2026-12-06T14:00:00Z',
   endsAt: '2026-12-20T14:00:00Z',
-  report: 'upgrade-entry-experiment-report',
+  report: 'ab-tests-dashboard',
+}
+
+/**
+ * The homepage hero title guests see. Its scheduled report reads the variant
+ * new accounts recorded in their prefs (`console.abTests`), so change `id` or
+ * the variant ids only together with it.
+ */
+export const HOME_HERO_TEST: AbTest = {
+  id: 'home-hero-2026-12',
+  name: 'Homepage hero title',
+  description:
+    'Guests on the homepage: the hero title. New accounts record their variant, which the report follows to activation and payment.',
+  unit: 'visitor',
+  variants: [
+    {
+      id: 'cloud',
+      description: '"The open-source cloud for agents & devs", as before.',
+    },
+    { id: 'team', description: '"Build like a team of hundreds".' },
+    {
+      id: 'backend',
+      description: '"Backend and hosting for everything you build".',
+    },
+    { id: 'agent', description: '"Ship what your AI agent builds".' },
+    { id: 'factory', description: '"Your software factory starts here".' },
+    {
+      id: 'open-factory',
+      description: '"The open-source software factory".',
+    },
+  ],
+  startsAt: '2026-12-13T00:00:00Z',
+  endsAt: '2027-01-12T00:00:00Z',
+  report: 'ab-tests-dashboard',
 }
 
 /** Every A/B test, running or not. Keep ended ones until their code is gone. */
-export const AB_TESTS: readonly AbTest[] = [UPGRADE_ENTRY_TEST]
+export const AB_TESTS: readonly AbTest[] = [UPGRADE_ENTRY_TEST, HOME_HERO_TEST]
 
 export type AbTestStatus = 'scheduled' | 'running' | 'ended'
 
@@ -109,6 +149,75 @@ export function getAbTestVariant(
   }
   if (!accountId || !isAbTestRunning(test, now)) return getAbTestControl(test)
   return getAssignedVariant(test, accountId)
+}
+
+// ---------- visitor tests ----------
+
+/** Picks a variant at random: visitors have no id to hash. */
+export function pickAbTestVariant(test: AbTest, random = Math.random) {
+  const index = Math.floor(random() * test.variants.length)
+  return test.variants[index]?.id ?? getAbTestControl(test)
+}
+
+/** The cookie that keeps a visitor's variant; it holds only the variant id. */
+export function getAbTestCookieName(test: AbTest) {
+  return `ab_${test.id}`
+}
+
+/** A day past the window, so a sign-up on the last day can still record it. */
+export function getAbTestCookieExpiry(test: AbTest) {
+  const end = test.endsAt ? Date.parse(test.endsAt) : Number.NaN
+  return new Date(
+    (Number.isFinite(end) ? end : Date.now()) + 24 * 60 * 60 * 1000,
+  )
+}
+
+/** The variant a `Cookie` header keeps for `test`, if it names one of its variants. */
+export function readAbTestCookie(
+  test: AbTest,
+  cookieHeader: string | null | undefined,
+): string | null {
+  if (!cookieHeader) return null
+  const name = getAbTestCookieName(test)
+  for (const part of cookieHeader.split(';')) {
+    const separator = part.indexOf('=')
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue
+    const value = part.slice(separator + 1).trim()
+    return test.variants.some((variant) => variant.id === value) ? value : null
+  }
+  return null
+}
+
+/**
+ * Account prefs key holding the visitor tests an account signed up in: a JSON
+ * object string of test id to variant id, as `{"home-hero-2026-12":"team"}`.
+ */
+export const AB_TESTS_PREFS_KEY = 'console.abTests'
+
+/**
+ * `stored` (the prefs value) with `picks` added, or `null` when it already
+ * holds every pick. A test recorded once keeps its first variant.
+ */
+export function mergeAbTestPrefs(
+  stored: unknown,
+  picks: Record<string, string>,
+): string | null {
+  let recorded: Record<string, unknown> = {}
+  if (typeof stored === 'string' && stored) {
+    try {
+      const parsed: unknown = JSON.parse(stored)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        recorded = parsed as Record<string, unknown>
+      }
+    } catch {
+      recorded = {}
+    }
+  }
+  const added = Object.entries(picks).filter(
+    ([testId]) => !(testId in recorded),
+  )
+  if (added.length === 0) return null
+  return JSON.stringify({ ...recorded, ...Object.fromEntries(added) })
 }
 
 // ---------- variants picked in Debug → A/B tests ----------

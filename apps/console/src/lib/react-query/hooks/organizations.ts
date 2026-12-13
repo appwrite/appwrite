@@ -139,10 +139,6 @@ export async function resolveProjectTeamIdFromConsole(
   if (!projectId) return null
   try {
     const orgs = await fetchOrganizations()
-    const { listConsoleProjects } = await import(
-      '@/lib/appwrite/console-projects'
-    )
-    const { Query } = await import('@appwrite.io/console')
     for (const org of orgs.teams ?? []) {
       try {
         const list = await listConsoleProjects({

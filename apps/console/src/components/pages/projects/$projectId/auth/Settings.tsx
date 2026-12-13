@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ProjectAuthMethodId } from '@appwrite.io/console'
+import { ProjectAuthMethodId, type Models } from '@appwrite.io/console'
 import {
   projectQueryOptions,
   useConsoleVariables,
@@ -21,6 +21,7 @@ import {
   UserPlus,
   Lock,
   Network,
+  QrCode,
   Settings,
   type LucideIcon,
 } from 'lucide-react'
@@ -119,6 +120,11 @@ export const AUTH_METHODS: ReadonlyArray<{
     },
   },
   {
+    key: ProjectAuthMethodId.Qr,
+    label: 'QR code',
+    icon: QrCode,
+  },
+  {
     key: ProjectAuthMethodId.Ldap,
     label: 'LDAP',
     icon: Network,
@@ -128,6 +134,17 @@ export const AUTH_METHODS: ReadonlyArray<{
     },
   },
 ]
+
+/** The auth methods to show: a server without QR code sign-in does not list it. */
+export function availableAuthMethods(
+  project: Models.Project | null | undefined,
+) {
+  return AUTH_METHODS.filter(
+    (method) =>
+      method.key !== ProjectAuthMethodId.Qr ||
+      project?.authMethods?.some(({ $id }) => $id === method.key),
+  )
+}
 
 export function AuthSettings({ projectId }: AuthSettingsProps) {
   const t = useT()
@@ -139,6 +156,10 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
   const { platforms } = usePlatforms(projectId)
   const { sitesDomain, functionsDomain } = useConsoleVariables(
     projectData?.region,
+  )
+  const availableMethods = availableAuthMethods(projectData).filter(
+    // LDAP is an Appwrite Cloud feature.
+    (method) => isCloud || method.key !== ProjectAuthMethodId.Ldap,
   )
   const passkeyReady = security.authPasskey.origins.length > 0
   // Enabling LDAP needs a directory to sign in against.
@@ -240,10 +261,7 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
             {t('Enable the authentication methods you wish to use.')}
           </p>
           <div className={RESOURCE_CARD_GRID_CLASSNAME}>
-            {AUTH_METHODS.filter(
-              // LDAP is an Appwrite Cloud feature.
-              (method) => isCloud || method.key !== ProjectAuthMethodId.Ldap,
-            ).map((method) => {
+            {availableMethods.map((method) => {
               const Icon = method.icon
               const isUpdating = updatingAuthMethods.has(method.key)
               const enabled = authMethods[method.key] ?? false
