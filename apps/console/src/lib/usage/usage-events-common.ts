@@ -332,7 +332,7 @@ export async function fetchProjectUsageEventBreakdown(
 }
 
 /** listEvents accepts at most this many metrics in one request. */
-const USAGE_EVENTS_METRICS_PER_REQUEST = 10
+export const USAGE_EVENTS_METRICS_PER_REQUEST = 10
 
 /**
  * One total per metric over the window: listEvents with no interval and no
