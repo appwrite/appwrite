@@ -141,7 +141,7 @@ impl Fallback {
         let matched = declined.extensions().get::<Matched>().and_then(|matched| matched.route);
         let route = matched.unwrap_or("/*");
         if let Some(path) = matched
-            && self.retired.contains(&(request.method().to_ascii_uppercase(), path))
+            && self.retires(request.method(), path)
         {
             self.count(Outcome::Retired, &reason, route);
             return declined;
@@ -166,6 +166,14 @@ impl Fallback {
                 declined
             }
         }
+    }
+
+    /// Whether `path` (the matched route's) is retired for `method`: a `HEAD` is answered by its
+    /// `GET` route, as the router serves it, so it is retired with that route.
+    fn retires(&self, method: &str, path: &'static str) -> bool {
+        let method = method.to_ascii_uppercase();
+        let method = if method == "HEAD" { "GET".to_owned() } else { method };
+        self.retired.contains(&(method, path))
     }
 
     /// Counts a declined request; `reason` is a [`Reason`]'s name, which only this process sets.

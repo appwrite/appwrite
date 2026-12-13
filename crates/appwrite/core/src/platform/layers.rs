@@ -694,9 +694,10 @@ mod tests {
         let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
 
         assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+        assert_eq!(answer(&mut service, "HEAD", &[]).await, (405, true), "a HEAD is its GET route's");
         assert_eq!(answer(&mut service, "POST", &[]).await, (200, false));
         assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert_eq!(outcomes(&telemetry), ["retired", "forwarded"]);
+        assert_eq!(outcomes(&telemetry), ["retired", "retired", "forwarded"]);
         let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
         let retired = points.iter().find(|point| point.attributes.iter().any(|(_, value)| *value == "retired".into()));
         assert!(
