@@ -5,66 +5,16 @@
 //! through that model, and dates given their offset. No response format filter changes these
 //! models.
 
-use bytes::Bytes;
-use php_std::json::Flags;
-use php_std::types::ArrayKey;
-use utopia_database::value::{Array, Ext, to_plain};
+use utopia_database::value::Array;
 use utopia_database::{Document, Value};
-use utopia_http::{Response, StatusCode};
+use utopia_http::Response;
 
-use appwrite_core::{Error, Result};
+use appwrite_core::Result;
+use appwrite_core::response::rules::{self, Content, Default, Plain, array, json, key, optional, rule, unfiltered};
 
-type Plain = php_std::Value;
-type Content = php_std::Array;
-
-/// A rule's `default`.
-#[derive(Debug, Clone, Copy)]
-enum Default {
-    Str(&'static str),
-    Bool(bool),
-    Int(i64),
-    Null,
-    /// `[]`.
-    List,
-    /// A list of strings (`['users']`).
-    Strings(&'static [&'static str]),
-    /// `new \stdClass()`.
-    Object,
-    /// `DateTime::now()`.
-    Now,
-}
-
-impl Default {
-    fn value(self) -> Value {
-        match self {
-            Default::Str(s) => Value::from(s),
-            Default::Bool(b) => Value::Bool(b),
-            Default::Int(i) => Value::Int(i),
-            Default::Null => Value::Null,
-            Default::List => Value::Array(Array::new()),
-            Default::Strings(items) => utopia_database::value::list(items.iter().map(|item| Value::from(*item))),
-            Default::Object => Value::Object(Array::new()),
-            Default::Now => Value::from(utopia_database::datetime::now().as_str()),
-        }
-    }
-}
-
-/// A rule of a model (`addRule($key, [...])`).
-#[derive(Debug, Clone, Copy)]
-struct Rule {
-    key: &'static str,
-    /// The rule's `type` as its error names it.
-    kind: &'static str,
-    default: Default,
-    array: bool,
-    required: bool,
-    /// A nested model's rules, for `type` = another model.
-    model: Option<&'static Model>,
-}
-
-const fn rule(key: &'static str, kind: &'static str, default: Default) -> Rule {
-    Rule { key, kind, default, array: false, required: true, model: None }
-}
+/// A model of these reads.
+pub(crate) type Model = rules::Model;
+type Rule = rules::Rule;
 
 const fn string(key: &'static str) -> Rule {
     rule(key, "string", Default::Str(""))
@@ -78,27 +28,9 @@ const fn integer(key: &'static str, default: i64) -> Rule {
     rule(key, "integer", Default::Int(default))
 }
 
-const fn array(rule: Rule) -> Rule {
-    Rule { array: true, ..rule }
-}
-
-const fn optional(rule: Rule) -> Rule {
-    Rule { required: false, ..rule }
-}
-
-/// A model: its rules in order and its `filter()`.
-#[derive(Debug)]
-pub(crate) struct Model {
-    /// The key of the model's list (`BaseList`) that holds its items.
-    list_key: &'static str,
-    rules: &'static [Rule],
-    filter: fn(&mut Document),
-}
-
-fn unfiltered(_: &mut Document) {}
-
 /// `Response\Model\Provider`.
 pub(crate) static PROVIDER: Model = Model {
+    kind: (),
     list_key: "providers",
     rules: &[
         string("$id"),
@@ -142,6 +74,7 @@ fn provider_filter(document: &mut Document) {
 
 /// `Response\Model\Topic`.
 pub(crate) static TOPIC: Model = Model {
+    kind: (),
     list_key: "topics",
     rules: &[
         string("$id"),
@@ -161,6 +94,7 @@ pub(crate) static TOPIC: Model = Model {
 
 /// `Response\Model\Target`.
 pub(crate) static TARGET: Model = Model {
+    kind: (),
     list_key: "targets",
     rules: &[
         string("$id"),
@@ -178,6 +112,7 @@ pub(crate) static TARGET: Model = Model {
 
 /// `Response\Model\Subscriber`.
 pub(crate) static SUBSCRIBER: Model = Model {
+    kind: (),
     list_key: "subscribers",
     rules: &[
         string("$id"),
@@ -195,6 +130,7 @@ pub(crate) static SUBSCRIBER: Model = Model {
 
 /// `Response\Model\Message`.
 pub(crate) static MESSAGE: Model = Model {
+    kind: (),
     list_key: "messages",
     rules: &[
         string("$id"),
@@ -214,70 +150,10 @@ pub(crate) static MESSAGE: Model = Model {
     filter: unfiltered,
 };
 
-fn key(key: &str) -> ArrayKey {
-    ArrayKey::normalize(php_std::Str::from(key))
-}
-
-/// `Model::formatDatetime()`: a date in the database format with its offset; anything else as
-/// it is.
-fn format_datetime(value: Plain) -> Plain {
-    let Plain::Str(text) = &value else { return value };
-    if text.as_bytes().get(10) != Some(&b' ') {
-        return value;
-    }
-    let text = String::from_utf8_lossy(text.as_bytes()).into_owned();
-    match utopia_database::datetime::format_tz(Some(&text)) {
-        Some(formatted) => Plain::from(formatted.as_str()),
-        None => value,
-    }
-}
-
-/// `Response::output($document, $model)`.
+/// `Response::output($document, $model)`. No Messaging rule is sensitive and no edition adds
+/// attributes to these models.
 pub(crate) fn output(model: &Model, document: &Document) -> Result<Content> {
-    let mut data = document.clone();
-    (model.filter)(&mut data);
-    let mut out = Content::with_capacity(model.rules.len());
-    for rule in model.rules {
-        if !data.is_set(rule.key) {
-            if !rule.required {
-                out.set(key(rule.key), Plain::Null);
-                continue;
-            }
-            data.put(rule.key, rule.default.value());
-        }
-        let value = data.get(rule.key).cloned().unwrap_or(Value::Null);
-        let mut rendered = if rule.array {
-            let Value::Array(items) = &value else {
-                return Err(Error::internal(format!("{} must be an array of type {}", rule.key, rule.kind)));
-            };
-            let mut list = Content::with_capacity(items.len());
-            for (index, item) in items.iter() {
-                let item = match (rule.model, item) {
-                    (Some(nested), Value::Ext(Ext::Document(item))) => Plain::Array(output(nested, item)?),
-                    (Some(nested), Value::Array(item)) => {
-                        let item = Document::new(item.clone()).map_err(Error::from)?;
-                        Plain::Array(output(nested, &item)?)
-                    }
-                    _ => to_plain(item),
-                };
-                list.set(index.to_owned(), item);
-            }
-            Plain::Array(list)
-        } else {
-            match (rule.model, &value) {
-                (Some(nested), Value::Ext(Ext::Document(item))) => Plain::Array(output(nested, item)?),
-                _ => to_plain(&value),
-            }
-        };
-        if rule.kind == "datetime" {
-            rendered = match rendered {
-                Plain::Array(items) if rule.array => Plain::Array(items.map_values(|_, v| format_datetime(v.clone()))),
-                other => format_datetime(other),
-            };
-        }
-        out.set(key(rule.key), rendered);
-    }
-    Ok(out)
+    rules::output(model, document, true, &[])
 }
 
 /// `$response->dynamic($document, $model)`.
@@ -292,21 +168,7 @@ pub(crate) fn list(model: &Model, total: i64, documents: &[Document]) -> Result<
     for document in documents {
         items.push(Plain::Array(output(model, document)?));
     }
-    let mut content = Content::new();
-    content.set(key("total"), Plain::Int(total));
-    content.set(key(model.list_key), Plain::Array(Content::from_list(items)));
-    json(&content)
-}
-
-/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
-fn json(content: &Content) -> Result<Response> {
-    let body = if content.is_empty() {
-        "{}".to_owned()
-    } else {
-        php_std::json::encode(&Plain::Array(content.clone()), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-            .map_err(|e| Error::internal(format!("Failed to parse response: {}", e.message())))?
-    };
-    Ok(Response::json_bytes(StatusCode::OK, Bytes::from(body)))
+    json(&rules::list_content(model, total, items))
 }
 
 #[cfg(test)]
@@ -396,7 +258,7 @@ mod tests {
     }
 
     fn encode(content: &Content) -> String {
-        php_std::json::encode(&Plain::Array(content.clone()), Flags::UNESCAPED_UNICODE, 512).unwrap()
+        php_std::json::encode(&Plain::Array(content.clone()), php_std::json::Flags::UNESCAPED_UNICODE, 512).unwrap()
     }
 
     /// `Provider::filter()`: `bundle` shown as `bundleId`, secrets left out, empty JSON as `{}`.
