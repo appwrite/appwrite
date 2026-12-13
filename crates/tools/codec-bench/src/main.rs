@@ -3,6 +3,7 @@
 //! cache today).
 //!
 //! `cargo run --release -p codec-bench [iterations]`
+//! `cargo run --release -p codec-bench user-path [iterations]`: see [`user_path`].
 //!
 //! Payloads: the cache entries of `php-std/tests/fixtures/igbinary/` (a user
 //! document and collection definitions with 20 and 80 attributes, written by
@@ -17,6 +18,7 @@ mod cbor;
 mod msgpack;
 mod tree;
 mod typed;
+mod user_path;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -225,6 +227,17 @@ fn row(payload: &str, codec: &str, bytes: usize, igb: usize, decode: f64, encode
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("user-path") {
+        let iterations: u32 = std::env::args().nth(2).map_or(5_000, |n| n.parse().expect("iterations"));
+        let user = payloads().into_iter().next().expect("the user payload");
+        // The user as the main table has it: empty-object prefs, two tokens and two memberships.
+        let mut doc = document(&user.value).clone();
+        doc.set(key("prefs"), Value::Object(Array::new()));
+        doc.set(key("tokens"), Value::Array(Array::from_list((0..2).map(|n| token(&doc, n)).collect())));
+        doc.set(key("memberships"), Value::Array(Array::from_list((0..2).map(|n| membership(&doc, n)).collect())));
+        user_path::run(&with_document(&user.value, Value::Array(doc)), iterations);
+        return;
+    }
     let iterations: u32 = std::env::args().nth(1).map_or(5_000, |n| n.parse().expect("iterations"));
     println!(
         "{:<26} {:<22} {:>8} {:>7} {:>11} {:>11}",
