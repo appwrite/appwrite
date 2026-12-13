@@ -26,6 +26,7 @@ use crate::api::{self, METRIC_READS, Parents};
 use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
+use crate::transaction;
 use crate::unported::{TimingOut, Unported};
 use crate::{Api, DOCUMENTS_READ};
 
@@ -67,8 +68,19 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
-    if !transaction_id.is_null() {
-        return Err(refuse(context, Unported::Transaction));
+    // A list within a transaction is served here only where the transaction stages nothing in
+    // the collection, so `TransactionState::listDocuments()` reads the stored rows as a plain
+    // list does. Its `find()` keeps relationships a plain list skips, and it refuses
+    // aggregations: both stay with PHP, as does any list over staged rows.
+    if let Json::String(transaction_id) = &transaction_id {
+        if parents.has_relationships() {
+            return Err(refuse(context, Unported::Transaction));
+        }
+        if let Some(transaction) = transaction::transaction(context, &db, transaction_id).await?
+            && transaction::touches(&transaction::logs(&db, &transaction).await?, &parents.table)
+        {
+            return Err(refuse(context, Unported::Transaction));
+        }
     }
     if queries.iter().any(|q| q.method().is_join()) {
         return Err(refuse(context, Unported::Join));
@@ -135,6 +147,9 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
 
     let started = Instant::now();
     let parsed = Query::group_by_type(&queries).map_err(&fail)?;
+    if !transaction_id.is_null() && parsed.is_aggregation() {
+        return Err(refuse(context, Unported::Transaction));
+    }
     let kind = if parsed.is_aggregation() || parsed.distinct { Kind::Aggregate } else { Kind::Document };
     // `Operations::counts()`: a row of an aggregation or of a `distinct` read is one operation.
     let counts = |documents: &[Document]| match kind {
@@ -144,7 +159,8 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
     let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
 
-    let (documents, total, reads) = if ttl > 0 {
+    // A list within a transaction is never cached (`XList.php`).
+    let (documents, total, reads) = if ttl > 0 && transaction_id.is_null() {
         let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
         let roles = db.authorization().roles();
         let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
