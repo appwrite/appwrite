@@ -54,7 +54,7 @@ final class MessagePack implements Codec
 
     public function encode(mixed $value): string
     {
-        $payload = self::guarded(static fn (): string => msgpack_pack($value));
+        $payload = $this->guarded(static fn (): string => msgpack_pack($value));
         if (\strlen($payload) > self::MAX_INFLATED) {
             // Readers refuse to inflate past the limit: never store what they cannot read.
             throw new RuntimeException('Value packs past the MessagePack payload limit.');
@@ -83,7 +83,7 @@ final class MessagePack implements Codec
 
         $payload = substr($value, 4);
         if ($flags & self::DEFLATED) {
-            $payload = self::guarded(static fn (): string|false => gzuncompress($payload, self::MAX_INFLATED));
+            $payload = $this->guarded(static fn (): string|false => gzuncompress($payload, self::MAX_INFLATED));
             if ($payload === false) {
                 throw new RuntimeException('MessagePack payload does not inflate.');
             }
@@ -91,7 +91,7 @@ final class MessagePack implements Codec
 
         // The extension warns on malformed input and returns false or null,
         // which a stored false or null could not be told apart from.
-        return self::guarded(static fn (): mixed => msgpack_unpack($payload));
+        return $this->guarded(static fn (): mixed => msgpack_unpack($payload));
     }
 
     /**
@@ -102,7 +102,7 @@ final class MessagePack implements Codec
      * @param  callable(): T  $call
      * @return T
      */
-    private static function guarded(callable $call): mixed
+    private function guarded(callable $call): mixed
     {
         set_error_handler(static fn (int $severity, string $message): never => throw new RuntimeException($message));
         try {
