@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use appwrite_logging::Logging;
 use serde_json::Value;
-use utopia_cache::{Cache, Igbinary, Redis as RedisCache};
+use utopia_cache::{AnyCodec, Cache, Compat, Redis as RedisCache};
 use utopia_client::PublicInternet;
 use utopia_queue::{self as queue, Consume, Delivery, Publisher, Worker};
 use utopia_span::{Exporter, Failure, Level, Span, Stdout};
@@ -273,7 +273,9 @@ async fn connect(config: Config) -> Result<(WebhookRunner<LivePlatformStore, Liv
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Igbinary)));
+            // Reads igbinary, MessagePack and JSON entries, as PHP's and the API's
+            // readers do, so a writer can move off igbinary; writes stay igbinary.
+            let raw = Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, Compat::new(AnyCodec::Igbinary))));
             let cache = if config.redis.cache_namespace.is_empty() {
                 raw
             } else {

@@ -563,26 +563,32 @@ fn main() -> ExitCode {
     code
 }
 
-/// Igbinary cache codec without `utopia-cache`'s process-wide decoded LRU.
+/// The shared cache's codec without `utopia-cache`'s process-wide decoded LRU: writes
+/// igbinary and reads entries by their leading bytes, as `utopia_cache::Compat` does
+/// (igbinary, MessagePack, JSON), so a writer can move off igbinary.
 ///
 /// `utopia_cache::Igbinary` keeps up to 3 MiB of raw igbinary payloads (~45–65 MiB once expanded
 /// to `php_std::Value`) permanently in static caches tuned for the API server. This worker mounts
 /// Redis primarily to invalidate keys on document updates and reads deployments once (each with
 /// potentially large `buildLogs`), so retaining decoded payloads in process RAM only bloats RSS.
 #[derive(Debug, Clone, Copy, Default)]
-struct DirectIgbinary;
+struct DirectCompat;
 
-impl Codec for DirectIgbinary {
+impl Codec for DirectCompat {
     fn encode(&self, value: &php_std::Value) -> utopia_cache::Result<Vec<u8>> {
         Ok(php_std::igbinary::serialize(value))
     }
 
     fn decode(&self, bytes: &[u8]) -> utopia_cache::Result<php_std::Value> {
-        if bytes.is_empty() {
-            return Err(CacheError::Runtime("Value is not an igbinary payload.".into()));
+        match utopia_cache::Compat::format(bytes) {
+            "igbinary" => {
+                let owned = bytes::Bytes::copy_from_slice(bytes);
+                php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
+            }
+            "msgpack" => utopia_cache::MessagePack.decode_uncached(bytes),
+            "json" => utopia_cache::Json.decode(bytes),
+            _ => Err(CacheError::Runtime("Value carries an unsupported igbinary format version.".into())),
         }
-        let owned = bytes::Bytes::copy_from_slice(bytes);
-        php_std::igbinary::unserialize(&owned).map_err(|e| CacheError::Runtime(e.to_string()))
     }
 }
 
@@ -602,7 +608,7 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectIgbinary))), &config)
+            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat))), &config)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
@@ -1084,16 +1090,20 @@ mod tests {
     }
 
     #[test]
-    fn direct_igbinary_codec_matches_utopia_igbinary_wire_format() {
+    fn direct_codec_writes_igbinary_and_reads_every_shared_format() {
         let mut arr = php_std::Array::new();
         arr.set(php_std::ArrayKey::from("time"), php_std::Value::Int(1_700_000_000));
         arr.set(php_std::ArrayKey::from("data"), php_std::Value::from("screenshot"));
         let val = php_std::Value::Array(arr);
 
         let expected_bytes = utopia_cache::Igbinary.encode(&val).unwrap();
-        let actual_bytes = DirectIgbinary.encode(&val).unwrap();
+        let actual_bytes = DirectCompat.encode(&val).unwrap();
         assert_eq!(actual_bytes, expected_bytes);
-        assert_eq!(DirectIgbinary.decode(&expected_bytes).unwrap(), val);
-        assert!(DirectIgbinary.decode(b"").is_err());
+        assert_eq!(DirectCompat.decode(&expected_bytes).unwrap(), val);
+        for other in [utopia_cache::MessagePack.encode(&val).unwrap(), utopia_cache::Json.encode(&val).unwrap()] {
+            assert_eq!(DirectCompat.decode(&other).unwrap(), val);
+        }
+        assert!(DirectCompat.decode(b"").is_err());
+        assert!(DirectCompat.decode(b"\0\0\0\x09anything").is_err());
     }
 }

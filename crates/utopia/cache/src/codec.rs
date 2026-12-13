@@ -1,8 +1,11 @@
 //! [`Codec`]: how a cache value becomes the bytes an adapter stores.
 
+use std::sync::{Arc, OnceLock};
+
 use bytes::Bytes;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, ArrayKey, Value};
+use utopia_telemetry::{Counter, Telemetry, Value as Attribute};
 
 use crate::{Error, Result};
 
@@ -29,6 +32,12 @@ pub trait Codec: Send + Sync + 'static {
         record.set(ArrayKey::from("time"), Value::Int(time));
         record.set(ArrayKey::from("data"), data.clone());
         self.encode(&Value::Array(record))
+    }
+
+    /// Hands the codec a telemetry backend for its own metrics. Adapters
+    /// forward theirs here; the default ignores it.
+    fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
+        let _ = telemetry;
     }
 }
 
@@ -237,27 +246,46 @@ impl Codec for MessagePack {
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<Value> {
+        let flags = Self::flags(bytes)?;
+        crate::decoded::decoded(bytes, |bytes| Self::unpack(bytes, flags))
+    }
+}
+
+impl MessagePack {
+    /// [`Codec::decode`] without the process-wide cache of decoded payloads,
+    /// for a process that reads few entries once each (a worker), where
+    /// keeping them decoded only grows its memory.
+    pub fn decode_uncached(&self, bytes: &[u8]) -> Result<Value> {
+        let flags = Self::flags(bytes)?;
+        Self::unpack(&Bytes::copy_from_slice(bytes), flags)
+    }
+
+    /// The header's flags, or an error for bytes this codec did not write.
+    fn flags(bytes: &[u8]) -> Result<u8> {
         let not_ours = || Error::Runtime("Value is not a MessagePack payload.".into());
         let [m0, m1, version, flags] = *bytes.first_chunk::<4>().ok_or_else(not_ours)?;
         if [m0, m1] != Self::MARKER || version != Self::VERSION || flags & !Self::DEFLATED != 0 {
             return Err(not_ours());
         }
-        crate::decoded::decoded(bytes, |bytes| {
-            let body = bytes.slice(4..);
-            let payload = if flags & Self::DEFLATED == 0 {
-                body
-            } else {
-                let mut inflated = Vec::with_capacity(body.len() * 4);
-                let reader = flate2::read::ZlibDecoder::new(&body[..]);
-                std::io::Read::read_to_end(&mut std::io::Read::take(reader, Self::MAX_INFLATED + 1), &mut inflated)
-                    .map_err(|e| Error::Runtime(e.to_string()))?;
-                if inflated.len() as u64 > Self::MAX_INFLATED {
-                    return Err(Error::Runtime("MessagePack payload inflates past its limit.".into()));
-                }
-                Bytes::from(inflated)
-            };
-            php_std::msgpack::unpack(&payload).map_err(|e| Error::Runtime(e.to_string()))
-        })
+        Ok(flags)
+    }
+
+    /// The value of a whole entry, header included, whose header is valid.
+    fn unpack(bytes: &Bytes, flags: u8) -> Result<Value> {
+        let body = bytes.slice(4..);
+        let payload = if flags & Self::DEFLATED == 0 {
+            body
+        } else {
+            let mut inflated = Vec::with_capacity(body.len() * 4);
+            let reader = flate2::read::ZlibDecoder::new(&body[..]);
+            std::io::Read::read_to_end(&mut std::io::Read::take(reader, Self::MAX_INFLATED + 1), &mut inflated)
+                .map_err(|e| Error::Runtime(e.to_string()))?;
+            if inflated.len() as u64 > Self::MAX_INFLATED {
+                return Err(Error::Runtime("MessagePack payload inflates past its limit.".into()));
+            }
+            Bytes::from(inflated)
+        };
+        php_std::msgpack::unpack(&payload).map_err(|e| Error::Runtime(e.to_string()))
     }
 }
 
@@ -269,6 +297,8 @@ pub enum AnyCodec {
     Json,
     /// [`Igbinary`].
     Igbinary,
+    /// [`MessagePack`].
+    MessagePack,
 }
 
 impl Codec for AnyCodec {
@@ -276,6 +306,7 @@ impl Codec for AnyCodec {
         match self {
             AnyCodec::Json => Json.encode(value),
             AnyCodec::Igbinary => Igbinary.encode(value),
+            AnyCodec::MessagePack => MessagePack.encode(value),
         }
     }
 
@@ -283,6 +314,7 @@ impl Codec for AnyCodec {
         match self {
             AnyCodec::Json => Json.decode(bytes),
             AnyCodec::Igbinary => Igbinary.decode(bytes),
+            AnyCodec::MessagePack => MessagePack.decode(bytes),
         }
     }
 
@@ -290,7 +322,107 @@ impl Codec for AnyCodec {
         match self {
             AnyCodec::Json => Json.encode_envelope(time, data),
             AnyCodec::Igbinary => Igbinary.encode_envelope(time, data),
+            AnyCodec::MessagePack => MessagePack.encode_envelope(time, data),
         }
+    }
+}
+
+/// Reads every format, writes one: the reader of a cache whose writer may
+/// change (`Utopia\Cache\Codec\Compat`).
+///
+/// Switching a busy cache's codec outright turns every entry into a miss at
+/// once. Reading all formats lets the writer change while entries written
+/// before it are still served until their TTL. The reader is picked from the
+/// leading bytes, as PHP picks it: igbinary's header (`00 00 00 02`), then
+/// MessagePack's marker (`F5 'M'`), then JSON. Any other leading NUL is an
+/// igbinary version this build cannot read: a decode failure, so a miss.
+///
+/// With telemetry ([`Codec::set_telemetry`]), each decode is counted on
+/// `cache.decode` by `format` (`igbinary`, `msgpack`, `json`, `unsupported`).
+/// The counter is temporary, while the cache moves off igbinary.
+///
+/// ```
+/// use php_std::types::Value;
+/// use utopia_cache::{AnyCodec, Codec, Compat, Igbinary, Json, MessagePack};
+///
+/// let compat = Compat::new(AnyCodec::Igbinary);
+/// let value = Value::from("hello");
+/// assert_eq!(compat.encode(&value)?, Igbinary.encode(&value)?);
+/// for bytes in [Igbinary.encode(&value)?, MessagePack.encode(&value)?, Json.encode(&value)?] {
+///     assert_eq!(compat.decode(&bytes)?, value);
+/// }
+/// assert!(compat.decode(b"\0\0\0\x09anything").is_err());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// ```php
+/// use Utopia\Cache\Codec\Compat;
+/// use Utopia\Cache\Codec\Igbinary;
+///
+/// $compat = new Compat(new Igbinary());
+/// ```
+#[derive(Debug, Default)]
+pub struct Compat {
+    writer: AnyCodec,
+    decodes: OnceLock<Counter>,
+}
+
+impl Compat {
+    /// igbinary's header: a NUL byte and the format version, currently 2.
+    pub const IGBINARY_MAGIC: [u8; 4] = [0, 0, 0, 2];
+
+    /// Reads every format, writes with `writer`.
+    pub const fn new(writer: AnyCodec) -> Self {
+        Compat { writer, decodes: OnceLock::new() }
+    }
+
+    /// The codec it writes with.
+    pub const fn writer(&self) -> AnyCodec {
+        self.writer
+    }
+
+    /// The format `bytes` lead with: `igbinary`, `msgpack`, `json`, or
+    /// `unsupported` for a NUL-led payload that is not igbinary version 2.
+    pub fn format(bytes: &[u8]) -> &'static str {
+        if bytes.starts_with(&Self::IGBINARY_MAGIC) {
+            "igbinary"
+        } else if bytes.starts_with(&MessagePack::MARKER) {
+            "msgpack"
+        } else if bytes.first() == Some(&0) {
+            "unsupported"
+        } else {
+            "json"
+        }
+    }
+}
+
+impl Codec for Compat {
+    fn encode(&self, value: &Value) -> Result<Vec<u8>> {
+        self.writer.encode(value)
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Value> {
+        let format = Self::format(bytes);
+        if let Some(decodes) = self.decodes.get() {
+            decodes.add(1, &[("format", Attribute::from(format))]);
+        }
+        match format {
+            "igbinary" => Igbinary.decode(bytes),
+            "msgpack" => MessagePack.decode(bytes),
+            "json" => Json.decode(bytes),
+            _ => Err(Error::Runtime("Value carries an unsupported igbinary format version.".into())),
+        }
+    }
+
+    fn encode_envelope(&self, time: i64, data: &Value) -> Result<Vec<u8>> {
+        self.writer.encode_envelope(time, data)
+    }
+
+    /// The first backend wins: the counter is made once.
+    fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
+        let _ = self.decodes.get_or_init(|| {
+            telemetry.counter("cache.decode", Some("{decode}"), Some("Cache entries decoded, by format."))
+        });
     }
 }
 
