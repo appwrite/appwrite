@@ -249,7 +249,7 @@ async fn unported_lists_are_refused_with_their_reason() {
     let stack = stack("unported").await;
     let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
     for (target, reason) in [
-        (format!("{BOOKS}?transactionId=t1"), "transaction"),
+        ("/v1/databases/legacy/collections/posts/documents?transactionId=t1".to_owned(), "transaction"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
     ] {

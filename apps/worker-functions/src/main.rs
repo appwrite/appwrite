@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use utopia_auth::jwt::Hs256;
-use utopia_cache::{Cache, Igbinary, Redis as RedisCache};
+use utopia_cache::{AnyCodec, Cache, Compat, Redis as RedisCache};
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
 use utopia_database::{datetime, id};
 use utopia_dsn::Dsn;
@@ -182,7 +182,10 @@ async fn connect(
         .get_connection_manager()
         .await
         .map_err(|e| Failure::new("connect.cache", e.to_string()))?;
-    let raw_cache = Cache::from_dyn(Arc::new(RedisCache::with_codec(cache_conn.clone(), Igbinary)));
+    // Reads igbinary, MessagePack and JSON entries, as PHP's and the API's
+    // readers do; writes what `_APP_CACHE_CODEC` names, as they do.
+    let writer = AnyCodec::named(&config.redis.cache_codec).map_err(|e| Failure::new("connect.cache", e))?;
+    let raw_cache = Cache::from_dyn(Arc::new(RedisCache::with_codec(cache_conn.clone(), Compat::new(writer))));
     let cache = if config.redis.cache_namespace.is_empty() {
         raw_cache
     } else {

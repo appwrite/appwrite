@@ -38,19 +38,15 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: $namespace,
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
     // A write: its event (`None` for one the action sets), audit and rate limits, which a shadow
@@ -67,19 +63,17 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: $namespace,
-            sdk_method: $sdk,
+            name: $name,
+            sdk: $sdk,
             scopes: $scopes,
             event: $event,
             audit: Some(appwrite_core::platform::Audit { event: $audit_event, resource: $audit_resource }),
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, abuse: $abuse, dry_run: true, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }
@@ -90,23 +84,11 @@ pub mod list_cache;
 mod metadata;
 mod model;
 mod read_ahead;
+mod transaction;
 pub mod unported;
 mod write;
 
 pub use api::Api;
-
-/// Each value of `array`, mutably, in order (`foreach ($array as &$value)`).
-pub(crate) fn each_mut<X: php_std::Extension>(
-    array: &mut php_std::Array<X>,
-    mut f: impl FnMut(&mut php_std::Value<X>),
-) {
-    let keys: Vec<php_std::types::ArrayKey> = array.keys().map(|key| key.to_owned()).collect();
-    for key in keys {
-        if let Some(value) = array.get_mut(&key) {
-            f(value);
-        }
-    }
-}
 
 impl Module for Databases {
     fn name(&self) -> &'static str {

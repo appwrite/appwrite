@@ -51,8 +51,8 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Search engine (Google, Bing)': '検索エンジン（Google、Bing）',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'AI アシスタント（ChatGPT、Claude、Perplexity）',
-  'Coding agent (Claude Code, Cursor, Codex)':
-    'コーディングエージェント（Claude Code、Cursor、Codex）',
+  'Coding agent (Claude Code, Codex, Grok Build)':
+    'コーディングエージェント（Claude Code、Codex、Grok Build）',
   'Blog, docs, or tutorial': 'ブログ、ドキュメント、チュートリアル',
   'Social media (X, LinkedIn, Reddit)':
     'ソーシャルメディア（X、LinkedIn、Reddit）',
@@ -129,7 +129,8 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Choose how you will build to continue':
     '続けるには、開発方法を選んでください',
   'With an AI agent': 'AI エージェントで',
-  'Claude Code, Codex, Cursor, and more': 'Claude Code、Codex、Cursor など',
+  'Claude Code, Codex, Grok Build, and more':
+    'Claude Code、Codex、Grok Build など',
   'With the SDKs and API': 'SDK と API で',
   'Web, mobile, and server SDKs, or REST':
     'Web、モバイル、サーバー向け SDK、または REST',

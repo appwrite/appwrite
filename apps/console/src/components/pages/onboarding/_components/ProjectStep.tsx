@@ -144,13 +144,6 @@ function FlagImage({ code, className }: { code?: string; className?: string }) {
 
 function ProductsIncluded() {
   const t = useT()
-  const { features } = useConsoleProfile()
-  // Gated like the project nav: Videos on its flag, Monitors on alerts.
-  const products = PRODUCTS.filter((product) => {
-    if (product.id === 'videos') return features.videos
-    if (product.id === 'monitors') return features.alerts
-    return true
-  })
   return (
     <section className="space-y-3">
       <h2 className={cn('text-muted-foreground', ONBOARDING_MONO_LABEL_CLASS)}>
@@ -164,7 +157,7 @@ function ProductsIncluded() {
       */}
       <div className="overflow-hidden rounded-xl border border-border">
         <div className="-me-px -mb-px grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3">
-          {products.map((product) => {
+          {PRODUCTS.map((product) => {
             const Icon = product.icon
             return (
               <div

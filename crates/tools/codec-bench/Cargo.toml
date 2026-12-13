@@ -1,0 +1,23 @@
+[package]
+name = "codec-bench"
+description = "Sizes and encode/decode times of cache formats on Appwrite's cached documents, against igbinary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+bitcode = { version = "0.6.9", features = ["serde"] }
+bytes.workspace = true
+flate2.workspace = true
+mimalloc.workspace = true
+php-std.workspace = true
+postcard = { version = "1.1", default-features = false, features = ["alloc"] }
+rkyv = { version = "0.8.18", features = ["bytecheck"] }
+rmp = "0.8.15"
+serde.workspace = true
+serde_json.workspace = true
+utopia-cache.workspace = true
+zstd = "0.14"

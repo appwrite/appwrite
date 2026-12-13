@@ -1209,8 +1209,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Then the CLI will ask:': 'その後、CLI が次を尋ねます:',
   'which SDKs to install (e.g. TypeScript, Go).':
     'インストールする SDK (例: TypeScript、Go)。',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'それらを使用する AI ツール (Cursor、Claude など)。',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'それらを使用する AI ツール (Claude、Grok Build など)。',
   'project (this repo) or global.':
     'プロジェクト (このリポジトリ) またはグローバル。',
   'prefer symlink so skills stay up to date.':
@@ -1454,8 +1454,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Show details': '詳細を表示',
   'Hide details': '詳細を非表示',
   'Next: install MCP in your editor': '次へ: エディターに MCP をインストール',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'Cursor、Claude Code、Codex、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'Claude Code、Codex、Grok Build、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
   'What you get': 'できること',
   'Why connect': '接続する理由',
   'Without MCP': 'MCP なし',
@@ -1522,6 +1522,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'apply に必要です。シークレットを Git にコミットしないでください。',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'Terraform で Appwrite を管理',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
+  'Set up Terraform':
+    'Terraform をセットアップ',
+  'Read docs':
+    'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':

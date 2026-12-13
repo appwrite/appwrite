@@ -350,6 +350,43 @@ macro_rules! action {
     }};
 }
 
+/// A [`Route`] of a service's route table. `aliases`, `event` and `audit` are optional: a
+/// route without them has no alias, no event and no audit, as PHP's `Action` defaults. Each
+/// service wraps this in its own `route!`, which fixes its namespace, groups and labels.
+#[macro_export]
+macro_rules! route {
+    (
+        $method:expr, $path:expr,
+        namespace: $namespace:expr,
+        $(aliases: $aliases:expr,)?
+        name: $name:expr,
+        sdk: $sdk:expr,
+        scopes: $scopes:expr,
+        $(event: $event:expr,)?
+        $(audit: $audit:expr,)?
+        groups: $groups:expr,
+        labels: $labels:expr,
+        action: $action:path $(,)?
+    ) => {
+        $crate::platform::Route {
+            method: $method,
+            path: $path,
+            aliases: $crate::route!(@or [&[]] $($aliases)?),
+            name: $name,
+            namespace: $namespace,
+            sdk_method: $sdk,
+            scopes: $scopes,
+            event: $crate::route!(@or [None] $($event)?),
+            audit: $crate::route!(@or [None] $($audit)?),
+            groups: $groups,
+            labels: $labels,
+            action: $crate::action!($action),
+        }
+    };
+    (@or [$default:expr]) => { $default };
+    (@or [$default:expr] $value:expr) => { $value };
+}
+
 /// Response type returned by actions.
 pub type Reply = Response;
 
