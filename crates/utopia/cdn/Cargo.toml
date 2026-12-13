@@ -26,3 +26,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 [package.metadata.utopia]
 category = "integrations"
 php-sync = "eb6d87356c0f51f2c52986888816bee7a72c4214"
+
+[lints]
+workspace = true

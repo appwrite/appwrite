@@ -438,7 +438,6 @@ fn to_integer(value: Option<&Zval>) -> Option<i64> {
         return Some(long);
     }
     let number = call("floatval", vec![value]).ok()?.double()?;
-    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
     if !number.is_finite() || number < i64::MIN as f64 || number >= i64::MAX as f64 {
         None
     } else {

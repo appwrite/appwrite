@@ -33,3 +33,6 @@ utopia-query.workspace = true
 utopia-span.workspace = true
 utopia-telemetry.workspace = true
 tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
