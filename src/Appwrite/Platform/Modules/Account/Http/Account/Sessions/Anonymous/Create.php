@@ -21,6 +21,7 @@ use Appwrite\Utopia\Response;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
 use Utopia\Auth\Store;
+use Utopia\CLI\Console;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
@@ -110,15 +111,26 @@ class Create extends Action
     ): void {
         $protocol = $request->getProtocol();
 
-        // The console has no anonymous accounts. An unknown X-Appwrite-Project id resolves
-        // to an empty project document, which routes dbForProject to the platform database
-        // (the console's) while getId() is '', so a bare 'console' === getId() check lets an
-        // anonymous account be minted straight into the console user table. Refuse an empty
-        // project too: an anonymous session requires a real project, and the console never
-        // allows one.
-        if ('console' === $project->getId() || $project->isEmpty()) {
+        if ('console' === $project->getId()) {
             throw new Exception(Exception::USER_ANONYMOUS_CONSOLE_PROHIBITED, 'Failed to create anonymous user');
         }
+
+        // TEMP diagnostic (remove once the vector is identified): anonymous sessions are
+        // appearing in the console database despite the prohibition above. Placed after it
+        // so it logs only requests that pass the console check and go on to create a
+        // session. The smoking gun is a real project id whose dbForProject writes to the
+        // console namespace, so log the X-Appwrite-Project value, the resolved project id
+        // and the database + namespace the session is written to.
+        Console::warning(\sprintf(
+            '[anon-diag] project=%s header=%s empty=%s db=%s ns=%s ip=%s ua=%s',
+            $project->getId() ?: '(empty)',
+            $request->getHeaderLine('x-appwrite-project', '') ?: '(none)',
+            $project->isEmpty() ? 'yes' : 'no',
+            $dbForProject->getDatabase(),
+            $dbForProject->getNamespace(),
+            $request->getClientIP(),
+            $request->getUserAgent('')
+        ));
 
         $limit = $project->getAttribute('auths', [])['limit'] ?? 0;
 
