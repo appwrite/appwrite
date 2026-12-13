@@ -74,17 +74,28 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
 }
 
+/// Whether `operations` stage anything in collection `table`: when none do,
+/// `TransactionState::listDocuments()` and `countDocuments()` read the stored rows as a plain
+/// list does. Any operation on the table counts, even one that stages nothing.
+pub(crate) fn touches(operations: &[Document], table: &str) -> bool {
+    operations.iter().any(|operation| collection_of(operation) == table)
+}
+
+/// `database_<sequence>_collection_<sequence>`, the collection an operation is staged in.
+fn collection_of(operation: &Document) -> String {
+    format!(
+        "database_{}_collection_{}",
+        text(operation.get("databaseInternalId")),
+        text(operation.get("collectionInternalId")),
+    )
+}
+
 /// The state `operations` leave document `document_id` of collection `table` in (`replay()`,
 /// keeping only that document's entry). `table` is `database_<sequence>_collection_<sequence>`.
 pub(crate) fn replay(operations: &[Document], table: &str, document_id: &str) -> Staged {
     let mut state = Staged::None;
     for operation in operations {
-        let collection = format!(
-            "database_{}_collection_{}",
-            text(operation.get("databaseInternalId")),
-            text(operation.get("collectionInternalId")),
-        );
-        if collection != table {
+        if collection_of(operation) != table {
             continue;
         }
         let action = text(operation.get("action"));

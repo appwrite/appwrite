@@ -6,7 +6,7 @@ mod support;
 
 use serde_json::json;
 use support::{ADA, BOB, Stack, document, key, remove_databases, stack};
-use utopia_database::{Attribute, Collection, Value};
+use utopia_database::{Attribute, Collection, Query, Value};
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
 
@@ -52,6 +52,20 @@ async fn stage(
     readers: &[&str],
     operations: &[(&str, Option<&str>, serde_json::Value)],
 ) {
+    // `books`' table is `database_<legacy>_collection_<books>`.
+    let collection = stack.seeded.books.rsplit('_').next().unwrap().to_owned();
+    stage_in(stack, &collection, id, status, readers, operations).await;
+}
+
+/// As `stage()`, with the operations staged in the collection of sequence `collection`.
+async fn stage_in(
+    stack: &Stack,
+    collection: &str,
+    id: &str,
+    status: &str,
+    readers: &[&str],
+    operations: &[(&str, Option<&str>, serde_json::Value)],
+) {
     let db = &stack.seeded.db;
     let fields = [
         ("status", Value::from(status)),
@@ -61,13 +75,11 @@ async fn stage(
     let transaction =
         db.authorization().skip(db.create_document("transactions", document(id, readers, &fields))).await.unwrap();
     let sequence = utopia_database::value::to_text(transaction.sequence().unwrap());
-    // `books`' table is `database_<legacy>_collection_<books>`.
-    let collection = stack.seeded.books.rsplit('_').next().unwrap().to_owned();
     for (n, (action, document_id, data)) in operations.iter().enumerate() {
         let mut fields = vec![
             ("transactionInternalId", Value::from(sequence.as_str())),
             ("databaseInternalId", Value::from(stack.seeded.legacy.as_str())),
-            ("collectionInternalId", Value::from(collection.as_str())),
+            ("collectionInternalId", Value::from(collection)),
             ("action", Value::from(*action)),
             ("data", Value::from(data.to_string().as_str())),
         ];
@@ -240,6 +252,52 @@ async fn unported_transaction_reads_go_to_php() {
         );
     }
     remove_databases("tx-unported");
+}
+
+/// `XList.php` over `TransactionState::listDocuments()` and `countDocuments()`: a transaction
+/// that stages nothing in the collection (none at all, only in another collection, or no longer
+/// pending) lists the stored rows exactly as a plain list does, total included, and is never
+/// served from the list cache. A key naming a missing transaction is refused as not found; a
+/// list over staged rows, and any aggregation or `groupBy` within a transaction, still goes to PHP.
+#[utopia_async::test]
+async fn lists_where_nothing_is_staged_read_the_stored_rows() {
+    let stack = serving("tx-lists").await;
+    stage(&stack, "empty", "pending", &[], &[]).await;
+    stage_in(&stack, "999999", "elsewhere", "pending", &[], &[("update", Some("x1"), json!({"title": "Other"}))]).await;
+    stage(&stack, "done", "committed", &[], &[("update", Some("b1"), json!({"title": "Never"}))]).await;
+    stage(&stack, "here", "pending", &[], &[("update", Some("b1"), json!({"title": "Staged"}))]).await;
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+
+    let plain = stack.get(BOOKS, &keyed).await;
+    assert_eq!(plain.status, 200, "{}", plain.raw);
+    assert!(plain.body["total"].as_i64().unwrap() > 0, "{}", plain.raw);
+    for transaction in ["empty", "elsewhere", "done"] {
+        let listed = stack.get(&format!("{BOOKS}?transactionId={transaction}&ttl=60"), &keyed).await;
+        assert_eq!(listed.status, 200, "{transaction}: {}", listed.raw);
+        assert_eq!(listed.body, plain.body, "{transaction}");
+        assert_eq!(listed.headers.get("x-appwrite-cache"), None, "{transaction}: a transaction list is not cached");
+    }
+
+    let missing = stack.get(&format!("{BOOKS}?transactionId=nope"), &keyed).await;
+    assert_eq!((missing.status, missing.kind()), (404, "transaction_not_found"), "{}", missing.raw);
+    let staged = stack.get(&format!("{BOOKS}?transactionId=here"), &keyed).await;
+    assert_eq!((staged.status, staged.kind()), (405, "general_not_implemented"), "{}", staged.raw);
+    assert_eq!(staged.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("transaction"));
+
+    // An aggregation or `groupBy` within a transaction stays on PHP even when nothing is staged.
+    for query in [Query::sum("pages", "pages"), Query::group_by(["available"])] {
+        let query = urlencode(&query.to_json().unwrap());
+        let target = format!("{BOOKS}?transactionId=empty&queries[]={query}");
+        let answer = stack.get(&target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
+        assert_eq!(
+            answer.headers.get("x-appwrite-unported-reason").map(String::as_str),
+            Some("transaction"),
+            "{target}"
+        );
+    }
+    remove_databases("tx-lists");
 }
 
 fn urlencode(text: &str) -> String {
