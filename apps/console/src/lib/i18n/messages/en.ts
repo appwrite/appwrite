@@ -337,7 +337,7 @@ export const enCatalog = {
         flutter: 'Flutter',
         claude: 'Claude',
         chatgpt: 'ChatGPT',
-        cursor: 'Cursor',
+        grokBuild: 'Grok Build',
         lovable: 'Lovable',
         opencode: 'OpenCode',
         bun: 'Bun',

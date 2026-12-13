@@ -76,7 +76,7 @@ MCP server name: appwrite
 - [ChatGPT](https://appwrite.io/docs/tooling/ai/agents/chatgpt.md)
 - [Codex](https://appwrite.io/docs/tooling/ai/agents/codex.md)
 - [Claude Code](https://appwrite.io/docs/tooling/ai/agents/claude-code.md)
-- [Cursor](https://appwrite.io/docs/tooling/ai/agents/cursor.md)
+- [Grok Build](https://appwrite.io/docs/tooling/ai/agents/grok-build.md)
 - [VS Code](https://appwrite.io/docs/tooling/ai/agents/vscode.md)
 - [OpenCode](https://appwrite.io/docs/tooling/ai/agents/opencode.md)
 
