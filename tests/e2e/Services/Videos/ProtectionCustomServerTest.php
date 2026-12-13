@@ -595,6 +595,60 @@ final class ProtectionCustomServerTest extends Scope
     }
 
     /**
+     * A clear rendition is packaged in the clear, so a video that has one, even
+     * one still waiting for the worker, cannot become protected.
+     */
+    public function testAVideoWithAClearRenditionCannotBeProtected(): void
+    {
+        $created = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']) ?: '');
+        $this->assertSame('none', $created['body']['protection']);
+
+        $videoId = $created['body']['$id'];
+        $this->assertGreaterThan(0, (int) $this->waitForVideoProbed($videoId)['duration']);
+
+        $protect = fn () => $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), ['protection' => 'drm']);
+
+        // Test for FAILURE
+
+        // Refused while the rendition is still pending, before any segment exists.
+        $rendition = $this->rendition($videoId, 'cmaf');
+        $this->assertSame(202, $rendition['headers']['status-code'], \json_encode($rendition['body']) ?: '');
+        $this->assertSame('', $rendition['body']['encryption']);
+
+        $refused = $protect();
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_in_use', $refused['body']['type']);
+
+        // And once it is ready.
+        $ready = $this->waitForRenditionTerminalState($videoId, $rendition['body']['$id']);
+        $this->assertSame('ready', $ready['status'], 'The clear rendition did not become ready: ' . ($ready['error'] ?? ''));
+
+        $refused = $protect();
+        $this->assertSame(409, $refused['headers']['status-code']);
+        $this->assertSame('video_protection_in_use', $refused['body']['type']);
+
+        $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+        $this->assertSame('none', $video['body']['protection']);
+
+        // Test for SUCCESS
+
+        // With its clear rendition gone, the video can be protected.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $rendition['body']['$id'], $this->headers());
+        $this->assertSame(204, $deleted['headers']['status-code']);
+
+        $this->assertEventually(function () use ($protect) {
+            $protected = $protect();
+            $this->assertSame(200, $protected['headers']['status-code'], \json_encode($protected['body']) ?: '');
+            $this->assertSame('drm', $protected['body']['protection']);
+        }, 60000, 1000);
+    }
+
+    /**
      * Every provider licenses the key Appwrite made, and the packager signals
      * every system, so a provider connected after a video was encoded licenses
      * it at once: same files, same key, nothing encoded again.
