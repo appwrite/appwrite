@@ -41,6 +41,7 @@ export function useCardAddressForm() {
   const elementsRef = useRef<StripeElements | null>(null)
   const addressElementRef = useRef<StripeAddressElement | null>(null)
   const [loading, setLoading] = useState(true)
+  const [unavailable, setUnavailable] = useState(false)
   const [value, setValue] = useState<
     StripeAddressElementChangeEvent['value'] | null
   >(null)
@@ -57,7 +58,11 @@ export function useCardAddressForm() {
           (window as Window & { __STRIPE_PUBLISHABLE_KEY__?: string })
             .__STRIPE_PUBLISHABLE_KEY__,
       )
-      if (!mounted || !stripe) return
+      if (!mounted) return
+      if (!stripe) {
+        setUnavailable(true)
+        return
+      }
       const elements = stripe.elements({
         appearance: getStripeAppearanceFromTheme(theme),
       })
@@ -97,6 +102,7 @@ export function useCardAddressForm() {
   return {
     setContainer,
     loading,
+    unavailable,
     country: value?.address.country ?? '',
     // Cloud rejects longer postal codes, and the Address Element has no limit.
     postalCodeTooLong: (value?.address.postal_code.length ?? 0) > 10,

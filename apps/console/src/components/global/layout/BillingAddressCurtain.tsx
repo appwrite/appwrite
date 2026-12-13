@@ -105,6 +105,9 @@ function BillingAddressForm({
     !form.postalCodeTooLong &&
     (!(gstin && business) || GSTIN_PATTERN.test(businessTaxId))
 
+  // Without Stripe nothing can be saved, so never lock the organization behind it.
+  if (form.unavailable) return null
+
   const save = async () => {
     setSaving(true)
     try {
