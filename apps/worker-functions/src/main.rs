@@ -183,9 +183,9 @@ async fn connect(
         .await
         .map_err(|e| Failure::new("connect.cache", e.to_string()))?;
     // Reads igbinary, MessagePack and JSON entries, as PHP's and the API's
-    // readers do, so a writer can move off igbinary; writes stay igbinary.
-    let raw_cache =
-        Cache::from_dyn(Arc::new(RedisCache::with_codec(cache_conn.clone(), Compat::new(AnyCodec::Igbinary))));
+    // readers do; writes what `_APP_CACHE_CODEC` names, as they do.
+    let writer = AnyCodec::named(&config.redis.cache_codec).map_err(|e| Failure::new("connect.cache", e))?;
+    let raw_cache = Cache::from_dyn(Arc::new(RedisCache::with_codec(cache_conn.clone(), Compat::new(writer))));
     let cache = if config.redis.cache_namespace.is_empty() {
         raw_cache
     } else {

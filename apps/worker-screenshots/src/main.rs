@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use serde_json::Value;
-use utopia_cache::{Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
+use utopia_cache::{AnyCodec, Cache, Codec, Error as CacheError, None as NoCache, Redis as RedisCache};
 use utopia_database::datetime::Timestamp;
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_span::{Failure as SpanFailure, Level, Span, Stdout};
@@ -563,20 +563,25 @@ fn main() -> ExitCode {
     code
 }
 
-/// The shared cache's codec without `utopia-cache`'s process-wide decoded LRU: writes
-/// igbinary and reads entries by their leading bytes, as `utopia_cache::Compat` does
-/// (igbinary, MessagePack, JSON), so a writer can move off igbinary.
+/// The shared cache's codec without `utopia-cache`'s process-wide decoded LRU: writes the
+/// format `_APP_CACHE_CODEC` names (igbinary when unset) and reads entries by their leading
+/// bytes, as `utopia_cache::Compat` does (igbinary, MessagePack, JSON).
 ///
 /// `utopia_cache::Igbinary` keeps up to 3 MiB of raw igbinary payloads (~45–65 MiB once expanded
 /// to `php_std::Value`) permanently in static caches tuned for the API server. This worker mounts
 /// Redis primarily to invalidate keys on document updates and reads deployments once (each with
 /// potentially large `buildLogs`), so retaining decoded payloads in process RAM only bloats RSS.
-#[derive(Debug, Clone, Copy, Default)]
-struct DirectCompat;
+#[derive(Debug, Clone, Copy)]
+struct DirectCompat {
+    writer: AnyCodec,
+}
 
 impl Codec for DirectCompat {
     fn encode(&self, value: &php_std::Value) -> utopia_cache::Result<Vec<u8>> {
-        Ok(php_std::igbinary::serialize(value))
+        match self.writer {
+            AnyCodec::Igbinary => Ok(php_std::igbinary::serialize(value)),
+            other => other.encode(value),
+        }
     }
 
     fn decode(&self, bytes: &[u8]) -> utopia_cache::Result<php_std::Value> {
@@ -608,7 +613,8 @@ async fn connect(config: Config) -> Result<(Config, ScreenshotRunner, Worker), S
                 .get_connection_manager()
                 .await
                 .map_err(|e| start_err(format!("cache connect: {e}")))?;
-            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat))), &config)
+            let writer = AnyCodec::named(config.redis.cache_codec.as_deref().unwrap_or_default()).map_err(start_err)?;
+            configure_cache(Cache::from_dyn(Arc::new(RedisCache::with_codec(conn, DirectCompat { writer }))), &config)
         }
         None => Arc::new(Cache::from_dyn(Arc::new(NoCache))),
     };
@@ -1090,20 +1096,25 @@ mod tests {
     }
 
     #[test]
-    fn direct_codec_writes_igbinary_and_reads_every_shared_format() {
+    fn direct_codec_writes_its_writer_s_bytes_and_reads_every_shared_format() {
         let mut arr = php_std::Array::new();
         arr.set(php_std::ArrayKey::from("time"), php_std::Value::Int(1_700_000_000));
         arr.set(php_std::ArrayKey::from("data"), php_std::Value::from("screenshot"));
         let val = php_std::Value::Array(arr);
+        let entries = [
+            utopia_cache::Igbinary.encode(&val).unwrap(),
+            utopia_cache::MessagePack.encode(&val).unwrap(),
+            utopia_cache::Json.encode(&val).unwrap(),
+        ];
 
-        let expected_bytes = utopia_cache::Igbinary.encode(&val).unwrap();
-        let actual_bytes = DirectCompat.encode(&val).unwrap();
-        assert_eq!(actual_bytes, expected_bytes);
-        assert_eq!(DirectCompat.decode(&expected_bytes).unwrap(), val);
-        for other in [utopia_cache::MessagePack.encode(&val).unwrap(), utopia_cache::Json.encode(&val).unwrap()] {
-            assert_eq!(DirectCompat.decode(&other).unwrap(), val);
+        for writer in [AnyCodec::Igbinary, AnyCodec::MessagePack, AnyCodec::Json] {
+            let codec = DirectCompat { writer };
+            assert_eq!(codec.encode(&val).unwrap(), writer.encode(&val).unwrap(), "{writer:?}");
+            for entry in &entries {
+                assert_eq!(codec.decode(entry).unwrap(), val, "{writer:?}");
+            }
+            assert!(codec.decode(b"").is_err());
+            assert!(codec.decode(b"\0\0\0\x09anything").is_err());
         }
-        assert!(DirectCompat.decode(b"").is_err());
-        assert!(DirectCompat.decode(b"\0\0\0\x09anything").is_err());
     }
 }

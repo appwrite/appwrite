@@ -132,7 +132,7 @@ impl State {
 
         let backends = Backends {
             cache: match redis.cache {
-                Some(connection) => redis_cache(connection, cache_writer(&config.cache_codec)?),
+                Some(connection) => redis_cache(connection, utopia_cache::AnyCodec::named(&config.cache_codec)?),
                 None => Arc::new(utopia_cache::None),
             },
             abuse: redis.abuse,
@@ -350,18 +350,6 @@ where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
     Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer)))
-}
-
-/// The writer `_APP_CACHE_CODEC` names, as Cloud PHP's `Cloud\Cache::codec()`
-/// reads it: igbinary when unset. Another name stops startup rather than
-/// leave the runtimes writing different formats unnoticed.
-fn cache_writer(name: &str) -> Result<utopia_cache::AnyCodec, String> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "" | "igbinary" => Ok(utopia_cache::AnyCodec::Igbinary),
-        "json" => Ok(utopia_cache::AnyCodec::Json),
-        "msgpack" => Ok(utopia_cache::AnyCodec::MessagePack),
-        other => Err(format!("Unknown _APP_CACHE_CODEC '{other}'; allowed: json, igbinary, msgpack.")),
-    }
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -616,10 +604,10 @@ mod tests {
             ("json", AnyCodec::Json),
             ("msgpack", AnyCodec::MessagePack),
         ] {
-            assert_eq!(cache_writer(name), Ok(writer), "{name:?}");
+            assert_eq!(AnyCodec::named(name), Ok(writer), "{name:?}");
         }
         assert_eq!(
-            cache_writer("protobuf"),
+            AnyCodec::named("protobuf"),
             Err("Unknown _APP_CACHE_CODEC 'protobuf'; allowed: json, igbinary, msgpack.".to_owned())
         );
     }
