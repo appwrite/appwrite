@@ -644,15 +644,12 @@ test('with activation credits, every step shows them pending and the welcome car
     credits: 'activation',
   })
 
-  // Step 1 lists what is pending for the last step; its cards earn nothing.
+  // Step 1 mentions them only in the header; its cards earn nothing.
   await page.goto('/onboarding?step=community')
-  const credits = page.getByRole('region', { name: 'Credits' })
-  await expect(credits).toContainText('$10 in credits pending')
-  await expect(credits).toContainText('0 of 2 done')
-  await expect(credits).toContainText('Connect your coding agent')
-  await expect(credits).toContainText('Make your first API request')
-  await expect(credits.getByText('$5 pending', { exact: true })).toHaveCount(2)
-  await expect(credits.getByRole('button')).toHaveCount(0)
+  await expect(
+    page.getByRole('status').filter({ hasText: '$10 in credits pending' }),
+  ).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Credits' })).toHaveCount(0)
   await expect(page.getByText('+$2 credits')).toHaveCount(0)
   await expect(page.getByText(/in credits for each/)).toHaveCount(0)
 

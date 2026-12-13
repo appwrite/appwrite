@@ -265,7 +265,6 @@ export function View({
           orgId={orgId}
           simulation={simulation}
           creditsVariant={creditsVariant}
-          activationCredits={activationCredits}
         />
       )
     case 'source':

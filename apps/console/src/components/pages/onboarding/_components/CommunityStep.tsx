@@ -20,12 +20,7 @@ import {
   type OnboardingRewardId,
 } from '@/lib/onboarding/rewards'
 import type { OnboardingSimulation } from '@/lib/onboarding/simulation'
-import {
-  CreditsNote,
-  CreditTag,
-  PendingCredits,
-  type ActivationCredits,
-} from './Credits'
+import { CreditsNote, CreditTag } from './Credits'
 import { ONBOARDING_MONO_LABEL_CLASS, OnboardingShell } from './OnboardingShell'
 import type { OnboardingStepProps } from './types'
 
@@ -130,8 +125,8 @@ function CardTitle({
  * the community in its own window and is marked done when the person comes back;
  * nothing here blocks the flow.
  * Each completed card adds credits to the organization once, unless the
- * account's credits are for activation instead: then this step lists them
- * as pending, for the last step.
+ * account's credits are for activation instead: then the cards pay nothing,
+ * and the header's chip is the only mention of credits here.
  */
 export function CommunityStep({
   frame,
@@ -142,13 +137,10 @@ export function CommunityStep({
   orgId,
   simulation,
   creditsVariant,
-  activationCredits,
 }: OnboardingStepProps & {
   orgId: string | null
   simulation: OnboardingSimulation | null
   creditsVariant: OnboardingCreditsVariant
-  /** Activation credits on offer; null when the account has none. */
-  activationCredits: ActivationCredits | null
 }) {
   const t = useT()
   const { account } = useAuth()
@@ -318,15 +310,6 @@ export function CommunityStep({
               formatCredits(communityClaimed * ONBOARDING_REWARD_CREDITS),
             )
             .replace('{total}', formatCredits(ONBOARDING_REWARD_TOTAL))}
-        />
-      ) : null}
-      {activationCredits ? (
-        <PendingCredits
-          className="mt-7"
-          credits={activationCredits}
-          description={t(
-            'Both happen on the last step, once your project is ready.',
-          )}
         />
       ) : null}
     </OnboardingShell>

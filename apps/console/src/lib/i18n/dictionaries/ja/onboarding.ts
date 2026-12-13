@@ -36,8 +36,6 @@ export const jaOnboardingDictionary: Record<string, string> = {
     'アプリから SDK で、またはエージェントからプロンプトで送信します。',
   'Added to your organization as soon as each step happens.':
     '各ステップが完了するとすぐに組織に追加されます。',
-  'Both happen on the last step, once your project is ready.':
-    'どちらもプロジェクトの準備ができた後、最終ステップで行います。',
   'Join {count} developers who starred the open source code.':
     'オープンソースのコードにスターを付けた {count} 人の開発者に加わりましょう。',
   Star: 'スターする',

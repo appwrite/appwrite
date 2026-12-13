@@ -35,8 +35,6 @@ export const heOnboardingDictionary: Record<string, string> = {
     'מהאפליקציה שלכם עם SDK, או מהסוכן שלכם עם פרומפט.',
   'Added to your organization as soon as each step happens.':
     'נוספים לארגון שלכם ברגע שכל שלב מתבצע.',
-  'Both happen on the last step, once your project is ready.':
-    'שניהם מתבצעים בשלב האחרון, אחרי שהפרויקט שלכם מוכן.',
   'Join {count} developers who starred the open source code.':
     'הצטרפו ל-{count} מפתחים שנתנו כוכב לקוד הפתוח.',
   Star: 'תנו כוכב',
