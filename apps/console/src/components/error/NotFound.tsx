@@ -29,7 +29,6 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'admin',
   'blocks',
   'init',
-  'generator',
   'assistant',
   'agent',
   'upgrade',

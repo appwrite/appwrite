@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -56,8 +55,10 @@ import type { AdminMenu, AdminMenuItem } from '../../_components/RowMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
 import { PANE_BUTTON_CLASSNAME, PaneToolbar } from '../../_components/Pane'
-import { ThreatsTable } from '../../_components/ThreatsTable'
+import { EntitySelector } from '../../_components/Selectors'
+import { ThreatsPane } from '../../_components/ThreatsPane'
 import { useAdminSearch } from '../../_components/use-admin-search'
+import { Usage, UsageSummary } from './Usage'
 
 const SECTIONS = PROJECT_SECTIONS
 
@@ -149,11 +150,9 @@ export function View({ projectId }: { projectId: string }) {
           <BlocksTable filters={{ projectId }} hideProject />
         </SectionPane>
       ) : section === 'threats' ? (
-        <SectionPane title="Threats">
-          <ThreatsTable filters={{ projectId }} hide={['project']} />
-        </SectionPane>
+        <ThreatsPane scope={{ projectId }} />
       ) : needsOrganization ? (
-        <SectionPane title={section === 'resources' ? 'Resources' : 'Overview'}>
+        <SectionPane title={SECTIONS.find((s) => s.id === section)?.label ?? 'Overview'}>
           <OrganizationPrompt onSubmit={(id) => setSearch({ organizationId: id })} />
         </SectionPane>
       ) : project.isSuccess && !p ? (
@@ -163,6 +162,13 @@ export function View({ projectId }: { projectId: string }) {
             organization to look it up again.
           </p>
         </SectionPane>
+      ) : section === 'usage' ? (
+        <Usage
+          projectId={projectId}
+          region={p?.region}
+          actor={owner}
+          actorPending={actors.isPending}
+        />
       ) : section === 'resources' ? (
         <Resources
           projectId={projectId}
@@ -190,15 +196,8 @@ export function View({ projectId }: { projectId: string }) {
 }
 
 function OrganizationPrompt({ onSubmit }: { onSubmit: (organizationId: string) => void }) {
-  const [value, setValue] = useState('')
   return (
-    <form
-      className="m-4 max-w-md space-y-3 rounded-xl border border-border bg-card/50 p-5"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (value.trim()) onSubmit(value.trim())
-      }}
-    >
+    <div className="m-4 max-w-md space-y-3 rounded-xl border border-border bg-card/50 p-5">
       <div className="space-y-1">
         <p className="text-[14px] font-semibold text-foreground">Which organization owns this project?</p>
         <p className="text-[13px] text-muted-foreground">
@@ -206,19 +205,14 @@ function OrganizationPrompt({ onSubmit }: { onSubmit: (organizationId: string) =
           one.
         </p>
       </div>
-      <div className="flex gap-2">
-        <Input
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
-          placeholder="Organization ID"
-          className="h-9 font-mono text-[13px]"
-          autoFocus
-        />
-        <Button type="submit" size="sm" className="h-9 text-[13px]" disabled={!value.trim()}>
-          Open
-        </Button>
-      </div>
-    </form>
+      <EntitySelector
+        kind="organization"
+        value={undefined}
+        onChange={(organization) => {
+          if (organization) onSubmit(organization.id)
+        }}
+      />
+    </div>
   )
 }
 
@@ -294,6 +288,12 @@ function Overview({
           ]}
         />
       </Panel>
+      <UsageSummary
+        projectId={p.$id}
+        region={p.region}
+        actor={owner}
+        actorPending={ownerPending}
+      />
       {p.blocks?.length ? (
         <Panel title="Active blocks" description="Set by operators; the Blocks section manages them.">
           <ul className="space-y-1 text-[13px]">

@@ -54,6 +54,8 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// Optional per-stage results for the Sydney shadow execution list.
+    pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
     /// `fallback.requests` ([`crate::fallback`]).
@@ -150,6 +152,9 @@ impl State {
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);
+        if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
+            self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
+        }
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
         self.fallback = fallback(&*telemetry);
@@ -168,6 +173,24 @@ impl State {
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
+        self.execution_list_reads = if self.shadow.is_some()
+            && self.config.region == "syd"
+            && utopia_system::env("_APP_RUST_EXECUTION_LIST_DIAGNOSTIC").as_deref() == Some("enabled")
+        {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let counter = telemetry.counter("shadow.execution.list.reads", None, None);
+                // Establish a baseline for rare failures before the first observed error.
+                for stage in ["cursor", "page", "count"] {
+                    for outcome in ["ok", "memory_signature", "other_error"] {
+                        counter.add(0, &[("stage", stage.into()), ("outcome", outcome.into())]);
+                    }
+                }
+                counter
+            }))
+            .ok()
+        } else {
+            None
+        };
         self.telemetry = telemetry;
         self
     }
@@ -254,6 +277,7 @@ impl State {
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             users_usage_decisions: None,

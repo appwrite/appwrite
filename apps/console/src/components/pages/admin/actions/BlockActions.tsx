@@ -7,7 +7,6 @@ import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
 import { isReadOnlyBlock } from '@/lib/admin/blocks'
@@ -19,6 +18,7 @@ import {
   useUpdateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
+import { EntitySelector, ResourceSelector } from '../_components/Selectors'
 import { useAdminSearch } from '../_components/use-admin-search'
 import {
   ActionDialog,
@@ -44,6 +44,7 @@ type ActionProps = {
 export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
   const refresh = useAdminRefresh()
   const [projectId, setProjectId] = useState(target.projectId ?? search.projectId ?? '')
+  const [projectOrganization, setProjectOrganization] = useState(target.organizationId)
   const [resourceType, setResourceType] = useState<BlockResourceType>(
     isOneOf(search.resourceType, BLOCK_RESOURCE_TYPES)
       ? search.resourceType
@@ -126,13 +127,15 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       {target.projectId ? (
         <Subject label="Project">{target.projectId}</Subject>
       ) : (
-        <Field label="Project ID" htmlFor="block-project">
-          <Input
+        <Field label="Project" htmlFor="block-project">
+          <EntitySelector
             id="block-project"
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-            autoFocus
+            kind="project"
+            value={projectId.trim() || undefined}
+            onChange={(entity) => {
+              setProjectId(entity?.id ?? '')
+              setProjectOrganization(entity?.organizationId)
+            }}
           />
         </Field>
       )}
@@ -158,15 +161,18 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       </Field>
       {isProject ? null : (
         <Field
-          label="Resource ID"
+          label="Resource"
           htmlFor="block-resource"
           hint="Leave empty to block every resource of this type."
         >
-          <Input
+          <ResourceSelector
             id="block-resource"
-            value={resourceId}
-            onChange={(e) => setResourceId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
+            projectId={projectId.trim()}
+            organizationId={projectOrganization}
+            type={resourceType}
+            value={resourceId.trim() || undefined}
+            onChange={(id) => setResourceId(id ?? '')}
+            emptyLabel="Every resource of this type"
           />
         </Field>
       )}
@@ -385,13 +391,12 @@ export function UserStatusAction({
       {target.userId ? (
         <Subject label="User">{target.userId}</Subject>
       ) : (
-        <Field label="User ID" htmlFor="user-status-id">
-          <Input
+        <Field label="User" htmlFor="user-status-id">
+          <EntitySelector
             id="user-status-id"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-            autoFocus
+            kind="user"
+            value={userId.trim() || undefined}
+            onChange={(entity) => setUserId(entity?.id ?? '')}
           />
         </Field>
       )}

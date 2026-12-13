@@ -298,7 +298,8 @@ export function BlockedBadge({
       aria-label={compact ? label : undefined}
       className={cn(compact && 'px-1', className)}
     >
-      <Ban />
+      {/* Its own size and colour, so lists that restyle icons leave it. */}
+      <Ban className="size-3 text-current" />
       {compact ? null : label}
     </Badge>
   )
@@ -509,19 +510,24 @@ export function Facts({ facts }: { facts: Fact[] }) {
   )
 }
 
-/** Titled block inside a detail pane (settings-card look, no footer). */
+/**
+ * Titled block inside a detail pane (settings-card look, no footer). `flush`
+ * drops the body's padding, for a table that runs to the edges.
+ */
 export function Panel({
   title,
   description,
   action,
   children,
   className,
+  flush = false,
 }: {
   title: string
   description?: string
   action?: ReactNode
   children: ReactNode
   className?: string
+  flush?: boolean
 }) {
   return (
     <section
@@ -542,7 +548,7 @@ export function Panel({
         {action}
       </div>
       <div className="border-t border-border" />
-      <div className="px-5 py-4">{children}</div>
+      {flush ? children : <div className="px-5 py-4">{children}</div>}
     </section>
   )
 }

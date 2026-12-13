@@ -642,7 +642,6 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'תוויות אופציונליות לגילוי בשוק האפליקציות.',
   'Only PNG, JPEG, or WebP images are supported':
     'נתמכות רק תמונות PNG, JPEG או WebP',
-  'Upload image': 'העלאת תמונה',
   Tags: 'תגיות',
   Import: 'ייבוא',
   'Import Zone File': 'ייבוא קובץ Zone',

@@ -195,12 +195,6 @@
   "src/components/pages/for-agents/View.tsx": {
     "TS2322: Type '\"/docs/tooling/ai/mcp-servers\"' is not assignable to type '<paths>'.": 2
   },
-  "src/components/pages/generator/_components/CoverThemeSelectItem.tsx": {
-    "TS2322: Type 'string' is not assignable to type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"'.": 1
-  },
-  "src/components/pages/generator/diagrams/_components/DiagramElementsPanel.tsx": {
-    "TS2322: Type '(theme: \"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\") => void' is not assignable to type '(theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\") => void'.": 2
-  },
   "src/components/pages/home/NetworkGlobeMount.tsx": {
     "TS2322: Type 'Promise<{ default: unknown; }>' is not assignable to type 'Promise<{ default: ComponentType<any>; }>'.": 1
   },
@@ -832,11 +826,6 @@
   },
   "src/lib/cover-generator/parse-params.ts": {
     "TS2345: Argument of type '{ readonly rotateX: 51; readonly rotateZ: -19; readonly rotateY: -2; readonly displayScale: 1.9; readonly translateX: -65; readonly translateY: -90; readonly posXRatio: -0.13; readonly posYRatio: -0.06; }' is not assignable to parameter of type '{ readonly rotateX: 51; readonly rotateZ: -19; readonly rotateY: -2; readonly translateX: 225; readonly translateY: -25; readonly displayScale: 1.65; readonly posXRatio: -0.13; readonly posYRatio: -0.06; }'.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"bar-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, number | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"bar-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"line-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; showArea: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, number | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"line-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; showArea: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"table\"; title?: string | undefined; subtitle?: string | undefined; columns: number; rows: number; showHeader: boolean; frameWidthPercent: number; } & Partial<Record<`header${number}`, string>> & Partial<Record<`cell_r${number}c${number}`, string>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 2,
     "TS2724: '\"@/lib/cover-generator/constants\"' has no exported member named 'CoverThemeId'. Did you mean 'CoverTheme'?": 1
   },
   "src/lib/cover-generator/table/constants.ts": {
@@ -859,16 +848,6 @@
   "src/lib/databases/embedding-dimension-presets.ts": {
     "TS2339: Property 'Bgesmall' does not exist on type 'typeof EmbeddingModel'.": 1,
     "TS2339: Property 'Embeddinggemma' does not exist on type 'typeof EmbeddingModel'.": 1
-  },
-  "src/lib/diagram-generator/appwrite-architecture-template.ts": {
-    "TS2322: Type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"' is not assignable to type '\"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\"'.": 1
-  },
-  "src/lib/diagram-generator/diagram-factory.ts": {
-    "TS2322: Type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"' is not assignable to type '\"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\"'.": 1
-  },
-  "src/lib/diagram-generator/render-diagram-svg.ts": {
-    "TS2339: Property 'startsWith' does not exist on type 'never'.": 1,
-    "TS2339: Property 'toLowerCase' does not exist on type 'never'.": 1
   },
   "src/lib/docs/navigation/audience.ts": {
     "TS2345: Argument of type '(this: undefined, entry: DocsNavGroup | DocsNavLink) => DocsNavLink[] | { label?: string | undefined; collapsible?: boolean | undefined; initiallyCollapsed?: boolean | undefined; items: DocsNavLink[]; footerLink: DocsNavLink | undefined; }[]' is not assignable to parameter of type '(this: undefined, value: DocsNavGroup | DocsNavLink, index: number, array: (DocsNavGroup | DocsNavLink)[]) => DocsNavLink | readonly DocsNavLink[]'.": 1
@@ -1032,9 +1011,6 @@
   },
   "src/lib/vcs/providers.tsx": {
     "TS2339: Property 'id' does not exist on type 'VcsNamespace'.": 1
-  },
-  "src/routes/_api/generator/cover.encode.tsx": {
-    "TS2345: Argument of type 'Buffer<ArrayBufferLike>' is not assignable to parameter of type 'BodyInit | null | undefined'.": 1
   },
   "src/routes/_auth/recovery.tsx": {
     "TS18046: 'error' is of type 'unknown'.": 1

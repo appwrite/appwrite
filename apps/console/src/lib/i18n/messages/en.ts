@@ -81,7 +81,6 @@ export const enCatalog = {
         changelog: 'Changelog',
         admin: 'Admin',
         dashboard: 'Dashboard',
-        generator: 'Generator',
         impersonate: 'Impersonate',
         hideHolidayDecorations: 'Hide holiday decorations',
       },

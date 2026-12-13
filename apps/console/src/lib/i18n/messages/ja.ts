@@ -91,7 +91,6 @@ export const jaCatalog: EnCatalog = {
         changelog: '変更履歴',
         admin: '管理',
         dashboard: 'ダッシュボード',
-        generator: 'Generator',
         impersonate: 'なりすまし',
         hideHolidayDecorations: 'ホリデー装飾を非表示',
       },

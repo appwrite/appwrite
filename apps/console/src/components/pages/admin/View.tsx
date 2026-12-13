@@ -8,17 +8,6 @@ import { useNavigate } from '@tanstack/react-router'
 import { Query, type Models } from '@appwrite.io/console'
 import { Boxes, ChevronRight } from 'lucide-react'
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-} from 'recharts'
-import {
-  SeriesChartXAxis,
-  UsageChartYAxis,
-} from '@/components/global/shared/ChartXAxis'
-import {
   RESOURCE_CARD_BASE_CLASSNAME,
   RESOURCE_CARD_INTERACTIVE_CLASSNAME,
 } from '@/components/pages/projects/$projectId/shared/ResourceCard'
@@ -34,9 +23,6 @@ import {
   type AdminCountSource,
   type AdminDailyCount,
 } from '@/lib/react-query/hooks/admin'
-import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
-import { USAGE_CHART_MARGIN } from '@/lib/usage/chart-layout'
-import { createCompactCountAxisTickFormatter } from '@/lib/usage/format-metric'
 import { organizationBlockState, userBlockState } from '@/lib/admin/blocks'
 import { adminEntityPath } from '@/lib/admin/entities'
 import { cn } from '@/lib/utils'
@@ -54,6 +40,7 @@ import {
 import { useEntityMenu } from './_components/EntityMenu'
 import { SectionPane } from './_components/EntityShell'
 import { PaneToolbar } from './_components/Pane'
+import { DailyChart } from './_components/Usage'
 import { AdminContextMenu, type AdminMenu } from './_components/RowMenu'
 
 /** Lists count at most this many records; a figure at the limit reads "5,000+". */
@@ -192,8 +179,8 @@ export function View() {
         </div>
 
         <div className="grid gap-4 @3xl/admin:grid-cols-2">
-          <DailyChart title="Sign-ups" unit="sign-ups" query={signups} />
-          <DailyChart
+          <CountChart title="Sign-ups" unit="sign-ups" query={signups} />
+          <CountChart
             title="New organizations"
             unit="organizations"
             query={organizations}
@@ -370,17 +357,8 @@ function FigureRows({
   )
 }
 
-const CHART_HEIGHT = 200
-
-function dayLabel(day: string) {
-  return new Date(day).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
 /** Records created per day, one bar a day, today last. */
-function DailyChart({
+function CountChart({
   title,
   unit,
   query,
@@ -389,81 +367,19 @@ function DailyChart({
   unit: string
   query: UseQueryResult<AdminDailyCount[]>
 }) {
-  const points = query.data ?? []
-  const total = points.reduce((sum, point) => sum + point.count, 0)
-  const capped = points.some((point) => point.count >= COUNT_LIMIT)
-  const labels = points.map((point) => dayLabel(point.day))
-
+  const points = query.data
+  const total = (points ?? []).reduce((sum, point) => sum + point.count, 0)
+  const capped = (points ?? []).some((point) => point.count >= COUNT_LIMIT)
   return (
-    <Panel
+    <DailyChart
       title={title}
       description={`Each day, last ${DAYS} days`}
-      action={
-        <span className="flex h-5 items-center text-[13px] tabular-nums text-muted-foreground">
-          {query.data ? (
-            `${total.toLocaleString()}${capped ? '+' : ''} in ${DAYS} days`
-          ) : (
-            <Skeleton className="h-4 w-24" />
-          )}
-        </span>
-      }
-    >
-      <div style={{ height: CHART_HEIGHT }}>
-        {query.isError ? (
-          <p className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
-            Could not load {unit}.
-          </p>
-        ) : !query.data ? (
-          <Skeleton className="h-full w-full" />
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={points} margin={USAGE_CHART_MARGIN}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <SeriesChartXAxis pointCount={points.length} labels={labels} />
-              <UsageChartYAxis
-                allowDecimals={false}
-                tickFormatter={createCompactCountAxisTickFormatter(
-                  Math.max(...points.map((point) => point.count), 1),
-                )}
-              />
-              <Tooltip
-                cursor={{ fill: 'var(--accent)' }}
-                content={({ active, payload }) => {
-                  const point = payload?.[0]?.payload as AdminDailyCount | undefined
-                  if (!active || !point) return null
-                  return (
-                    <div className="rounded-lg border border-border bg-popover px-3 py-2.5">
-                      <p className="mb-1 text-[12px] font-medium text-foreground">
-                        {new Date(point.day).toLocaleDateString(undefined, {
-                          weekday: 'short',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </p>
-                      <div className="flex items-center justify-between gap-6">
-                        <span className="text-[11px] text-muted-foreground">
-                          {title}
-                        </span>
-                        <span className="text-[12px] font-medium tabular-nums text-foreground">
-                          {formatCount(point.count)}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                }}
-              />
-              <Bar
-                dataKey="count"
-                fill="var(--chart-brand)"
-                radius={[4, 4, 0, 0]}
-                maxBarSize={18}
-                {...CHART_ANIMATION_DISABLED}
-              />
-            </BarChart>
-          </ResponsiveContainer>
-        )}
-      </div>
-    </Panel>
+      unit={unit}
+      points={points}
+      isError={query.isError}
+      summary={`${total.toLocaleString()}${capped ? '+' : ''} in ${DAYS} days`}
+      formatValue={formatCount}
+    />
   )
 }
 

@@ -30,7 +30,6 @@ import {
   ArrowLeft,
   PanelsTopLeft,
   TriangleAlert,
-  Sparkles,
   Eye,
   EyeOff,
   Home,
@@ -2323,16 +2322,6 @@ export function ConsoleHeader({
                         <Link to="/admin" className={ACCOUNT_MENU_ITEM_CLASS}>
                           <PanelsTopLeft className="h-4 w-4" />
                           <span>{headerCopy.accountMenu.dashboard}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
-                      <DropdownMenuItem asChild>
-                        <Link
-                          to="/generator"
-                          className={ACCOUNT_MENU_ITEM_CLASS}
-                        >
-                          <Sparkles className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.generator}</span>
                         </Link>
                       </DropdownMenuItem>
 

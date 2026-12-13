@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use futures_util::TryFutureExt;
 use serde_json::Value as Json;
 use utopia_database::adapter::{ExtraConnection, Spare};
 use utopia_database::database::Hook;
@@ -18,6 +19,7 @@ use utopia_validators::object::{Nullable, Range};
 use appwrite_core::database::LIMIT_COUNT;
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::platform::{Context, ListedQuery, Route};
+use appwrite_core::telemetry::ListTimeoutStage as Stage;
 use appwrite_core::unported::{Reason as _, refuse};
 use appwrite_core::{Error, ErrorType, Result};
 
@@ -39,6 +41,15 @@ pub const ROUTE: Route = route!(
     action: action
 );
 
+// Tag only the error selected for the response. The outer layer owns the counter.
+fn tagged(context: &mut Context, api: Api, stage: Stage, error: Error) -> Error {
+    if error.kind == ErrorType::DatabaseTimeout && api == Api::Collections && context.state.http.list_timeouts_enabled()
+    {
+        context.extensions.insert(stage);
+    }
+    error
+}
+
 /// The longest `ttl` (`Range(0, 86400)`).
 const TTL_MAX: i64 = 86400;
 
@@ -50,7 +61,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 /// `Documents\XList::action()`: the documents (rows) of the collection the queries select, and
 /// how many there are up to `APP_LIMIT_COUNT` unless `total` is false.
 pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
-    let db = context.db()?;
+    let db = context.db().map_err(|e| tagged(context, api, Stage::Parent, e))?;
     let uid = api::uid(&db);
     let database_id = context.required_str("databaseId", &uid)?;
     let collection_id = context.required_str(api.group_param(), &uid)?;
@@ -60,11 +71,16 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let ttl = context.optional("ttl", Json::from(0), &Range::new(0, TTL_MAX))?;
     let ttl = Range::value(&ttl).unwrap_or(0);
 
-    let database = api::database(context, &db, &database_id).await?;
-    let parents = api::collection(context, api, &db, database, &collection_id).await?;
+    let database =
+        api::database(context, &db, &database_id).await.map_err(|e| tagged(context, api, Stage::Parent, e))?;
+    let parents = api::collection(context, api, &db, database, &collection_id)
+        .await
+        .map_err(|e| tagged(context, api, Stage::Parent, e))?;
 
     let mut queries = Query::parse_queries(&queries, false)?;
-    let Some(databases_db) = context.databases_db(&parents.database).await? else {
+    let Some(databases_db) =
+        context.databases_db(&parents.database).await.map_err(|e| tagged(context, api, Stage::Tenant, e))?
+    else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     if !transaction_id.is_null() {
@@ -78,7 +94,10 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         Some(spare) => match LISTS.admit(&context.project.id, &parents.table, spare) {
             Ok(in_flight) => Some(in_flight),
             Err(Refusal::Php(reason)) => return Err(refuse(context, reason)),
-            Err(Refusal::TimingOut(reason)) => return Err(timing_out(context, reason)),
+            Err(Refusal::TimingOut(reason)) => {
+                let error = timing_out(context, reason);
+                return Err(tagged(context, api, Stage::Refusal, error));
+            }
         },
         None => None,
     };
@@ -96,7 +115,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         if let Some(in_flight) = &in_flight {
             in_flight.answered(&error);
         }
-        error
+        tagged(context, api, Stage::Graph, error)
     })?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
@@ -120,13 +139,16 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         // answers exactly like one that does not exist (`XList.php`).
         if !api::trusted(context) {
             let read = databases_db.get_document(&parents.table, &id, Vec::new(), false);
-            let readable = databases_db.skip_relationships(read).await.map_err(&fail)?;
+            let readable = databases_db
+                .skip_relationships(read)
+                .await
+                .map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
             if readable.is_empty() {
                 return Err(not_found());
             }
         }
         let resolved = databases_db.resolve_cursor(&parents.table, &id, direction, queries.clone()).await;
-        let document = resolved.map_err(&fail)?;
+        let document = resolved.map_err(|e| tagged(context, api, Stage::Cursor, fail(e)))?;
         if document.is_empty() {
             return Err(not_found());
         }
@@ -171,7 +193,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
                 if let Some(in_flight) = &in_flight {
                     in_flight.reading();
                 }
-                let documents = read().await.map_err(&fail)?;
+                let documents = read().await.map_err(|e| tagged(context, api, Stage::Page, fail(e)))?;
                 let counts = counts(&documents);
                 if saves && !documents.is_empty() {
                     let fields = vec![
@@ -189,7 +211,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
             match list_cache::cached_total(cache.load(&total_field, ttl, version).await) {
                 Some(total) => total,
                 None => {
-                    let total = count().await.map_err(&fail)?;
+                    let total = count().await.map_err(|e| tagged(context, api, Stage::Count, fail(e)))?;
                     if saves {
                         cache.save(vec![(total_field, list_cache::total_value(total))], version).await;
                     }
@@ -207,7 +229,11 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         if let Some(in_flight) = &in_flight {
             in_flight.reading();
         }
-        let (documents, total) = page_and_total(read(), total, extra.is_some()).await.map_err(&fail)?;
+        let page = read().map_err(|e| (Stage::Page, e));
+        let total = total.map(|future| future.map_err(|e| (Stage::Count, e)));
+        let (documents, total) = page_and_total(page, total, extra.is_some())
+            .await
+            .map_err(|(stage, e)| tagged(context, api, stage, fail(e)))?;
         drop(extra);
         let reads = counts(&documents).iter().sum();
         (documents, total, reads)

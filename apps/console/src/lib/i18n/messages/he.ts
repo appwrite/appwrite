@@ -90,7 +90,6 @@ export const heCatalog: EnCatalog = {
         changelog: 'יומן שינויים',
         admin: 'ניהול',
         dashboard: 'לוח בקרה',
-        generator: 'Generator',
         impersonate: 'התחזות',
         hideHolidayDecorations: 'הסתרת קישוטי החג',
       },

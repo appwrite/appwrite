@@ -23,6 +23,8 @@ import {
   type ResourceRow,
 } from '@/lib/admin/resources'
 import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
+import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export const ADMIN_PAGE_SIZE = ROWS_DEFAULT_PAGE_SIZE
 const SEARCH_LIMIT = 6
@@ -373,6 +375,107 @@ export function adminProjectResourcesQueryOptions(args: {
   })
 }
 
+/* Usage, read as a member of the organization */
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export type AdminProjectUsage = {
+  /** Daily points per event metric, oldest first. */
+  events: Map<string, Models.UsageDataPoint[]>
+  /** Daily points per gauge metric (users, storage), oldest first; empty when gauges fail. */
+  gauges: Map<string, Models.UsageDataPoint[]>
+  from: string
+  to: string
+}
+
+/**
+ * A project's usage over the last `days` days, a point a day, through the
+ * project's own usage API as `actorId` (`sdk.forProjectAs`): every event
+ * metric in one request, the gauges in another.
+ */
+export function adminProjectUsageQueryOptions(args: {
+  projectId: string
+  region: string | undefined
+  actorId: string | undefined
+  metrics: readonly string[]
+  gauges: readonly string[]
+  days: number
+}) {
+  const { projectId, region, actorId, metrics, gauges, days } = args
+  return queryOptions({
+    queryKey: ['admin', 'project', projectId, 'usage', actorId, region, days, metrics, gauges],
+    queryFn: async (): Promise<AdminProjectUsage> => {
+      const end = new Date()
+      const start = new Date(end.getTime() - (days - 1) * DAY_MS)
+      start.setUTCHours(0, 0, 0, 0)
+      const window = {
+        interval: '1d' as const,
+        startAt: start.toISOString(),
+        endAt: end.toISOString(),
+        orderBy: 'time' as const,
+        orderDir: 'asc' as const,
+        limit: USAGE_API_MAX_LIMIT,
+      }
+      const usage = sdk.forProjectAs(projectId, region, actorId!).usage
+      const [events, levels] = await Promise.all([
+        usage.listEvents({ metrics: [...metrics], ...window }),
+        usage
+          .listGauges({ metrics: [...gauges], ...window })
+          .then(scaleGaugeList)
+          .catch(() => null),
+      ])
+      return {
+        events: new Map(events.metrics.map((m) => [m.metric, m.points])),
+        gauges: new Map((levels?.metrics ?? []).map((m) => [m.metric, m.points])),
+        from: window.startAt,
+        to: window.endAt,
+      }
+    },
+    enabled: !!projectId && !!actorId,
+    placeholderData: keepPreviousData,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
+export type AdminOrganizationUsage = {
+  usage: Models.UsageOrganization | null
+  plan: Models.BillingPlan | null
+  aggregation: Models.AggregationTeam | null
+}
+
+/**
+ * An organization's usage in its current billing cycle, with its plan and
+ * the cycle's aggregation for limits, read as console user `actorId`
+ * (`sdk.forConsoleAs`). Each part fails alone: a plan without billing has
+ * no aggregation.
+ */
+export function adminOrganizationUsageQueryOptions(
+  organizationId: string,
+  actorId: string | undefined,
+  aggregationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['admin', 'organization', organizationId, 'usage', actorId, aggregationId],
+    queryFn: async (): Promise<AdminOrganizationUsage> => {
+      const organizations = sdk.forConsoleAs(actorId!).organizations
+      const [usage, plan, aggregation] = await Promise.all([
+        organizations.getUsage({ organizationId }).catch(() => null),
+        organizations.getPlan({ organizationId }).catch(() => null),
+        aggregationId
+          ? organizations
+              .getAggregation({ organizationId, aggregationId, limit: 1, offset: 0 })
+              .catch(() => null)
+          : Promise.resolve(null),
+      ])
+      return { usage, plan, aggregation }
+    },
+    enabled: !!organizationId && !!actorId,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+}
+
 /* Staff */
 
 /**
@@ -418,6 +521,31 @@ export function adminUserLookupQueryOptions(term: string) {
         : matches
     },
     enabled: search.length > 1,
+    placeholderData: keepPreviousData,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+/** Organizations matching a name or an ID, for pickers. */
+export function adminOrganizationLookupQueryOptions(term: string) {
+  const search = term.trim()
+  return queryOptions({
+    queryKey: ['admin', 'organization-lookup', search],
+    queryFn: async () => {
+      const [byId, matches] = await Promise.all([
+        isLookupTerm(search)
+          ? sdk.forAdmin().getOrganization({ organizationId: search }).catch(() => null)
+          : Promise.resolve(null),
+        sdk
+          .forAdmin()
+          .listOrganizations({ search, queries: [Query.limit(SEARCH_LIMIT)], total: false })
+          .then((r) => r.teams)
+          .catch(() => []),
+      ])
+      return byId ? [byId, ...matches.filter((team) => team.$id !== byId.$id)] : matches
+    },
+    enabled: search.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30 * 1000,
     retry: false,
