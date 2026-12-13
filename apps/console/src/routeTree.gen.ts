@@ -22,7 +22,6 @@ import { Route as DiscordRouteImport } from './routes/discord'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as DocsDotmdRouteImport } from './routes/docs[.]md'
 import { Route as ForAgentsDotmdRouteImport } from './routes/for-agents[.]md'
-import { Route as GeneratorRouteImport } from './routes/generator'
 import { Route as IndexDotmdRouteImport } from './routes/index[.]md'
 import { Route as IntegrationsDotmdRouteImport } from './routes/integrations[.]md'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
@@ -88,8 +87,6 @@ import { Route as DocsSplatRouteImport } from './routes/docs/$'
 import { Route as DocsQuickStartsRouteImport } from './routes/docs/quick-starts'
 import { Route as DocsTutorialsRouteImport } from './routes/docs/tutorials'
 import { Route as DomainsContinueRouteImport } from './routes/domains.continue'
-import { Route as GeneratorIndexRouteImport } from './routes/generator/index'
-import { Route as GeneratorGenerationIdRouteImport } from './routes/generator/$generationId'
 import { Route as ILinkIdRouteImport } from './routes/i.$linkId'
 import { Route as IconsSpriteDotsvgRouteImport } from './routes/icons.sprite[.]svg'
 import { Route as LlmsFullTxtRouteImport } from './routes/llms-full.txt'
@@ -101,8 +98,6 @@ import { Route as ApiBirdSendersRouteImport } from './routes/_api/bird/senders'
 import { Route as ApiBlogRssDotxmlRouteImport } from './routes/_api/blog/rss[.]xml'
 import { Route as ApiChangelogRssDotxmlRouteImport } from './routes/_api/changelog/rss[.]xml'
 import { Route as ApiDebugIpRouteImport } from './routes/_api/debug.ip'
-import { Route as ApiGeneratorCoverRouteImport } from './routes/_api/generator/cover'
-import { Route as ApiGeneratorDiagramRouteImport } from './routes/_api/generator/diagram'
 import { Route as ApiOgCoverDotjpgRouteImport } from './routes/_api/og/cover[.]jpg'
 import { Route as ApiOgImageDotpngRouteImport } from './routes/_api/og/image[.]png'
 import { Route as ApiOgInitDotpngRouteImport } from './routes/_api/og/init[.]png'
@@ -178,10 +173,7 @@ import { Route as PublicMarketplaceAppIdRouteImport } from './routes/_public/mar
 import { Route as PublicOrganizationsOrgIdRouteImport } from './routes/_public/organizations.$orgId'
 import { Route as PublicProjectsProjectIdRouteImport } from './routes/_public/projects.$projectId'
 import { Route as DocsPartnersIndexRouteImport } from './routes/docs/partners.index'
-import { Route as GeneratorDiagramsIndexRouteImport } from './routes/generator/diagrams/index'
-import { Route as GeneratorDiagramsGenerationIdRouteImport } from './routes/generator/diagrams/$generationId'
 import { Route as ApiBirdApiKeysApiKeyIdRouteImport } from './routes/_api/bird/api-keys.$apiKeyId'
-import { Route as ApiGeneratorCoverEncodeRouteImport } from './routes/_api/generator/cover.encode'
 import { Route as ApiInitTicketIdOgDotpngRouteImport } from './routes/_api/init/$ticketId/og[.]png'
 import { Route as ApiInitCalendarEventSlugRouteImport } from './routes/_api/init/calendar/$eventSlug'
 import { Route as ApiInitTicketEventSlugRouteImport } from './routes/_api/init/ticket/$eventSlug'
@@ -625,11 +617,6 @@ const ForAgentsDotmdRoute = ForAgentsDotmdRouteImport.update({
   path: '/for-agents.md',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GeneratorRoute = GeneratorRouteImport.update({
-  id: '/generator',
-  path: '/generator',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexDotmdRoute = IndexDotmdRouteImport.update({
   id: '/index.md',
   path: '/index.md',
@@ -957,16 +944,6 @@ const DomainsContinueRoute = DomainsContinueRouteImport.update({
   path: '/domains/continue',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GeneratorIndexRoute = GeneratorIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => GeneratorRoute,
-} as any)
-const GeneratorGenerationIdRoute = GeneratorGenerationIdRouteImport.update({
-  id: '/$generationId',
-  path: '/$generationId',
-  getParentRoute: () => GeneratorRoute,
-} as any)
 const ILinkIdRoute = ILinkIdRouteImport.update({
   id: '/i/$linkId',
   path: '/i/$linkId',
@@ -1020,16 +997,6 @@ const ApiChangelogRssDotxmlRoute = ApiChangelogRssDotxmlRouteImport.update({
 const ApiDebugIpRoute = ApiDebugIpRouteImport.update({
   id: '/_api/debug/ip',
   path: '/debug/ip',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiGeneratorCoverRoute = ApiGeneratorCoverRouteImport.update({
-  id: '/_api/generator/cover',
-  path: '/generator/cover',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiGeneratorDiagramRoute = ApiGeneratorDiagramRouteImport.update({
-  id: '/_api/generator/diagram',
-  path: '/generator/diagram',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOgCoverDotjpgRoute = ApiOgCoverDotjpgRouteImport.update({
@@ -1436,26 +1403,10 @@ const DocsPartnersIndexRoute = DocsPartnersIndexRouteImport.update({
   path: '/partners/',
   getParentRoute: () => DocsRoute,
 } as any)
-const GeneratorDiagramsIndexRoute = GeneratorDiagramsIndexRouteImport.update({
-  id: '/diagrams/',
-  path: '/diagrams/',
-  getParentRoute: () => GeneratorRoute,
-} as any)
-const GeneratorDiagramsGenerationIdRoute =
-  GeneratorDiagramsGenerationIdRouteImport.update({
-    id: '/diagrams/$generationId',
-    path: '/diagrams/$generationId',
-    getParentRoute: () => GeneratorRoute,
-  } as any)
 const ApiBirdApiKeysApiKeyIdRoute = ApiBirdApiKeysApiKeyIdRouteImport.update({
   id: '/$apiKeyId',
   path: '/$apiKeyId',
   getParentRoute: () => ApiBirdApiKeysRoute,
-} as any)
-const ApiGeneratorCoverEncodeRoute = ApiGeneratorCoverEncodeRouteImport.update({
-  id: '/encode',
-  path: '/encode',
-  getParentRoute: () => ApiGeneratorCoverRoute,
 } as any)
 const ApiInitTicketIdOgDotpngRoute = ApiInitTicketIdOgDotpngRouteImport.update({
   id: '/_api/init/$ticketId/og.png',
@@ -3981,7 +3932,6 @@ export interface FileRoutesByFullPath {
   '/docs': typeof DocsRouteWithChildren
   '/docs.md': typeof DocsDotmdRoute
   '/for-agents.md': typeof ForAgentsDotmdRoute
-  '/generator': typeof GeneratorRouteWithChildren
   '/index.md': typeof IndexDotmdRoute
   '/integrations.md': typeof IntegrationsDotmdRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
@@ -4045,22 +3995,18 @@ export interface FileRoutesByFullPath {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
   '/llms/txt': typeof LlmsTxtRoute
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/docs/': typeof DocsIndexRoute
-  '/generator/': typeof GeneratorIndexRoute
   '/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/bird/domains': typeof ApiBirdDomainsRoute
   '/bird/senders': typeof ApiBirdSendersRoute
   '/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/debug/ip': typeof ApiDebugIpRoute
-  '/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/og/image.png': typeof ApiOgImageDotpngRoute
   '/og/init.png': typeof ApiOgInitDotpngRoute
@@ -4127,7 +4073,6 @@ export interface FileRoutesByFullPath {
   '/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
   '/organizations/$orgId': typeof PublicOrganizationsOrgIdRouteWithChildren
   '/projects/$projectId': typeof PublicProjectsProjectIdRouteWithChildren
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/blog/': typeof MarketingBlogIndexRoute
   '/changelog/': typeof MarketingChangelogIndexRoute
   '/integrations/': typeof MarketingIntegrationsIndexRoute
@@ -4137,9 +4082,7 @@ export interface FileRoutesByFullPath {
   '/agent/': typeof PublicAgentIndexRoute
   '/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
-  '/generator/diagrams/': typeof GeneratorDiagramsIndexRoute
   '/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -4592,22 +4535,18 @@ export interface FileRoutesByTo {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
   '/llms/txt': typeof LlmsTxtRoute
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/docs': typeof DocsIndexRoute
-  '/generator': typeof GeneratorIndexRoute
   '/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/bird/domains': typeof ApiBirdDomainsRoute
   '/bird/senders': typeof ApiBirdSendersRoute
   '/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/debug/ip': typeof ApiDebugIpRoute
-  '/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/og/image.png': typeof ApiOgImageDotpngRoute
   '/og/init.png': typeof ApiOgInitDotpngRoute
@@ -4670,7 +4609,6 @@ export interface FileRoutesByTo {
   '/git/authorize-contributor': typeof PublicGitAuthorizeContributorRoute
   '/impersonate/$userId': typeof PublicImpersonateUserIdRoute
   '/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/blog': typeof MarketingBlogIndexRoute
   '/changelog': typeof MarketingChangelogIndexRoute
   '/integrations': typeof MarketingIntegrationsIndexRoute
@@ -4680,9 +4618,7 @@ export interface FileRoutesByTo {
   '/agent': typeof PublicAgentIndexRoute
   '/impersonate': typeof PublicImpersonateIndexRoute
   '/docs/partners': typeof DocsPartnersIndexRoute
-  '/generator/diagrams': typeof GeneratorDiagramsIndexRoute
   '/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -5029,7 +4965,6 @@ export interface FileRoutesById {
   '/docs': typeof DocsRouteWithChildren
   '/docs.md': typeof DocsDotmdRoute
   '/for-agents.md': typeof ForAgentsDotmdRoute
-  '/generator': typeof GeneratorRouteWithChildren
   '/index.md': typeof IndexDotmdRoute
   '/integrations.md': typeof IntegrationsDotmdRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
@@ -5093,7 +5028,6 @@ export interface FileRoutesById {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
@@ -5101,15 +5035,12 @@ export interface FileRoutesById {
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/_marketing/': typeof MarketingIndexRoute
   '/docs/': typeof DocsIndexRoute
-  '/generator/': typeof GeneratorIndexRoute
   '/_api/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/_api/bird/domains': typeof ApiBirdDomainsRoute
   '/_api/bird/senders': typeof ApiBirdSendersRoute
   '/_api/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/_api/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/_api/debug/ip': typeof ApiDebugIpRoute
-  '/_api/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/_api/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/_api/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/_api/og/image.png': typeof ApiOgImageDotpngRoute
   '/_api/og/init.png': typeof ApiOgInitDotpngRoute
@@ -5176,7 +5107,6 @@ export interface FileRoutesById {
   '/_public/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
   '/_public/organizations/$orgId': typeof PublicOrganizationsOrgIdRouteWithChildren
   '/_public/projects/$projectId': typeof PublicProjectsProjectIdRouteWithChildren
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/_marketing/blog/': typeof MarketingBlogIndexRoute
   '/_marketing/changelog/': typeof MarketingChangelogIndexRoute
   '/_marketing/integrations/': typeof MarketingIntegrationsIndexRoute
@@ -5186,9 +5116,7 @@ export interface FileRoutesById {
   '/_public/agent/': typeof PublicAgentIndexRoute
   '/_public/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
-  '/generator/diagrams/': typeof GeneratorDiagramsIndexRoute
   '/_api/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/_api/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/_api/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/_api/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/_api/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -5584,7 +5512,6 @@ export interface FileRouteTypes {
     | '/docs'
     | '/docs.md'
     | '/for-agents.md'
-    | '/generator'
     | '/index.md'
     | '/integrations.md'
     | '/llms-full.txt'
@@ -5648,22 +5575,18 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
     | '/llms/txt'
     | '/player/$videoId'
     | '/docs/'
-    | '/generator/'
     | '/bird/api-keys'
     | '/bird/domains'
     | '/bird/senders'
     | '/blog/rss.xml'
     | '/changelog/rss.xml'
     | '/debug/ip'
-    | '/generator/cover'
-    | '/generator/diagram'
     | '/og/cover.jpg'
     | '/og/image.png'
     | '/og/init.png'
@@ -5730,7 +5653,6 @@ export interface FileRouteTypes {
     | '/marketplace/$appId'
     | '/organizations/$orgId'
     | '/projects/$projectId'
-    | '/generator/diagrams/$generationId'
     | '/blog/'
     | '/changelog/'
     | '/integrations/'
@@ -5740,9 +5662,7 @@ export interface FileRouteTypes {
     | '/agent/'
     | '/impersonate/'
     | '/docs/partners/'
-    | '/generator/diagrams/'
     | '/bird/api-keys/$apiKeyId'
-    | '/generator/cover/encode'
     | '/init/$ticketId/og.png'
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
@@ -6195,22 +6115,18 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
     | '/llms/txt'
     | '/player/$videoId'
     | '/docs'
-    | '/generator'
     | '/bird/api-keys'
     | '/bird/domains'
     | '/bird/senders'
     | '/blog/rss.xml'
     | '/changelog/rss.xml'
     | '/debug/ip'
-    | '/generator/cover'
-    | '/generator/diagram'
     | '/og/cover.jpg'
     | '/og/image.png'
     | '/og/init.png'
@@ -6273,7 +6189,6 @@ export interface FileRouteTypes {
     | '/git/authorize-contributor'
     | '/impersonate/$userId'
     | '/marketplace/$appId'
-    | '/generator/diagrams/$generationId'
     | '/blog'
     | '/changelog'
     | '/integrations'
@@ -6283,9 +6198,7 @@ export interface FileRouteTypes {
     | '/agent'
     | '/impersonate'
     | '/docs/partners'
-    | '/generator/diagrams'
     | '/bird/api-keys/$apiKeyId'
-    | '/generator/cover/encode'
     | '/init/$ticketId/og.png'
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
@@ -6631,7 +6544,6 @@ export interface FileRouteTypes {
     | '/docs'
     | '/docs.md'
     | '/for-agents.md'
-    | '/generator'
     | '/index.md'
     | '/integrations.md'
     | '/llms-full.txt'
@@ -6695,7 +6607,6 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
@@ -6703,15 +6614,12 @@ export interface FileRouteTypes {
     | '/player/$videoId'
     | '/_marketing/'
     | '/docs/'
-    | '/generator/'
     | '/_api/bird/api-keys'
     | '/_api/bird/domains'
     | '/_api/bird/senders'
     | '/_api/blog/rss.xml'
     | '/_api/changelog/rss.xml'
     | '/_api/debug/ip'
-    | '/_api/generator/cover'
-    | '/_api/generator/diagram'
     | '/_api/og/cover.jpg'
     | '/_api/og/image.png'
     | '/_api/og/init.png'
@@ -6778,7 +6686,6 @@ export interface FileRouteTypes {
     | '/_public/marketplace/$appId'
     | '/_public/organizations/$orgId'
     | '/_public/projects/$projectId'
-    | '/generator/diagrams/$generationId'
     | '/_marketing/blog/'
     | '/_marketing/changelog/'
     | '/_marketing/integrations/'
@@ -6788,9 +6695,7 @@ export interface FileRouteTypes {
     | '/_public/agent/'
     | '/_public/impersonate/'
     | '/docs/partners/'
-    | '/generator/diagrams/'
     | '/_api/bird/api-keys/$apiKeyId'
-    | '/_api/generator/cover/encode'
     | '/_api/init/$ticketId/og.png'
     | '/_api/init/calendar/$eventSlug'
     | '/_api/init/ticket/$eventSlug'
@@ -7188,7 +7093,6 @@ export interface RootRouteChildren {
   DocsRoute: typeof DocsRouteWithChildren
   DocsDotmdRoute: typeof DocsDotmdRoute
   ForAgentsDotmdRoute: typeof ForAgentsDotmdRoute
-  GeneratorRoute: typeof GeneratorRouteWithChildren
   IndexDotmdRoute: typeof IndexDotmdRoute
   IntegrationsDotmdRoute: typeof IntegrationsDotmdRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
@@ -7220,8 +7124,6 @@ export interface RootRouteChildren {
   ApiBlogRssDotxmlRoute: typeof ApiBlogRssDotxmlRoute
   ApiChangelogRssDotxmlRoute: typeof ApiChangelogRssDotxmlRoute
   ApiDebugIpRoute: typeof ApiDebugIpRoute
-  ApiGeneratorCoverRoute: typeof ApiGeneratorCoverRouteWithChildren
-  ApiGeneratorDiagramRoute: typeof ApiGeneratorDiagramRoute
   ApiOgCoverDotjpgRoute: typeof ApiOgCoverDotjpgRoute
   ApiOgImageDotpngRoute: typeof ApiOgImageDotpngRoute
   ApiOgInitDotpngRoute: typeof ApiOgInitDotpngRoute
@@ -7328,13 +7230,6 @@ declare module '@tanstack/react-router' {
       path: '/for-agents.md'
       fullPath: '/for-agents.md'
       preLoaderRoute: typeof ForAgentsDotmdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/generator': {
-      id: '/generator'
-      path: '/generator'
-      fullPath: '/generator'
-      preLoaderRoute: typeof GeneratorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/index.md': {
@@ -7792,20 +7687,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DomainsContinueRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/generator/': {
-      id: '/generator/'
-      path: '/'
-      fullPath: '/generator/'
-      preLoaderRoute: typeof GeneratorIndexRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
-    '/generator/$generationId': {
-      id: '/generator/$generationId'
-      path: '/$generationId'
-      fullPath: '/generator/$generationId'
-      preLoaderRoute: typeof GeneratorGenerationIdRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
     '/i/$linkId': {
       id: '/i/$linkId'
       path: '/i/$linkId'
@@ -7881,20 +7762,6 @@ declare module '@tanstack/react-router' {
       path: '/debug/ip'
       fullPath: '/debug/ip'
       preLoaderRoute: typeof ApiDebugIpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_api/generator/cover': {
-      id: '/_api/generator/cover'
-      path: '/generator/cover'
-      fullPath: '/generator/cover'
-      preLoaderRoute: typeof ApiGeneratorCoverRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_api/generator/diagram': {
-      id: '/_api/generator/diagram'
-      path: '/generator/diagram'
-      fullPath: '/generator/diagram'
-      preLoaderRoute: typeof ApiGeneratorDiagramRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_api/og/cover.jpg': {
@@ -8422,33 +8289,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsPartnersIndexRouteImport
       parentRoute: typeof DocsRoute
     }
-    '/generator/diagrams/': {
-      id: '/generator/diagrams/'
-      path: '/diagrams'
-      fullPath: '/generator/diagrams/'
-      preLoaderRoute: typeof GeneratorDiagramsIndexRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
-    '/generator/diagrams/$generationId': {
-      id: '/generator/diagrams/$generationId'
-      path: '/diagrams/$generationId'
-      fullPath: '/generator/diagrams/$generationId'
-      preLoaderRoute: typeof GeneratorDiagramsGenerationIdRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
     '/_api/bird/api-keys/$apiKeyId': {
       id: '/_api/bird/api-keys/$apiKeyId'
       path: '/$apiKeyId'
       fullPath: '/bird/api-keys/$apiKeyId'
       preLoaderRoute: typeof ApiBirdApiKeysApiKeyIdRouteImport
       parentRoute: typeof ApiBirdApiKeysRoute
-    }
-    '/_api/generator/cover/encode': {
-      id: '/_api/generator/cover/encode'
-      path: '/encode'
-      fullPath: '/generator/cover/encode'
-      preLoaderRoute: typeof ApiGeneratorCoverEncodeRouteImport
-      parentRoute: typeof ApiGeneratorCoverRoute
     }
     '/_api/init/$ticketId/og.png': {
       id: '/_api/init/$ticketId/og.png'
@@ -13363,24 +13209,6 @@ const DocsRouteChildren: DocsRouteChildren = {
 
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
-interface GeneratorRouteChildren {
-  GeneratorGenerationIdRoute: typeof GeneratorGenerationIdRoute
-  GeneratorIndexRoute: typeof GeneratorIndexRoute
-  GeneratorDiagramsGenerationIdRoute: typeof GeneratorDiagramsGenerationIdRoute
-  GeneratorDiagramsIndexRoute: typeof GeneratorDiagramsIndexRoute
-}
-
-const GeneratorRouteChildren: GeneratorRouteChildren = {
-  GeneratorGenerationIdRoute: GeneratorGenerationIdRoute,
-  GeneratorIndexRoute: GeneratorIndexRoute,
-  GeneratorDiagramsGenerationIdRoute: GeneratorDiagramsGenerationIdRoute,
-  GeneratorDiagramsIndexRoute: GeneratorDiagramsIndexRoute,
-}
-
-const GeneratorRouteWithChildren = GeneratorRoute._addFileChildren(
-  GeneratorRouteChildren,
-)
-
 interface ApiBirdApiKeysRouteChildren {
   ApiBirdApiKeysApiKeyIdRoute: typeof ApiBirdApiKeysApiKeyIdRoute
 }
@@ -13392,17 +13220,6 @@ const ApiBirdApiKeysRouteChildren: ApiBirdApiKeysRouteChildren = {
 const ApiBirdApiKeysRouteWithChildren = ApiBirdApiKeysRoute._addFileChildren(
   ApiBirdApiKeysRouteChildren,
 )
-
-interface ApiGeneratorCoverRouteChildren {
-  ApiGeneratorCoverEncodeRoute: typeof ApiGeneratorCoverEncodeRoute
-}
-
-const ApiGeneratorCoverRouteChildren: ApiGeneratorCoverRouteChildren = {
-  ApiGeneratorCoverEncodeRoute: ApiGeneratorCoverEncodeRoute,
-}
-
-const ApiGeneratorCoverRouteWithChildren =
-  ApiGeneratorCoverRoute._addFileChildren(ApiGeneratorCoverRouteChildren)
 
 interface ApiResendApiKeysRouteChildren {
   ApiResendApiKeysApiKeyIdRoute: typeof ApiResendApiKeysApiKeyIdRoute
@@ -13429,7 +13246,6 @@ const rootRouteChildren: RootRouteChildren = {
   DocsRoute: DocsRouteWithChildren,
   DocsDotmdRoute: DocsDotmdRoute,
   ForAgentsDotmdRoute: ForAgentsDotmdRoute,
-  GeneratorRoute: GeneratorRouteWithChildren,
   IndexDotmdRoute: IndexDotmdRoute,
   IntegrationsDotmdRoute: IntegrationsDotmdRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
@@ -13461,8 +13277,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBlogRssDotxmlRoute: ApiBlogRssDotxmlRoute,
   ApiChangelogRssDotxmlRoute: ApiChangelogRssDotxmlRoute,
   ApiDebugIpRoute: ApiDebugIpRoute,
-  ApiGeneratorCoverRoute: ApiGeneratorCoverRouteWithChildren,
-  ApiGeneratorDiagramRoute: ApiGeneratorDiagramRoute,
   ApiOgCoverDotjpgRoute: ApiOgCoverDotjpgRoute,
   ApiOgImageDotpngRoute: ApiOgImageDotpngRoute,
   ApiOgInitDotpngRoute: ApiOgInitDotpngRoute,
