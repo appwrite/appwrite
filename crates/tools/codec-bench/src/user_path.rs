@@ -17,6 +17,12 @@
 //!   memo's own lookup (a mutex, a map get, a pointer check) is crate-private
 //!   and not counted, so warm is slightly *understated*. `(clone)` is the
 //!   clone alone.
+//! - **warm + memo:** the warm path through `documents::typed_user`, the
+//!   typed user kept for the same kept copy: the `decoded.rs` hit, the clone,
+//!   then the memo's lookup (a mutex, a map get, a pointer check) and a clone
+//!   of the kept `User` instead of `User::from`. Users with more sessions than
+//!   the memo keeps (32) are typed every time, so theirs is the warm path plus
+//!   the memo's check.
 //! - **native:** a `utopia_cache::Native` entry (header, time, postcard)
 //!   decoded straight into a typed user. The struct is this bench's
 //!   `typed::User`, a stand-in: core's `User` has no serde yet (stage 2 PR 2),
@@ -26,7 +32,7 @@
 
 use std::hint::black_box;
 
-use appwrite_core::database::documents::User;
+use appwrite_core::database::documents::{User, typed_user};
 use php_std::igbinary;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, Value};
@@ -58,7 +64,7 @@ fn typed_of(doc: &Array) -> typed::User {
 
 pub fn run(base: &Value, iterations: u32) {
     println!(
-        "{:>8} {:>9} {:>9} {:>9}   {:>12} {:>12} {:>12} {:>12} {:>10} {:>12}   {:>9} {:>9} {:>9}",
+        "{:>8} {:>9} {:>9} {:>9}   {:>12} {:>12} {:>12} {:>12} {:>10} {:>12} {:>12}   {:>9} {:>9} {:>9} {:>11}",
         "sessions",
         "igb B",
         "mp+z B",
@@ -68,10 +74,12 @@ pub fn run(base: &Value, iterations: u32) {
         "warm igb ns",
         "warm mp+z ns",
         "(clone ns)",
+        "memo ns",
         "native ns",
         "igb/nat",
         "mp+z/nat",
-        "warm/nat"
+        "warm/nat",
+        "memo saves"
     );
     // `warm/nat` is the faster warm path (the one a reader would meet) over native.
     let now = 1_700_000_000;
@@ -121,17 +129,24 @@ pub fn run(base: &Value, iterations: u32) {
         let clone = best(iterations, || {
             black_box(black_box(&built).clone());
         });
+        // `built` stays alive, as the database's memo keeps it: its clones are the kept copy.
+        assert_eq!(typed_user(&built.clone()).id, reference.id);
+        let memo = best(iterations, || {
+            black_box(MessagePack.decode(black_box(&mpz)).unwrap());
+            black_box(typed_user(&black_box(&built).clone()));
+        });
         let nat = best(iterations, || {
             black_box(Native.decode::<typed::User>(black_box(&native), 60, now).unwrap());
         });
         println!(
-            "{sessions:>8} {:>9} {:>9} {:>9}   {cold_igb:>12.0} {cold_mpz:>12.0} {warm_igb:>12.0} {warm_mpz:>12.0} {clone:>10.0} {nat:>12.0}   {:>8.1}x {:>8.1}x {:>8.1}x",
+            "{sessions:>8} {:>9} {:>9} {:>9}   {cold_igb:>12.0} {cold_mpz:>12.0} {warm_igb:>12.0} {warm_mpz:>12.0} {clone:>10.0} {memo:>12.0} {nat:>12.0}   {:>8.1}x {:>8.1}x {:>8.1}x {:>8.0} ns",
             igb.len(),
             mpz.len(),
             native.len(),
             cold_igb / nat,
             cold_mpz / nat,
-            warm / nat
+            warm / nat,
+            warm_mpz - memo
         );
     }
 }

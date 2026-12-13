@@ -153,4 +153,17 @@ fn compat_counts_decodes_by_format() {
     for (format, point) in COMPAT_TABLE.iter().map(|(_, f, _)| f).zip(&formats) {
         assert!(point.contains(format), "{point} names {format}");
     }
+
+    // `cache.decoded`: a payload read again is a hit on its kept value, a new one a miss.
+    let payload = Igbinary.encode(&Value::from("compat_counts_decodes_by_format: kept")).unwrap();
+    let outcomes = |telemetry: &MemoryTelemetry| -> Vec<String> {
+        let points = telemetry.points(Kind::Counter, "cache.decoded").unwrap_or_default();
+        points.iter().map(|p| format!("{:?}", p.attributes)).collect()
+    };
+    let before = outcomes(&telemetry).len();
+    compat.decode(&payload).unwrap();
+    compat.decode(&payload).unwrap();
+    let after = outcomes(&telemetry);
+    assert_eq!(after.len(), before + 2, "{after:?}");
+    assert!(after[before].contains("miss") && after[before + 1].contains("hit"), "{after:?}");
 }

@@ -361,8 +361,9 @@ impl Codec for AnyCodec {
 /// igbinary version this build cannot read: a decode failure, so a miss.
 ///
 /// With telemetry ([`Codec::set_telemetry`]), each decode is counted on
-/// `cache.decode` by `format` (`igbinary`, `msgpack`, `json`, `unsupported`).
-/// The counter is temporary, while the cache moves off igbinary.
+/// `cache.decode` by `format` (`igbinary`, `msgpack`, `json`, `unsupported`), and each payload
+/// on `cache.decoded` by whether it was kept decoded (`hit`, `miss`, `uncached`). Both counters
+/// are temporary, while the cache moves off igbinary.
 ///
 /// ```
 /// use php_std::types::Value;
@@ -441,8 +442,9 @@ impl Codec for Compat {
         self.writer.encode_envelope(time, data)
     }
 
-    /// The first backend wins: the counter is made once.
+    /// The first backend wins: the counters are made once.
     fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
+        crate::decoded::count_with(&telemetry);
         let _ = self.decodes.get_or_init(|| {
             telemetry.counter("cache.decode", Some("{decode}"), Some("Cache entries decoded, by format."))
         });
