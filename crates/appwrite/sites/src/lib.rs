@@ -5,7 +5,7 @@
 //! parameters and validators (in declaration order), groups, scopes, labels, status codes, errors
 //! and response models, through the client's response format. Logs are executions, read from the
 //! executions store ([`appwrite_core::executions`]) as PHP reads them. The models are the ones
-//! Functions renders ([`appwrite_functions::model`]).
+//! Functions renders ([`appwrite_compute::model`]).
 //!
 //! The writes, the downloads, the builds, the frameworks, templates and specifications stay on
 //! PHP.

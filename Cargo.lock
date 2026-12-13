@@ -155,6 +155,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-compute"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "appwrite-core"
 version = "0.1.0"
 dependencies = [
@@ -239,6 +250,7 @@ dependencies = [
 name = "appwrite-functions"
 version = "0.1.0"
 dependencies = [
+ "appwrite-compute",
  "appwrite-core",
  "bytes",
  "http-body-util",
@@ -315,8 +327,8 @@ dependencies = [
 name = "appwrite-sites"
 version = "0.1.0"
 dependencies = [
+ "appwrite-compute",
  "appwrite-core",
- "appwrite-functions",
  "bytes",
  "http-body-util",
  "serde_json",

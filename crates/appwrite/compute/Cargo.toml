@@ -1,0 +1,18 @@
+[package]
+name = "appwrite-compute"
+description = "The response models Functions and Sites share (Function, Site, Deployment, Execution, Variable) for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+php-std.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-http.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

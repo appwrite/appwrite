@@ -4,11 +4,11 @@ use utopia_database::{PermissionType, Query};
 use utopia_http::Response;
 use utopia_validators::object::Text;
 
+use appwrite_compute::model::{self, DEPLOYMENT};
 use appwrite_core::Result;
 use appwrite_core::database::cursor::resolve_cursor;
 use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::{Context, Route};
-use appwrite_functions::model::{self, DEPLOYMENT};
 
 use crate::READ;
 use appwrite_core::database::documents::resource_internal_id;

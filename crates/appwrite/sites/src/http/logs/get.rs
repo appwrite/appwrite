@@ -2,9 +2,9 @@
 
 use utopia_http::Response;
 
+use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
-use appwrite_functions::model::{self, EXECUTION};
 
 use crate::LOG_READ;
 use crate::http::logs::{fail_when_timed_out, site, timeout};

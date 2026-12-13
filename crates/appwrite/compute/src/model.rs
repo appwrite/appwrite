@@ -372,7 +372,7 @@ pub fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
         }
     }
     if render.before(1, 4, 0) {
-        // `V16`; its functions are refused before they get here ([`crate::unported`]).
+        // `V16`; its functions are refused before they get here (`appwrite_functions::unported`).
         match kind {
             Kind::Deployment => {
                 if isset(content, "buildLogs") {

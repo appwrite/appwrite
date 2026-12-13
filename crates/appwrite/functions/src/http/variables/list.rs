@@ -9,7 +9,7 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::READ;
-use crate::model::{self, VARIABLE};
+use appwrite_compute::model::{self, VARIABLE};
 use appwrite_core::database::documents::resource_internal_id;
 use appwrite_core::validators::uid_for;
 

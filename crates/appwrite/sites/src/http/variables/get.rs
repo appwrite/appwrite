@@ -2,9 +2,9 @@
 
 use utopia_http::Response;
 
+use appwrite_compute::model::{self, VARIABLE};
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
-use appwrite_functions::model::{self, VARIABLE};
 
 use crate::READ;
 use appwrite_core::database::documents::{is_text, sequence_text};

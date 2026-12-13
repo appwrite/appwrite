@@ -5,11 +5,11 @@ use utopia_database::Query;
 use utopia_http::Response;
 use utopia_query::Method;
 
+use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::{LIMIT_COUNT, collections};
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
-use appwrite_functions::model::{self, EXECUTION};
 
 use crate::LOG_READ;
 use crate::http::logs::{fail_when_timed_out, site, timeout};
