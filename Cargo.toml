@@ -43,7 +43,6 @@ todo = "warn"
 as_ptr_cast_mut = "warn"
 missing_safety_doc = "warn"
 ptr_cast_constness = "warn"
-unnecessary_safety_comment = "warn"
 unnecessary_safety_doc = "warn"
 # Likely bugs.
 await_holding_refcell_ref = "warn"
