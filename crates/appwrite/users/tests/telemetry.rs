@@ -76,6 +76,10 @@ fn remove_databases(test: &str) {
 /// The platform database (`console`), with project `active` and a key of it that reads users,
 /// and the project's database (`database_db_main`), on pools recording into `telemetry`.
 async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connections> {
+    scoped_pools(test, telemetry, &["users.read"]).await
+}
+
+async fn scoped_pools(test: &str, telemetry: &dyn Telemetry, scopes: &[&str]) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -138,7 +142,7 @@ async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connect
     key.put("resourceInternalId", project.sequence().cloned().unwrap_or_default());
     key.put("name", Value::from("Server"));
     key.put("secret", Value::from(KEY));
-    key.put("scopes", utopia_database::value::list([Value::from("users.read")]));
+    key.put("scopes", utopia_database::value::list(scopes.iter().copied().map(Value::from)));
     key.put("sdks", utopia_database::value::list(Vec::<Value>::new()));
     platform.create_document("keys", key).await.unwrap();
     pools
