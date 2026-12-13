@@ -69,7 +69,7 @@ export const monitorsProductFeatures: ProductFeatureContent[] = [
     id: 'agents',
     title: 'Ask your agent what is firing',
     description:
-      'Connect the Appwrite MCP server to Claude, Cursor, VS Code, or any MCP client. Your agent can create usage monitors and endpoint checks, list the alerts that are firing, and acknowledge them, and the same works from the server SDKs and the CLI.',
+      'Connect the Appwrite MCP server to Claude, Grok Build, VS Code, or any MCP client. Your agent can create usage monitors and endpoint checks, list the alerts that are firing, and acknowledge them, and the same works from the server SDKs and the CLI.',
   },
   {
     id: 'budget',

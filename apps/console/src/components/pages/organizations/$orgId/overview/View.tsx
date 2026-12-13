@@ -1962,17 +1962,17 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
         label: 'Projects',
         to: '/organizations/$orgId'})
     }
-    if (canShowOrgMarketplaceTab(access, features)) {
-      tabs.push({
-        id: 'marketplace',
-        label: 'Marketplace',
-        to: '/organizations/$orgId/marketplace'})
-    }
     if (canShowOrgDomainsTab(access, features)) {
       tabs.push({
         id: 'domains',
         label: 'Domains',
         to: '/organizations/$orgId/domains'})
+    }
+    if (canShowOrgMarketplaceTab(access, features)) {
+      tabs.push({
+        id: 'marketplace',
+        label: 'Marketplace',
+        to: '/organizations/$orgId/marketplace'})
     }
     if (canShowOrgSettingsTab(access)) {
       tabs.push({

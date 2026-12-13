@@ -152,7 +152,7 @@ export function ConnectStep({
             <PathCard
               icon={Bot}
               title={t('With an AI agent')}
-              description={t('Claude Code, Codex, Cursor, and more')}
+              description={t('Claude Code, Codex, Grok Build, and more')}
               selected={path === 'agent'}
               onSelect={() => choosePath('agent')}
             />

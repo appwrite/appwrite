@@ -50,8 +50,8 @@ export const heOnboardingDictionary: Record<string, string> = {
   'Search engine (Google, Bing)': 'מנוע חיפוש (Google, Bing)',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'עוזר AI (ChatGPT, Claude, Perplexity)',
-  'Coding agent (Claude Code, Cursor, Codex)':
-    'סוכן פיתוח (Claude Code, Cursor, Codex)',
+  'Coding agent (Claude Code, Codex, Grok Build)':
+    'סוכן פיתוח (Claude Code, Codex, Grok Build)',
   'Blog, docs, or tutorial': 'בלוג, תיעוד או מדריך',
   'Social media (X, LinkedIn, Reddit)': 'רשתות חברתיות (X, LinkedIn, Reddit)',
   YouTube: 'YouTube',
@@ -124,7 +124,8 @@ export const heOnboardingDictionary: Record<string, string> = {
   'How will you build with Appwrite?': 'איך תבנו עם Appwrite?',
   'Choose how you will build to continue': 'בחרו איך תבנו כדי להמשיך',
   'With an AI agent': 'עם סוכן AI',
-  'Claude Code, Codex, Cursor, and more': 'Claude Code, Codex, Cursor ועוד',
+  'Claude Code, Codex, Grok Build, and more':
+    'Claude Code, Codex, Grok Build ועוד',
   'With the SDKs and API': 'עם ה-SDKs וה-API',
   'Web, mobile, and server SDKs, or REST': 'SDKs לווב, למובייל ולשרת, או REST',
   'Connect via MCP': 'חיבור דרך MCP',

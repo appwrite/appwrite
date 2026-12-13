@@ -90,10 +90,7 @@ export const jaCatalog: EnCatalog = {
         docs: 'ドキュメント',
         changelog: '変更履歴',
         admin: '管理',
-        explorer: 'Explorer',
-        cache: 'Cache',
-        blocks: 'Blocks',
-        generator: 'Generator',
+        dashboard: 'ダッシュボード',
         impersonate: 'なりすまし',
         hideHolidayDecorations: 'ホリデー装飾を非表示',
       },
@@ -310,6 +307,25 @@ export const jaCatalog: EnCatalog = {
       announcementText: 'TablesDB で JOIN と集計',
       heroTitleLineOne: 'エージェント＆開発者のための',
       heroTitleLineTwo: 'オープンソースクラウド',
+      heroTitleVariants: {
+        team: { lineOne: '数百人のチームのように', lineTwo: '開発しよう' },
+        backend: {
+          lineOne: 'あらゆるアプリのための',
+          lineTwo: 'バックエンドとホスティング',
+        },
+        agent: {
+          lineOne: 'AI エージェントが作ったものを',
+          lineTwo: 'そのままリリース',
+        },
+        factory: {
+          lineOne: 'あなたのソフトウェア工場は',
+          lineTwo: 'ここから始まる',
+        },
+        'open-factory': {
+          lineOne: 'オープンソースの',
+          lineTwo: 'ソフトウェア工場',
+        },
+      },
       heroDescriptionLineOne:
         'Appwrite は、思考の速さでアプリを構築しスケールするための MCP＆エージェントファーストのクラウドプラットフォームです。', // pragma: allowlist secret
       heroDescriptionLineTwo:

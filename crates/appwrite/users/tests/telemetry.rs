@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State};
 use bytes::Bytes;
 use tower::Service;
 use utopia_cache::Memory;
@@ -76,6 +76,10 @@ fn remove_databases(test: &str) {
 /// The platform database (`console`), with project `active` and a key of it that reads users,
 /// and the project's database (`database_db_main`), on pools recording into `telemetry`.
 async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connections> {
+    scoped_pools(test, telemetry, &["users.read"]).await
+}
+
+async fn scoped_pools(test: &str, telemetry: &dyn Telemetry, scopes: &[&str]) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
         let path = database_file(test, name);
@@ -138,7 +142,7 @@ async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connect
     key.put("resourceInternalId", project.sequence().cloned().unwrap_or_default());
     key.put("name", Value::from("Server"));
     key.put("secret", Value::from(KEY));
-    key.put("scopes", utopia_database::value::list([Value::from("users.read")]));
+    key.put("scopes", utopia_database::value::list(scopes.iter().copied().map(Value::from)));
     key.put("sdks", utopia_database::value::list(Vec::<Value>::new()));
     platform.create_document("keys", key).await.unwrap();
     pools
@@ -150,6 +154,16 @@ async fn platform(
     pools: &HashMap<String, Connections>,
     telemetry: Arc<dyn Telemetry>,
     slow: Duration,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
+    with_hooks(pools, telemetry, slow, Arc::new(DefaultHooks), configure).await
+}
+
+async fn with_hooks(
+    pools: &HashMap<String, Connections>,
+    telemetry: Arc<dyn Telemetry>,
+    slow: Duration,
+    hooks: Arc<dyn Hooks>,
     configure: impl FnOnce(&mut Config),
 ) -> Platform {
     let mut config = Config::from_env();
@@ -167,8 +181,7 @@ async fn platform(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state =
-        State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap().with_telemetry(telemetry);
+    let state = State::with_backends(config, hooks, None, backends).await.unwrap().with_telemetry(telemetry);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
@@ -363,4 +376,120 @@ async fn a_fallback_is_recorded_as_php_answered_it() {
     assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
 
     remove_databases("fallback");
+}
+
+/// Stage a response after authentication. Exercise the real Users routes and shutdown
+/// accounting without creating accounts or signing tokens.
+#[derive(Default)]
+struct UsageFixture(utopia_async::sync::Notify);
+
+impl Hooks for UsageFixture {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, appwrite_core::Result<()>> {
+        Box::pin(async move {
+            match context.request.header_or_empty("x-fixture") {
+                "console" => context.project = context.state.projects.console(),
+                "owner" => context.roles.push("owner".into()),
+                "disabled" => context.key.as_mut().unwrap().disabled_metrics.push("network.requests".into()),
+                "ok" => {
+                    context.send(context.ok(&()));
+                    return Ok(());
+                }
+                _ => {}
+            }
+            context.send(context.created(&()));
+            Ok(())
+        })
+    }
+
+    fn shutdown<'a>(&'a self, _: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.0.notify_one() })
+    }
+}
+
+#[utopia_async::test]
+async fn users_usage_decisions_are_opt_in_and_bounded() {
+    const FLAG: &str = "_APP_FRA_RUST_USERS_USAGE_DECISIONS";
+    const CHILD: &str = "APPWRITE_TEST_USAGE_CHILD";
+    const NAME: &str = "users.rust.usage.decisions";
+
+    // State reads the environment at registration. Never mutate it in the shared test process.
+    let Ok(mode) = std::env::var(CHILD) else {
+        for mode in ["unset", "enabled"] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "users_usage_decisions_are_opt_in_and_bounded"]).env(CHILD, mode).env_remove(FLAG);
+            if mode == "enabled" {
+                child.env(FLAG, mode);
+            }
+            let output = child.output().unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{mode}: {stdout} {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        return;
+    };
+
+    let pools = scoped_pools("usage", &MemoryTelemetry::new(), &["users.read", "users.write"]).await;
+    for stats in [true, false] {
+        let telemetry = Arc::new(MemoryTelemetry::new());
+        let hooks = Arc::new(UsageFixture::default());
+        let platform = with_hooks(&pools, telemetry.clone(), Duration::ZERO, hooks.clone(), |config| {
+            config.region = "fra".into();
+            config.telemetry_service = "appwrite-rust-live".into();
+            config.usage_stats = stats;
+            config.geo_endpoint = None;
+        })
+        .await;
+        let enabled = mode == "enabled";
+        assert_eq!(platform.state().users_usage_decisions.is_some(), enabled);
+
+        let mut service = platform.into_service();
+        for (method, path, operation) in [
+            ("POST", "/v1/users", "create"),
+            ("POST", "/v1/users/u1/jwts", "jwt"),
+            ("POST", "/v1/users/md5", ""),
+            ("GET", "/v1/users", ""),
+        ] {
+            for (fixture, label) in [
+                ("ordinary", "attempted"),
+                ("owner", "privileged"),
+                ("disabled", "filtered"),
+                ("console", "console"),
+                ("ok", ""),
+            ] {
+                if fixture != "ordinary" && (!enabled || operation.is_empty()) {
+                    continue;
+                }
+                let headers = [
+                    ("host", "localhost"),
+                    ("x-appwrite-project", "active"),
+                    ("x-appwrite-key", KEY),
+                    ("x-fixture", fixture),
+                ];
+                let before = telemetry.points(Kind::Counter, NAME).unwrap_or_default().len();
+                std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+                let request = utopia_http::Request::new(method, path, headers, Bytes::new());
+                let response = service.call(request).await.unwrap().into_http();
+                assert_eq!(response.status().as_u16(), if fixture == "ok" { 200 } else { 201 });
+                utopia_async::timeout(Duration::from_secs(30), hooks.0.notified()).await.unwrap();
+
+                let points = telemetry.points(Kind::Counter, NAME).unwrap_or_default();
+                if !enabled || operation.is_empty() || label.is_empty() {
+                    assert_eq!(points.len(), before);
+                    continue;
+                }
+                let decision = if stats || fixture == "console" { label } else { "stats_off_early" };
+                assert_eq!(points.len(), before + 1);
+                let point = &points[before];
+                assert_eq!(point.value.as_f64(), 1.0);
+                assert_eq!(point.attributes.len(), 2);
+                for (name, value) in [("operation", operation), ("decision", decision)] {
+                    assert!(point.attributes.contains(&(name.into(), value.into())), "{point:?}");
+                }
+            }
+        }
+    }
+    remove_databases("usage");
 }

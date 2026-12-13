@@ -581,6 +581,30 @@ test.describe('admin explorer (mocked API)', () => {
     expect(await page.getByRole('menuitem').allTextContents()).toEqual(button)
   })
 
+  test('opens the user picker from Impersonate in the header', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Impersonate', exact: true }).click()
+
+    await expect(page.getByRole('dialog', { name: 'Impersonate user' })).toBeVisible()
+  })
+
+  test('links to the dashboard from the account menu', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/staff', { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-analytics="user-menu"]').click()
+
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Generator' })).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer)$/ })).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
+    await expect(page).toHaveURL(/\/admin$/)
+  })
+
   test('shows a 404 to an account that is not staff', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls, { staff: false })

@@ -62,19 +62,18 @@ macro_rules! route {
         $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
+            namespace: "account",
             aliases: route!(@aliases $($aliases)?),
             name: $name,
-            namespace: "account",
-            sdk_method: $sdk,
+            sdk: $sdk,
             scopes: $scopes,
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
             labels: route!(@labels [$($labels)?] [$($dry_run)?]),
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
     (@aliases) => { &[] };

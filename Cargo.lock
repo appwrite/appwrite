@@ -143,7 +143,6 @@ dependencies = [
  "tower",
  "tracing",
  "utopia-async",
- "utopia-auth",
  "utopia-cache",
  "utopia-client",
  "utopia-database",
@@ -153,6 +152,17 @@ dependencies = [
  "utopia-pools",
  "utopia-system",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-compute"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde_json",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
 ]
 
 [[package]]
@@ -227,7 +237,6 @@ dependencies = [
  "tower",
  "tracing",
  "utopia-async",
- "utopia-auth",
  "utopia-cache",
  "utopia-database",
  "utopia-http",
@@ -241,6 +250,7 @@ dependencies = [
 name = "appwrite-functions"
 version = "0.1.0"
 dependencies = [
+ "appwrite-compute",
  "appwrite-core",
  "bytes",
  "http-body-util",
@@ -317,8 +327,8 @@ dependencies = [
 name = "appwrite-sites"
 version = "0.1.0"
 dependencies = [
+ "appwrite-compute",
  "appwrite-core",
- "appwrite-functions",
  "bytes",
  "http-body-util",
  "serde_json",
@@ -392,7 +402,6 @@ dependencies = [
  "appwrite-logging",
  "async-trait",
  "bytes",
- "futures-util",
  "http-body-util",
  "serde_json",
  "tower",

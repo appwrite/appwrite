@@ -84,7 +84,6 @@ const LOADER_ROUTE_PREFIXES = [
   '/projects',
   '/console',
   '/account',
-  '/generator',
 ] as const
 
 export function isInitialLoaderSkippedRoute(
@@ -194,8 +193,7 @@ export function useInitialLoader() {
         location.pathname.startsWith('/organizations') ||
         location.pathname.startsWith('/projects') ||
         location.pathname.startsWith('/console') ||
-        location.pathname.startsWith('/account') ||
-        location.pathname.startsWith('/generator')),
+        location.pathname.startsWith('/account')),
     [location.pathname, skipStaticLoader],
   )
 

@@ -298,7 +298,9 @@ test('a new account goes through onboarding and lands in its first project', asy
   await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page
-    .getByRole('radio', { name: 'Coding agent (Claude Code, Cursor, Codex)' })
+    .getByRole('radio', {
+      name: 'Coding agent (Claude Code, Codex, Grok Build)',
+    })
     .click()
   await page
     .getByLabel('Your prompt')

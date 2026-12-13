@@ -1703,8 +1703,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'which SDKs to install (e.g. TypeScript, Go).':
     'אילו SDK להתקין (למשל TypeScript, Go).',
   Tools: 'כלים',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'אילו כלי AI ישתמשו בהן (Cursor, Claude ועוד).',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'אילו כלי AI ישתמשו בהן (Claude, Grok Build ועוד).',
   'project (this repo) or global.': 'פרויקט (ה-repo הזה) או גלובלי.',
   'prefer symlink so skills stay up to date.':
     'עדיף קישור סימבולי כדי שהמיומנויות יישארו מעודכנות.',
@@ -1954,8 +1954,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Show details': 'הצגת פרטים',
   'Hide details': 'הסתרת פרטים',
   'Next: install MCP in your editor': 'השלב הבא: התקינו MCP בעורך',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'התקינו את Appwrite MCP ב-Cursor, Claude Code, Codex או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'התקינו את Appwrite MCP ב-Claude Code, Codex, Grok Build או VS Code כדי שהסוכן שלכם יוכל לנהל את הפרויקט.',
   'What you get': 'מה תקבלו',
   'Why connect': 'למה להתחבר',
   'Without MCP': 'בלי MCP',

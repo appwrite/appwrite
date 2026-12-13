@@ -384,7 +384,6 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'マーケットプレイスでの発見用の任意ラベル。',
   'Only PNG, JPEG, or WebP images are supported':
     'PNG、JPEG、または WebP 画像のみサポートしています',
-  'Upload image': '画像をアップロード',
   Tags: 'タグ',
   'Import Zone File': 'ゾーンファイルをインポート',
   'Import zone file': 'ゾーンファイルをインポート',
