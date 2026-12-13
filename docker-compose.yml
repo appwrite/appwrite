@@ -499,6 +499,7 @@ services:
       traefik.http.routers.appwrite_rust_https.tls: "true"
     environment:
       - _APP_ENV
+      - _APP_MEMORY_LIMIT
       - _APP_ALLOWED_INTERNAL_ADDRESSES
       - _APP_CONSOLE_WHITELIST_ROOT
       - _APP_CONSOLE_WHITELIST_EMAILS
