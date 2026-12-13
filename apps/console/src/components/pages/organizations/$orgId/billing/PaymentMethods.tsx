@@ -522,7 +522,6 @@ export function PaymentMethods({
     />
     {addressMethodId && (
       <UpdateCardAddress
-        open
         paymentMethodId={addressMethodId}
         onOpenChange={(open) => {
           if (!open) setAddressMethodId(null)

@@ -203,6 +203,9 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': 'כתובת החיוב הוסרה מ',
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
+  'Add your billing address': 'הוספת כתובת החיוב שלכם',
+  'Your billing address appears on your invoices and is used to calculate tax (GST/VAT). You can change it any time in billing settings.':
+    'כתובת החיוב שלכם מופיעה בחשבוניות ומשמשת לחישוב המס (GST/VAT). אפשר לשנות אותה בכל עת בהגדרות החיוב.',
   'Add a billing address': 'הוספת כתובת חיוב',
   'Billing address saved': 'כתובת החיוב נשמרה',
   'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',

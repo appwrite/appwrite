@@ -125,6 +125,9 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Billing address has been removed from': '請求先住所を次から削除しました',
   'Billing address removed': '請求先住所を削除しました',
   'Billing address updated': '請求先住所を更新しました',
+  'Add your billing address': '請求先住所を追加してください',
+  'Your billing address appears on your invoices and is used to calculate tax (GST/VAT). You can change it any time in billing settings.':
+    '請求先住所は請求書に記載され、税金（GST/VAT）の計算に使われます。請求設定からいつでも変更できます。',
   'Add a billing address': '請求先住所を追加',
   'Billing address saved': '請求先住所を保存しました',
   'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',

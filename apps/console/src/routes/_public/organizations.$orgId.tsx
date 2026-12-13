@@ -1,6 +1,6 @@
 import { OrgOverview } from '@/components/pages/organizations/$orgId/overview/View'
 import { EducationPlanCurtain } from '@/components/global/layout/EducationPlanCurtain'
-import { CardAddressRequired } from '@/components/global/layout/CardAddressRequired'
+import { BillingAddressCurtain } from '@/components/global/layout/BillingAddressCurtain'
 import { createFileRoute, Outlet, useMatches } from '@tanstack/react-router'
 import { RequireAuth } from '@/components/global/auth/RequireAuth'
 import { prefetchOrganizationShellData } from '@/lib/organization-overview-prefetch'
@@ -96,7 +96,7 @@ function OrganizationLayout() {
   return (
     <RequireAuth>
       <EducationPlanCurtain orgId={orgId} />
-      <CardAddressRequired
+      <BillingAddressCurtain
         orgId={orgId}
         checkCard={matches.some(
           (match) =>
