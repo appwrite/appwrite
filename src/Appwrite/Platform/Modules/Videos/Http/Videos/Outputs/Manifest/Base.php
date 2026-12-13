@@ -207,8 +207,9 @@ abstract class Base extends VideosAction
     /**
      * EXT-X-KEY attributes of a protected CMAF stream, one per system the
      * project can license that HLS players read. FairPlay names its key by an
-     * `skd://` URI the app hands to its licence request; Widevine and PlayReady
-     * carry their signalling inline.
+     * `skd://` URI with the key ID in UUID form: the device copies the URI into
+     * its licence request as the asset ID, and key servers that find the key
+     * by it read a UUID. Widevine and PlayReady carry their signalling inline.
      *
      * @param array<string, mixed> $signalling
      * @param array<string, string> $licenses
@@ -224,13 +225,15 @@ abstract class Base extends VideosAction
             return [];
         }
 
+        $uuid = \substr($kid, 0, 8) . '-' . \substr($kid, 8, 4) . '-' . \substr($kid, 12, 4) . '-' . \substr($kid, 16, 4) . '-' . \substr($kid, 20);
+
         foreach (\array_keys($licenses) as $system) {
             $written = \is_array($systems[$system] ?? null) ? $systems[$system] : [];
             $pssh = \is_string($written['pssh'] ?? null) && self::isBase64($written['pssh']) ? $written['pssh'] : null;
             $pro = \is_string($written['pro'] ?? null) && self::isBase64($written['pro']) ? $written['pro'] : null;
 
             $key = match ($system) {
-                Protection::FAIRPLAY => 'METHOD=SAMPLE-AES,URI="skd://' . $kid . '",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"',
+                Protection::FAIRPLAY => 'METHOD=SAMPLE-AES,URI="skd://' . $uuid . '",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"',
                 Protection::WIDEVINE => $pssh === null ? null : 'METHOD=SAMPLE-AES,URI="data:text/plain;base64,' . $pssh . '",KEYID=0x' . \strtoupper($kid) . ',KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed",KEYFORMATVERSIONS="1"',
                 Protection::PLAYREADY => $pro === null ? null : 'METHOD=SAMPLE-AES,URI="data:text/plain;charset=UTF-16;base64,' . $pro . '",KEYFORMAT="com.microsoft.playready",KEYFORMATVERSIONS="1"',
                 default => null,

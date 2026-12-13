@@ -530,11 +530,12 @@ final class ProtectionCustomServerTest extends Scope
         $dash = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/dash/licenses/fairplay/certificate', $this->headers());
         $this->assertSame(409, $dash['headers']['status-code']);
 
-        // The HLS playlists name the FairPlay key by its skd:// URI.
+        // The HLS playlists name the FairPlay key by an skd:// URI holding its key ID as a UUID.
+        $uuid = \substr($kid, 0, 8) . '-' . \substr($kid, 8, 4) . '-' . \substr($kid, 12, 4) . '-' . \substr($kid, 16, 4) . '-' . \substr($kid, 20);
         $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/cmaf/master.m3u8', $this->headers(), decode: false);
         $this->assertSame(200, $master['headers']['status-code']);
         $this->assertStringContainsString('#EXT-X-VERSION:7', (string) $master['body']);
-        $this->assertStringContainsString('#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="skd://', (string) $master['body']);
+        $this->assertStringContainsString('#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI="skd://' . $uuid . '",', (string) $master['body']);
         $this->assertStringContainsString('KEYFORMAT="com.apple.streamingkeydelivery"', (string) $master['body']);
     }
 
