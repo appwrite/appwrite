@@ -55,7 +55,6 @@ macro_rules! route {
 }
 
 mod device;
-mod file_archive;
 mod http;
 mod mimes;
 mod model;
