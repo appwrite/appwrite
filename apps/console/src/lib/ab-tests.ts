@@ -97,8 +97,41 @@ export const HOME_HERO_TEST: AbTest = {
   report: 'ab-tests-dashboard',
 }
 
+/**
+ * What earns credits in the onboarding flow. Accounts created in the window
+ * are split, and keep their variant after it so credits offered stay offered;
+ * accounts created outside it get control. Cloud pays either group
+ * (`POST /v1/account/rewards`), one per account and organization. Its report
+ * recomputes the variant with the same hash, so change `id` or the variants
+ * only together with it.
+ */
+export const ONBOARDING_CREDITS_TEST: AbTest = {
+  id: 'onboarding-credits-2026-12',
+  name: 'Onboarding credits',
+  description:
+    "New accounts in the onboarding flow: credits for the community actions on the first step, or for connecting a coding agent over MCP and the project's first API request.",
+  variants: [
+    {
+      id: 'community',
+      description: '$2 per community action, up to $10, as before.',
+    },
+    {
+      id: 'activation',
+      description:
+        "$5 for connecting a coding agent over MCP and $5 for the project's first API request; no community credits.",
+    },
+  ],
+  startsAt: '2026-12-15T14:00:00Z',
+  endsAt: '2026-12-29T14:00:00Z',
+  report: 'ab-tests-dashboard',
+}
+
 /** Every A/B test, running or not. Keep ended ones until their code is gone. */
-export const AB_TESTS: readonly AbTest[] = [UPGRADE_ENTRY_TEST, HOME_HERO_TEST]
+export const AB_TESTS: readonly AbTest[] = [
+  UPGRADE_ENTRY_TEST,
+  HOME_HERO_TEST,
+  ONBOARDING_CREDITS_TEST,
+]
 
 export type AbTestStatus = 'scheduled' | 'running' | 'ended'
 

@@ -21,6 +21,22 @@ export const heOnboardingDictionary: Record<string, string> = {
     'צברתם {earned} מתוך {total} בקרדיטים.',
   'Credits are added to your organization and apply when you upgrade to Pro. They stay valid for 6 months.':
     'הקרדיטים נוספים לארגון שלכם ומנוצלים כשתשדרגו ל-Pro. הם בתוקף ל-6 חודשים.',
+  '{amount} added': 'נוספו {amount}',
+  '{amount} pending': '{amount} ממתינים',
+  '{amount} in credits added': 'נוספו {amount} בקרדיטים',
+  '{amount} in credits pending': '{amount} בקרדיטים ממתינים לכם',
+  'They are in your organization, ready for when you upgrade.':
+    'הם כבר בארגון שלכם, מוכנים לשדרוג.',
+  '{done} of {total} done': '{done} מתוך {total} הושלמו',
+  'Sign in to Appwrite from your agent over MCP.':
+    'התחברו ל-Appwrite מהסוכן שלכם דרך MCP.',
+  'Make your first API request': 'שלחו את בקשת ה-API הראשונה שלכם',
+  'From your app with an SDK, or from your agent with a prompt.':
+    'מהאפליקציה שלכם עם SDK, או מהסוכן שלכם עם פרומפט.',
+  'Added to your organization as soon as each step happens.':
+    'נוספים לארגון שלכם ברגע שכל שלב מתבצע.',
+  'Both happen on the last step, once your project is ready.':
+    'שניהם מתבצעים בשלב האחרון, אחרי שהפרויקט שלכם מוכן.',
   'Join {count} developers who starred the open source code.':
     'הצטרפו ל-{count} מפתחים שנתנו כוכב לקוד הפתוח.',
   Star: 'תנו כוכב',
@@ -132,6 +148,8 @@ export const heOnboardingDictionary: Record<string, string> = {
   'Connect your Appwrite account from your coding agent. It signs in with your browser, so there is no API key to manage.':
     'חברו את חשבון ה-Appwrite שלכם מסוכן הפיתוח. ההתחברות מתבצעת בדפדפן, כך שאין מפתח API לנהל.',
   'Waiting for your agent': 'ממתין לסוכן שלכם',
+  'Waiting for your first request': 'ממתינים לבקשה הראשונה שלכם',
+  'Request received': 'הבקשה התקבלה',
   'Install in {app}': 'התקנה ב-{app}',
   'Your first prompt': 'הפרומפט הראשון שלכם',
   'Your project': 'הפרויקט שלכם',

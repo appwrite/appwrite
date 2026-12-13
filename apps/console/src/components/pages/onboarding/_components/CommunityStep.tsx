@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Check } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useT } from '@/lib/i18n/translate'
@@ -11,12 +11,21 @@ import {
   type OnboardingCommunityAction,
 } from '@/lib/onboarding/options'
 import {
+  formatCredits,
   getEarnedOnboardingRewards,
+  isOnboardingCommunityRewardId,
   ONBOARDING_REWARD_CREDITS,
   ONBOARDING_REWARD_TOTAL,
+  type OnboardingCreditsVariant,
   type OnboardingRewardId,
 } from '@/lib/onboarding/rewards'
 import type { OnboardingSimulation } from '@/lib/onboarding/simulation'
+import {
+  CreditsNote,
+  CreditTag,
+  PendingCredits,
+  type ActivationCredits,
+} from './Credits'
 import { ONBOARDING_MONO_LABEL_CLASS, OnboardingShell } from './OnboardingShell'
 import type { OnboardingStepProps } from './types'
 
@@ -63,37 +72,6 @@ function MailSolidIcon({ className }: { className?: string }) {
   )
 }
 
-/** Two solid coins, the front one cut out of the back one, with a rim. */
-function CoinsSolidIcon({ className }: { className?: string }) {
-  const id = useId()
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden
-      className={className}
-    >
-      <mask id={`${id}-back`}>
-        <rect width="24" height="24" fill="white" />
-        <circle cx="15" cy="15" r="8.5" fill="black" />
-      </mask>
-      <mask id={`${id}-front`}>
-        <rect width="24" height="24" fill="white" />
-        <circle
-          cx="15"
-          cy="15"
-          r="4.25"
-          fill="none"
-          stroke="black"
-          strokeWidth="1.5"
-        />
-      </mask>
-      <circle cx="9" cy="9" r="7" mask={`url(#${id}-back)`} />
-      <circle cx="15" cy="15" r="7" mask={`url(#${id}-front)`} />
-    </svg>
-  )
-}
-
 /**
  * Opens a community page in its own window, centered over the console, so the
  * flow stays in place behind it. False when the browser blocked it.
@@ -115,32 +93,6 @@ function openInWindow(href: string): boolean {
   return true
 }
 
-function formatCredits(amount: number) {
-  return `$${amount}`
-}
-
-/** The card's credits: offered, or added to the organization. */
-function CreditTag({ claimed }: { claimed: boolean }) {
-  const t = useT()
-  const amount = formatCredits(ONBOARDING_REWARD_CREDITS)
-  return (
-    <span
-      className={cn(
-        'shrink-0 whitespace-nowrap',
-        ONBOARDING_MONO_LABEL_CLASS,
-        claimed
-          ? 'text-emerald-700 dark:text-emerald-400'
-          : 'text-muted-foreground',
-      )}
-    >
-      {(claimed ? t('{amount} credits added') : t('+{amount} credits')).replace(
-        '{amount}',
-        amount,
-      )}
-    </span>
-  )
-}
-
 /** Icon with the card's credits, if it earns any, across from it, then the title. */
 function CardTitle({
   icon,
@@ -160,7 +112,10 @@ function CardTitle({
           {icon}
         </span>
         {rewardId && rewards.eligible ? (
-          <CreditTag claimed={rewards.claimed.includes(rewardId)} />
+          <CreditTag
+            amount={ONBOARDING_REWARD_CREDITS}
+            claimed={rewards.claimed.includes(rewardId)}
+          />
         ) : null}
       </div>
       <p className="truncate text-[14px] font-medium text-foreground">
@@ -174,7 +129,9 @@ function CardTitle({
  * Step 1: onboarding, and ways to follow and support Appwrite. Every card opens
  * the community in its own window and is marked done when the person comes back;
  * nothing here blocks the flow.
- * Each completed card adds credits to the organization once.
+ * Each completed card adds credits to the organization once, unless the
+ * account's credits are for activation instead: then this step lists them
+ * as pending, for the last step.
  */
 export function CommunityStep({
   frame,
@@ -184,15 +141,21 @@ export function CommunityStep({
   track,
   orgId,
   simulation,
+  creditsVariant,
+  activationCredits,
 }: OnboardingStepProps & {
   orgId: string | null
   simulation: OnboardingSimulation | null
+  creditsVariant: OnboardingCreditsVariant
+  /** Activation credits on offer; null when the account has none. */
+  activationCredits: ActivationCredits | null
 }) {
   const t = useT()
   const { account } = useAuth()
+  const community = creditsVariant === 'community'
   const earned = useMemo(
-    () => getEarnedOnboardingRewards(prefs.community),
-    [prefs.community],
+    () => (community ? getEarnedOnboardingRewards(prefs.community) : []),
+    [community, prefs.community],
   )
   const rewards = useOnboardingRewards({
     account: account as ConsoleAccountCache | undefined,
@@ -205,6 +168,14 @@ export function CommunityStep({
         credits: ONBOARDING_REWARD_CREDITS,
       }),
   })
+
+  // Activation credits are earned on the connect step, not on these cards.
+  const cardRewards = community
+    ? rewards
+    : { eligible: false, claimed: rewards.claimed }
+  const communityClaimed = rewards.claimed.filter(
+    isOnboardingCommunityRewardId,
+  ).length
 
   // Cards opened in another tab, not yet done: they complete (and earn their
   // credits) once the person leaves for that tab and comes back to this one.
@@ -248,6 +219,7 @@ export function CommunityStep({
       )}
       badge="optional"
       notice={frame.notice}
+      credits={frame.credits}
       primary={{ label: t('Continue'), onClick: () => goNext() }}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -256,7 +228,7 @@ export function CommunityStep({
             <CardTitle
               icon={<MailSolidIcon className="h-4 w-4" />}
               title={t('Email verified')}
-              rewards={rewards}
+              rewards={cardRewards}
             />
             <p className="text-[12px] leading-snug text-muted-foreground">
               {t('Your account is ready to build on.')}
@@ -309,7 +281,7 @@ export function CommunityStep({
                   icon={<action.icon className="h-4 w-4" />}
                   title={t(action.title)}
                   rewardId={action.id}
-                  rewards={rewards}
+                  rewards={cardRewards}
                 />
                 <p className="text-[12px] leading-snug text-muted-foreground">
                   {description}
@@ -333,29 +305,29 @@ export function CommunityStep({
         })}
       </div>
 
-      {rewards.eligible ? (
-        <div className="mt-7 flex items-start gap-3 text-[12px] leading-relaxed text-muted-foreground">
-          <CoinsSolidIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <p>
-            <span className="font-medium text-foreground">
-              {(rewards.claimed.length === 0
-                ? t('Earn {amount} in credits for each, up to {total}.')
-                : t('{earned} of {total} in credits earned.')
-              )
-                .replace('{amount}', formatCredits(ONBOARDING_REWARD_CREDITS))
-                .replace(
-                  '{earned}',
-                  formatCredits(
-                    rewards.claimed.length * ONBOARDING_REWARD_CREDITS,
-                  ),
-                )
-                .replace('{total}', formatCredits(ONBOARDING_REWARD_TOTAL))}
-            </span>{' '}
-            {t(
-              'Credits are added to your organization and apply when you upgrade to Pro. They stay valid for 6 months.',
-            )}
-          </p>
-        </div>
+      {rewards.eligible && community ? (
+        <CreditsNote
+          className="mt-7"
+          headline={(communityClaimed === 0
+            ? t('Earn {amount} in credits for each, up to {total}.')
+            : t('{earned} of {total} in credits earned.')
+          )
+            .replace('{amount}', formatCredits(ONBOARDING_REWARD_CREDITS))
+            .replace(
+              '{earned}',
+              formatCredits(communityClaimed * ONBOARDING_REWARD_CREDITS),
+            )
+            .replace('{total}', formatCredits(ONBOARDING_REWARD_TOTAL))}
+        />
+      ) : null}
+      {activationCredits ? (
+        <PendingCredits
+          className="mt-7"
+          credits={activationCredits}
+          description={t(
+            'Both happen on the last step, once your project is ready.',
+          )}
+        />
       ) : null}
     </OnboardingShell>
   )

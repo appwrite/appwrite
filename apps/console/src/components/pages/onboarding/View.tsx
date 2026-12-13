@@ -9,8 +9,21 @@ import {
   ONBOARDING_EVENTS,
   type OnboardingTrack,
 } from '@/lib/onboarding/analytics'
-import { useOnboardingPrefs } from '@/lib/react-query/hooks/onboarding-flow'
+import {
+  useActivationRewards,
+  useOnboardingPrefs,
+} from '@/lib/react-query/hooks/onboarding-flow'
 import { useOnboardingVariant } from '@/lib/onboarding/variant'
+import {
+  claimAbTestExposure,
+  ONBOARDING_CREDITS_TEST,
+  useAbTestOverride,
+} from '@/lib/ab-tests'
+import {
+  getOnboardingCreditsReportedId,
+  getOnboardingRewardCredits,
+  useOnboardingCreditsVariant,
+} from '@/lib/onboarding/rewards'
 import type { OnboardingPrefs } from '@/lib/user-prefs-keys'
 import {
   getNextOnboardingStep,
@@ -24,6 +37,10 @@ import {
 } from '@/lib/onboarding/flow'
 import { CommunityStep } from './_components/CommunityStep'
 import { ConnectStep } from './_components/ConnectStep'
+import {
+  PendingCreditsChip,
+  type ActivationCredits,
+} from './_components/Credits'
 import { ProjectStep } from './_components/ProjectStep'
 import { RoleStep } from './_components/RoleStep'
 import { SimulationNotice } from './_components/SimulationNotice'
@@ -53,6 +70,23 @@ export function View({
 
   const step = stepFromUrl ?? resolveOnboardingStep(prefs)
 
+  // Which credits this account is offered. Accounts created in the test's
+  // window report it on every onboarding event; a variant picked in the
+  // debug menu or a simulation never does.
+  const creditsAccount =
+    account && typeof account === 'object' && '$createdAt' in account
+      ? (account as { $id: string; $createdAt: string })
+      : null
+  const creditsVariant = useOnboardingCreditsVariant(creditsAccount)
+  const creditsOverride = useAbTestOverride(ONBOARDING_CREDITS_TEST.id)
+  const creditsExperiment =
+    !simulated &&
+    !creditsOverride &&
+    getOnboardingCreditsReportedId(creditsAccount) !== 'none'
+  const creditsCreatedAt = creditsAccount
+    ? Date.parse(creditsAccount.$createdAt)
+    : Number.NaN
+
   // Live accounts record that the flow started, so it resumes after a reload
   // or sign-in until they finish or leave it. Only accounts the flow is due
   // for are written: a simulation that stops here never touches real prefs.
@@ -74,10 +108,32 @@ export function View({
 
   const track: OnboardingTrack = useCallback(
     (event, props = {}) => {
-      analytics.track(event, { step, preview: simulated, ...props })
+      analytics.track(event, {
+        step,
+        preview: simulated,
+        ...(creditsExperiment
+          ? { experiment: ONBOARDING_CREDITS_TEST.id, variant: creditsVariant }
+          : {}),
+        ...props,
+      })
     },
-    [analytics, simulated, step],
+    [analytics, creditsExperiment, creditsVariant, simulated, step],
   )
+
+  useEffect(() => {
+    if (
+      !creditsExperiment ||
+      !claimAbTestExposure(ONBOARDING_CREDITS_TEST, creditsCreatedAt)
+    ) {
+      return
+    }
+    // Plausible groups custom events by `action`, not by name.
+    analytics.track('Experiment Exposed', {
+      action: 'experiment-exposed',
+      experiment: ONBOARDING_CREDITS_TEST.id,
+      variant: creditsVariant,
+    })
+  }, [analytics, creditsCreatedAt, creditsExperiment, creditsVariant])
 
   const openTrackedRef = useRef(false)
   const viewedStepRef = useRef<OnboardingStepId | null>(null)
@@ -159,10 +215,37 @@ export function View({
     ],
   )
 
+  // Activation credits stay pending on every step, and are claimed whenever
+  // the agent or the first request arrives; the connect step checks often.
+  const activation = creditsVariant === 'activation'
+  const activationRewards = useActivationRewards({
+    account: account as ConsoleAccountCache | undefined,
+    orgId: activation ? orgId : null,
+    projectId: simulation ? null : (prefs.projectId ?? null),
+    simulation: activation ? simulation : null,
+    poll: step === 'connect',
+    onClaimed: (reward) =>
+      track(ONBOARDING_EVENTS.creditsClaimed, {
+        reward,
+        credits: getOnboardingRewardCredits(reward),
+      }),
+  })
+  const activationCredits: ActivationCredits | null =
+    activation && activationRewards.eligible
+      ? {
+          claimed: activationRewards.claimed,
+          agentConnected: activationRewards.agentConnected,
+          requestReceived: activationRewards.requestReceived,
+        }
+      : null
+
   const frame: OnboardingFrame = {
     onBack: previous ? () => goToStep(previous) : undefined,
     notice: simulation ? (
       <SimulationNotice simulation={simulation} />
+    ) : undefined,
+    credits: activationCredits ? (
+      <PendingCreditsChip credits={activationCredits} />
     ) : undefined,
   }
 
@@ -177,7 +260,13 @@ export function View({
   switch (step) {
     case 'community':
       return (
-        <CommunityStep {...stepProps} orgId={orgId} simulation={simulation} />
+        <CommunityStep
+          {...stepProps}
+          orgId={orgId}
+          simulation={simulation}
+          creditsVariant={creditsVariant}
+          activationCredits={activationCredits}
+        />
       )
     case 'source':
       return <SourceStep {...stepProps} />
@@ -189,7 +278,12 @@ export function View({
       )
     case 'connect':
       return (
-        <ConnectStep {...stepProps} simulation={simulation} onFinish={finish} />
+        <ConnectStep
+          {...stepProps}
+          simulation={simulation}
+          credits={activationCredits}
+          onFinish={finish}
+        />
       )
   }
 }

@@ -4944,6 +4944,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Prompt copied. Paste it into your coding agent.': 'הפרומפט הועתק. הדביקו אותו בסוכן הקוד שלכם.',
   'Your app reached Appwrite through the SDK.': 'האפליקציה שלכם התחברה ל-Appwrite דרך ה-SDK.',
   'Your coding agent reached Appwrite through MCP.': 'סוכן הקוד שלכם התחבר ל-Appwrite דרך MCP.',
+  '{amount} in credits pending.': '{amount} בקרדיטים ממתינים לכם.',
+  '{amount} in credits added to your organization.':
+    '{amount} בקרדיטים נוספו לארגון שלכם.',
   'Your project is live.': 'הפרויקט שלכם באוויר.',
   'Waiting for your first request.': 'ממתינים לבקשה הראשונה שלכם.',
   'Connect with an SDK': 'חיבור עם SDK',

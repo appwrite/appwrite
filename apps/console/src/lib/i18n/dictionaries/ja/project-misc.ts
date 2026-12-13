@@ -5049,6 +5049,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
   'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
   'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
+  '{amount} in credits added to your organization.':
+    '{amount} のクレジットが組織に追加されました。',
   'Your project is live.': 'プロジェクトが稼働しています。',
   'Waiting for your first request.': '最初のリクエストを待っています。',
   'Connect with an SDK': 'SDK で接続',
