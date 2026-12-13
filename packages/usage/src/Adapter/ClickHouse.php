@@ -1153,23 +1153,15 @@ class ClickHouse extends SQL
     /** Sub-hour intervals need detail the bucket summed away. @var list<string> */
     private const BUCKET_ROUTABLE_INTERVALS = ['1h', '1d', '1w', '1M'];
 
-    /**
-     * Dimensions a top-N groups on a hash of rather than the value. `path` holds
-     * resource ids, so its values are close to one per request: 730k distinct
-     * paths in 30 days for one busy production tenant, 2.5M in 10 days for
-     * another. See {@see findHashedTopN()}.
-     *
-     * @var list<string>
-     */
+    /** Top-N dims ranked on a hash: `path` holds resource ids, so it is near one value per request. @var list<string> */
     private const HASHED_TOP_N_DIMS = ['path'];
 
-    /** Hash a dimension is grouped on; the naming reads must use the same one. */
+    /** The naming reads must use the same hash. */
     private const HASH_FUNCTION = 'cityHash64';
 
-    /** Suffix of the column a hashed dimension is selected as (`pathHash`). */
     private const HASH_SUFFIX = 'Hash';
 
-    /** First, newest slice the naming reads take: one day. */
+    /** First, newest slice the naming reads take. */
     private const NAME_SLICE_MILLIS = 86_400_000;
 
     /**
@@ -3625,12 +3617,8 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Run one aggregated read and return the raw response: a single query, or
-     * the split shape when the window's edges fall mid-hour.
-     *
-     * `$hashDim` groups that dimension on a 64-bit hash of its value, selected as
-     * `{$hashDim}Hash`; `$keyMetric` false leaves `metric` out of the key, for a
-     * read filtered to one metric. See {@see findHashedTopN()}.
+     * `$hashDim` groups on a hash of that dim, as `{$hashDim}Hash`; `$keyMetric`
+     * false drops `metric` from the key for a single-metric read.
      *
      * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, offset?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string} $parsed
      * @throws Exception
@@ -3873,12 +3861,8 @@ class ClickHouse extends SQL
     }
 
     /**
-     * The dimension a top-N read can group on a hash of, or null when the read
-     * has to group on the value: a flat event top-N, without an interval, broken
-     * down by exactly one {@see HASHED_TOP_N_DIMS} dimension, ordered by value
-     * and capped by a limit — the hashes have to be named afterwards, so the read
-     * has to return few of them — over a window bounded on both sides, which the
-     * naming reads slice.
+     * The dim a top-N can rank on a hash of. Only reads a projection serves: on the
+     * base table the naming reads would each be another full scan.
      *
      * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string, cursor?: mixed} $parsed
      */
@@ -3894,6 +3878,7 @@ class ClickHouse extends SQL
             || !isset($parsed['limit'])
             || \count($dims) !== 1
             || !in_array($dims[0], self::HASHED_TOP_N_DIMS, true)
+            || !$this->eventProjectionCovers($parsed)
         ) {
             return null;
         }
@@ -3913,17 +3898,8 @@ class ClickHouse extends SQL
     }
 
     /**
-     * A top-N on a dimension whose values are per request — `path` carries
-     * resource ids, so a busy tenant has hundreds of thousands of distinct paths
-     * a month and grouping on the strings is most of the read. Grouping on a
-     * 64-bit hash of the value instead halves it, and a read filtered to one
-     * metric also leaves `metric` out of the key, which keeps ClickHouse on its
-     * fixed-width hash table. The hashes are summed exactly and still route to
-     * the projection; only the handful the page returns are named afterwards
-     * ({@see nameHashes()}).
-     *
-     * Null when a hash could not be named exactly, so the caller groups on the
-     * value itself.
+     * Grouping on a fixed-width hash rather than the string is most of the saving;
+     * only the page's hashes are named. Null sends the caller back to the string read.
      *
      * @param array{filters: array<Query>, orderAttributes: array<int, array{attribute: string, direction: string}>, limit?: int, offset?: int, groupByInterval?: string, groupBy?: array<int, string>, aggregate?: string} $parsed
      * @return array<int, array<string, mixed>>|null
@@ -3973,18 +3949,16 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Name the hashes a hashed top-N returned. A top-N returns the busiest
-     * values, which nearly always show up again in the latest day, so the window
-     * is read newest first in slices that grow fourfold until every hash has its
-     * value. The slices partition the window, so a value last seen at its start
-     * costs one more read of the window, never more.
+     * Busy values recur in the latest day, so slices run newest first and grow
+     * fourfold; whole hours keep them on the hourly projection.
      *
-     * Slices are whole hours, so they route to the hourly projection; an edge hour
-     * that runs past the window only offers more rows to name a hash from.
+     * Collisions are only caught within the slice that names a hash: proving none
+     * elsewhere costs the full scan this avoids, and at 64 bits a top 100 among
+     * millions of values collides less than once in 10^10 reads.
      *
      * @param array<Query> $filters
      * @param array<int, int|string> $hashes
-     * @return array<int|string, string>|null Value per hash; null when a hash names two values in the slice that names it (a collision) or none (rows purged between the reads). A collision outside that slice goes unseen; with 64-bit hashes, a top 100 among millions of values has about a one-in-10^10 chance of one.
+     * @return array<int|string, string>|null Null on a seen collision, or a hash left unnamed (rows purged between the reads).
      * @throws Exception
      */
     private function nameHashes(?string $tenant, array $filters, string $tableName, string $type, string $dim, array $hashes): ?array

@@ -295,6 +295,20 @@ class ClickHouseHashedTopNTest extends ClickHouseTestCase
         $this->assertStringNotContainsString('cityHash64', $this->queryText($queryId));
     }
 
+    public function testAReadFilteredOffTheProjectionStillGroupsOnThePath(): void
+    {
+        // No projection holds resourceId, so each naming read would scan the base table.
+        $start = $this->instant(0, 37, 21, 456);
+        $end = $this->instant(71, 14, 3, 789);
+        $queryId = bin2hex(random_bytes(8));
+
+        $before = $this->requests();
+        $this->topN([$this->metric], $start, $end, [Query::equal('resourceId', ['fn1']), Query::limit(3)], $queryId);
+
+        $this->assertSame(1, $this->requests() - $before);
+        $this->assertStringNotContainsString('cityHash64', $this->queryText($queryId));
+    }
+
     private function queryText(string $queryId): string
     {
         $data = $this->queryLog($queryId, 'query');

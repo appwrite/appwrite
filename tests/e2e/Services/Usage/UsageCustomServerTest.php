@@ -797,8 +797,8 @@ final class UsageCustomServerTest extends Scope
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
                 'metrics' => ['network.requests'],
                 'dimensions' => ['path'],
+                // Only filters the path projection holds, so the read ranks on the hash.
                 'queries' => [
-                    Query::equal('method', ['GET'])->toString(),
                     Query::startsWith('path', '/v1/users/')->toString(),
                 ],
                 'limit' => $limit,
