@@ -336,11 +336,12 @@ type Table = (String, usize, String);
 /// projects and reads by id. A project whose lists arrive together while the pool is calm keeps
 /// them here, and once others wait for the pool its lists past [`most`] go to PHP again.
 ///
-/// A list that would be left to PHP while its collection's lists time out here is answered
-/// with the timeout at once instead. PHP reads the same database, under a shorter statement
-/// limit (10 s against 15 s): it would time out too, after holding one of its workers and one
-/// of the database's connections to do so, and the project's load on that database would no
-/// longer be capped. Its lists of other collections are still left to PHP.
+/// A list left to PHP because its pool is under pressure ([`pressed`]) while its collection's
+/// lists time out here is answered with the timeout at once instead. PHP reads the same
+/// database, under a shorter statement limit (10 s against 15 s): it would time out too, after
+/// holding one of its workers and one of the database's connections to do so. A list left to
+/// PHP only for its project's share ([`Unported::ProjectLists`]) still goes there: its pool has
+/// room, and PHP may well answer it. Its lists of other collections are still left to PHP.
 #[derive(Default)]
 struct Lists {
     held: Mutex<HashMap<Key, Held>>,
@@ -360,7 +361,8 @@ struct Held {
 enum Refusal {
     /// PHP serves it.
     Php(Unported),
-    /// It would be left to PHP for this reason, but its collection's lists time out.
+    /// It would be left to PHP for this reason, under pool pressure, but its collection's lists
+    /// time out.
     TimingOut(Unported),
 }
 
@@ -389,15 +391,15 @@ impl Lists {
         let mut lists = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let held = lists.entry(key.clone()).or_default();
         if held.lists >= share(spare.size) || (held.lists >= most(spare.size) && !calm(spare, held.pending)) {
-            drop(lists);
-            return Err(self.refusal(&key, table, Unported::ProjectLists));
+            return Err(Refusal::Php(Unported::ProjectLists));
         }
         held.lists += 1;
         held.pending += 1;
         Ok(InFlight { lists: self, key, table: table.to_owned(), pending: AtomicBool::new(true) })
     }
 
-    /// `reason`'s refusal of a list of `key`'s `table`: answered here while its lists time out.
+    /// `reason`'s refusal of a list of `key`'s `table` under pool pressure: answered here while
+    /// its lists time out.
     fn refusal(&self, (project, pool): &Key, table: &str, reason: Unported) -> Refusal {
         let timed_out = self.timed_out.lock().unwrap_or_else(PoisonError::into_inner);
         match timed_out.get(&(project.clone(), *pool, table.to_owned())) {
@@ -660,12 +662,13 @@ mod tests {
         assert!(lists.held.lock().unwrap().is_empty());
     }
 
-    /// While a collection's lists time out, what would be left to PHP is answered as timed out
-    /// here: its lists past the project's cap and under pool pressure. Its lists under the cap
-    /// still run; other projects, the project's other collections and its lists on other pools
-    /// are still left to PHP; the mark ends [`TIMING_OUT`] after the last timeout.
+    /// While a collection's lists time out, what would be left to PHP under pool pressure is
+    /// answered as timed out here. Its lists past the project's cap on a pool that is not
+    /// pressed still go to PHP, and its lists under the cap still run; other projects, the
+    /// project's other collections and its lists on other pools are still left to PHP; the mark
+    /// ends [`TIMING_OUT`] after the last timeout.
     #[test]
-    fn a_collection_whose_lists_time_out_is_not_left_to_php() {
+    fn a_collection_whose_lists_time_out_is_not_left_to_php_under_pressure() {
         let lists = Lists::default();
         let pool = Spare { free: 0, size: 24, waiting: 1, longest_wait: Duration::ZERO, pool: 1 };
         let pressed = Spare { free: 0, waiting: 6, longest_wait: Duration::from_secs(1), ..pool };
@@ -673,7 +676,7 @@ mod tests {
         held[0].answered(&Error::new(ErrorType::GeneralQueryInvalid));
         assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
         held[0].answered(&Error::new(ErrorType::DatabaseTimeout));
-        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::TimingOut(Unported::ProjectLists))));
+        assert!(matches!(lists.admit("p1", "t1", pool), Err(Refusal::Php(Unported::ProjectLists))));
         assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::TimingOut(Unported::PoolWait))));
         assert!(matches!(lists.admit("p1", "t2", pool), Err(Refusal::Php(Unported::ProjectLists))));
         assert!(matches!(lists.admit("p2", "t1", pressed), Err(Refusal::Php(Unported::PoolWait))));
@@ -686,6 +689,35 @@ mod tests {
         lists.timed_out.lock().unwrap().insert(("p1".to_owned(), 1, "t1".to_owned()), long_ago);
         assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::Php(Unported::PoolWait))));
         drop((under, again));
+    }
+
+    /// A fresh process after a restart: its pool is full and idle, a project's first quarter of
+    /// lists read and time out, and its next lists past that quarter, refused for its share with
+    /// no caller waiting long, go to PHP as before the timeout and are never answered as timed
+    /// out here (fra1, 2026-12-13). Once the pool is pressed, they are; once it no longer is,
+    /// they go to PHP again.
+    #[test]
+    fn a_timeout_on_an_idle_pool_still_leaves_lists_to_php() {
+        let lists = Lists::default();
+        let idle = Spare { free: 24, size: 24, waiting: 0, longest_wait: Duration::ZERO, pool: 1 };
+        let held: Vec<_> = (0..6).map(|_| lists.admit("p1", "t1", idle).ok().unwrap()).collect();
+        held.iter().for_each(InFlight::reading);
+        let short = Spare { free: 2, ..idle };
+        assert!(matches!(lists.admit("p1", "t1", short), Err(Refusal::Php(Unported::ProjectLists))));
+        held.iter().for_each(|list| list.answered(&Error::new(ErrorType::DatabaseTimeout)));
+        for free in [3, 2, 0] {
+            let calm = Spare { free, ..idle };
+            assert!(matches!(lists.admit("p1", "t1", calm), Err(Refusal::Php(Unported::ProjectLists))));
+        }
+        let waiting = Spare { free: 0, waiting: 5, longest_wait: Duration::from_secs(10), ..idle };
+        assert!(matches!(lists.admit("p1", "t1", waiting), Err(Refusal::Php(Unported::ProjectLists))));
+        let pressed = Spare { waiting: 6, longest_wait: Duration::from_millis(500), ..waiting };
+        assert!(matches!(lists.admit("p1", "t1", pressed), Err(Refusal::TimingOut(Unported::PoolWait))));
+        let eased = Spare { longest_wait: Duration::from_millis(499), ..pressed };
+        assert!(matches!(lists.admit("p1", "t1", eased), Err(Refusal::Php(Unported::ProjectLists))));
+        drop(held);
+        assert!(lists.held.lock().unwrap().is_empty());
+        assert!(lists.timed_out.lock().unwrap().contains_key(&("p1".to_owned(), 1, "t1".to_owned())));
     }
 
     type Read<T> = std::pin::Pin<Box<dyn Future<Output = std::result::Result<T, &'static str>> + Send>>;
