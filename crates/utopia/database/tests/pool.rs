@@ -186,6 +186,20 @@ async fn test_transaction_begin_and_commit_are_timed_as_phases() {
     assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
 }
 
+/// The same on an adapter running one transaction per attempt (Mongo's sessions).
+#[utopia_async::test]
+async fn test_session_transaction_begin_and_commit_are_timed_as_phases() {
+    let mut probe = Probe::new("memory");
+    probe.with_sessions = true;
+    let probe = Arc::new(probe);
+    let pool = pool(&probe);
+    let timings = Arc::new(utopia_pools::Timings::default());
+    timings.clone().scope(async { with_transaction(&pool, || async { Ok(()) }).await.unwrap() }).await;
+    let phases: Vec<(&str, u64)> = timings.phases().iter().map(|p| (p.phase(), p.count())).collect();
+    assert!(phases.contains(&(utopia_database::phase::SQL_BEGIN, 1)), "{phases:?}");
+    assert!(phases.contains(&(utopia_database::phase::SQL_COMMIT, 1)), "{phases:?}");
+}
+
 #[utopia_async::test]
 async fn test_delegate_and_transaction_remove_a_write_hook_removed_from_the_pool() {
     let probe = Arc::new(Probe::new("memory"));
