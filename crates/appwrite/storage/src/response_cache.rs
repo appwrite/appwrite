@@ -144,13 +144,21 @@ impl Store {
         }
     }
 
-    /// `$cache->purge($key)`.
+    /// `$cache->purge($key)`, and with a device its filesystem fallback too: PHP purges only the
+    /// device, so a superseded entry left on the filesystem could be copied back and served on
+    /// the device's next miss.
     pub async fn purge(&self, key: &str) -> appwrite_core::Result<()> {
-        let purged = match &self.device {
-            Some(device) => device.delete(&device.path(key), false).await.map(|_| ()).map_err(|e| e.to_string()),
-            None => self.filesystem.purge(key, "").await.map(|_| ()).map_err(|e| e.to_string()),
+        let failed =
+            |error: String| appwrite_core::Error::with_message(appwrite_core::ErrorType::GeneralUnknown, error);
+        let Some(device) = &self.device else {
+            return self.filesystem.purge(key, "").await.map(|_| ()).map_err(|e| failed(e.to_string()));
         };
-        purged.map_err(|error| appwrite_core::Error::with_message(appwrite_core::ErrorType::GeneralUnknown, error))
+        device.delete(&device.path(key), false).await.map_err(|e| failed(e.to_string()))?;
+        // The fallback is best effort, as PHP never purges it: a failure is logged, not answered.
+        if let Err(error) = self.filesystem.purge(key, "").await {
+            tracing::warn!(error = %error, "preview cache fallback purge failed");
+        }
+        Ok(())
     }
 }
 
