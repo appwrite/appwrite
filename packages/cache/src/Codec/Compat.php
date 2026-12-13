@@ -67,7 +67,7 @@ final class Compat implements Codec
 
     public function decode(string $value): mixed
     {
-        $format = self::formatOf($value);
+        $format = $this->formatOf($value);
         self::$decodes?->add(1, ['format' => $format]);
 
         return match ($format) {
@@ -85,7 +85,7 @@ final class Compat implements Codec
      * which no JSON document may contain at all, let alone begin with, and a
      * MessagePack one with 0xF5, which is never valid UTF-8.
      */
-    private static function formatOf(string $value): string
+    private function formatOf(string $value): string
     {
         if (str_starts_with($value, self::IGBINARY_MAGIC)) {
             return 'igbinary';

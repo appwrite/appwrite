@@ -134,7 +134,7 @@ final class MessagePackCodecTest extends TestCase
      *
      * @return list<array{string, string, ?int}>
      */
-    private static function compatTable(): array
+    private function compatTable(): array
     {
         return [
             ['000000020601', 'igbinary', 1],
@@ -152,7 +152,7 @@ final class MessagePackCodecTest extends TestCase
             $this->markTestSkipped('Compat reads igbinary with ext-igbinary.');
         }
         foreach ([new Compat(), new Compat(new Igbinary()), new Compat(new MessagePack())] as $compat) {
-            foreach (self::compatTable() as [$hex, $format, $value]) {
+            foreach ($this->compatTable() as [$hex, $format, $value]) {
                 try {
                     $this->assertSame($value, $compat->decode((string) hex2bin($hex)), "$hex ($format)");
                 } catch (\Throwable) {
@@ -209,13 +209,13 @@ final class MessagePackCodecTest extends TestCase
         Compat::observe($telemetry);
         try {
             $compat = new Compat(new MessagePack());
-            foreach (self::compatTable() as [$hex]) {
+            foreach ($this->compatTable() as [$hex]) {
                 try {
                     $compat->decode((string) hex2bin($hex));
                 } catch (\Throwable) {
                 }
             }
-            $this->assertSame(array_column(self::compatTable(), 1), $telemetry->formats);
+            $this->assertSame(array_column($this->compatTable(), 1), $telemetry->formats);
         } finally {
             Compat::observe(new TestTelemetry());
         }
