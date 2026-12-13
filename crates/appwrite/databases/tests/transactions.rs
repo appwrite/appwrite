@@ -430,6 +430,74 @@ async fn lists_lay_the_staged_rows_over_the_stored_ones() {
     remove_databases("tx-staged-lists");
 }
 
+/// Bulk staging through a list (`replay()`'s `bulkCreate` and `bulkUpsert` cases): a bulk
+/// create stages `k1` (3 pages) and `k2` (600); a bulk upsert then sets `b1` over its stored
+/// row (900 pages, merged), `k2` over its staged create (5 pages) and creates `u1` (50). Staged
+/// state order: `k1`, `k2` (pending 0, 1), `b1` (stored), `u1` (pending 2).
+#[utopia_async::test]
+async fn lists_lay_bulk_staged_rows_over_the_stored_ones() {
+    let stack = serving("tx-bulk-lists").await;
+    persuasion(&stack).await;
+    stage(
+        &stack,
+        "t1",
+        "pending",
+        &[],
+        &[
+            (
+                "bulkCreate",
+                None,
+                json!([{"$id": "k1", "title": "K1", "pages": 3}, {"$id": "k2", "title": "K2", "pages": 600}]),
+            ),
+            (
+                "bulkUpsert",
+                None,
+                json!([
+                    {"$id": "b1", "pages": 900},
+                    {"$id": "k2", "pages": 5},
+                    {"$id": "u1", "title": "U1", "pages": 50}
+                ]),
+            ),
+        ],
+    )
+    .await;
+    let key = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let cases: [(&[&str], &[&str], i64); 4] = [
+        // Stored rows by `$sequence`, then the pending ones in staged order. Total: 3 counted -
+        // 1 stored staged row (b1) + 4 matching (k1, k2, b1, u1) = 6.
+        (&[], &["b1", "b2", "b3", "k1", "k2", "u1"], 6),
+        // By pages: k1 3, k2 5 (upserted over 600), u1 50, b3 249, b2 474, b1 900 (upserted).
+        (&[r#"{"method":"orderAsc","attribute":"pages"}"#], &["k1", "k2", "u1", "b3", "b2", "b1"], 6),
+        // `pages > 300`: k2's 600 no longer holds; b1 (900) and b2 (474). 2 counted - 1 + 1 = 2.
+        (&[r#"{"method":"greaterThan","attribute":"pages","values":[300]}"#], &["b1", "b2"], 2),
+        // A page of the same order: the total ignores the window.
+        (
+            &[
+                r#"{"method":"orderAsc","attribute":"pages"}"#,
+                r#"{"method":"limit","values":[2]}"#,
+                r#"{"method":"offset","values":[1]}"#,
+            ],
+            &["k2", "u1"],
+            6,
+        ),
+    ];
+    for (queries, expected, total) in cases {
+        let listed = stack.get(&listing("t1", queries), &keyed).await;
+        assert_eq!(listed.status, 200, "{queries:?}: {}", listed.raw);
+        assert_eq!(ids(&listed), (owned(expected), total), "{queries:?}: {}", listed.raw);
+    }
+    // b1 merges: the upsert's pages over its stored title and price.
+    let listed = stack.get(&listing("t1", &[]), &keyed).await;
+    let b1 = &listed.body["documents"][0];
+    assert_eq!(
+        (b1["title"].clone(), b1["pages"].clone(), b1["price"].clone()),
+        (json!("Dune"), json!(900), json!(9.5))
+    );
+    assert_eq!(listed.body["documents"][4]["title"], "K2", "{}", listed.raw);
+    remove_databases("tx-bulk-lists");
+}
+
 /// `sortKey()` (`TransactionState.php:523-538`): a staged create without `$createdAt` takes
 /// `[2, 0, pending]`, after every stored row ascending and before them descending, staged rows
 /// in the order the transaction stages them; the `$sequence` tie break follows a leading
