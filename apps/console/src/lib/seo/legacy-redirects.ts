@@ -311,7 +311,11 @@ function getLegacyDatabasesDocsRedirect(pathname: string): string | null {
   }
 
   const firstSegment = rest.split('/')[0]
-  if (DATABASES_ENGINE_SEGMENTS.has(firstSegment)) {
+  // `mysql.md` is the Markdown twin of the live MySQL page, not a legacy slug.
+  const engine = firstSegment.endsWith('.md')
+    ? firstSegment.slice(0, -'.md'.length)
+    : firstSegment
+  if (DATABASES_ENGINE_SEGMENTS.has(engine)) {
     return null
   }
 

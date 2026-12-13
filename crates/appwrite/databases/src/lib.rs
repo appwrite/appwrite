@@ -95,19 +95,6 @@ mod write;
 
 pub use api::Api;
 
-/// Each value of `array`, mutably, in order (`foreach ($array as &$value)`).
-pub(crate) fn each_mut<X: php_std::Extension>(
-    array: &mut php_std::Array<X>,
-    mut f: impl FnMut(&mut php_std::Value<X>),
-) {
-    let keys: Vec<php_std::types::ArrayKey> = array.keys().map(|key| key.to_owned()).collect();
-    for key in keys {
-        if let Some(value) = array.get_mut(&key) {
-            f(value);
-        }
-    }
-}
-
 impl Module for Databases {
     fn name(&self) -> &'static str {
         "databases"

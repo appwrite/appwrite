@@ -422,7 +422,7 @@ async fn bucket(db: &Database, id: &str, permissions: Vec<String>, enabled: bool
 }
 
 /// Creates file `id` named `name` in the bucket `(id, collection)`.
-async fn file(
+pub async fn file(
     db: &Database,
     (bucket_id, collection): (&str, &str),
     id: &str,
@@ -450,7 +450,14 @@ async fn file(
 
 /// Seeds the databases, outside shadow mode.
 pub async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
-    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    seed_with_cache(pools, Arc::new(Memory::new())).await
+}
+
+pub async fn seed_with_cache(
+    pools: &HashMap<String, Connections>,
+    adapter: Arc<dyn DynAdapter>,
+) -> (Database, Database) {
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(adapter));
     let databases =
         Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
@@ -530,6 +537,17 @@ pub async fn platform_with(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    observed_platform(pools, cache, redis_port, shadow, hooks, None).await
+}
+
+pub async fn observed_platform(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    archive: Option<(&str, Arc<utopia_telemetry::MemoryTelemetry>)>,
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -548,7 +566,13 @@ pub async fn platform_with(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    if let Some((mode, _)) = &archive {
+        config.storage_file_archive = Some((*mode).to_owned());
+    }
+    let mut state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    if let Some((_, telemetry)) = archive {
+        state = state.with_telemetry(telemetry);
+    }
     Platform::new(Arc::new(state)).module(&appwrite_storage::Storage)
 }
 

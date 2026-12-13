@@ -17,6 +17,8 @@ import { resolveStartPromoBannerContent } from '@/lib/console-banners/start-prom
 import { useStartPromoBannerAudience } from '@/lib/console-banners/use-start-promo-banner-audience'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
+import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import { useVisitorCountryCode } from '@/hooks/use-visitor-country'
 import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
 import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
@@ -46,8 +48,10 @@ export function StartPromoBanner() {
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
   const dismissBanner = useLazyDismissConsoleBanner()
-  const audience = useStartPromoBannerAudience()
-  const countryCode = useVisitorCountryCode()
+  const isMarketing = useIsMarketingPage()
+  const localeReady = useMarketingIdleReady(!isMarketing)
+  const audience = useStartPromoBannerAudience({ enabled: localeReady })
+  const countryCode = useVisitorCountryCode({ enabled: localeReady })
   const promoContent = resolveStartPromoBannerContent(countryCode)
   // Launch and expansion countries run on separate schedules and dismissals.
   const bannerId = promoContent?.bannerId ?? START_PROMO_BANNER_ID

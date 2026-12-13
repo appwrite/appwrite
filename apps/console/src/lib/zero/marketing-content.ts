@@ -29,6 +29,18 @@ export const zeroHero = {
   ] satisfies MarketingStatItem[],
 } as const
 
+/**
+ * Zero instructions for agents that read llms.txt, /for-agents.md, and /setup.md.
+ * Keep the facts in step with the CLI skill and /docs/zero.
+ */
+export const ZERO_AGENT_WHEN =
+  'Use the Appwrite project the user gave you, or the one the app already uses (an `appwrite.config.json`, or an Appwrite endpoint and project ID in its config or env). If there is neither, do not ask the user to sign up. Create an Appwrite Zero project, with no account:'
+
+export const ZERO_AGENT_HOW = `This creates an Appwrite Cloud project and an API key, links the current directory through \`appwrite.config.json\`, and signs the CLI in to the project, so \`npx appwrite-cli@latest push\` and other commands work right away. Build and deploy there, then give the user two links: the site you deployed, and the claim link from the output, which keeps the project. The project runs for ${ZERO_BUILD_MINUTES} minutes (\`npx appwrite-cli@latest zero extend\` adds an hour, up to three times) and is deleted unless the user claims it within ${ZERO_CLAIM_HOURS} hours after that.`
+
+export const ZERO_AGENT_CAUTIONS =
+  'Run it once per app, and never in a directory already linked to another Appwrite project, because it relinks the directory. Each IP address can create 5 Zero projects a day. The hosted MCP server needs an Appwrite account, so create Zero projects with the CLI.'
+
 export const ZERO_AGENT_PROMPT = `Use Appwrite Zero for the backend. Run \`${ZERO_COMMAND}\` to get a real Appwrite project with no account. The project works for ${ZERO_BUILD_MINUTES} minutes, and the output has the endpoint, the project ID and a claim link. Build there, then send me the site link and the claim link so I can keep the project.`
 
 /** Local coding agents that can run the command and accept a prefilled prompt. */

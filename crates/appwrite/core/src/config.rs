@@ -264,6 +264,8 @@ pub struct Config {
     pub assets: PathBuf,
     /// `APP_STORAGE_CACHE`: the response cache's files (`app-<projectId>/<key>`).
     pub storage_cache: PathBuf,
+    /// Optional process-local getFile archive. Only compare and serve enable it.
+    pub storage_file_archive: Option<String>,
     pub port: u16,
     pub db_pool_size: usize,
     /// `_APP_RUST_REDIS_CONNECTIONS`: the cache's connections, each command on the next. One by
@@ -485,6 +487,7 @@ impl Config {
             geo_secret: env("_APP_GEO_SECRET"),
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
+            storage_file_archive: env("_APP_STORAGE_FILE_ARCHIVE"),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
             db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
                 .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -11,9 +11,9 @@ import {
   Pencil,
   ShieldBan,
   ShieldCheck,
+  UserCog,
   UserPlus,
 } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -23,8 +23,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  isBlockedOrganization,
+  organizationBlockState,
+  userBlockState,
+} from '@/lib/admin/blocks'
 import { USER_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import {
+  adminOrganizationBlockedProjectsQueryOptions,
   adminUserOrganizationsQueryOptions,
   adminUserQueryOptions,
   adminUserSessionsQueryOptions,
@@ -40,7 +46,17 @@ import {
   type AdminColumn,
 } from '../../_components/AdminTable'
 import { cn } from '@/lib/utils'
-import { EntityLink, Facts, Panel, StatusBadge, When } from '../../_components/Cells'
+import { Badge } from '@/components/ui/badge'
+import { BlockNotice, ProjectsBlocks } from '../../_components/BlocksTable'
+import {
+  BlockedBadge,
+  EntityLink,
+  Facts,
+  Panel,
+  PlanBadge,
+  StatusBadge,
+  When,
+} from '../../_components/Cells'
 import { useEntityMenu } from '../../_components/EntityMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { AdminContextMenu, AdminRowMenu, type AdminMenu } from '../../_components/RowMenu'
@@ -62,6 +78,23 @@ export function View({ userId }: { userId: string }) {
   const section = SECTIONS.some((s) => s.id === search.section) ? search.section! : 'overview'
   const blocked = data?.status === false
 
+  // Blocks that reach the user through their organizations: each one's
+  // projects carry their blocks, read once per organization and shared with
+  // the organization's own page.
+  const memberships = organizations.data?.items ?? []
+  const blockedOrganizations = memberships.filter((o) => isBlockedOrganization(o.status))
+  const blockedProjects = useQueries({
+    queries: memberships.map((o) => adminOrganizationBlockedProjectsQueryOptions(o.$id)),
+    combine: (results) => ({
+      projects: results.flatMap((result) => result.data ?? []),
+      pending: results.some((result) => result.isPending),
+    }),
+  })
+  const projectBlocks = blockedProjects.projects.reduce(
+    (count, project) => count + (project.blocks?.length ?? 0),
+    0,
+  )
+
   useEffect(() => {
     if (!data) return
     recordAdminEntity({
@@ -80,6 +113,18 @@ export function View({ userId }: { userId: string }) {
     { action: 'notification', label: 'Send notification', icon: Bell },
     { action: 'member', label: 'Add to organization', icon: UserPlus },
     { action: 'cache', label: 'Purge cache', icon: DatabaseZap },
+    {
+      label: 'Staff access',
+      icon: UserCog,
+      destructive: true,
+      items: [
+        data?.impersonator
+          ? { action: 'impersonator', label: 'Revoke impersonation', icon: ShieldBan, fields: { value: 'false' } }
+          : { action: 'impersonator', label: 'Grant impersonation', icon: ShieldCheck, fields: { value: 'true' } },
+        { action: 'admin', label: 'Grant Admin API', icon: ShieldCheck, fields: { value: 'true' } },
+        { action: 'admin', label: 'Revoke Admin API', icon: ShieldBan, fields: { value: 'false' } },
+      ],
+    },
     blocked
       ? { action: 'unblock', label: 'Unblock user', icon: ShieldCheck }
       : { action: 'block', label: 'Block user', icon: ShieldBan, destructive: true },
@@ -95,14 +140,39 @@ export function View({ userId }: { userId: string }) {
       badges={
         data ? (
           <>
-            {blocked ? <Badge variant="error">Blocked</Badge> : null}
+            {/* The user's own block, else the gravest one around them: the
+                Blocks section lists them all. */}
+            <BlockedBadge state={userBlockState(data)} />
+            {blocked ? null : blockedOrganizations.length ? (
+              <BlockedBadge
+                state={{ level: 'full', detail: blockedOrganizations.map((o) => o.name).join(', ') }}
+                label={
+                  blockedOrganizations.length === 1
+                    ? 'Organization blocked'
+                    : `${blockedOrganizations.length} organizations blocked`
+                }
+              />
+            ) : blockedProjects.projects.length ? (
+              <BlockedBadge
+                state={{
+                  level: 'partial',
+                  detail: blockedProjects.projects.map((p) => p.name || p.$id).join(', '),
+                }}
+                label={`Blocks in ${blockedProjects.projects.length} ${blockedProjects.projects.length === 1 ? 'project' : 'projects'}`}
+              />
+            ) : null}
             {data.impersonator ? <Badge variant="outline">Staff</Badge> : null}
           </>
         ) : null
       }
       sections={SECTIONS.map((s) => ({
         ...s,
-        count: s.id === 'organizations' ? organizations.data?.total : undefined,
+        count:
+          s.id === 'organizations'
+            ? organizations.data?.total
+            : s.id === 'blocks' && data && !blockedProjects.pending
+              ? (blocked ? 1 : 0) + blockedOrganizations.length + projectBlocks
+              : undefined,
       }))}
       section={section}
       actions={actions}
@@ -114,6 +184,33 @@ export function View({ userId }: { userId: string }) {
       ) : section === 'organizations' ? (
         <SectionPane title="Organizations" actions={<AddToOrganization />}>
           <Organizations userId={userId} />
+        </SectionPane>
+      ) : section === 'blocks' ? (
+        <SectionPane title="Blocks">
+          <ProjectsBlocks
+            scope="this user's organizations'"
+            projects={blockedProjects.projects}
+            pending={organizations.isPending || blockedProjects.pending}
+            notices={[
+              ...(blocked
+                ? [
+                    <BlockNotice
+                      key="user"
+                      title="This user is blocked"
+                      action={<UnblockButton label="Unblock user" />}
+                    >
+                      <p>Every Console request they make is refused, and they cannot sign in.</p>
+                    </BlockNotice>,
+                  ]
+                : []),
+              ...blockedOrganizations.map((o) => (
+                <BlockNotice key={o.$id} title={`${o.name || o.$id} is blocked`}>
+                  <p>{organizationBlockState(o)?.detail}</p>
+                  <EntityLink entity={{ kind: 'organization', id: o.$id, name: o.name || undefined }} />
+                </BlockNotice>
+              )),
+            ]}
+          />
         </SectionPane>
       ) : section === 'sessions' ? (
         <SectionPane title="Sessions">
@@ -136,7 +233,6 @@ export function View({ userId }: { userId: string }) {
 }
 
 function Overview({ user }: { user: OperatorUser }) {
-  const { openAction } = useAdminSearch()
   const flags = [
     user.emailIsDisposable ? 'Disposable email' : null,
     user.emailIsFree ? 'Free email' : null,
@@ -173,44 +269,19 @@ function Overview({ user }: { user: OperatorUser }) {
       </Panel>
       <Panel
         title="Staff access"
-        description="What this person can do in Admin. Cloud does not return the Admin API flag, so both of its actions are offered."
+        description="What this person can do in Admin. Change it from Actions, under Staff access."
       >
         <div className="divide-y divide-border">
           <StaffRow
             label="Impersonation"
             description="Opens Admin, browses console users and acts as any of them."
             state={user.impersonator ? 'On' : 'Off'}
-          >
-            <Button
-              size="sm"
-              variant="outline"
-              className={PANE_BUTTON_CLASSNAME}
-              onClick={() => openAction('impersonator', { value: String(!user.impersonator) })}
-            >
-              {user.impersonator ? 'Revoke' : 'Grant'}
-            </Button>
-          </StaffRow>
+          />
           <StaffRow
             label="Admin API"
             description="Organizations, billing, threats, blocks and caches."
-          >
-            <Button
-              size="sm"
-              variant="outline"
-              className={PANE_BUTTON_CLASSNAME}
-              onClick={() => openAction('admin', { value: 'true' })}
-            >
-              Grant
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className={PANE_BUTTON_CLASSNAME}
-              onClick={() => openAction('admin', { value: 'false' })}
-            >
-              Revoke
-            </Button>
-          </StaffRow>
+            state="Not returned by Cloud"
+          />
         </div>
       </Panel>
     </div>
@@ -221,12 +292,10 @@ function StaffRow({
   label,
   description,
   state,
-  children,
 }: {
   label: string
   description: string
   state?: string
-  children: React.ReactNode
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
@@ -239,8 +308,16 @@ function StaffRow({
         </p>
         <p className="text-[12px] text-muted-foreground">{description}</p>
       </div>
-      <div className="flex shrink-0 gap-2">{children}</div>
     </div>
+  )
+}
+
+function UnblockButton({ label }: { label: string }) {
+  const { openAction } = useAdminSearch()
+  return (
+    <Button size="sm" variant="outline" className={PANE_BUTTON_CLASSNAME} onClick={() => openAction('unblock')}>
+      {label}
+    </Button>
   )
 }
 
@@ -282,15 +359,34 @@ function Organizations({ userId }: { userId: string }) {
     {
       key: 'organization',
       header: 'Organization',
-      cell: (o) => <EntityLink entity={{ kind: 'organization', id: o.$id, name: o.name || undefined }} />,
+      cell: (o) => (
+        <EntityLink
+          entity={{
+            kind: 'organization',
+            id: o.$id,
+            name: o.name || undefined,
+            blocked: organizationBlockState(o),
+          }}
+        />
+      ),
     },
+    { key: 'plan', header: 'Plan', cell: (o) => (o.plan ? <PlanBadge plan={o.plan} /> : <span className="text-muted-foreground">—</span>) },
     {
       key: 'roles',
       header: 'Roles',
       cell: (o) => <span className="capitalize">{o.roles.join(', ') || '—'}</span>,
     },
     { key: 'members', header: 'Members', cell: (o) => <span className="tabular-nums">{o.members}</span> },
-    { key: 'status', header: 'Status', cell: (o) => <StatusBadge status={o.confirm ? 'active' : 'pending'} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (o) =>
+        organizationBlockState(o) ? (
+          <BlockedBadge state={organizationBlockState(o)} />
+        ) : (
+          <StatusBadge status={o.confirm ? 'active' : 'pending'} />
+        ),
+    },
     { key: 'joined', header: 'Joined', cell: (o) => <When date={o.joined} /> },
   ]
 

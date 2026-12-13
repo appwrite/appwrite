@@ -1,3 +1,4 @@
+import { markConsoleShell } from '@/styles/console-shell'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { GeneratorLayout } from '@/components/pages/generator/GeneratorLayout'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
@@ -17,6 +18,7 @@ export const Route = createFileRoute('/generator')({
     ],
   }),
   loader: async () => {
+    markConsoleShell()
     if (typeof window === 'undefined') return
     if (!getActiveProfileFeatures().marketing) {
       throw redirect({ to: '/', replace: true })

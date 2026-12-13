@@ -392,8 +392,9 @@ where
         };
         let active = http.started(&method, &scheme);
         let pools = unfinished.pools.clone();
+        // A request is awaited, so the database's long loops may yield in it.
         let response = telemetry::HeldPolls::new(
-            pools.clone().scope(self.inner.call(request)),
+            pools.clone().scope(utopia_database::cooperative::cooperative(self.inner.call(request))),
             &method,
             &unfinished.path,
             &unfinished.project,

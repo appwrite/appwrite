@@ -503,6 +503,23 @@ pub async fn send_json(
     headers: &[(&str, &str)],
     body: Option<&Json>,
 ) -> Answer {
+    match body {
+        Some(body) => {
+            send_raw(platform, method, target, headers, "application/json", &serde_json::to_vec(body).unwrap()).await
+        }
+        None => send_raw(platform, method, target, headers, "", &[]).await,
+    }
+}
+
+/// [`send`] with `body` of `content_type`; no body nor content type when `content_type` is empty.
+pub async fn send_raw(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    content_type: &str,
+    body: &[u8],
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = Vec::new();
@@ -513,13 +530,10 @@ pub async fn send_json(
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let body = match body {
-        Some(body) => {
-            all.push(("content-type", "application/json"));
-            Bytes::from(serde_json::to_vec(body).unwrap())
-        }
-        None => Bytes::new(),
-    };
+    if !content_type.is_empty() {
+        all.push(("content-type", content_type));
+    }
+    let body = Bytes::copy_from_slice(body);
     let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
@@ -730,6 +744,8 @@ pub struct Seeded {
     pub legacy: String,
     /// The table of `legacy`'s `books`.
     pub books: String,
+    /// The table of `tables`' `people`.
+    pub people: String,
 }
 
 /// Seeds the databases, outside shadow mode.
@@ -922,7 +938,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         db.create_document(&table, document("b1", &[], &[("title", Value::from("Elsewhere"))])).await.unwrap();
     }
 
-    Seeded { platform, db, project: project_sequence, legacy, books }
+    Seeded { platform, db, project: project_sequence, legacy, books, people }
 }
 
 /// A platform serving the Databases module over the databases of `test`, with what it sends

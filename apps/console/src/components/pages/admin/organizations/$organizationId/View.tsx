@@ -21,11 +21,17 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  isBlockedOrganization,
+  organizationBlockState,
+  projectBlockState,
+} from '@/lib/admin/blocks'
 import { ORGANIZATION_SECTIONS, recordAdminEntity } from '@/lib/admin/entities'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import {
   adminOrganizationActorsQueryOptions,
   adminOrganizationAggregationsQueryOptions,
+  adminOrganizationBlockedProjectsQueryOptions,
   adminOrganizationDomainsQueryOptions,
   adminOrganizationMembershipsQueryOptions,
   adminOrganizationProjectsQueryOptions,
@@ -35,7 +41,20 @@ import { getPlanDisplayName } from '@/lib/utils/plan-badge'
 import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import { AdminError, AdminTable, useAdminPaging, type AdminColumn } from '../../_components/AdminTable'
 import { CreditsTable, InvoicesTable, PaymentsTable } from '../../_components/BillingTables'
-import { EntityLink, Facts, IdCell, Money, Panel, PlanBadge, Stacked, StatusBadge, When } from '../../_components/Cells'
+import { BlockNotice, ProjectsBlocks } from '../../_components/BlocksTable'
+import {
+  BlockedBadge,
+  EntityLink,
+  Facts,
+  IdCell,
+  Money,
+  Panel,
+  PlanBadge,
+  Stacked,
+  StatusBadge,
+  When,
+  useAdminNames,
+} from '../../_components/Cells'
 import { useEntityMenu } from '../../_components/EntityMenu'
 import { EntityShell, SectionPane, type EntityAction } from '../../_components/EntityShell'
 import { SearchFilter } from '../../_components/Filters'
@@ -45,19 +64,23 @@ import { useAdminSearch } from '../../_components/use-admin-search'
 
 const SECTIONS = ORGANIZATION_SECTIONS
 
-/** Organization statuses that accept writes; anything else can be unblocked. */
-const ACTIVE_STATUSES = new Set(['active', 'draft'])
-
 /** An organization: its projects, people, money and risk in one place. */
 export function View({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
-  const { search } = useAdminSearch()
+  const { search, openAction } = useAdminSearch()
   const organization = useQuery(adminOrganizationQueryOptions(organizationId))
   const actors = useQuery(adminOrganizationActorsQueryOptions(organizationId))
   const org = organization.data
   const section = SECTIONS.some((s) => s.id === search.section) ? search.section! : 'overview'
   const owner = actors.data?.[0]
-  const blocked = !!org && !ACTIVE_STATUSES.has(org.status)
+  const blocked = !!org && isBlockedOrganization(org.status)
+  // Read once here: the header, the Blocks section and its count share it.
+  const blockedProjects = useQuery(adminOrganizationBlockedProjectsQueryOptions(organizationId))
+  const projectsWithBlocks = blockedProjects.data ?? []
+  const projectBlocks = projectsWithBlocks.reduce(
+    (count, project) => count + (project.blocks?.length ?? 0),
+    0,
+  )
 
   useEffect(() => {
     if (!org) return
@@ -126,6 +149,39 @@ export function View({ organizationId }: { organizationId: string }) {
             <PaymentsTable filters={{ teamId: organizationId }} hideOrganization />
           </BillingSection>
         )
+      case 'blocks':
+        return (
+          <SectionPane title="Blocks">
+            <ProjectsBlocks
+              scope="this organization's"
+              projects={projectsWithBlocks}
+              pending={blockedProjects.isPending}
+              notices={
+                org && blocked
+                  ? [
+                      <BlockNotice
+                        key="organization"
+                        title="This organization is blocked"
+                        action={
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className={PANE_BUTTON_CLASSNAME}
+                            onClick={() => openAction('unblock')}
+                          >
+                            Unblock organization
+                          </Button>
+                        }
+                      >
+                        <p>{organizationBlockState(org)?.detail}</p>
+                        {org.remarks ? <p>{org.remarks}</p> : null}
+                      </BlockNotice>,
+                    ]
+                  : []
+              }
+            />
+          </SectionPane>
+        )
       case 'threats':
         return (
           <SectionPane title="Threats">
@@ -161,7 +217,16 @@ export function View({ organizationId }: { organizationId: string }) {
         org ? (
           <>
             <PlanBadge plan={org.billingPlan} />
-            {blocked ? <Badge variant="error" className="capitalize">{org.status}</Badge> : null}
+            <BlockedBadge state={organizationBlockState(org)} />
+            {!blocked && projectsWithBlocks.length ? (
+              <BlockedBadge
+                state={{
+                  level: 'partial',
+                  detail: projectsWithBlocks.map((p) => p.name || p.$id).join(', '),
+                }}
+                label={`Blocks in ${projectsWithBlocks.length} ${projectsWithBlocks.length === 1 ? 'project' : 'projects'}`}
+              />
+            ) : null}
             {org.markedForDeletion ? <Badge variant="warning">Deleting</Badge> : null}
           </>
         ) : null
@@ -173,7 +238,9 @@ export function View({ organizationId }: { organizationId: string }) {
             ? org?.projects.length
             : s.id === 'members'
               ? org?.total
-              : undefined,
+              : s.id === 'blocks' && org && !blockedProjects.isPending
+                ? (blocked ? 1 : 0) + projectBlocks
+                : undefined,
       }))}
       section={section}
       actions={actions}
@@ -192,18 +259,33 @@ function Overview({
   owner: Models.Membership | undefined
   ownerPending: boolean
 }) {
+  const names = useAdminNames({ users: [owner?.userId] })
   return (
     <div className="space-y-4 p-4">
       <Panel title="Organization">
         <Facts
           facts={[
             { label: 'Name', value: org.name || null },
-            { label: 'Status', value: <StatusBadge status={org.status} /> },
+            {
+              label: 'Status',
+              value: isBlockedOrganization(org.status) ? (
+                <BlockedBadge state={organizationBlockState(org)} />
+              ) : (
+                <StatusBadge status={org.status} />
+              ),
+            },
             {
               label: 'Owner',
               loading: ownerPending,
               value: owner ? (
-                <EntityLink entity={{ kind: 'user', id: owner.userId, name: owner.userName || owner.userEmail || undefined }} />
+                <EntityLink
+                  entity={{
+                    kind: 'user',
+                    id: owner.userId,
+                    name: owner.userName || owner.userEmail || undefined,
+                    blocked: names.blocked.user(owner.userId),
+                  }}
+                />
               ) : null,
             },
             { label: 'Members', value: org.total },
@@ -300,7 +382,7 @@ function Projects({ organizationId }: { organizationId: string }) {
       ),
     },
     { key: 'region', header: 'Region', cell: (p) => <span className="font-mono text-[12px] uppercase text-muted-foreground">{p.region || '—'}</span> },
-    { key: 'status', header: 'Status', cell: (p) => <StatusBadge status={p.status || 'active'} /> },
+    { key: 'status', header: 'Status', cell: (p) => <ProjectStatus project={p} /> },
     { key: 'accessed', header: 'Console visit', cell: (p) => <When date={p.consoleAccessedAt} /> },
     { key: 'created', header: 'Created', cell: (p) => <When date={p.$createdAt} /> },
   ]
@@ -348,6 +430,18 @@ function Projects({ organizationId }: { organizationId: string }) {
   )
 }
 
+/** A project's status, or its block in place of it when the whole project is blocked. */
+function ProjectStatus({ project }: { project: Models.Project }) {
+  const block = projectBlockState(project.blocks)
+  if (block?.level === 'full') return <BlockedBadge state={block} />
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <StatusBadge status={project.status || 'active'} />
+      <BlockedBadge state={block} />
+    </span>
+  )
+}
+
 function Members({ organizationId }: { organizationId: string }) {
   const navigate = useNavigate()
   const { openAction } = useAdminSearch()
@@ -355,6 +449,8 @@ function Members({ organizationId }: { organizationId: string }) {
   const { draft, setDraft, term } = useSectionSearch()
   const [paging, setPaging] = useAdminPaging(term)
   const query = useQuery(adminOrganizationMembershipsQueryOptions(organizationId, term, paging))
+  // Memberships do not say whether the user is blocked: one lookup per page does.
+  const names = useAdminNames({ users: query.data?.items.map((m) => m.userId) ?? [] })
 
   const columns: AdminColumn<Models.Membership>[] = [
     {
@@ -371,7 +467,16 @@ function Members({ organizationId }: { organizationId: string }) {
     },
     { key: 'roles', header: 'Roles', cell: (m) => <span className="text-[13px] capitalize">{m.roles.join(', ')}</span> },
     { key: 'mfa', header: 'MFA', cell: (m) => (m.mfa ? 'On' : 'Off') },
-    { key: 'status', header: 'Status', cell: (m) => <StatusBadge status={m.confirm ? 'active' : 'pending'} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (m) =>
+        names.blocked.user(m.userId) ? (
+          <BlockedBadge state={names.blocked.user(m.userId)} />
+        ) : (
+          <StatusBadge status={m.confirm ? 'active' : 'pending'} />
+        ),
+    },
     { key: 'active', header: 'Last active', cell: (m) => <When date={m.userAccessedAt} /> },
   ]
 

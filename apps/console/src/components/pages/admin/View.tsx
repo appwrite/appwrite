@@ -37,9 +37,11 @@ import {
 import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
 import { USAGE_CHART_MARGIN } from '@/lib/usage/chart-layout'
 import { createCompactCountAxisTickFormatter } from '@/lib/usage/format-metric'
+import { organizationBlockState, userBlockState } from '@/lib/admin/blocks'
 import { adminEntityPath } from '@/lib/admin/entities'
 import { cn } from '@/lib/utils'
 import {
+  BlockedBadge,
   EntityLink,
   IconTile,
   Money,
@@ -548,7 +550,12 @@ function NewestUsers() {
       row={(user) => (
         <>
           <EntityLink
-            entity={{ kind: 'user', id: user.$id, name: user.name || user.email || undefined }}
+            entity={{
+              kind: 'user',
+              id: user.$id,
+              name: user.name || user.email || undefined,
+              blocked: userBlockState(user),
+            }}
             className="min-w-0 flex-1"
             withIcon
           />
@@ -575,7 +582,12 @@ function NewestOrganizations() {
       row={(org) => (
         <>
           <EntityLink
-            entity={{ kind: 'organization', id: org.$id, name: org.name || undefined }}
+            entity={{
+              kind: 'organization',
+              id: org.$id,
+              name: org.name || undefined,
+              blocked: organizationBlockState(org),
+            }}
             className="min-w-0 flex-1"
             withIcon
           />
@@ -614,6 +626,7 @@ function LatestFailedPayments({ onOpen }: { onOpen: () => void }) {
               kind: 'organization',
               id: payment.teamId,
               name: names.organization(payment.teamId),
+              blocked: names.blocked.organization(payment.teamId),
             }}
             className="min-w-0 flex-1"
             withIcon
@@ -680,8 +693,11 @@ function LatestOpenThreats({ onOpen }: { onOpen: () => void }) {
             <span className="block truncate text-[13px] font-medium text-foreground hover:underline">
               {threat.description || threat.type}
             </span>
-            <span className="block truncate text-[11px] text-muted-foreground">
-              {threat.resourceType} in {names.project(threat.projectId) ?? threat.projectId}
+            <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="truncate">
+                {threat.resourceType} in {names.project(threat.projectId) ?? threat.projectId}
+              </span>
+              <BlockedBadge state={names.blocked.project(threat.projectId)} compact />
             </span>
           </button>
           <span className="w-20 shrink-0 text-end text-[12px] text-muted-foreground">

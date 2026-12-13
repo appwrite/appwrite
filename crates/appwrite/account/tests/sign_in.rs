@@ -421,3 +421,55 @@ async fn an_oauth2_token_signs_in_as_its_identity() {
     assert_eq!(answer.body["providerAccessToken"], "provider-token");
     remove_databases("oauth2_token");
 }
+
+/// A QR token is issued to the user who approved the sign-in on another device: the session is
+/// theirs, with the `qr` provider and factor. MFA that the approving session passed counts too.
+#[utopia_async::test]
+async fn a_qr_token_signs_in_as_the_user_who_approved_it() {
+    let stack = stack("qr_token", "{}").await;
+    let ada = stack.document("users", "u1").await;
+    let mut token = utopia_database::Document::default();
+    token.put("$id", Value::from("qt1"));
+    token.put("userId", Value::from("u1"));
+    token.put("userInternalId", Value::from(ada.sequence_i64().to_string().as_str()));
+    token.put("type", Value::Int(13));
+    token.put("secret", Value::from(appwrite_core::auth::proofs::token_hash("qr-secret").unwrap().as_str()));
+    token.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+    stack.db.create_document("tokens", token.clone()).await.unwrap();
+    // A second one, approved from a session that had completed MFA, and a third whose ID names a
+    // challenge of another type.
+    for (id, kind) in [("qt2", "qr"), ("qt3", "recoveryCode")] {
+        token.put("$id", Value::from(id));
+        stack.db.create_document("tokens", token.clone()).await.unwrap();
+        let mut challenge = utopia_database::Document::default();
+        challenge.put("$id", Value::from(id));
+        challenge.put("type", Value::from(kind));
+        challenge.put("expire", Value::from("2099-01-01T00:00:00.000+00:00"));
+        challenge.put("qr", Value::Array([("mfa".into(), Value::Bool(true))].into_iter().collect()));
+        stack.db.create_document("challenges", challenge).await.unwrap();
+    }
+    stack.db.purge_cached_document("users", "u1").await.unwrap();
+
+    let redeem = json!({"tokenId": "qt1", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem.clone()).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!((&answer.body["userId"], &answer.body["provider"]), (&json!("u1"), &json!("qr")));
+    assert_eq!(answer.body["factors"], json!(["qr"]));
+    // A token is spent once.
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], redeem).await),
+        (401, "user_invalid_token")
+    );
+
+    let redeem = json!({"tokenId": "qt2", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(answer.body["factors"], json!(["qr", "mfa"]));
+    assert_eq!(answer.body["mfaUpdatedAt"], json!(""));
+
+    let redeem = json!({"tokenId": "qt3", "secret": "qr-secret"});
+    let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    assert_eq!(answer.body["factors"], json!(["qr"]));
+    remove_databases("qr_token");
+}

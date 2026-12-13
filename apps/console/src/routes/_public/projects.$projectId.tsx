@@ -22,6 +22,7 @@ import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/share
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
 import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
+import { ProjectActivationBar } from '@/components/global/shared/ProjectActivationBar'
 import {
   projectQueryOptions,
   organizationPlanQueryOptions,
@@ -790,6 +791,18 @@ function ProjectLayout() {
                 <OrganizationCreditsExpiryHeaderBanner
                   organizationId={teamIdForBilling}
                   suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
+                <ProjectActivationBar
+                  projectId={projectId}
+                  suppressed={
+                    isZero ||
+                    isPaused ||
+                    restoringPausedProject ||
                     skipInvoiceBanners ||
                     showFailedInvoiceBanner ||
                     showInvoiceAuthorizeBanner ||

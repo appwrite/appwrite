@@ -5,7 +5,6 @@ import {
 } from '@/lib/marketing/route-static-data'
 import { getFactoryHomePageHead } from '@/components/pages/home/head'
 import { View } from '@/components/pages/home/View'
-import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 
 /** Homepage variant with the 3D software factory hero. */
 export const Route = createFileRoute('/_marketing/home1')({
@@ -16,9 +15,6 @@ export const Route = createFileRoute('/_marketing/home1')({
   },
   ssr: true,
   head: getFactoryHomePageHead,
-  loader: async ({ context }) => {
-    await prefetchVisitorCountry(context.queryClient)
-  },
   component: FactoryHomePage,
 })
 
