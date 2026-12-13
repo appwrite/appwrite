@@ -12,7 +12,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::EXECUTIONS_READ;
 use crate::http::executions::{fail_when_timed_out, function, timeout};
-use crate::model::{self, EXECUTION};
+use appwrite_compute::model::{self, EXECUTION};
 use appwrite_core::database::documents::resource_internal_id;
 
 pub const ROUTE: Route = route!(

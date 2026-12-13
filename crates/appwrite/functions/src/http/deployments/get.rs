@@ -8,7 +8,7 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::READ;
-use crate::model::{self, DEPLOYMENT};
+use appwrite_compute::model::{self, DEPLOYMENT};
 
 pub const ROUTE: Route = route!(
     GET "/v1/functions/:functionId/deployments/:deploymentId",

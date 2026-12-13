@@ -54,7 +54,6 @@ macro_rules! route {
 
 mod http;
 /// The response models, which Sites shares.
-pub mod model;
 pub mod unported;
 
 impl Module for Functions {
