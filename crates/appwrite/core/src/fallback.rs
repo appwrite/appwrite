@@ -20,8 +20,9 @@
 //! time, which only the first of them writes. A switched-off route is refused before any hook
 //! runs.
 //!
-//! `fallback.requests` {`outcome` (`forwarded`, `failed` or `looped`), `http.route`} counts the
-//! declined requests sent on, or that could not be.
+//! `fallback.requests` {`outcome` (`forwarded`, `failed` or `looped`), `reason`, `http.route`}
+//! counts the declined requests sent on, or that could not be, with why this process declined
+//! them (the [`HEADER`] a [`Reason`] names: `projectLists`, `poolWait`, `join`, ...).
 //!
 //! A shadow process never falls back: it must not write.
 
@@ -123,12 +124,12 @@ impl Fallback {
         let route = declined.extensions().get::<Matched>().and_then(|matched| matched.route).unwrap_or("/*");
         if request.has_header(MARKER) {
             tracing::error!(reason, path = request.uri(), "fallback endpoint routes back to Rust");
-            self.count(Outcome::Looped, route);
+            self.count(Outcome::Looped, &reason, route);
             return declined;
         }
         match self.send(request, start).await {
             Ok(mut response) => {
-                self.count(Outcome::Forwarded, route);
+                self.count(Outcome::Forwarded, &reason, route);
                 let forwarded = Forwarded(reason.to_owned());
                 // The route and project the metrics name stay this process's.
                 *response.extensions_mut() = std::mem::take(declined.extensions_mut());
@@ -137,14 +138,22 @@ impl Fallback {
             }
             Err(error) => {
                 tracing::error!(error, reason, path = request.uri(), "fallback to PHP failed");
-                self.count(Outcome::Failed, route);
+                self.count(Outcome::Failed, &reason, route);
                 declined
             }
         }
     }
 
-    fn count(&self, outcome: Outcome, route: &str) {
-        self.requests.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route))]);
+    /// Counts a declined request; `reason` is a [`Reason`]'s name, which only this process sets.
+    fn count(&self, outcome: Outcome, reason: &str, route: &str) {
+        self.requests.add(
+            1,
+            &[
+                ("outcome", Value::from(outcome.name())),
+                ("reason", Value::from(reason)),
+                ("http.route", Value::from(route)),
+            ],
+        );
     }
 
     async fn send(&self, request: &Request, start: Instant) -> Result<Response, String> {
