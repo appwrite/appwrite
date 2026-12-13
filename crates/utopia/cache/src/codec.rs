@@ -1,5 +1,6 @@
 //! [`Codec`]: how a cache value becomes the bytes an adapter stores.
 
+use bytes::Bytes;
 use php_std::json::{self, Flags};
 use php_std::types::{Array, ArrayKey, Value};
 
@@ -164,6 +165,98 @@ impl Codec for Igbinary {
         }
         crate::decoded::decoded(bytes, |bytes| {
             php_std::igbinary::unserialize(bytes).map_err(|e| Error::Runtime(e.to_string()))
+        })
+    }
+}
+
+/// [MessagePack](https://msgpack.org/) payloads behind a 4-byte header, for
+/// a cache PHP and Rust share: the format both runtimes read natively (PECL
+/// msgpack in PHP, [`php_std::msgpack`] here), laid out as the extension lays
+/// out PHP values, so `{}` stays an object and `1.0` a float.
+///
+/// The header is `F5 'M'`, a marker no other codec starts with (`0xF5` is
+/// never valid UTF-8, so never JSON; igbinary starts with `00`), the format
+/// version (1) and a flags byte. A payload of [`MessagePack::COMPRESS_FROM`]
+/// bytes or more is zlib-compressed (level 1, as PHP's
+/// `gzcompress($payload, 1)`) and flagged [`MessagePack::DEFLATED`]: MessagePack
+/// repeats every key, which igbinary does not, so documents are 2.5 to 5 times
+/// larger uncompressed and a third to a sixth of igbinary's size compressed.
+///
+/// Bytes without the header, of another version, with unknown flags, or that
+/// inflate past [`MessagePack::MAX_INFLATED`] are a decode failure: a miss. A
+/// value that packs past that limit is not encoded at all.
+///
+/// ```
+/// use php_std::types::Value;
+/// use utopia_cache::{Codec, MessagePack};
+///
+/// let bytes = MessagePack.encode(&Value::from("hello"))?;
+/// assert_eq!(bytes, b"\xf5M\x01\x00\xa5hello");
+/// assert_eq!(MessagePack.decode(&bytes)?, Value::from("hello"));
+/// assert!(MessagePack.decode(b"\0\0\0\x02\x11\x05hello").is_err(), "igbinary is not MessagePack");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// ```php
+/// use Utopia\Cache\Codec\MessagePack;
+///
+/// $codec = new MessagePack();
+/// echo bin2hex($codec->encode('hello')), "\n"; // f54d0100a568656c6c6f
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MessagePack;
+
+impl MessagePack {
+    /// The marker every payload starts with.
+    pub const MARKER: [u8; 2] = [0xF5, b'M'];
+    /// The format version, the header's third byte.
+    pub const VERSION: u8 = 1;
+    /// Flag: the payload after the header is zlib-compressed.
+    pub const DEFLATED: u8 = 0x01;
+    /// Payloads this long or longer are compressed.
+    pub const COMPRESS_FROM: usize = 1024;
+    /// The most a payload may hold: larger values are not encoded, and a
+    /// compressed payload may not inflate past it.
+    pub const MAX_INFLATED: u64 = 64 << 20;
+}
+
+impl Codec for MessagePack {
+    fn encode(&self, value: &Value) -> Result<Vec<u8>> {
+        let payload = php_std::msgpack::pack(value).map_err(|e| Error::Runtime(e.to_string()))?;
+        if payload.len() as u64 > Self::MAX_INFLATED {
+            // Readers refuse to inflate past the limit: never store what they cannot read.
+            return Err(Error::Runtime("Value packs past the MessagePack payload limit.".into()));
+        }
+        let header = |flags| [Self::MARKER[0], Self::MARKER[1], Self::VERSION, flags];
+        if payload.len() < Self::COMPRESS_FROM {
+            return Ok([&header(0)[..], &payload].concat());
+        }
+        let mut out = flate2::write::ZlibEncoder::new(header(Self::DEFLATED).to_vec(), flate2::Compression::new(1));
+        std::io::Write::write_all(&mut out, &payload).map_err(|e| Error::Runtime(e.to_string()))?;
+        out.finish().map_err(|e| Error::Runtime(e.to_string()))
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Value> {
+        let not_ours = || Error::Runtime("Value is not a MessagePack payload.".into());
+        let [m0, m1, version, flags] = *bytes.first_chunk::<4>().ok_or_else(not_ours)?;
+        if [m0, m1] != Self::MARKER || version != Self::VERSION || flags & !Self::DEFLATED != 0 {
+            return Err(not_ours());
+        }
+        crate::decoded::decoded(bytes, |bytes| {
+            let body = bytes.slice(4..);
+            let payload = if flags & Self::DEFLATED == 0 {
+                body
+            } else {
+                let mut inflated = Vec::with_capacity(body.len() * 4);
+                let reader = flate2::read::ZlibDecoder::new(&body[..]);
+                std::io::Read::read_to_end(&mut std::io::Read::take(reader, Self::MAX_INFLATED + 1), &mut inflated)
+                    .map_err(|e| Error::Runtime(e.to_string()))?;
+                if inflated.len() as u64 > Self::MAX_INFLATED {
+                    return Err(Error::Runtime("MessagePack payload inflates past its limit.".into()));
+                }
+                Bytes::from(inflated)
+            };
+            php_std::msgpack::unpack(&payload).map_err(|e| Error::Runtime(e.to_string()))
         })
     }
 }
