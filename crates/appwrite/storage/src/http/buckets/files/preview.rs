@@ -65,9 +65,16 @@ const OUTPUTS: &[(&str, &str)] = &[
 /// `storage-inputs`: the types previewed from the file itself.
 const INPUTS: &[&str] = &["image/jpeg", "image/png", "image/heic", "image/webp", "image/gif"];
 
-/// `_APP_STORAGE_PREVIEW_LIMIT`'s default, `APP_STORAGE_READ_BUFFER`: a larger image is
-/// previewed by a logo.
-const PREVIEW_LIMIT: i64 = contents::READ_BUFFER;
+/// `(int) System::getEnv('_APP_STORAGE_PREVIEW_LIMIT', APP_STORAGE_READ_BUFFER)`: a larger image
+/// is previewed by a logo. Unset, empty or `"0"` is the default; any other value is cast as
+/// PHP's `(int)` casts it.
+fn preview_limit() -> i64 {
+    static LIMIT: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| match utopia_system::env("_APP_STORAGE_PREVIEW_LIMIT") {
+        Some(value) => php_std::format::Arg::Str(value.as_bytes()).to_int(),
+        None => contents::READ_BUFFER,
+    })
+}
 
 /// `GRAVITY_AUTO` and `Gravity::cases()`.
 const GRAVITIES: &[&str] =
@@ -163,7 +170,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
     let (bucket, file) = contents::file(context, &db, &bucket_id, &file_id, true).await?;
     let mime = file.string_or_empty("mimeType");
-    if !INPUTS.contains(&mime.as_str()) || contents::int(&file, "sizeOriginal", 0) > PREVIEW_LIMIT {
+    if !INPUTS.contains(&mime.as_str()) || contents::int(&file, "sizeOriginal", 0) > preview_limit() {
         return Err(refuse(context, Unported::Logo));
     }
     let path = file.string_or_empty("path");
