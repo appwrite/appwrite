@@ -15,6 +15,8 @@ const OWNER = 'phishowner0000000001'
 const STAFF = 'newstaff000000000001'
 /** A project Cloud has a block on already: creating another answers 409. */
 const BLOCKED_PROJECT = 'blockedproject000001'
+/** An organization whose first status update fails, as on a timeout. */
+const FLAKY_ORG = 'flakyorg000000000001'
 
 const now = new Date().toISOString()
 
@@ -140,6 +142,7 @@ async function mockAppwriteApi(
   { staff = true, plan = 'tier-0' }: { staff?: boolean; plan?: string } = {},
 ) {
   const team = { ...organization, billingPlan: plan }
+  let flakyOrgAttempts = 0
   const apiHost = new URL(env.VITE_APPWRITE_ENDPOINT).hostname
   await page.route(
     (url) => url.hostname === apiHost || url.hostname.endsWith(`.${apiHost}`),
@@ -185,6 +188,14 @@ async function mockAppwriteApi(
             message: 'Invalid `reason` param: Value must be a valid string and no longer than 255 chars',
             code: 400,
             type: 'general_argument_invalid',
+            version: '1.0',
+          })
+        }
+        if (JSON.parse(request.postData() || '{}').teamId === FLAKY_ORG && ++flakyOrgAttempts === 1) {
+          return json(503, {
+            message: 'The server is busy. Try again.',
+            code: 503,
+            type: 'general_server_error',
             version: '1.0',
           })
         }
@@ -253,6 +264,7 @@ async function mockAppwriteApi(
       if (path === '/admin/credits' && method === 'POST') {
         return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
       }
+      if (path === '/admin/blocks' && method === 'GET') return json(200, { total: 0, blocks: [] })
       if (path === '/admin/blocks' && method === 'POST') {
         if (JSON.parse(request.postData() || '{}').projectId === BLOCKED_PROJECT) {
           return json(409, {
@@ -542,7 +554,9 @@ test.describe('admin explorer (mocked API)', () => {
       { waitUntil: 'domcontentloaded' },
     )
 
-    const dialog = page.getByRole('dialog', { name: 'Block organization' })
+    const dialog = page.getByRole('dialog', { name: 'Block all' })
+    // The page's organization joins the list.
+    await expect(dialog.getByRole('checkbox', { name: `Organization ${ORG}` })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: `Project ${PROJECT}` })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: `Project ${BLOCKED_PROJECT}` })).toBeChecked()
     await expect(dialog.getByRole('checkbox', { name: `Account ${OWNER}` })).toBeChecked()
@@ -551,7 +565,7 @@ test.describe('admin explorer (mocked API)', () => {
     await dialog.getByRole('button', { name: 'Block all' }).click()
 
     // A project blocked already counts as blocked.
-    await expect(page.getByText('Blocked the organization, 2 projects and 1 account')).toBeVisible()
+    await expect(page.getByText('Blocked 1 organization, 2 projects and 1 account')).toBeVisible()
     const steps = calls.filter(
       (c) =>
         (c.method === 'POST' && c.path === '/admin/blocks') ||
@@ -563,6 +577,45 @@ test.describe('admin explorer (mocked API)', () => {
       ['/manager/organizations/status', expect.objectContaining({ teamId: ORG, status: false, reason })],
       ['/manager/users/status', expect.objectContaining({ userId: OWNER, status: false, reason })],
     ])
+  })
+
+  test('blocks several organizations, projects and accounts from one link and retries what failed', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Abuse: spam-seo (seo-farm, flagged 2026-12-14)'
+    const SECOND_OWNER = 'seoowner000000000002'
+
+    await page.goto(
+      `/admin/blocks?action=block&organizations=${ORG},${FLAKY_ORG}&projects=${PROJECT}&users=${OWNER},${SECOND_OWNER}&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Block all' })
+    await dialog.getByRole('button', { name: 'Block all' }).click()
+
+    // One organization failed; everything else went through.
+    await expect(page.getByText('1 step of 5 failed. The rest are blocked; confirm again to retry.')).toBeVisible()
+    await expect(dialog.getByText('The server is busy. Try again.')).toBeVisible()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${SECOND_OWNER}` })).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Retry' }).click()
+
+    await expect(page.getByText('Blocked 2 organizations, 1 project and 2 accounts')).toBeVisible()
+    await expect(dialog).toBeHidden()
+    const steps = calls.filter(
+      (c) =>
+        (c.method === 'POST' && c.path === '/admin/blocks') ||
+        (c.method === 'PATCH' && c.path.startsWith('/manager/')),
+    )
+    // Projects, then organizations, then accounts; the retry runs only the failed step.
+    expect(steps.map((c) => [c.path, c.body.projectId ?? c.body.teamId ?? c.body.userId])).toEqual([
+      ['/admin/blocks', PROJECT],
+      ['/manager/organizations/status', ORG],
+      ['/manager/organizations/status', FLAKY_ORG],
+      ['/manager/users/status', OWNER],
+      ['/manager/users/status', SECOND_OWNER],
+      ['/manager/organizations/status', FLAKY_ORG],
+    ])
+    expect(steps.every((c) => c.body.reason === reason)).toBe(true)
   })
 
   test('searches what detections found', async ({ page }) => {

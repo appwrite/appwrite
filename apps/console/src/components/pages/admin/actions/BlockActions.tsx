@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { AppwriteException, BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
-import { TriangleAlert } from 'lucide-react'
+import { Check, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -19,6 +19,7 @@ import {
   updateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
+import { adminErrorMessage } from '../_components/AdminTable'
 import { EntitySelector, ResourceSelector } from '../_components/Selectors'
 import { useAdminSearch } from '../_components/use-admin-search'
 import {
@@ -414,20 +415,9 @@ export function UserStatusAction({
   )
 }
 
-/** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
-function idList(value: string | undefined) {
-  return [...new Set((value ?? '').split(',').map((id) => id.trim()).filter(Boolean))]
-}
-
-function count(n: number, word: string) {
-  return `${n} ${word}${n === 1 ? '' : 's'}`
-}
-
 /**
  * Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`.
- * A block link can name the organization's projects and Console accounts too
- * (`?projects=<id>,<id>&users=<id>`): all are picked, and one confirm blocks
- * the projects, then the organization, then the accounts.
+ * To block its projects and accounts with it, link to Block all instead.
  */
 export function OrganizationStatusAction({
   search,
@@ -438,63 +428,15 @@ export function OrganizationStatusAction({
   const refresh = useAdminRefresh()
   const [reason, setReason] = useState(search.reason ?? '')
   const teamId = target.organizationId ?? ''
-  const projects = status ? [] : idList(search.projects)
-  const users = status ? [] : idList(search.users)
-  const [spared, setSpared] = useState<Set<string>>(new Set())
-  const pickedProjects = projects.filter((id) => !spared.has(`project:${id}`))
-  const pickedUsers = users.filter((id) => !spared.has(`user:${id}`))
-  const extras = projects.length + users.length > 0
   const mutation = useMutation({
-    mutationFn: async () => {
-      // Projects stop serving first, then the organization, then its accounts.
-      for (const projectId of pickedProjects) {
-        await sdk
-          .forAdmin()
-          .createBlock({ projectId, resourceType: BlockResourceType.Projects, reason: reason.trim() || undefined })
-          .catch((error: unknown) => {
-            // A project blocked already counts as blocked.
-            if (!(error instanceof AppwriteException && error.code === 409)) throw error
-          })
-      }
-      await updateOrganizationStatus({ teamId, status, reason })
-      for (const userId of pickedUsers) {
-        await updateConsoleUserStatus({ userId, status: false, reason })
-      }
-    },
+    mutationFn: () => updateOrganizationStatus({ teamId, status, reason }),
     onSuccess: async () => {
-      const parts = [
-        'the organization',
-        ...(pickedProjects.length ? [count(pickedProjects.length, 'project')] : []),
-        ...(pickedUsers.length ? [count(pickedUsers.length, 'account')] : []),
-      ]
-      const last = parts.pop()
-      toast.success(
-        status
-          ? 'Organization unblocked'
-          : parts.length
-            ? `Blocked ${parts.join(', ')} and ${last}`
-            : 'Organization blocked',
-      )
+      toast.success(status ? 'Organization unblocked' : 'Organization blocked')
       await refresh()
       onClose()
     },
-    onError: async (error) => {
-      toastActionError(error)
-      // What was blocked before the failure stays blocked.
-      await refresh()
-    },
+    onError: toastActionError,
   })
-  const spare = (key: string, picked: boolean) =>
-    setSpared((prev) => {
-      const next = new Set(prev)
-      if (picked) next.delete(key)
-      else next.add(key)
-      return next
-    })
-  const rows = [
-    ...projects.map((id) => ({ key: `project:${id}`, label: 'Project', id })),
-    ...users.map((id) => ({ key: `user:${id}`, label: 'Account', id })),
-  ]
 
   return (
     <ActionDialog
@@ -502,11 +444,9 @@ export function OrganizationStatusAction({
       description={
         status
           ? 'The organization is reinstated and its projects accept writes again.'
-          : extras
-            ? 'The organization becomes read-only, and the projects and accounts you pick are blocked with it. Draft organizations cannot be blocked.'
-            : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
+          : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
       }
-      confirmLabel={status ? 'Unblock' : pickedProjects.length + pickedUsers.length > 0 ? 'Block all' : 'Block'}
+      confirmLabel={status ? 'Unblock' : 'Block'}
       destructive={!status}
       pending={mutation.isPending}
       disabled={!teamId}
@@ -515,29 +455,215 @@ export function OrganizationStatusAction({
       share={{ ...search, action: status ? 'unblock' : 'block', reason }}
     >
       <Subject label="Organization">{teamId}</Subject>
-      {rows.length > 0 ? (
-        <div className="max-h-64 space-y-1 overflow-y-auto overscroll-auto">
-          {rows.map((row) => (
-            <label
-              key={row.key}
-              className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
-            >
-              <Checkbox
-                aria-label={`${row.label} ${row.id}`}
-                checked={!spared.has(row.key)}
-                onCheckedChange={(checked) => spare(row.key, checked === true)}
-              />
-              <span className="min-w-0 text-[13px]">
-                <span className="font-medium text-foreground">{row.label}</span>
-                <span className="ms-1.5 font-mono text-[12px] text-muted-foreground">{row.id}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      ) : null}
       <Field label="Reason" htmlFor="org-status-reason">
         <Textarea
           id="org-status-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          rows={2}
+          className="text-[13px]"
+        />
+      </Field>
+    </ActionDialog>
+  )
+}
+
+/** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
+function idList(...values: (string | undefined)[]) {
+  return [
+    ...new Set(
+      values
+        .flatMap((value) => (value ?? '').split(','))
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ]
+}
+
+/** Whether a block link names more than the page's own entity. */
+export function namesBlockList(search: AdminSearch) {
+  return !!(search.organizations || search.projects || search.users)
+}
+
+type BlockKind = 'project' | 'organization' | 'account'
+
+type BlockStep = { key: string; kind: BlockKind; id: string }
+
+const BLOCK_KIND_LABELS: Record<BlockKind, string> = {
+  project: 'Project',
+  organization: 'Organization',
+  account: 'Account',
+}
+
+function count(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** "2 organizations, 3 projects and 2 accounts" */
+function summary(steps: BlockStep[]) {
+  const parts = (['organization', 'project', 'account'] as const)
+    .map((kind) => [kind, steps.filter((step) => step.kind === kind).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([kind, n]) => count(n, kind))
+  const last = parts.pop() ?? 'nothing'
+  return parts.length ? `${parts.join(', ')} and ${last}` : last
+}
+
+/** One step of Block all. A project blocked already counts as blocked. */
+async function blockStep(step: BlockStep, reason: string) {
+  if (step.kind === 'project') {
+    await sdk
+      .forAdmin()
+      .createBlock({
+        projectId: step.id,
+        resourceType: BlockResourceType.Projects,
+        reason: reason.trim() || undefined,
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof AppwriteException && error.code === 409)) throw error
+      })
+    return
+  }
+  if (step.kind === 'organization') {
+    await updateOrganizationStatus({ teamId: step.id, status: false, reason })
+    return
+  }
+  await updateConsoleUserStatus({ userId: step.id, status: false, reason })
+}
+
+/**
+ * Block organizations, projects and Console accounts on one confirm, from a
+ * link such as `/admin/blocks?action=block&organizations=<id>&projects=<id>,<id>&users=<id>`.
+ * The page's own organization, project or user joins the list. Projects stop
+ * serving first, then organizations go read-only, then accounts are blocked.
+ * A step that fails doesn't stop the others; confirming again retries only
+ * the failed ones.
+ */
+export function BlockAllAction({
+  search,
+  page,
+  onClose,
+}: {
+  search: AdminSearch
+  /** The entity of the page the link opened on, if any. */
+  page: ActionTarget
+  onClose: () => void
+}) {
+  const refresh = useAdminRefresh()
+  const [reason, setReason] = useState(search.reason ?? '')
+  const steps: BlockStep[] = [
+    ...idList(page.projectId, search.projects).map((id) => ({ kind: 'project' as const, id })),
+    ...idList(page.organizationId, search.organizations).map((id) => ({ kind: 'organization' as const, id })),
+    ...idList(page.userId, search.users).map((id) => ({ kind: 'account' as const, id })),
+  ].map((step) => ({ ...step, key: `${step.kind}:${step.id}` }))
+  const [spared, setSpared] = useState<Set<string>>(new Set())
+  const [done, setDone] = useState<Set<string>>(new Set())
+  const [failed, setFailed] = useState<Map<string, string>>(new Map())
+  const picked = steps.filter((step) => !spared.has(step.key) && !done.has(step.key))
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const attempted = picked
+      const errors = new Map<string, string>()
+      for (const step of attempted) {
+        try {
+          await blockStep(step, reason)
+          setDone((prev) => new Set(prev).add(step.key))
+        } catch (error) {
+          errors.set(step.key, adminErrorMessage(error))
+        }
+      }
+      setFailed(errors)
+      return { errors, attempted: attempted.length }
+    },
+    onSuccess: ({ errors, attempted }) => {
+      // The result shows at once; pages catch up after. What was blocked
+      // stays blocked, even when a step failed.
+      void refresh()
+      if (errors.size === 0) {
+        toast.success(`Blocked ${summary(steps.filter((step) => !spared.has(step.key)))}`)
+        onClose()
+        return
+      }
+      toast.error(
+        `${count(errors.size, 'step')} of ${attempted} failed. The rest are blocked; confirm again to retry.`,
+      )
+    },
+    onError: toastActionError,
+  })
+
+  const spare = (key: string, keep: boolean) =>
+    setSpared((prev) => {
+      const next = new Set(prev)
+      if (keep) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  // Copy link shares what is still picked, minus the page's own entity.
+  const shared = (kind: BlockKind, own?: string) =>
+    steps
+      .filter((step) => step.kind === kind && step.id !== own && !spared.has(step.key))
+      .map((step) => step.id)
+      .join(',') || undefined
+
+  return (
+    <ActionDialog
+      title="Block all"
+      description="Projects stop serving, organizations become read-only and accounts cannot sign in to the Console. Untick anything to spare it. Draft organizations cannot be blocked."
+      confirmLabel={failed.size > 0 ? 'Retry' : 'Block all'}
+      destructive
+      pending={mutation.isPending}
+      disabled={picked.length === 0}
+      onConfirm={() => mutation.mutate()}
+      onClose={onClose}
+      share={{
+        ...search,
+        action: 'block',
+        reason,
+        projects: shared('project', page.projectId),
+        organizations: shared('organization', page.organizationId),
+        users: shared('account', page.userId),
+      }}
+    >
+      <div className="max-h-72 space-y-1 overflow-y-auto overscroll-auto">
+        {steps.map((step) => {
+          const label = `${BLOCK_KIND_LABELS[step.kind]} ${step.id}`
+          const error = failed.get(step.key)
+          const blocked = done.has(step.key)
+          return (
+            <label
+              key={step.key}
+              className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={label}
+                checked={!spared.has(step.key)}
+                disabled={blocked || mutation.isPending}
+                onCheckedChange={(checked) => spare(step.key, checked === true)}
+                className="mt-0.5"
+              />
+              <span className="min-w-0 flex-1 text-[13px]">
+                <span className="flex items-center gap-1.5">
+                  <span className="font-medium text-foreground">{BLOCK_KIND_LABELS[step.kind]}</span>
+                  <span className="min-w-0 truncate font-mono text-[12px] text-muted-foreground">{step.id}</span>
+                  {blocked ? (
+                    <span className="ms-auto flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
+                      <Check className="h-3.5 w-3.5" />
+                      Blocked
+                    </span>
+                  ) : null}
+                </span>
+                {error ? (
+                  <span className="mt-0.5 block text-[12px] text-destructive">{error}</span>
+                ) : null}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+      <Field label="Reason" htmlFor="block-all-reason">
+        <Textarea
+          id="block-all-reason"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           rows={2}
