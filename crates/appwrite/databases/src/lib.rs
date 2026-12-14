@@ -8,6 +8,7 @@
 //! declaration order), scopes, labels, errors, the response model and the usage it records.
 //! What PHP serves that this port does not is refused as not implemented, naming one of
 //! [`unported::Unported`]'s reasons.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;

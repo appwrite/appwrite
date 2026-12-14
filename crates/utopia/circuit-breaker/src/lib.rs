@@ -77,6 +77,7 @@
 //! | `slow` exceptions matched with `instanceof` | [`Options::slow`], matched with [`Failure::is_a`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod adapter;
 mod error;

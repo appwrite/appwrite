@@ -7,6 +7,7 @@
 //! policy as PHP does.
 //!
 //! The writes stay on PHP.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;

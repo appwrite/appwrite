@@ -10,6 +10,7 @@
 //! The writes, the downloads, the builds and everything that calls an executor stay on PHP. What
 //! a ported route serves that this port does not is refused as not implemented, naming one of
 //! [`unported::Unported`]'s reasons.
+#![forbid(unsafe_code)]
 
 use appwrite_core::platform::{Group, Labels, Module, Route};
 use utopia_http::Method;
