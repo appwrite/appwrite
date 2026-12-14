@@ -299,7 +299,8 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Block site' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Block resources' })
-    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    // The resource the menu picked, shown in the dialog's resource picker.
+    await expect(dialog.getByRole('combobox', { name: 'Resource', exact: true })).toContainText('bank-login')
     await dialog.getByRole('button', { name: 'Block', exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -406,8 +407,12 @@ test.describe('admin explorer (mocked API)', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Add to organization' })
     await expect(dialog.getByText('Dana Okafor')).toBeVisible()
-    await dialog.getByLabel('Organization ID').fill(ORG)
-    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    // The organization picker: search it by ID, then pick the match.
+    const organization = dialog.getByRole('combobox', { name: 'Organization', exact: true })
+    await organization.click()
+    await page.getByPlaceholder('Name or organization ID').fill(ORG)
+    await page.getByRole('option', { name: /Personal projects/ }).first().click()
+    await expect(organization).toContainText('Personal projects')
     await dialog.getByLabel('Reason').fill('Ticket 4823')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
@@ -599,8 +604,10 @@ test.describe('admin explorer (mocked API)', () => {
     await page.locator('[data-analytics="user-menu"]').click()
 
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem', { name: 'Generator' })).toBeVisible()
-    await expect(menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer)$/ })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer|Generator)$/ }),
+    ).toHaveCount(0)
     await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
     await expect(page).toHaveURL(/\/admin$/)
   })
