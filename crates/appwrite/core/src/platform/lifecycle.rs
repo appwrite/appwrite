@@ -25,7 +25,7 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, preflight, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
-use crate::shadow::{DryRun, Outcome};
+use crate::shadow::{DryRun, DryRunResult, Outcome};
 use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
@@ -154,6 +154,8 @@ fn refusal(state: &super::State, error: &crate::Error) -> Response {
 pub(super) struct Pending {
     run: Arc<DryRun>,
     body: bytes::Bytes,
+    results: utopia_telemetry::Counter,
+    route: &'static str,
 }
 
 /// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
@@ -165,9 +167,10 @@ async fn dry_run(
     route: Arc<Route>,
     params: Vec<(String, String)>,
 ) -> Response {
+    let (results, path) = (platform.state.dry_run_results.clone(), route.path);
     let mut response = run.scope(serve(platform, request, route, params)).await;
     let body = response.staged().cloned().unwrap_or_default();
-    response.extensions_mut().insert(Pending { run, body });
+    response.extensions_mut().insert(Pending { run, body, results, route: path });
     response
 }
 
@@ -176,9 +179,22 @@ async fn dry_run(
 /// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
 /// (a 200).
 pub(super) async fn finish_dry_run(mut response: Response) -> Response {
-    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+    let Some(Pending { run, body, results, route }) = response.extensions_mut().remove::<Pending>() else {
         return response;
     };
+    let status = response.status().as_u16();
+    let result = DryRunResult::of(status, response.has_header(unported::HEADER));
+    results.add(1, &[("result", Value::from(result.name())), ("http.route", Value::from(route))]);
+    let error = response.extensions().get::<crate::telemetry::ErrorKind>().map_or("", |kind| kind.0);
+    tracing::info!(
+        metric = "rust_shadow_dry_run_result",
+        result = result.name(),
+        route,
+        status,
+        error,
+        mode = run.mode().as_str(),
+        "shadow dry run ended"
+    );
     if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
         run.scope(job.capture(&run, response.size())).await;
     }

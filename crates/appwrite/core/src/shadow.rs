@@ -122,6 +122,8 @@
 //! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
 //! * `shadow.reads.shed` {`method`: `find`, `count` or `sum`, `pool`}: the long reads shed
 //!   ([`lane`]);
+//! * `shadow.dry_run.results` {`result` ([`DryRunResult`]), `http.route`}: how the dry runs that
+//!   ran ended, each also logged (`rust_shadow_dry_run_result`) with its status and error type;
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
@@ -307,6 +309,46 @@ impl Outcome {
             Outcome::Skewed => "skewed",
             Outcome::Invalid => "invalid",
             Outcome::Live => "live",
+        }
+    }
+}
+
+/// How a dry run that ran ended (`shadow.dry_run.results`'s `result`), from its answer before
+/// the effects envelope wraps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DryRunResult {
+    /// A 2xx or 3xx.
+    Success,
+    /// Refused as not ported ([`crate::unported::HEADER`]): live, PHP serves it.
+    Refused,
+    /// A 409.
+    Conflict,
+    /// Any other 4xx.
+    Validation,
+    /// A 5xx.
+    Error,
+}
+
+impl DryRunResult {
+    /// The class of an answer with `status`, refused as not ported when `unported`.
+    pub fn of(status: u16, unported: bool) -> Self {
+        match status {
+            _ if unported => DryRunResult::Refused,
+            200..=399 => DryRunResult::Success,
+            409 => DryRunResult::Conflict,
+            400..=499 => DryRunResult::Validation,
+            _ => DryRunResult::Error,
+        }
+    }
+
+    /// The `result` attribute.
+    pub fn name(self) -> &'static str {
+        match self {
+            DryRunResult::Success => "success",
+            DryRunResult::Refused => "refused",
+            DryRunResult::Conflict => "conflict",
+            DryRunResult::Validation => "validation",
+            DryRunResult::Error => "error",
         }
     }
 }
@@ -1164,6 +1206,28 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dry_runs_answer_is_classed_by_its_status() {
+        use super::DryRunResult::{Conflict, Error, Refused, Success, Validation};
+        let classed = [
+            (200, false),
+            (204, false),
+            (301, false),
+            (409, false),
+            (400, false),
+            (404, false),
+            (500, false),
+            (503, false),
+            (501, true),
+            (200, true),
+        ]
+        .map(|(status, unported)| super::DryRunResult::of(status, unported));
+        assert_eq!(
+            classed,
+            [Success, Success, Success, Conflict, Validation, Validation, Error, Error, Refused, Refused]
+        );
+    }
+
     use super::*;
 
     /// A shadow pool's long reads hold half of it, one slot at least.

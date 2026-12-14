@@ -672,6 +672,15 @@ impl Rig {
         points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
+    /// The dry runs that ran counted (`shadow.dry_run.results`) under `result`.
+    fn dry_run_results(&self, result: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "shadow.dry_run.results").unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            point.attributes.iter().any(|(name, value)| name == "result" && *value == result.into())
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
+    }
+
     async fn rows(&self) -> String {
         rows(&self.platform_db, &self.project_db).await
     }
@@ -1049,6 +1058,8 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     rig.assert_untouched(&untouched).await;
     let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
     assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
+    let results = ["success", "refused", "conflict", "validation", "error"];
+    assert_eq!(results.map(|result| rig.dry_run_results(result)), [2.0, 0.0, 0.0, 0.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
