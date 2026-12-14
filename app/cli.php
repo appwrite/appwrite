@@ -115,7 +115,7 @@ $container->set(
     []
 );
 
-$container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
+$container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) use ($taskName) {
     return function (Document $project) use ($databaseFactory, $dbForPlatform, $taskName): Database {
         if ($project->isEmpty() || $project->getId() === 'console') {
             return $dbForPlatform;
