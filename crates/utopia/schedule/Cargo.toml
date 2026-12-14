@@ -22,3 +22,6 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [package.metadata.utopia]
 category = "servers"
+
+[lints]
+workspace = true

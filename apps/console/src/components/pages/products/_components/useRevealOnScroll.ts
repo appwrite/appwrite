@@ -30,3 +30,31 @@ export function useRevealOnScroll<T extends HTMLElement>() {
 
   return { ref, reveal }
 }
+
+/**
+ * Same `[data-reveal]` scroll trigger as `useRevealOnScroll`, updating the DOM
+ * attribute directly instead of React state so product/comparison sections do
+ * not re-render their visual subtrees immediately after hydration.
+ */
+export function useRevealOnScrollRef<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element || typeof IntersectionObserver === 'undefined') return
+
+    element.dataset.reveal = 'pending'
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return
+        element.dataset.reveal = 'in'
+        observer.disconnect()
+      },
+      { rootMargin: '0px 0px -20% 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
+  return ref
+}

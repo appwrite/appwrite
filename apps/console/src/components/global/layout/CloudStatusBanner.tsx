@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
 
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useScreenshotMode } from '@/components/global/providers/ScreenshotMode'
@@ -19,11 +18,8 @@ import {
   useAppwriteCloudStatus,
   type AppwriteCloudAggregateState,
   type AppwriteCloudStatusSummary,
-} from '@/lib/react-query/hooks'
+} from '@/lib/react-query/hooks/status'
 import { cn } from '@/lib/utils'
-
-const BANNER_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1]
-const BANNER_DURATION_S = 0.55
 
 /** Persists across layout remounts (route changes) while a non-operational incident is showing. */
 let cloudStatusBannerEnterAnimationAlreadyPlayed = false
@@ -43,8 +39,20 @@ function CloudStatusBannerInner({
 }: CloudStatusBannerInnerProps) {
   const t = useT()
   const enterAnimationRecordedRef = useRef(false)
+  const [expanded, setExpanded] = useState(skipEnterAnimation)
 
-  const handleAnimationComplete = () => {
+  useEffect(() => {
+    if (skipEnterAnimation) {
+      setExpanded(true)
+      return
+    }
+    const frame = window.requestAnimationFrame(() => {
+      setExpanded(true)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [skipEnterAnimation])
+
+  const handleTransitionEnd = () => {
     if (skipEnterAnimation || enterAnimationRecordedRef.current) return
     enterAnimationRecordedRef.current = true
     cloudStatusBannerEnterAnimationAlreadyPlayed = true
@@ -74,14 +82,15 @@ function CloudStatusBannerInner({
   const statusUrl = 'https://appwrite.online'
 
   return (
-    <motion.div
-      initial={skipEnterAnimation ? false : { gridTemplateRows: '0fr' }}
-      animate={{ gridTemplateRows: '1fr' }}
-      exit={{ gridTemplateRows: '0fr' }}
-      transition={{ duration: BANNER_DURATION_S, ease: BANNER_EASE }}
-      style={{ display: 'grid' }}
-      className="overflow-hidden"
-      onAnimationComplete={handleAnimationComplete}
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateRows: expanded ? '1fr' : '0fr',
+        transition:
+          'grid-template-rows 550ms cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
+      className="overflow-hidden motion-reduce:transition-none"
+      onTransitionEnd={handleTransitionEnd}
     >
       <div className="min-h-0 overflow-hidden">
         <a
@@ -131,7 +140,7 @@ function CloudStatusBannerInner({
           </span>
         </a>
       </div>
-    </motion.div>
+    </div>
   )
 }
 
@@ -166,17 +175,17 @@ export function CloudStatusBanner() {
     return null
   }
 
+  if (aggregateState === 'operational') {
+    return null
+  }
+
   return (
-    <AnimatePresence>
-      {aggregateState !== 'operational' ? (
-        <CloudStatusBannerInner
-          key="cloud-status-banner"
-          aggregateState={aggregateState}
-          data={data}
-          mockCloudStatusAlert={mockCloudStatusAlert}
-          skipEnterAnimation={cloudStatusBannerEnterAnimationAlreadyPlayed}
-        />
-      ) : null}
-    </AnimatePresence>
+    <CloudStatusBannerInner
+      key="cloud-status-banner"
+      aggregateState={aggregateState}
+      data={data}
+      mockCloudStatusAlert={mockCloudStatusAlert}
+      skipEnterAnimation={cloudStatusBannerEnterAnimationAlreadyPlayed}
+    />
   )
 }

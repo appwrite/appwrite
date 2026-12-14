@@ -6,7 +6,7 @@ import {
   ProductToneBackdrop,
   ProductVisualAura,
 } from '@/components/pages/products/_components/ProductTone'
-import { useRevealOnScroll } from '@/components/pages/products/_components/useRevealOnScroll'
+import { useRevealOnScrollRef } from '@/components/pages/products/_components/useRevealOnScroll'
 import { useT } from '@/lib/i18n/translate'
 import type { ProductFeatureContent } from '@/lib/products/features/types'
 import type { ProductFeatureStyle } from '@/lib/products/theme'
@@ -31,7 +31,7 @@ export function ProductFeatureSection({
   featureStyle,
 }: ProductFeatureSectionProps) {
   const t = useT()
-  const { ref, reveal } = useRevealOnScroll<HTMLElement>()
+  const ref = useRevealOnScrollRef<HTMLElement>()
   const stacked = feature.layout === 'stacked'
   const rail = featureStyle === 'rail' && !feature.breakRail
   const aligned = featureStyle === 'aligned'
@@ -95,7 +95,10 @@ export function ProductFeatureSection({
   return (
     <section
       ref={ref}
-      data-reveal={reveal}
+      style={{
+        contentVisibility: 'auto',
+        containIntrinsicSize: 'auto 640px',
+      }}
       className={cn(
         'relative isolate overflow-x-clip border-b border-border',
         flushBottom ? 'pb-0 pt-16 sm:pt-24' : 'py-16 sm:py-24',

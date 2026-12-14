@@ -6,8 +6,12 @@ Deployable applications that live in this repository but are not part of the PHP
 | ------------------ | ---------------------------------------------------------- | -------------- |
 | [console](console) | The Appwrite Console and appwrite.io, Bun + TanStack Start | `appwrite/new` |
 | [utopia/docs](utopia/docs) | API documentation of the Rust Utopia crates, Bun + TanStack Start | local tool |
+| [task-stats-resources](task-stats-resources) | The `v1-stats-resources` scheduler & realtime concurrency sampler, Rust | `appwrite/appwrite:<version>-task-stats-resources` |
 | [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
+| [worker-functions](worker-functions) | The `v1-functions` queue worker (NATS + Redis), Rust | `appwrite/appwrite:<version>-worker-functions` |
 | [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
+| [worker-screenshots](worker-screenshots) | The `v1-screenshots` queue worker (browser preview capture + storage), Rust | `appwrite/appwrite:<version>-worker-screenshots` |
+| [worker-webhooks](worker-webhooks) | The `v1-webhooks` queue worker (signed HTTP delivery + SSRF + alerts), Rust | `appwrite/appwrite:<version>-worker-webhooks` |
 
 ## Apps, packages, and app
 

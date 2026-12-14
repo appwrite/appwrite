@@ -1,8 +1,22 @@
 import { Query } from '@appwrite.io/console'
 import { getThreadsAppwriteConfig, isThreadsConfigured } from './config'
 import { getThreadsDatabases } from './client'
-import { extractDiscordMentionIds, normalizeThreadPlainText } from './markdown'
-import { THREADS_DISCORD_GUILD_ID, THREADS_PAGE_SIZE } from './constants'
+import { extractDiscordMentionIds } from './markdown'
+import { THREADS_PAGE_SIZE } from './constants'
+import {
+  getAuthorDescription,
+  getDiscordThreadUrl,
+  getThreadPublicId,
+  isThreadResolved,
+  sanitizeThreadContent,
+} from './format'
+export {
+  getAuthorDescription,
+  getDiscordThreadUrl,
+  getThreadPublicId,
+  isThreadResolved,
+  sanitizeThreadContent,
+}
 import type {
   DiscordAuthor,
   DiscordMessage,
@@ -21,21 +35,6 @@ type FilterThreadsArgs = {
   q?: string | null
   tags?: string[]
   allTags?: boolean
-}
-
-export function sanitizeThreadContent(
-  rawContent: string,
-  maxLength: number = 200,
-  mentionLookup?: ThreadMentionLookup,
-): string {
-  const cleaned = normalizeThreadPlainText(rawContent, mentionLookup).replace(
-    /```(?:\w+)?\n([\s\S]*?)```|```([\s\S]*?)```/g,
-    (_, withLang, withoutLang) => (withLang || withoutLang).trim(),
-  )
-
-  return cleaned.length > maxLength
-    ? `${cleaned.slice(0, maxLength)}...`
-    : cleaned
 }
 
 export function filterThreads({
@@ -301,31 +300,12 @@ export async function* iterateAllThreads(total?: number) {
   }
 }
 
-/** Public thread URL segment (matches in-app links and canonical URLs). */
-export function getThreadPublicId(
-  thread: Pick<DiscordThread, '$id' | 'discord_id'>,
-): string {
-  const discordId = thread.discord_id?.trim()
-  return discordId || thread.$id
-}
-
 export async function getAllThreadIds(): Promise<string[]> {
   const ids: string[] = []
   for await (const thread of iterateAllThreads()) {
     ids.push(getThreadPublicId(thread))
   }
   return ids
-}
-
-export function getDiscordThreadUrl(discordId: string): string {
-  return `https://discord.com/channels/${THREADS_DISCORD_GUILD_ID}/${discordId}`
-}
-
-export function isThreadResolved(thread: DiscordThread): boolean {
-  return (
-    Boolean(thread.is_resolved) ||
-    /\[(solved|resolved|closed|fixed)\]/i.test(thread.title)
-  )
 }
 
 export function getThreadHref(thread: DiscordThread): string {
@@ -341,13 +321,6 @@ export function formatThreadsTotal(total: number): string {
     return `${Math.floor(total / 1000)}000+`
   }
   return String(total)
-}
-
-export function getAuthorDescription(author: DiscordAuthor): string {
-  return (
-    author.bio ??
-    `${author.display_name} has posted ${author.thread_count} threads and ${author.reply_count} replies on the Appwrite Discord community.`
-  )
 }
 
 export function cleanThreadRoleLabel(role: string | undefined): string {

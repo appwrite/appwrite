@@ -8,7 +8,8 @@ use Utopia\Usage\Tenant;
 /**
  * A usage tenant that answers each metric from a fixed table and records the
  * series it was asked for, so a test sees which usage names and filters a
- * meter reads. A metric missing from the table has no rows at all.
+ * meter reads. A metric missing from the table has no rows at all, unless it
+ * is listed as having rows earlier than any window.
  */
 final class RecordingTenant extends Tenant
 {
@@ -19,8 +20,9 @@ final class RecordingTenant extends Tenant
 
     /**
      * @param array<string, int|\Closure(list<Query>): int> $totals
+     * @param list<string> $earlier metrics with rows only before any window, so a read bounded by a start time finds none
      */
-    public function __construct(private readonly array $totals = [])
+    public function __construct(private readonly array $totals = [], private readonly array $earlier = [])
     {
     }
 
@@ -44,12 +46,21 @@ final class RecordingTenant extends Tenant
     #[\Override]
     public function count(array $queries = [], ?string $type = null, ?int $max = null): int
     {
+        $metric = null;
+        $bounded = false;
         foreach ($queries as $query) {
             if ($query->getAttribute() === 'metric') {
-                return \array_key_exists((string) $query->getValues()[0], $this->totals) ? 1 : 0;
+                $metric = (string) $query->getValues()[0];
+            }
+            if ($query->getAttribute() === 'time' && $query->getMethod()->value === 'greaterThanEqual') {
+                $bounded = true;
             }
         }
 
-        return 0;
+        if ($metric === null) {
+            return 0;
+        }
+
+        return \array_key_exists($metric, $this->totals) || (!$bounded && \in_array($metric, $this->earlier, true)) ? 1 : 0;
     }
 }

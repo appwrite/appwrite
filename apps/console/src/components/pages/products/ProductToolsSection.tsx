@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import {
   Braces,
   Command,
@@ -13,7 +13,9 @@ import {
   REALTIME_INCOMING_ICON_CLASS,
   REALTIME_OUTGOING_ICON_CLASS,
 } from '@/lib/realtime/message-direction-styles'
-import { ConnectCodeExample } from '@/components/global/shared/ConnectCodeExample'
+import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
+import { CodeSnippetCopyButton } from '@/components/global/shared/CodeSnippetCopyButton'
+import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { PlatformIcon } from '@/components/global/shared/Icon'
 import { McpIcon } from '@/components/global/shared/McpIcon'
 import { TerraformIcon } from '@/components/global/shared/TerraformIcon'
@@ -128,6 +130,116 @@ function CompactRealtimePreview({
   )
 }
 
+const PRODUCT_CODE_LANGUAGE_LABELS: Partial<Record<CodeBlockLanguage, string>> = {
+  typescript: 'TypeScript',
+  javascript: 'JavaScript',
+  sql: 'SQL',
+  bash: 'Bash',
+  json: 'JSON',
+  hcl: 'Terraform',
+  python: 'Python',
+  go: 'Go',
+  php: 'PHP',
+  dart: 'Dart',
+  swift: 'Swift',
+  kotlin: 'Kotlin',
+  ruby: 'Ruby',
+  rust: 'Rust',
+}
+
+type ConnectCodeExampleComponent =
+  typeof import('@/components/global/shared/ConnectCodeExample')['ConnectCodeExample']
+
+/**
+ * Renders the full SSR code snippet immediately (zero CLS, crawlable HTML) and
+ * loads Prism syntax highlighting (`ConnectCodeExample`) only when the user
+ * scrolls near the below-the-fold tools section.
+ */
+function DeferredProductCodeExample({
+  code,
+  language,
+  className,
+}: {
+  code: string
+  language: CodeBlockLanguage
+  className?: string
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [LoadedCodeExample, setLoadedCodeExample] =
+    useState<ConnectCodeExampleComponent | null>(null)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    let cancelled = false
+    const load = () => {
+      void import('@/components/global/shared/ConnectCodeExample').then((mod) => {
+        if (!cancelled) setLoadedCodeExample(() => mod.ConnectCodeExample)
+      })
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      load()
+      return () => {
+        cancelled = true
+      }
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return
+        observer.disconnect()
+        load()
+      },
+      { rootMargin: '400px 0px' },
+    )
+    observer.observe(el)
+    return () => {
+      cancelled = true
+      observer.disconnect()
+    }
+  }, [])
+
+  if (LoadedCodeExample) {
+    return (
+      <LoadedCodeExample
+        code={code}
+        language={language}
+        className={className}
+      />
+    )
+  }
+
+  const displayCode = code.endsWith('\n') ? code.slice(0, -1) : code
+  return (
+    <div
+      ref={containerRef}
+      dir="ltr"
+      data-code-example
+      className={cn(
+        FORCE_LTR_CLASS,
+        'flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-border',
+        className,
+      )}
+    >
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <span className="flex h-8 items-center text-[12px] font-medium">
+            {PRODUCT_CODE_LANGUAGE_LABELS[language] ?? language}
+          </span>
+        </div>
+        <CodeSnippetCopyButton content={displayCode} />
+      </div>
+      <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col">
+        <pre className="overflow-x-auto rounded-none bg-transparent p-4 font-mono text-[12px] text-foreground">
+          <code className="block bg-transparent text-start">{displayCode}</code>
+        </pre>
+      </div>
+    </div>
+  )
+}
+
 export function ProductToolsSection({ productId }: ProductToolsSectionProps) {
   const { catalog } = useI18n()
   const toolsCopy = catalog.website.products.tools
@@ -137,7 +249,13 @@ export function ProductToolsSection({ productId }: ProductToolsSectionProps) {
   const { codeExample, realtime, terraform } = toolsContent
 
   return (
-    <section className="relative isolate border-b border-border py-16 sm:py-24">
+    <section
+      className="relative isolate border-b border-border py-16 sm:py-24"
+      style={{
+        contentVisibility: 'auto',
+        containIntrinsicSize: 'auto 640px',
+      }}
+    >
       <ProductToneBackdrop variant="cta" className="opacity-60" />
       <div className="relative z-[1] mx-auto max-w-7xl px-4 sm:px-6">
         <MarketingSectionHeading
@@ -157,7 +275,7 @@ export function ProductToolsSection({ productId }: ProductToolsSectionProps) {
                   {codeExample.caption ?? toolsCopy.developerExperienceFallbackCaption}
                 </p>
               </div>
-              <ConnectCodeExample
+              <DeferredProductCodeExample
                 code={codeExample.code}
                 language={codeExample.language}
                 className="rounded-none border-0"

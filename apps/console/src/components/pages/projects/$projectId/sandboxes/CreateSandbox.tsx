@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { SearchableSelect } from '@/components/global/shared/SearchableSelect'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,25 +12,28 @@ import {
 import { IdInput } from '@/components/ui/id-input'
 import { Label } from '@/components/ui/label'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
-import type { SandboxImage } from '@/lib/appwrite/sandboxes'
 import { useT } from '@/lib/i18n/translate'
 
-/** Images Cloud offers (`app/config/sandboxes.php`); names are product names, not copy. */
-export const SANDBOX_IMAGES: { id: SandboxImage; name: string }[] = [
+/**
+ * Names of the images Cloud runs (`app/config/sandboxes.php`), to label
+ * sandboxes; names are product names, not copy. Every new sandbox runs
+ * `universal`, so there is no choice to make. The others are retired images
+ * older sandboxes keep.
+ */
+export const SANDBOX_IMAGES: { id: string; name: string }[] = [
+  { id: 'universal', name: 'Universal' },
   { id: 'node-22', name: 'Node.js 22' },
   { id: 'python-3.12', name: 'Python 3.12' },
   { id: 'ubuntu-24.04', name: 'Ubuntu 24.04' },
 ]
 
 /** Sizes Cloud offers, as the API names them. */
-const SANDBOX_SPECIFICATIONS = [
+export const SANDBOX_SPECIFICATIONS = [
   { id: 's-0.5vcpu-512mb', label: '0.5 vCPU, 512 MB' },
   { id: 's-1vcpu-1gb', label: '1 vCPU, 1 GB' },
 ]
@@ -38,7 +43,6 @@ const VARIABLES_MAX = 100
 
 export type CreateSandboxData = {
   sandboxId?: string
-  image: SandboxImage
   specification: string
   variables: Record<string, string>
 }
@@ -83,18 +87,18 @@ export function CreateSandbox({
 }: CreateSandboxProps) {
   const t = useT()
   const [sandboxId, setSandboxId] = useState<string | undefined>(undefined)
-  const [image, setImage] = useState<SandboxImage>('node-22')
   const [specification, setSpecification] = useState(
     SANDBOX_SPECIFICATIONS[0].id,
   )
   const [variablesText, setVariablesText] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [error, setError] = useState('')
 
   const resetForm = () => {
     setSandboxId(undefined)
-    setImage('node-22')
     setSpecification(SANDBOX_SPECIFICATIONS[0].id)
     setVariablesText('')
+    setAdvancedOpen(false)
     setError('')
   }
 
@@ -111,26 +115,28 @@ export function CreateSandbox({
     event.preventDefault()
     const parsed = parseVariables(variablesText)
     if ('line' in parsed) {
+      setAdvancedOpen(true)
       setError(
         `${t('Line')} ${parsed.line}: ${t('Use NAME=value. Names use letters, digits and underscores, cannot start with a digit or SANDBOX_.')}`,
       )
       return
     }
     if (Object.keys(parsed.variables).length > VARIABLES_MAX) {
+      setAdvancedOpen(true)
       setError(t('A sandbox takes at most 100 variables.'))
       return
     }
-    onCreate({ sandboxId, image, specification, variables: parsed.variables })
+    onCreate({ sandboxId, specification, variables: parsed.variables })
   }
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md p-0">
+      <DialogContent className="sm:max-w-lg p-0">
         <DialogHeader className="px-6 pt-6 pb-4 text-start">
           <DialogTitle>{t('Create sandbox')}</DialogTitle>
           <DialogDescription className="text-[13px] mt-2">
             {t(
-              'A live workspace you can open a terminal in, run commands in and manage files in. It is deleted after it has been idle for 15 minutes.',
+              'A live workspace you can open a terminal in, run commands in and manage files in. It stops after it has been idle for 15 minutes and keeps its files.',
             )}
           </DialogDescription>
         </DialogHeader>
@@ -139,80 +145,79 @@ export function CreateSandbox({
         <form onSubmit={handleSubmit}>
           <div className="px-6 py-4 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="sandbox-image">{t('Image')}</Label>
-              <Select
-                value={image}
-                onValueChange={(value) => setImage(value as SandboxImage)}
-                disabled={isLoading}
-              >
-                <SelectTrigger id="sandbox-image" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SANDBOX_IMAGES.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-specification">{t('Size')}</Label>
-              <Select
+              <Label htmlFor="sandbox-size">{t('Size')}</Label>
+              <SearchableSelect
+                id="sandbox-size"
                 value={specification}
                 onValueChange={setSpecification}
+                items={SANDBOX_SPECIFICATIONS.map((option) => ({
+                  value: option.id,
+                  label: option.label,
+                }))}
+                searchPlaceholder={t('Search sizes')}
+                emptyMessage={t('No sizes found')}
                 disabled={isLoading}
-              >
-                <SelectTrigger id="sandbox-specification" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SANDBOX_SPECIFICATIONS.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-variables">
-                {t('Environment variables')}
-              </Label>
-              <Textarea
-                id="sandbox-variables"
-                value={variablesText}
-                onChange={(event) => {
-                  setVariablesText(event.target.value)
-                  if (error) setError('')
-                }}
-                placeholder={'API_URL=https://example.com\nDEBUG=true'}
-                rows={4}
-                className="font-mono text-[12px]"
-                disabled={isLoading}
+                triggerClassName="w-full"
+                listClassName="min-h-0"
               />
               <p className="text-[12px] text-muted-foreground">
                 {t(
-                  'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are never stored or shown again.',
+                  'Comes with Node.js, Bun, Deno, Python, Go and Rust, managed with mise, plus git and the Appwrite CLI.',
                 )}
               </p>
-              {error && <p className="text-[12px] text-destructive">{error}</p>}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="sandbox-id">{t('Sandbox ID')}</Label>
-              <IdInput
-                id="sandbox-id"
-                value={sandboxId}
-                onChange={setSandboxId}
-                maxLength={36}
-                disabled={isLoading}
-                placeholder={t('Leave blank to auto-generate')}
-              />
-            </div>
+            <Collapsible
+              open={advancedOpen}
+              onOpenChange={setAdvancedOpen}
+              className="rounded-lg border border-border"
+            >
+              <CollapsibleTrigger className="flex w-full items-center justify-between px-3 py-2.5 text-start text-[13px] font-medium">
+                {t('Environment variables and ID')}
+                <ChevronDown
+                  className={`h-4 w-4 text-muted-foreground transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+                />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 border-t border-border px-3 py-3">
+                <div className="space-y-2">
+                  <Label htmlFor="sandbox-variables">
+                    {t('Environment variables')}
+                  </Label>
+                  <Textarea
+                    id="sandbox-variables"
+                    value={variablesText}
+                    onChange={(event) => {
+                      setVariablesText(event.target.value)
+                      if (error) setError('')
+                    }}
+                    placeholder={'API_URL=https://example.com\nDEBUG=true'}
+                    rows={4}
+                    className="font-mono text-[12px]"
+                    disabled={isLoading}
+                  />
+                  <p className="text-[12px] text-muted-foreground">
+                    {t(
+                      'One NAME=value per line. Every command, process and terminal in the sandbox inherits them. They are stored encrypted and never shown again.',
+                    )}
+                  </p>
+                  {error && (
+                    <p className="text-[12px] text-destructive">{error}</p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="sandbox-id">{t('Sandbox ID')}</Label>
+                  <IdInput
+                    id="sandbox-id"
+                    value={sandboxId}
+                    onChange={setSandboxId}
+                    maxLength={36}
+                    disabled={isLoading}
+                    placeholder={t('Leave blank to auto-generate')}
+                  />
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
 
           <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

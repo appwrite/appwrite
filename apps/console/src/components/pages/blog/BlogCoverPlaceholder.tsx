@@ -101,6 +101,8 @@ export function BlogAvatar({ name, avatar, className }: BlogAvatarProps) {
     <img
       src={avatar}
       alt=""
+      width={40}
+      height={40}
       loading="lazy"
       decoding="async"
       className={cn(
