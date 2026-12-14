@@ -106,7 +106,7 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-function threat(id: string, resourceId: string) {
+function threat(id: string, resourceId: string, description = `Phishing page on ${resourceId}`) {
   return {
     $id: id,
     $createdAt: now,
@@ -120,14 +120,17 @@ function threat(id: string, resourceId: string) {
     resourceCreatedAt: now,
     type: 'phishing',
     status: 'open',
-    description: `Phishing page on ${resourceId}`,
+    description,
     createdBy: 'scanner',
     hashSignature: '',
     analysisFiles: [],
   }
 }
 
-const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-login')]
+/** Analysis writes findings far longer than the 255 chars an organization block keeps. */
+const LONG_FINDING = `Phishing page on bank-login. ${'The page copies a bank sign-in form and posts the credentials to a third-party host. '.repeat(6)}`
+
+const THREATS = [threat('threat1', 'bank-login', LONG_FINDING), threat('threat2', 'wallet-login')]
 
 async function mockAppwriteApi(
   page: Page,
@@ -174,6 +177,15 @@ async function mockAppwriteApi(
         return json(200, user({ $id: OWNER, name: 'Mallory Phisher', status: false }))
       }
       if (path === '/manager/organizations/status' && method === 'PATCH') {
+        // Like Cloud: the reason is `Text(255)`.
+        if (Array.from(JSON.parse(request.postData() || '{}').reason ?? '').length > 255) {
+          return json(400, {
+            message: 'Invalid `reason` param: Value must be a valid string and no longer than 255 chars',
+            code: 400,
+            type: 'general_argument_invalid',
+            version: '1.0',
+          })
+        }
         return json(200, { ...organization, status: 'blocked' })
       }
       const one = THREATS.find((t) => path === `/admin/threats/${t.$id}`)
@@ -499,9 +511,12 @@ test.describe('admin explorer (mocked API)', () => {
     expect(accounts.map((c) => c.body)).toEqual([expect.objectContaining({ userId: OWNER, status: false })])
     const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
     expect(org?.body).toMatchObject({ teamId: ORG, status: false })
+    // The organization keeps the finding cut to 255 chars; the project block keeps all of it.
+    expect(org?.body.reason).toHaveLength(255)
+    expect(LONG_FINDING.startsWith(String(org?.body.reason).slice(0, -1))).toBe(true)
     const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
     expect(blocks.map((c) => c.body)).toEqual([
-      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects' }),
+      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason: LONG_FINDING }),
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
