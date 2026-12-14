@@ -576,7 +576,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
     /// `increaseDocumentAttribute()`: exact for integers (and integer
     /// strings) at any size; nothing changes, and false is returned (8.3.6),
     /// when the stored value is below `min` or above `max`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(super) async fn increase(
         &self,
         collection: &Collection,

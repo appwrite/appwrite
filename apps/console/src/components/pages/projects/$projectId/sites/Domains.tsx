@@ -60,10 +60,16 @@ import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { useVisitUrl } from '@/hooks/use-visit-url'
+import {
+  DomainMonitorCell,
+  DomainMonitorMenuItem,
+  useDomainMonitorsShown,
+} from '@/components/pages/projects/$projectId/monitors/_components/DomainMonitor'
 
 export function View() {
   const t = useT()
   const visitUrl = useVisitUrl()
+  const monitorsShown = useDomainMonitorsShown()
   const { projectId, siteId } = useParams({ strict: false })
   const search = useSearch({ strict: false }) as
     { search?: string; query?: string } | undefined
@@ -248,6 +254,11 @@ export function View() {
                   <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                     {t('Status')}
                   </TableHead>
+                  {monitorsShown && (
+                    <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
+                      {t('Monitor')}
+                    </TableHead>
+                  )}
                   <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
                     {t('Created')}
                   </TableHead>
@@ -266,6 +277,7 @@ export function View() {
                       onUpdate={setUpdateRule}
                       onRecords={handleRecords}
                       onDelete={handleDelete}
+                      uptime
                     >
                       <TableRow
                         className="cursor-pointer"
@@ -326,6 +338,14 @@ export function View() {
                             )}
                           </div>
                         </TableCell>
+                        {monitorsShown && (
+                          <TableCell className="px-4 py-3">
+                            <DomainMonitorCell
+                              projectId={projectId!}
+                              rule={rule}
+                            />
+                          </TableCell>
+                        )}
                         <TableCell className="px-4 py-3">
                           <DateTooltip
                             date={rule.$createdAt}
@@ -367,6 +387,10 @@ export function View() {
                                     {t('Update')}
                                   </MenuItemContent>
                                 </DropdownMenuItem>
+                                <DomainMonitorMenuItem
+                                  projectId={projectId!}
+                                  rule={rule}
+                                />
                                 <DropdownMenuItem
                                   onClick={() => handleDelete(rule)}
                                 >

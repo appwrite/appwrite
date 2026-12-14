@@ -142,12 +142,6 @@ class Delete extends Action
             $deployment = $snapshot;
         }
 
-        if (!empty($deployment->getAttribute('sourcePath', ''))) {
-            if (!($deviceForSites->delete($deployment->getAttribute('sourcePath', '')))) {
-                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
-            }
-        }
-
         // A build still running would write its output after the deletes worker has cleared it.
         if (!\in_array($deployment->getAttribute('status'), ['ready', 'failed', 'canceled'], true)) {
             try {
@@ -166,7 +160,7 @@ class Delete extends Action
                 'sites',
                 $site->getId(),
                 new Document([
-                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getCreatedAt(),
+                    'latestDeploymentCreatedAt' => $latestDeployment->isEmpty() ? null : $latestDeployment->getCreatedAt(),
                     'latestDeploymentInternalId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getSequence(),
                     'latestDeploymentId' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getId(),
                     'latestDeploymentStatus' => $latestDeployment->isEmpty() ? '' : $latestDeployment->getAttribute('status', ''),
@@ -182,6 +176,12 @@ class Delete extends Action
                 'deploymentScreenshotLight' => '',
                 'deploymentCreatedAt' => '',
             ])));
+        }
+
+        if (!empty($deployment->getAttribute('sourcePath', ''))) {
+            if (!($deviceForSites->delete($deployment->getAttribute('sourcePath', '')))) {
+                throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove deployment from storage');
+            }
         }
 
         // The provider stops offering the deployed resource's links

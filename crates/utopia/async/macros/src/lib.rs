@@ -1,6 +1,7 @@
 //! The attributes of `utopia-async`: `#[utopia_async::main]` and
 //! `#[utopia_async::test]`. Use them through `utopia_async`, which
 //! re-exports them; the expansions name `::utopia_async`.
+#![forbid(unsafe_code)]
 
 use proc_macro::TokenStream;
 use quote::quote;

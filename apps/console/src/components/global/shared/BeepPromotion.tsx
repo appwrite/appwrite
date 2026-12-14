@@ -5,6 +5,7 @@ import { useAuth } from '@/components/global/auth/RequireAuth'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { analyticsAttrs } from '@/lib/analytics-actions'
+import { usesBeep } from '@/lib/console-banners/beep-header-promo'
 import { BEEP_PROMO_BANNER_ID } from '@/lib/console-banners/catalog'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -15,13 +16,6 @@ import { BEEP_APP_STORE_URL, BEEP_GOOGLE_PLAY_URL } from '@/lib/notifications/be
 export { BEEP_APP_STORE_URL, BEEP_GOOGLE_PLAY_URL }
 
 export const BEEP_ICON_SRC = '/images/console/beep/icon.avif'
-
-/** Beep registers every phone it runs on as a push target on the account. */
-function usesBeep(account: Models.User | undefined): boolean {
-  return (
-    account?.targets?.some((target) => target.providerType === 'push') ?? false
-  )
-}
 
 /** The App Store and Google Play links to Beep, as one line. */
 export function BeepStoreLinks({ className }: { className?: string }) {

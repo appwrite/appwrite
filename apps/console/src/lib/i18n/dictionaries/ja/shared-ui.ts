@@ -231,6 +231,7 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Spread the word': '広める',
   'Thank you for building with us.': '一緒に作ってくれてありがとう。',
   'Just now': 'たった今',
+  today: '今日',
   'Ago relative time': '前',
   'In relative time': '後',
   'Keep building': '開発を続ける',
@@ -509,7 +510,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'No rows to display.': '表示する行がありません。',
   'No matching settings': '一致する設定がありません',
   'Select project': 'プロジェクトを選択',
-  'Select date': '日付を選択',
   'Select date & time': '日付と時刻を選択',
   'Select branch': 'ブランチを選択',
   'Clone template': 'テンプレートをクローン',
@@ -875,8 +875,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Looking for product docs?': '製品ドキュメントをお探しですか?',
   'Browse documentation': 'ドキュメントを閲覧',
   // Cover generator backgrounds
-  'Light backgrounds': 'ライト背景',
-  'Dark backgrounds': 'ダーク背景',
   'Plain, bottom pink & purple': '無地、下部にピンクとパープル',
   'Plain, bottom teal ambient glow': '無地、下部にティールのグロー',
   'Plain, monochrome shade glow': '無地、モノクロのシェードグロー',
@@ -887,7 +885,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Plain dark background with soft corner washes in a darker shade of the same color.':
     '同じ色のより暗いシェードで角をやわらかく照らした無地のダーク背景。',
   // Screenshot frames (cover generator, perspective cards)
-  'Screenshot preview': 'スクリーンショットプレビュー',
   Green: 'グリーン',
   Amber: 'アンバー',
   Red: 'レッド',

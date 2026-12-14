@@ -44,6 +44,8 @@ impl FileExt {
     pub const TYPE_PNG: &'static str = "png";
     /// `gz`.
     pub const TYPE_GZIP: &'static str = "gz";
+    /// `tar`.
+    pub const TYPE_TAR: &'static str = "tar";
     /// `zip`.
     pub const TYPE_ZIP: &'static str = "zip";
 

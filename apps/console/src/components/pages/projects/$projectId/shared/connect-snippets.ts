@@ -249,6 +249,36 @@ function getEnvExample(
   return `APPWRITE_ENDPOINT=${endpoint}\nAPPWRITE_PROJECT_ID=${projectId}\nAPPWRITE_API_KEY=your-api-key`
 }
 
+/**
+ * How each SDK language constructs its client: a call to `Client(` after a
+ * space or namespace separator (JS/TS, Java, C#, Kotlin, Swift, Dart, Python,
+ * PHP), `Client::new` (Rust), `Client.new` (Ruby), `NewClient(` (Go), and
+ * Symfony's `Appwrite\Client:` service definition.
+ */
+const CLIENT_CONSTRUCTORS = [
+  ' Client(',
+  '\\Client(',
+  'Client::new',
+  'Client.new',
+  'NewClient(',
+  'Appwrite\\Client:',
+]
+
+/**
+ * Index of the first file, in tab order, that creates the Appwrite client -
+ * the tab a sample opens on. Falls back to the first tab.
+ */
+export function getClientFileIndex(files: CodeFile[]): number {
+  return Math.max(
+    0,
+    files.findIndex((file) =>
+      CLIENT_CONSTRUCTORS.some((constructor) =>
+        file.code.includes(constructor),
+      ),
+    ),
+  )
+}
+
 /** Returns file-based code snippets tailored to the selected SDK, framework, variant (using), and package manager. */
 export function getCodeFiles(
   sdkId: string,
