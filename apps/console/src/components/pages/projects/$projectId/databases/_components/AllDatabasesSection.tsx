@@ -130,7 +130,7 @@ function isListedDatabaseTypeUnavailable(
 
 function databaseListDisabledState(
   db: Pick<DatabaseWithBackup, 'enabled' | 'apiType' | 'databaseType' | 'status'>,
-  dedicated: Models.DedicatedDatabase | undefined,
+  dedicated: Pick<Models.DedicatedDatabase, 'status'> | undefined,
   features: Parameters<typeof isDatabaseTypeFeatureEnabled>[1],
 ) {
   const typeUnavailable = isListedDatabaseTypeUnavailable(db, features)

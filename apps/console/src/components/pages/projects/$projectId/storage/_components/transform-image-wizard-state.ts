@@ -65,22 +65,10 @@ export function buildAdminStorageInspectorPreviewUrl(
   return withAdminMode(raw)
 }
 
-/** Content-aware crop (`gravity=auto`). Not yet on `ImageGravity` in the console SDK. */
-export const IMAGE_GRAVITY_AUTO = 'auto' as const
-
-export type TransformImageGravity = ImageGravity | typeof IMAGE_GRAVITY_AUTO
-
-export const PREVIEW_GRAVITY_VALUES: TransformImageGravity[] = [
-  ...(Object.values(ImageGravity) as ImageGravity[]),
-  IMAGE_GRAVITY_AUTO,
-]
+export const PREVIEW_GRAVITY_VALUES = Object.values(ImageGravity)
 
 /** 3×3 spatial layout for crop gravity (top → bottom, left → right). */
-export const TRANSFORM_IMAGE_GRAVITY_GRID_ROWS: readonly [
-  readonly [ImageGravity, ImageGravity, ImageGravity],
-  readonly [ImageGravity, ImageGravity, ImageGravity],
-  readonly [ImageGravity, ImageGravity, ImageGravity],
-] = [
+export const TRANSFORM_IMAGE_GRAVITY_GRID_ROWS = [
   [ImageGravity.Topleft, ImageGravity.Top, ImageGravity.Topright],
   [ImageGravity.Left, ImageGravity.Center, ImageGravity.Right],
   [ImageGravity.Bottomleft, ImageGravity.Bottom, ImageGravity.Bottomright],
@@ -91,7 +79,7 @@ export type ImageTransformState = {
   width: number | null
   /** null = omit height (aspect from width / original) */
   height: number | null
-  gravity: TransformImageGravity
+  gravity: ImageGravity
   quality: number
   borderWidth: number
   /** Hex without leading # */
@@ -107,36 +95,26 @@ export type ImageTransformState = {
   output: ImageFormat | null
 }
 
-const widthNullable = z.union([
-  z.number().min(64).max(4000),
-  z.null(),
-])
-const heightNullable = z.union([
-  z.number().min(1).max(4000),
-  z.null(),
-])
+const widthNullable = z.union([z.number().min(64).max(4000), z.null()])
+const heightNullable = z.union([z.number().min(1).max(4000), z.null()])
 
-const transformJsonSchema = z
-  .object({
-    width: widthNullable.optional(),
-    height: heightNullable.optional(),
-    gravity: z
-      .union([z.nativeEnum(ImageGravity), z.literal(IMAGE_GRAVITY_AUTO)])
-      .optional(),
-    quality: z.number().min(0).max(100).optional(),
-    borderWidth: z.number().min(0).max(100).optional(),
-    borderColor: z.string().max(12).optional(),
-    borderRadius: z.number().min(0).max(4000).optional(),
-    opacity: z.number().min(0).max(1).optional(),
-    rotation: z.number().min(-360).max(360).optional(),
-    background: z.string().max(12).optional(),
-    output: z.nativeEnum(ImageFormat).nullable().optional(),
-  })
+const transformJsonSchema = z.object({
+  width: widthNullable.optional(),
+  height: heightNullable.optional(),
+  gravity: z.enum(ImageGravity).optional(),
+  quality: z.number().min(0).max(100).optional(),
+  borderWidth: z.number().min(0).max(100).optional(),
+  borderColor: z.string().max(12).optional(),
+  borderRadius: z.number().min(0).max(4000).optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  rotation: z.number().min(-360).max(360).optional(),
+  background: z.string().max(12).optional(),
+  output: z.enum(ImageFormat).nullable().optional(),
+})
 
 /** Maps Appwrite image gravity to CSS `object-position` for object-cover previews */
-export function gravityToObjectPosition(g: TransformImageGravity): string {
-  const key = g as unknown as string
-  const map: Record<string, string> = {
+export function gravityToObjectPosition(g: ImageGravity): string {
+  const map: Record<ImageGravity, string> = {
     auto: '50% 50%',
     center: '50% 50%',
     'top-left': '0% 0%',
@@ -148,7 +126,7 @@ export function gravityToObjectPosition(g: TransformImageGravity): string {
     bottom: '50% 100%',
     'bottom-right': '100% 100%',
   }
-  return map[key] ?? '50% 50%'
+  return map[g]
 }
 
 /**
@@ -490,7 +468,7 @@ export function buildGetFilePreviewArgs(
     args.height = Math.min(4000, Math.max(1, Math.round(s.height)))
   }
   if (s.gravity !== ImageGravity.Center) {
-    args.gravity = s.gravity as ImageGravity
+    args.gravity = s.gravity
   }
   if (s.quality > 0 && s.quality < 100) {
     args.quality = Math.round(s.quality)
@@ -533,7 +511,7 @@ export function buildAdminDesignCanvasPreviewUrl(
   s: ImageTransformState,
 ): string {
   const args = buildGetFilePreviewArgsForDesignCanvas(bucketId, fileId, s)
-  const raw = sdk.forProject(projectId).storage.getFilePreview(args as never)
+  const raw = sdk.forProject(projectId).storage.getFilePreview(args)
   return withAdminMode(raw)
 }
 
@@ -545,9 +523,7 @@ export function buildFilePreviewUrl(
   s: ImageTransformState,
 ): string {
   const args = buildGetFilePreviewArgs(bucketId, fileId, s)
-  return toResourceUrl(
-    sdk.forProject(projectId).storage.getFilePreview(args as never),
-  )
+  return toResourceUrl(sdk.forProject(projectId).storage.getFilePreview(args))
 }
 
 export function buildAdminPreviewUrl(
