@@ -1,4 +1,4 @@
-import type { ViteHotContext } from 'vite/types/hot.d.ts'
+import type { UpdatePayload } from 'vite/types/hmrPayload.d.ts'
 
 /**
  * Module-level docs HMR bridge.
@@ -24,9 +24,7 @@ function isDocsHmrUpdatePath(path: string): boolean {
   )
 }
 
-function touchesDocsContent(payload: {
-  updates: Array<{ path: string; acceptedPath?: string }>
-}): boolean {
+function touchesDocsContent(payload: UpdatePayload): boolean {
   return payload.updates.some(
     (update) =>
       isDocsHmrUpdatePath(update.path) ||
@@ -49,8 +47,7 @@ function scheduleDocsContentHmr() {
   }, 30)
 }
 
-// Use Vite's event payload types rather than the merged Bun/TanStack HMR declarations.
-const hot = import.meta.hot as unknown as ViteHotContext | undefined
+const hot = import.meta.hot
 if (hot) {
   // Primary path: Vite plugin watches markdoc/partials and sends this event.
   hot.on('docs-content-update', () => {
@@ -58,13 +55,7 @@ if (hot) {
   })
 
   // Fallback when a docs importer is already in the client module graph.
-  hot.on(
-    'vite:afterUpdate',
-    (payload: {
-      updates: Array<{ path: string; acceptedPath?: string }>
-    }) => {
-      if (!touchesDocsContent(payload)) return
-      scheduleDocsContentHmr()
-    },
-  )
+  hot.on('vite:afterUpdate', (payload?: UpdatePayload) => {
+    if (payload && touchesDocsContent(payload)) scheduleDocsContentHmr()
+  })
 }

@@ -1295,24 +1295,7 @@ Http::shutdown()
         }
     });
 
-// Only run() calls onRequest. GraphQL executes cloned requests directly.
-$usageIngress = null;
-$usageAdapter = null;
-if (System::getEnv('_APP_FRA_USERS_USAGE_DECISIONS', 'disabled') === 'enabled'
-    && System::getEnv('_APP_REGION', '') === 'fra') {
-    // Capture only the HTTP adapter. Each dispatch has its own context.
-    $usageAdapter = $swoole ?? null;
-    $usageIngress = new \WeakMap();
-    Http::onRequest()
-        ->inject('request')
-        ->action(static function (Request $request) use ($usageIngress) {
-            if ($request->getMethod() === 'POST') {
-                $usageIngress[$request] = true;
-            }
-        });
-}
-
-$usageShutdown = Http::shutdown()
+Http::shutdown()
     ->groups(['api'])
     ->inject('request')
     ->inject('response')
@@ -1323,41 +1306,12 @@ $usageShutdown = Http::shutdown()
     ->inject('authorization')
     ->inject('bus')
     ->inject('apiKey')
-    ->action(function (Request $request, Response $response, Document $project, User $user, Context $usage, UsagePublisher $publisherForUsage, Authorization $authorization, Bus $bus, ?Key $apiKey, ?Route $route = null) use ($usageIngress, $usageAdapter) {
-        $observe = null;
-        if (isset($usageIngress[$request])) {
-            unset($usageIngress[$request]);
-            if ($response->getStatusCode() === 201 && $request->getMethod() === 'POST') {
-                $operation = match ($route?->getPath()) {
-                    '/v1/users/:userId/jwts' => 'jwt',
-                    '/v1/users' => 'create',
-                    default => null,
-                };
-                if ($operation !== null && $usageAdapter instanceof \Utopia\Http\Adapter) {
-                    $observe = static function (string $decision) use ($usageAdapter, $operation): void {
-                        try {
-                            // Hook injections resolve before this callback and can interrupt publication.
-                            $telemetry = $usageAdapter->context()->get('telemetry');
-                            if (!$telemetry instanceof Telemetry) {
-                                return;
-                            }
-                            $telemetry->createCounter('users.php.usage.decisions', '{request}')
-                                ->add(1, ['operation' => $operation, 'decision' => $decision]);
-                        } catch (\Throwable) {
-                            // A diagnostic must never interrupt usage publication.
-                        }
-                    };
-                }
-            }
-        }
-
+    ->action(function (Request $request, Response $response, Document $project, User $user, Context $usage, UsagePublisher $publisherForUsage, Authorization $authorization, Bus $bus, ?Key $apiKey) {
         if ($project->getId() === 'console') {
-            $observe?->__invoke('console');
             return;
         }
 
-        $privileged = $user->isPrivileged($authorization->getRoles());
-        if (! $privileged) {
+        if (! $user->isPrivileged($authorization->getRoles())) {
             $bus->dispatch(new RequestCompleted(
                 project: $project->getArrayCopy(),
                 request: $request,
@@ -1368,7 +1322,6 @@ $usageShutdown = Http::shutdown()
         // Publish usage metrics if context has data
         if (! $usage->isEmpty()) {
             $metrics = $usage->getMetrics();
-            $hadRequest = $observe !== null && \in_array(METRIC_NETWORK_REQUESTS, \array_column($metrics, 'key'), true);
 
             // Filter out API key disabled metrics using suffix pattern matching
             $disabledMetrics = $apiKey?->getDisabledMetrics() ?? [];
@@ -1390,24 +1343,9 @@ $usageShutdown = Http::shutdown()
                 reduce: $usage->getReduce()
             );
 
-            if ($observe !== null) {
-                // Classify the actual message, even if another listener supplied a metric.
-                $observe(match (true) {
-                    !$hadRequest => $privileged ? 'privileged' : 'absent',
-                    !\in_array(METRIC_NETWORK_REQUESTS, \array_column($metrics, 'key'), true) => 'filtered',
-                    System::getEnv('_APP_USAGE_STATS', 'enabled') === 'disabled' => 'stats_disabled',
-                    default => 'attempted',
-                });
-            }
             $publisherForUsage->enqueue($message);
-        } else {
-            $observe?->__invoke($privileged ? 'privileged' : 'empty');
         }
     });
-
-if ($usageIngress !== null) {
-    $usageShutdown->inject('route');
-}
 
 Http::shutdown()
     ->groups(['api'])

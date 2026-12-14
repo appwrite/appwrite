@@ -42,6 +42,7 @@
 //! Comparing a value with the PHP values a validator holds (the loose `in_array()` of `Text`'s
 //! allow list and of `WhiteList`, `(string)` of a pattern, `Domain`'s restrictions) is left to
 //! the PHP engine.
+#![forbid(unsafe_code)]
 
 mod compose;
 mod network;

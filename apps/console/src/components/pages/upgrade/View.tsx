@@ -37,6 +37,7 @@ import {
   refreshOrganizationBilling,
   seedCreatedOrganization,
 } from '@/lib/billing/organization-plan-cache'
+import { isPaymentAuthentication } from '@/lib/billing/addons'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
 import {
   measureOpenAiAdsCheckoutStarted,
@@ -203,7 +204,7 @@ function Checkout({
   const search = useSearch({ from: '/_public/upgrade' })
   const queryClient = useQueryClient()
   const { account } = useAuth()
-  const accountId = (account as Models.User | undefined)?.$id
+  const accountId = account?.$id
   const orgId = organization?.$id
   const isCreateMode = !orgId
   const { organizations } = useOrganizations()
@@ -469,7 +470,10 @@ function Checkout({
       setPhase(step)
       if (isPaidPlan) await linkSourcesBeforeUpgrade()
 
-      let result: unknown
+      let result:
+        | Models.Organization
+        | Models.Team
+        | Models.PaymentAuthentication
       let targetOrgId: string
       if (isCreateMode) {
         targetOrgId = ID.unique()
@@ -482,17 +486,17 @@ function Checkout({
           budget,
           taxId: businessTaxId || null,
         })
-        const created = result as { $id?: string }
-        targetOrgId = created?.$id || targetOrgId
+        targetOrgId =
+          ('$id' in result ? result.$id : result.organizationId) || targetOrgId
         createdOrgId = targetOrgId
         seedCreatedOrganization(
           queryClient,
-          isOrganizationWriteResult(result)
-            ? (result as unknown as { $id: string })
+          '$id' in result
+            ? result
             : { $id: targetOrgId, name: organizationName.trim() },
         )
       } else {
-        targetOrgId = orgId!
+        targetOrgId = orgId
         result = await updatePlan.mutateAsync({
           organizationId: targetOrgId,
           billingPlan: checkoutPlanId as BillingPlanTier,
@@ -505,10 +509,11 @@ function Checkout({
         })
       }
 
-      const payment = result as { clientSecret?: string; status?: unknown }
+      const payment = isPaymentAuthentication(result) ? result : undefined
       const needsAction =
-        payment?.status === 'requires_action' ||
-        payment?.status === 'requires_authentication'
+        'status' in result &&
+        (result.status === 'requires_action' ||
+          result.status === 'requires_authentication')
       if (needsAction && !payment?.clientSecret) {
         throw new Error(
           t(
@@ -560,7 +565,10 @@ function Checkout({
         return
       }
 
-      measureOpenAiAdsSubscriptionCreated(targetOrgId)
+      measureOpenAiAdsSubscriptionCreated(targetOrgId, {
+        id: checkoutPlanId,
+        price: planPrice,
+      })
       void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
         () => undefined,
       )

@@ -384,7 +384,7 @@ export function Overview({
       (activeTab === 'backups' && !features.databaseBackups)
     ) {
       navigate({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: { projectId, dbKind: DB_KIND, databaseId },
         replace: true,
       })
@@ -406,7 +406,7 @@ export function Overview({
       (activeTab === 'settings')
     ) {
       navigate({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: { projectId, dbKind: DB_KIND, databaseId },
         replace: true,
       })

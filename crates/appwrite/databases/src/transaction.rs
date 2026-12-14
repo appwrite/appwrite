@@ -9,13 +9,17 @@
 //! operation needs PHP's in-memory query matching (`bulkUpdate`, `bulkDelete`) or a value PHP
 //! would add with its own type juggling, [`Staged::Unported`] hands the request to PHP.
 
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+
 use appwrite_core::database::documents::sequence_text;
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 
 use php_std::value::Number;
-use utopia_database::value::{Array, Ext, KeyRef, to_text};
+use utopia_database::value::{Array, ArrayKey, Ext, KeyRef, to_text};
 use utopia_database::{Database, Document, PermissionType, Query, Value};
+use utopia_query::{Method, OrderDirection, Value as QValue};
 
 /// `isTransactionTypeMismatch()` of either document API: legacy and TablesDB, a missing type
 /// being legacy.
@@ -74,84 +78,160 @@ pub(crate) async fn logs(db: &Database, transaction: &Document) -> Result<Vec<Do
     Ok(db.authorization().skip(db.find("transactionLogs", queries, PermissionType::Read)).await?)
 }
 
+/// Whether `operations` stage anything in collection `table`: when none do,
+/// `TransactionState::listDocuments()` and `countDocuments()` read the stored rows as a plain
+/// list does. Any operation on the table counts, even one that stages nothing.
+pub(crate) fn touches(operations: &[Document], table: &str) -> bool {
+    operations.iter().any(|operation| collection_of(operation) == table)
+}
+
+/// `database_<sequence>_collection_<sequence>`, the collection an operation is staged in.
+fn collection_of(operation: &Document) -> String {
+    format!(
+        "database_{}_collection_{}",
+        text(operation.get("databaseInternalId")),
+        text(operation.get("collectionInternalId")),
+    )
+}
+
 /// The state `operations` leave document `document_id` of collection `table` in (`replay()`,
 /// keeping only that document's entry). `table` is `database_<sequence>_collection_<sequence>`.
 pub(crate) fn replay(operations: &[Document], table: &str, document_id: &str) -> Staged {
     let mut state = Staged::None;
     for operation in operations {
-        let collection = format!(
-            "database_{}_collection_{}",
-            text(operation.get("databaseInternalId")),
-            text(operation.get("collectionInternalId")),
-        );
-        if collection != table {
+        if collection_of(operation) != table {
+            continue;
+        }
+        state = match step(state, operation, document_id) {
+            Some(next) => next,
+            None => return Staged::Unported,
+        };
+    }
+    state
+}
+
+/// The state `operations` leave every document of collection `table` in (`replay()`'s
+/// `$state[$collectionId]`), in the order PHP's array holds them: by the first operation that
+/// stages each. A document no operation stages has no entry. `None` where [`replay()`] would be
+/// [`Staged::Unported`] for any document of the table, and for `bulkUpdate` and `bulkDelete`
+/// whatever they match. Each entry is the state [`replay()`] gives that document alone.
+pub(crate) fn replay_table(operations: &[Document], table: &str) -> Option<Vec<(String, Staged)>> {
+    let mut entries: Vec<(String, Staged)> = Vec::new();
+    let mut positions: HashMap<String, usize> = HashMap::new();
+    // A state PHP fails to reach (an update after a delete) fails its whole read.
+    let mut apply = |id: String, next: &mut dyn FnMut(Staged) -> Option<Staged>| -> Option<()> {
+        let reached = |staged: Staged| Some(staged).filter(|staged| !matches!(staged, Staged::Unported));
+        match positions.get(&id) {
+            Some(&position) => {
+                let entry = &mut entries[position].1;
+                *entry = reached(next(std::mem::replace(entry, Staged::None))?)?;
+            }
+            None => {
+                let staged = reached(next(Staged::None)?)?;
+                if !matches!(staged, Staged::None) {
+                    positions.insert(id.clone(), entries.len());
+                    entries.push((id, staged));
+                }
+            }
+        }
+        Some(())
+    };
+    for operation in operations {
+        if collection_of(operation) != table {
             continue;
         }
         let action = text(operation.get("action"));
         let named = operation.get("documentId").map(|id| text(Some(id)));
         let data = operation.get("data").cloned().unwrap_or(Value::Null);
-        state = match action.as_str() {
-            "create" | "upsert" => {
-                let Some(fields) = fields(&data) else { return Staged::Unported };
-                // `$documentId ?? $data['$id']`: an operation naming an empty ID stages nothing.
-                let id = match &named {
-                    Some(id) => Some(id.clone()).filter(|id| !id.is_empty() && id != "0"),
-                    None => id_of(&fields),
-                };
-                if id.as_deref() != Some(document_id) {
+        // The document each operation stages, as `step()` names it: any other is left as it is.
+        let id = match action.as_str() {
+            "create" | "upsert" => staged_id(named, &fields(&data)?),
+            "update" | "delete" | "increment" | "decrement" => named,
+            "bulkCreate" | "bulkUpsert" => {
+                let Value::Array(documents) = &data else { return None };
+                for item in documents.values() {
+                    let fields = fields(item)?;
+                    if let Some(id) = id_of(&fields) {
+                        apply(id, &mut |state| bulk_item(&action, state, fields.clone()))?;
+                    }
+                }
+                continue;
+            }
+            "bulkUpdate" | "bulkDelete" => return None,
+            _ => continue,
+        };
+        if let Some(id) = id {
+            let document_id = id.clone();
+            apply(id, &mut |state| step(state, operation, &document_id))?;
+        }
+    }
+    Some(entries)
+}
+
+/// One operation of the collection applied to the state of document `document_id` (`replay()`'s
+/// `switch`, for that document): `None` where Rust does not replay it as PHP does.
+fn step(state: Staged, operation: &Document, document_id: &str) -> Option<Staged> {
+    let action = text(operation.get("action"));
+    let named = operation.get("documentId").map(|id| text(Some(id)));
+    let data = operation.get("data").cloned().unwrap_or(Value::Null);
+    Some(match action.as_str() {
+        "create" | "upsert" => {
+            let fields = fields(&data)?;
+            if staged_id(named, &fields).as_deref() != Some(document_id) {
+                return Some(state);
+            }
+            let mut document = Document::from_array_unchecked(fields);
+            if action == "create" {
+                if !document.has("$id") {
+                    document.put("$id", Value::from(document_id));
+                }
+                Staged::Created(document)
+            } else {
+                Staged::Changed { upsert: true, document, increments: Vec::new() }
+            }
+        }
+        "update" if named.as_deref() == Some(document_id) => update(state, fields(&data)?),
+        "delete" if named.as_deref() == Some(document_id) => Staged::Deleted,
+        "increment" | "decrement" if named.as_deref() == Some(document_id) => {
+            increment(state, &action, &fields(&data)?)?
+        }
+        "bulkCreate" | "bulkUpsert" => {
+            let Value::Array(documents) = &data else { return None };
+            let mut next = state;
+            for item in documents.values() {
+                let fields = fields(item)?;
+                if id_of(&fields).as_deref() != Some(document_id) {
                     continue;
                 }
-                let mut document = Document::from_array_unchecked(fields);
-                if action == "create" {
-                    if !document.has("$id") {
-                        document.put("$id", Value::from(document_id));
-                    }
-                    Staged::Created(document)
-                } else {
-                    Staged::Changed { upsert: true, document, increments: Vec::new() }
-                }
+                next = bulk_item(&action, next, fields)?;
             }
-            "update" if named.as_deref() == Some(document_id) => {
-                let Some(fields) = fields(&data) else { return Staged::Unported };
-                update(state, fields)
-            }
-            "delete" if named.as_deref() == Some(document_id) => Staged::Deleted,
-            "increment" | "decrement" if named.as_deref() == Some(document_id) => {
-                let Some(fields) = fields(&data) else { return Staged::Unported };
-                match increment(state, &action, &fields) {
-                    Some(next) => next,
-                    None => return Staged::Unported,
-                }
-            }
-            "bulkCreate" | "bulkUpsert" => {
-                let Value::Array(documents) = &data else { return Staged::Unported };
-                let mut next = state;
-                for item in documents.values() {
-                    let Some(fields) = fields(item) else { return Staged::Unported };
-                    if id_of(&fields).as_deref() != Some(document_id) {
-                        continue;
-                    }
-                    next = match (action.as_str(), next) {
-                        ("bulkCreate", _) => Staged::Created(Document::from_array_unchecked(fields)),
-                        (_, staged @ (Staged::Created(_) | Staged::Changed { .. })) => assign(staged, fields, true),
-                        // PHP's `isset()` finds a deleted entry and fails setting its missing
-                        // document: PHP alone handles it.
-                        (_, Staged::Deleted | Staged::Unported) => return Staged::Unported,
-                        _ => Staged::Changed {
-                            upsert: true,
-                            document: Document::from_array_unchecked(fields),
-                            increments: Vec::new(),
-                        },
-                    };
-                }
-                next
-            }
-            // In-memory query matching over the staged documents: PHP's alone for now.
-            "bulkUpdate" | "bulkDelete" => return Staged::Unported,
-            _ => state,
-        };
+            next
+        }
+        // In-memory query matching over the staged documents: PHP's alone for now.
+        "bulkUpdate" | "bulkDelete" => return None,
+        _ => state,
+    })
+}
+
+/// The document a `create` or `upsert` stages: `$documentId ?? $data['$id']`, an operation
+/// naming an empty ID staging nothing.
+fn staged_id(named: Option<String>, fields: &Array) -> Option<String> {
+    match named {
+        Some(id) => Some(id).filter(|id| !id.is_empty() && id != "0"),
+        None => id_of(fields),
     }
-    state
+}
+
+/// One document of a `bulkCreate` or `bulkUpsert` applied to its state.
+fn bulk_item(action: &str, state: Staged, fields: Array) -> Option<Staged> {
+    Some(match (action, state) {
+        ("bulkCreate", _) => Staged::Created(Document::from_array_unchecked(fields)),
+        (_, staged @ (Staged::Created(_) | Staged::Changed { .. })) => assign(staged, fields, true),
+        // PHP's `isset()` finds a deleted entry and fails setting its missing document: PHP alone
+        // handles it.
+        (_, Staged::Deleted | Staged::Unported) => return None,
+        _ => Staged::Changed { upsert: true, document: Document::from_array_unchecked(fields), increments: Vec::new() },
+    })
 }
 
 /// An `update` of the document: its values laid over the staged ones, cancelling increments of
@@ -360,4 +440,269 @@ fn id_of(fields: &Array) -> Option<String> {
 /// A scalar as PHP's string interpolation reads it.
 fn text(value: Option<&Value>) -> String {
     value.map(to_text).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lists over staged rows: `TransactionState::listPlainDocuments()`, `resolveStaged()` and
+// `countDocuments()`, for the queries [`listable()`] accepts.
+// ---------------------------------------------------------------------------------------------
+
+/// `TransactionState::DEFAULT_LIMIT`.
+pub(crate) const DEFAULT_LIMIT: i64 = 25;
+
+/// The attribute types whose values a staged row holds as PHP's in-memory matching and ordering
+/// read them: plain scalars, never converted by the database's `convertQueries()` (a datetime
+/// filter value is, and the staged values are not).
+const SCALAR_TYPES: [&str; 8] = ["string", "varchar", "text", "mediumtext", "longtext", "integer", "double", "boolean"];
+
+/// The internal attributes a list over staged rows orders by: `sortKey()` gives a staged create
+/// without a timestamp the pending treatment, and ranks it by its place in the transaction.
+const ORDER_INTERNALS: [&str; 4] = ["", "$sequence", "$createdAt", "$updatedAt"];
+
+/// Whether a list over staged rows with `queries` is served here: only limits, offsets, orders
+/// (`orderAsc`, `orderDesc`) by a scalar attribute of `collection` or by `$createdAt`,
+/// `$updatedAt` or `$sequence`, and the filters [`matches()`] evaluates as
+/// `documentMatchesFilters()` does, on scalar attributes with scalar values. No select, cursor,
+/// random order, `distinct`, join or aggregation.
+pub(crate) fn listable(queries: &[Query], collection: &Document) -> bool {
+    let attributes = collection.documents("attributes").unwrap_or_default();
+    let scalar = |key: &str| {
+        attributes.iter().any(|attribute| {
+            matches!(attribute.get("key"), Some(Value::Str(k)) if k.as_bytes() == key.as_bytes())
+                && matches!(attribute.get("type"), Some(Value::Str(t)) if SCALAR_TYPES.iter().any(|s| t.as_bytes() == s.as_bytes()))
+                && !attribute.get("array").is_some_and(Value::truthy)
+        })
+    };
+    queries.iter().all(|query| match query.method() {
+        Method::Limit | Method::Offset => true,
+        Method::OrderAsc | Method::OrderDesc => {
+            ORDER_INTERNALS.contains(&query.attribute()) || scalar(query.attribute())
+        }
+        Method::Equal
+        | Method::NotEqual
+        | Method::LessThan
+        | Method::LessThanEqual
+        | Method::GreaterThan
+        | Method::GreaterThanEqual
+        | Method::IsNull
+        | Method::IsNotNull => {
+            scalar(query.attribute())
+                && query.values().values().all(|value| {
+                    matches!(value, QValue::Null | QValue::Bool(_) | QValue::Int(_) | QValue::Float(_) | QValue::Str(_))
+                })
+        }
+        _ => false,
+    })
+}
+
+/// A staged document as a plain read sees it (`resolveStaged()`): the document, whether it
+/// matches the filters, and its place among the rows not stored yet (`$pending`).
+#[derive(Debug)]
+pub(crate) struct Resolved {
+    pub document: Document,
+    pub matches: bool,
+    pub pending: Option<usize>,
+}
+
+/// `resolveStaged()` over `staged` ([`replay_table()`]), with `stored` the stored rows of the
+/// staged IDs the caller can read and `stored_matches` the IDs of those the database finds
+/// `filters` match. A staged update of a row the caller cannot read is dropped, a staged create
+/// or an upsert of a row that is not stored is pending, and anything else is laid over its stored
+/// row. Whether a row matches is decided by [`matches()`] for a pending row or one whose staged
+/// changes touch a filtered attribute, and by the database otherwise. `None` where PHP would add
+/// to a value that is not a plain number, or a filter compares values [`matches()`] does not.
+pub(crate) fn resolve(
+    staged: &[(String, Staged)],
+    stored: &HashMap<String, Document>,
+    stored_matches: &HashSet<String>,
+    filters: &[Query],
+) -> Option<Vec<Resolved>> {
+    let filtered: Vec<&str> = filters.iter().map(|filter| filter.attribute()).collect();
+    let mut resolved = Vec::new();
+    let mut pending = 0;
+    for (id, state) in staged {
+        let row = stored.get(id);
+        let (document, changes, increments) = match state {
+            Staged::Deleted => continue,
+            Staged::None | Staged::Unported => return None,
+            Staged::Created(changes) => (pend(changes.clone(), &[], id)?, changes, &[][..]),
+            Staged::Changed { upsert, document: changes, increments } => match row {
+                Some(row) => (merge(row.clone(), changes, increments)?, changes, &increments[..]),
+                None if *upsert => (pend(changes.clone(), increments, id)?, changes, &increments[..]),
+                None => continue,
+            },
+        };
+        let is_pending = matches!(state, Staged::Created(_)) || row.is_none();
+        let touched = changes
+            .attributes()
+            .iter()
+            .map(|(key, _)| key_text(key))
+            .chain(increments.iter().map(|(attribute, _)| attribute.clone()))
+            .any(|attribute| filtered.contains(&attribute.as_str()));
+        let matched = if is_pending || touched { matches(&document, filters)? } else { stored_matches.contains(id) };
+        let place = is_pending.then(|| {
+            pending += 1;
+            pending - 1
+        });
+        resolved.push(Resolved { document, matches: matched, pending: place });
+    }
+    Some(resolved)
+}
+
+/// A row not stored yet: its staged values, increments added, under its ID.
+fn pend(document: Document, increments: &[(String, Number)], id: &str) -> Option<Document> {
+    let mut document = add(document, increments)?;
+    document.put("$id", Value::from(id));
+    Some(document)
+}
+
+/// `documentMatchesFilters()` for the filters [`listable()`] accepts, with PHP's loose
+/// comparisons (`in_array()`, `<`, `>`); `None` for a value that is not a scalar.
+pub(crate) fn matches(document: &Document, filters: &[Query]) -> Option<bool> {
+    for filter in filters {
+        let value = document.get(filter.attribute()).cloned().unwrap_or(Value::Null);
+        if !scalar(&value) {
+            return None;
+        }
+        let values = utopia_database::value::from_query_array(filter.values());
+        // `$values[0]`, `null` when missing.
+        let first = values.get(&ArrayKey::Int(0)).cloned().unwrap_or(Value::Null);
+        let null = matches!(value, Value::Null);
+        let matched = match filter.method() {
+            Method::Equal => php_std::sort::in_array(&value, &values, false),
+            Method::NotEqual => !php_std::sort::in_array(&value, &values, false),
+            // `$docValue < $values[0]`, `$docValue <= $values[0]`.
+            Method::LessThan => !null && value.compare(&first) < 0,
+            Method::LessThanEqual => !null && value.compare(&first) <= 0,
+            // `$docValue > $values[0]` is `$values[0] < $docValue` to PHP.
+            Method::GreaterThan => !null && first.compare(&value) < 0,
+            Method::GreaterThanEqual => !null && first.compare(&value) <= 0,
+            Method::IsNull => null,
+            Method::IsNotNull => !null,
+            _ => return None,
+        };
+        if !matched {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+fn scalar(value: &Value) -> bool {
+    matches!(value, Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_))
+}
+
+/// The order a read returns rows in (`orders()`), from the queries' order attributes and
+/// directions, with the `$sequence` tie break the database adds: in the leading order's
+/// direction when that is by `$createdAt` or `$updatedAt`, else ascending.
+pub(crate) fn orders(attributes: &[String], directions: &[OrderDirection]) -> Vec<(String, OrderDirection)> {
+    let mut orders: Vec<(String, OrderDirection)> = attributes
+        .iter()
+        .zip(directions)
+        .filter(|(_, direction)| **direction != OrderDirection::Random)
+        .map(|(attribute, direction)| {
+            (if attribute.is_empty() { "$sequence".to_owned() } else { attribute.clone() }, *direction)
+        })
+        .collect();
+    if !orders.iter().any(|(attribute, _)| attribute == "$id" || attribute == "$sequence") {
+        let direction = match orders.first() {
+            Some((attribute, direction)) if attribute == "$createdAt" || attribute == "$updatedAt" => *direction,
+            _ => OrderDirection::Asc,
+        };
+        orders.push(("$sequence".to_owned(), direction));
+    }
+    orders
+}
+
+/// One order's place of a row (`sortKey()`'s `[int, mixed, int]`): a null value first, then the
+/// values, then the rows not stored yet in the order the transaction stages them.
+#[derive(Debug, Clone)]
+pub(crate) enum Key {
+    Null,
+    Value(Value),
+    Pending(usize),
+}
+
+/// `sortKey()`: the place of `document` in each of `orders`, `pending` its place among the rows
+/// not stored yet. Such a row sorts after every stored one on `$sequence`, and on a `$createdAt`
+/// or `$updatedAt` it has no value for.
+pub(crate) fn sort_key(document: &Document, orders: &[(String, OrderDirection)], pending: Option<usize>) -> Vec<Key> {
+    orders
+        .iter()
+        .map(|(attribute, _)| {
+            let sequence = attribute == "$sequence";
+            let value = if sequence { None } else { document.get(attribute) };
+            match pending {
+                Some(place)
+                    if sequence || (value.is_none() && (attribute == "$createdAt" || attribute == "$updatedAt")) =>
+                {
+                    Key::Pending(place)
+                }
+                // `(int) $document->getSequence()`.
+                _ if sequence => Key::Value(Value::Int(text(document.sequence()).parse().unwrap_or(0))),
+                _ => value.map_or(Key::Null, |value| Key::Value(value.clone())),
+            }
+        })
+        .collect()
+}
+
+/// Whether PHP's `usort()` over `keys` with `compareKeys()` orders them as a stable sort by
+/// [`compare_keys()`] does: the values of each order are all numbers, all booleans or all strings,
+/// and at most one of those strings may be numeric, so `<=>` is a total order over them (PHP
+/// compares two numeric strings as numbers and any other pair byte by byte, which is not).
+pub(crate) fn sortable(keys: &[&[Key]], orders: usize) -> bool {
+    (0..orders).all(|position| {
+        let values = keys.iter().filter_map(|key| match key.get(position) {
+            Some(Key::Value(value)) => Some(value),
+            _ => None,
+        });
+        let (mut numbers, mut booleans, mut strings, mut numeric) = (false, false, false, 0);
+        for value in values {
+            match value {
+                Value::Int(_) | Value::Float(_) => numbers = true,
+                Value::Bool(_) => booleans = true,
+                Value::Str(text) => {
+                    strings = true;
+                    numeric += usize::from(maybe_numeric(text.as_bytes()));
+                }
+                _ => return false,
+            }
+        }
+        usize::from(numbers) + usize::from(booleans) + usize::from(strings) <= 1 && numeric <= 1
+    })
+}
+
+/// Whether `text` may be a PHP numeric string: past PHP's whitespace, only digits, signs, dots
+/// and exponents. Every numeric string is; some others are too, and are refused as well.
+fn maybe_numeric(text: &[u8]) -> bool {
+    let blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c');
+    let start = text.iter().position(|b| !blank(b)).unwrap_or(text.len());
+    let end = text.iter().rposition(|b| !blank(b)).map_or(start, |end| end + 1);
+    let trimmed = &text[start..end.max(start)];
+    !trimmed.is_empty() && trimmed.iter().all(|b| matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
+}
+
+/// `compareKeys()`: the first order the rows differ on decides, reversed when descending.
+pub(crate) fn compare_keys(a: &[Key], b: &[Key], orders: &[(String, OrderDirection)]) -> Ordering {
+    for ((x, y), (_, direction)) in a.iter().zip(b).zip(orders) {
+        // `[int, mixed, int] <=> [int, mixed, int]`, element by element.
+        let ordering = match (x, y) {
+            (Key::Null, Key::Null) => Ordering::Equal,
+            (Key::Value(x), Key::Value(y)) => x.compare(y).cmp(&0),
+            (Key::Pending(x), Key::Pending(y)) => x.cmp(y),
+            _ => tag(x).cmp(&tag(y)),
+        };
+        if ordering != Ordering::Equal {
+            return if *direction == OrderDirection::Desc { ordering.reverse() } else { ordering };
+        }
+    }
+    Ordering::Equal
+}
+
+fn tag(key: &Key) -> u8 {
+    match key {
+        Key::Null => 0,
+        Key::Value(_) => 1,
+        Key::Pending(_) => 2,
+    }
 }

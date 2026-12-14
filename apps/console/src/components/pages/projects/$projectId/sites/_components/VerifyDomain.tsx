@@ -63,10 +63,7 @@ export function VerifyDomain({
         )
         onOpenChange(false)
         onVerifySuccess()
-      } else if (
-        updated.status === 'created' ||
-        updated.status === 'unverified'
-      ) {
+      } else if (updated.status === 'unverified') {
         setVerificationError(dnsPendingVerificationError(t))
         toast.info(notVerifiedYetMessage(t, rule))
       } else {

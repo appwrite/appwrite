@@ -106,7 +106,7 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-function threat(id: string, resourceId: string) {
+function threat(id: string, resourceId: string, description = `Phishing page on ${resourceId}`) {
   return {
     $id: id,
     $createdAt: now,
@@ -120,14 +120,17 @@ function threat(id: string, resourceId: string) {
     resourceCreatedAt: now,
     type: 'phishing',
     status: 'open',
-    description: `Phishing page on ${resourceId}`,
+    description,
     createdBy: 'scanner',
     hashSignature: '',
     analysisFiles: [],
   }
 }
 
-const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-login')]
+/** Analysis writes findings far longer than the 255 chars an organization block keeps. */
+const LONG_FINDING = `Phishing page on bank-login. ${'The page copies a bank sign-in form and posts the credentials to a third-party host. '.repeat(6)}`
+
+const THREATS = [threat('threat1', 'bank-login', LONG_FINDING), threat('threat2', 'wallet-login')]
 
 async function mockAppwriteApi(
   page: Page,
@@ -174,6 +177,15 @@ async function mockAppwriteApi(
         return json(200, user({ $id: OWNER, name: 'Mallory Phisher', status: false }))
       }
       if (path === '/manager/organizations/status' && method === 'PATCH') {
+        // Like Cloud: the reason is `Text(255)`.
+        if (Array.from(JSON.parse(request.postData() || '{}').reason ?? '').length > 255) {
+          return json(400, {
+            message: 'Invalid `reason` param: Value must be a valid string and no longer than 255 chars',
+            code: 400,
+            type: 'general_argument_invalid',
+            version: '1.0',
+          })
+        }
         return json(200, { ...organization, status: 'blocked' })
       }
       const one = THREATS.find((t) => path === `/admin/threats/${t.$id}`)
@@ -299,7 +311,8 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Block site' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Block resources' })
-    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    // The resource the menu picked, shown in the dialog's resource picker.
+    await expect(dialog.getByRole('combobox', { name: 'Resource', exact: true })).toContainText('bank-login')
     await dialog.getByRole('button', { name: 'Block', exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -406,8 +419,12 @@ test.describe('admin explorer (mocked API)', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Add to organization' })
     await expect(dialog.getByText('Dana Okafor')).toBeVisible()
-    await dialog.getByLabel('Organization ID').fill(ORG)
-    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    // The organization picker: search it by ID, then pick the match.
+    const organization = dialog.getByRole('combobox', { name: 'Organization', exact: true })
+    await organization.click()
+    await page.getByPlaceholder('Name or organization ID').fill(ORG)
+    await page.getByRole('option', { name: /Personal projects/ }).first().click()
+    await expect(organization).toContainText('Personal projects')
     await dialog.getByLabel('Reason').fill('Ticket 4823')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
@@ -494,9 +511,12 @@ test.describe('admin explorer (mocked API)', () => {
     expect(accounts.map((c) => c.body)).toEqual([expect.objectContaining({ userId: OWNER, status: false })])
     const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
     expect(org?.body).toMatchObject({ teamId: ORG, status: false })
+    // The organization keeps the finding cut to 255 chars; the project block keeps all of it.
+    expect(org?.body.reason).toHaveLength(255)
+    expect(LONG_FINDING.startsWith(String(org?.body.reason).slice(0, -1))).toBe(true)
     const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
     expect(blocks.map((c) => c.body)).toEqual([
-      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects' }),
+      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason: LONG_FINDING }),
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
@@ -599,8 +619,10 @@ test.describe('admin explorer (mocked API)', () => {
     await page.locator('[data-analytics="user-menu"]').click()
 
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem', { name: 'Generator' })).toBeVisible()
-    await expect(menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer)$/ })).toHaveCount(0)
+    await expect(menu.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer|Generator)$/ }),
+    ).toHaveCount(0)
     await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
     await expect(page).toHaveURL(/\/admin$/)
   })

@@ -2064,10 +2064,7 @@ export function View() {
                                           return
                                         }
                                         stackedRowTouchActivateRef.current = true
-                                        handleFileRowClick(
-                                          file,
-                                          e as unknown as MouseEvent,
-                                        )
+                                        handleFileRowClick(file, e)
                                       }
                                     : undefined
                                 }

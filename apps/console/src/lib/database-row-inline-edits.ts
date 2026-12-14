@@ -1,7 +1,23 @@
 import { DatabaseType } from '@/lib/databases/database-type'
+import { stringifySpreadsheetCellValue } from '@/lib/spreadsheet-cell-formatting'
 import { isTableColumnStatusPending } from '@/lib/utils/database-columns'
 
 export type RowCellValue = string | number | bigint | boolean | unknown[] | null
+
+// SQL result sets can include JSON objects, which the editor displays as text.
+export function toRowCellValue(value: unknown): RowCellValue {
+  if (value == null) return null
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'bigint' ||
+    typeof value === 'boolean' ||
+    Array.isArray(value)
+  ) {
+    return value
+  }
+  return stringifySpreadsheetCellValue(value)
+}
 
 export type PendingRowCellEdit = {
   databaseId: string

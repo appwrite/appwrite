@@ -121,15 +121,18 @@ export function IndexesSpreadsheet({
 }: CollectionIndexesSpreadsheetProps) {
   const t = useT()
   const dbLabels = getLocalizedDatabaseConsoleLabels(t, DB_KIND)
-  const params = useParams({ strict: false })
-  const projectId = params.projectId as string
-  const databaseId = params.databaseId as string
+  const { projectId, databaseId } = useParams({
+    from: '/_public/projects/$projectId/databases/$dbKind/$databaseId',
+  })
   const collectionId = table.$id
-  const navigate = useNavigate()
+  const navigate = useNavigate({
+    from: '/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/indexes',
+  })
   const location = useLocation()
-  const search = useSearch({ strict: false }) as
-    | { query?: string; page?: number; limit?: number }
-    | undefined
+  const search = useSearch({
+    from: '/_public/projects/$projectId/databases/$dbKind/$databaseId/collections/$collectionId/indexes',
+    shouldThrow: false,
+  })
   const indexesFilterMapFromUrl = useMemo(
     () => queryParamToMap(search?.query ?? null),
     [search?.query],
@@ -191,14 +194,10 @@ export function IndexesSpreadsheet({
 
   const navigateIndexesList = (updates: { page?: number; limit?: number }) => {
     navigate({
-      search: ((prev: Record<string, unknown>) => {
-        const next = {
-          ...(typeof prev === 'object' && prev !== null ? prev : {}),
-          ...(updates.page != null && { page: updates.page }),
-          ...(updates.limit != null && { limit: updates.limit }),
-        }
-        return next
-      }) as never,
+      search: (prev) => ({
+        ...prev,
+        ...updates,
+      }),
       replace: true,
     })
   }

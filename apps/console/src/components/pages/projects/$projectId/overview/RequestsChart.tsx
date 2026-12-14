@@ -171,7 +171,7 @@ function buildFallbackSkeletonShell(
   )
   if (shell.length > 0) return shell
 
-  return SKELETON_WAVE.map((weight, index) => ({
+  return SKELETON_WAVE.map((_, index) => ({
     date: `${index + 1}`,
     day: new Date(from.getTime() + index * 60 * 60 * 1000),
     total: 0,
