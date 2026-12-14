@@ -216,14 +216,38 @@ export function patchResourceAfterRedeploy<
   }
 }
 
-export function keepNewerLatestDeployment<
-  T extends {
-    live?: boolean
-    latestDeploymentId?: string | null
-    latestDeploymentStatus?: string
-    latestDeploymentCreatedAt?: string
-  },
->(previous: T | undefined, incoming: T): T {
+type LatestDeployment = {
+  live?: boolean
+  latestDeploymentId?: string | null
+  latestDeploymentStatus?: string
+  latestDeploymentCreatedAt?: string
+}
+
+function hasDeployment(value: unknown): value is LatestDeployment {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    ('latestDeploymentCreatedAt' in value || 'live' in value) &&
+    (!('latestDeploymentCreatedAt' in value) ||
+      typeof value.latestDeploymentCreatedAt === 'string') &&
+    (!('latestDeploymentStatus' in value) ||
+      typeof value.latestDeploymentStatus === 'string') &&
+    (!('latestDeploymentId' in value) ||
+      value.latestDeploymentId == null ||
+      typeof value.latestDeploymentId === 'string') &&
+    (!('live' in value) || typeof value.live === 'boolean')
+  )
+}
+
+export function shareLatestDeployment(previous: unknown, incoming: unknown) {
+  if (!hasDeployment(previous) || !hasDeployment(incoming)) return incoming
+  return keepNewerLatestDeployment(previous, incoming)
+}
+
+export function keepNewerLatestDeployment<T extends LatestDeployment>(
+  previous: T | undefined,
+  incoming: T,
+): T {
   if (!previous || incoming.live) return incoming
 
   const newerCreatedAt = newerTimestamp(

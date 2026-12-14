@@ -358,10 +358,12 @@ function filterMenuSections(
     .filter((section) => section.items.length > 0)
 }
 
-function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
+type MenuItemGroup = {
   category: string | null
   items: MenuItem[]
-}> {
+}
+
+function groupFeatureFlagMenuItems(items: MenuItem[]): MenuItemGroup[] {
   const categoryOrder: string[] = []
   const categoryGroups = new Map<string, MenuItem[]>()
   const uncategorized: MenuItem[] = []
@@ -379,7 +381,7 @@ function groupFeatureFlagMenuItems(items: MenuItem[]): Array<{
     categoryGroups.get(item.category)?.push(item)
   }
 
-  const groups = categoryOrder.map((category) => ({
+  const groups: MenuItemGroup[] = categoryOrder.map((category) => ({
     category,
     items: categoryGroups.get(category) ?? [],
   }))

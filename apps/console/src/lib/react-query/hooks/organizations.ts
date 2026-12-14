@@ -402,16 +402,7 @@ export async function fetchOrganizationScopes(
     return { roles: [...DEFAULT_ROLES], scopes: [...DEFAULT_SCOPES] }
   }
   try {
-    const orgService = sdk.forConsole.organizations as unknown as {
-      getScopes?(params: {
-        organizationId: string
-        projectId?: string
-      }): Promise<{ roles?: string[]; scopes?: string[] }>
-    }
-    if (typeof orgService.getScopes !== 'function') {
-      return { roles: [...DEFAULT_ROLES], scopes: [...DEFAULT_SCOPES] }
-    }
-    const response = await orgService.getScopes({
+    const response = await sdk.forConsole.organizations.getScopes({
       organizationId,
       ...(projectId ? { projectId } : {}),
     })
@@ -788,26 +779,11 @@ export async function fetchBillingAddress(billingAddressId: string) {
  */
 export async function fetchBillingPlans() {
   try {
-    // Use console service to fetch plans
-    // Console service exposes getPlans() (not plans()) - SDK types may not include it in all builds
-    const consoleService = sdk.forConsole.console as unknown as {
-      getPlans(): Promise<{ plans: unknown[]; total: number }>
-      getPlan(params: { planId: string }): Promise<unknown>
-    }
+    const consoleService = sdk.forConsole.console
     const response = await consoleService.getPlans()
-
-    // Transform array response to object format keyed by plan $id
-    // Response format: { total: number, plans: BillingPlan[] }
-    // We need: { plans: { [planId]: planData } }
     const plansObject: Record<string, Models.BillingPlan> = {}
-
-    if (response.plans && Array.isArray(response.plans)) {
-      response.plans.forEach((plan: unknown) => {
-        const p = plan as Models.BillingPlan
-        if (p.$id) {
-          plansObject[p.$id] = p
-        }
-      })
+    for (const plan of response.plans) {
+      if (plan.$id) plansObject[plan.$id] = plan
     }
 
     // The API gates Start by request IP, so the debug country mock adds it back.
@@ -816,9 +792,9 @@ export async function fetchBillingPlans() {
       isStartPlanEligibleCountry(readMockLocaleCountryCookie()) &&
       !plansObject[START_PLAN_ID]
     ) {
-      const startPlan = (await consoleService
+      const startPlan = await consoleService
         .getPlan({ planId: START_PLAN_ID })
-        .catch(() => null)) as Models.BillingPlan | null
+        .catch(() => null)
       if (startPlan?.$id) {
         plansObject[startPlan.$id] = startPlan
         total += 1

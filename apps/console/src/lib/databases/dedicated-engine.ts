@@ -107,6 +107,41 @@ function parseDedicatedConnectionString(connectionString: string): {
   }
 }
 
+/**
+ * A reset queues a rotation. Only the database fetched after that specific
+ * operation completes contains the new connection details.
+ */
+export async function resetDedicatedDatabaseCredentials(
+  service: Pick<
+    ProjectSdk['postgresql' | 'mysql'],
+    'updateCredentials' | 'listOperations' | 'get'
+  >,
+  databaseId: string,
+) {
+  let operation = await service.updateCredentials({ databaseId })
+  const deadline = Date.now() + 5 * 60_000
+  while (operation.status === 'queued' || operation.status === 'running') {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        'The password reset is still pending. Check back in a few minutes.',
+      )
+    }
+    const { operations } = await service.listOperations({ databaseId })
+    const current = operations.find((item) => item.$id === operation.$id)
+    if (current) operation = current
+    if (operation.status === 'queued' || operation.status === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+    }
+  }
+
+  if (operation.status !== 'completed') {
+    throw new Error(
+      operation.errorMessage || 'Failed to reset database password',
+    )
+  }
+  return service.get({ databaseId })
+}
+
 /** Map inline connection fields from `Models.DedicatedDatabase.get()`. */
 export function mapDedicatedDatabaseCredentials(
   database: Models.DedicatedDatabase,

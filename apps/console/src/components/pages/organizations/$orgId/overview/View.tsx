@@ -4928,21 +4928,14 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                     },
                   )
 
+                  const nextAccount = updatedAccount ?? account
                   let nextOrgId = remainingOrgs[0]?.$id
                   if (nextOrgId) {
                     await prefetchOrganizationOverviewData(
                       queryClient,
                       nextOrgId,
                     )
-                  } else {
-                    const nextAccount = {
-                      ...(updatedAccount &&
-                      typeof updatedAccount === 'object' &&
-                      '$id' in updatedAccount
-                        ? updatedAccount
-                        : account),
-                      prefs: nextPrefs,
-                    }
+                  } else if (nextAccount) {
                     nextOrgId = await resolveAndPrefetchDefaultOrganization(
                       queryClient,
                       nextAccount,

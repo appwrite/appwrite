@@ -224,7 +224,7 @@ export function View() {
       if (trimmed === (urlSearch ?? '')) return
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
       navigate({
-        to: '/projects/$projectId/databases/',
+        to: '/projects/$projectId/databases',
         params: { projectId: projectId! },
         search: (prev: Record<string, unknown>) => {
           const next = {
@@ -260,7 +260,7 @@ export function View() {
   ) => {
     const newMap = setSelectedDatabaseTypesInFilterMap(filterMap, types)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -346,7 +346,7 @@ export function View() {
     }
     newMap.set(compactKey, queryStr)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -365,7 +365,7 @@ export function View() {
     const newMap = new Map(filterMap)
     newMap.delete(key)
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -386,7 +386,7 @@ export function View() {
 
   const clearAllFilters = () => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -429,7 +429,7 @@ export function View() {
 
   const handlePageChange = (page: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => ({
         ...prev,
@@ -446,7 +446,7 @@ export function View() {
 
   const handlePageSizeChange = (newPageSize: number) => {
     navigate({
-      to: '/projects/$projectId/databases/',
+      to: '/projects/$projectId/databases',
       params: { projectId: projectId! },
       search: (prev: Record<string, unknown>) => {
         const next = {
@@ -521,7 +521,7 @@ export function View() {
                 filterScope="databases"
                 onApplyQuery={(queryParam) => {
                   navigate({
-                    to: '/projects/$projectId/databases/',
+                    to: '/projects/$projectId/databases',
                     params: { projectId: projectId! },
                     search: (prev: Record<string, unknown>) => ({
                       ...prev,

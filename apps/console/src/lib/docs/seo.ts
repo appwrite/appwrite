@@ -9,7 +9,10 @@ export function getDocsCanonicalUrl(slug: string): string {
   return `${SITE_ORIGIN}${path}`
 }
 
-export function getDocsPageTitle(meta: DocsPageMeta, isOverview = false): string {
+export function getDocsPageTitle(
+  meta: Pick<DocsPageMeta, 'title'>,
+  isOverview = false,
+): string {
   if (isOverview) return `${meta.title} - Overview - Appwrite`
   return `${meta.title} - Docs - Appwrite`
 }
@@ -46,7 +49,7 @@ export function getDocsOgImageUrl(
 }
 
 export function getDocsMetaTags(
-  meta: DocsPageMeta,
+  meta: Pick<DocsPageMeta, 'title' | 'description'>,
   slug: string,
   options?: { canonicalSlug?: string; siteOrigin?: string },
 ) {
@@ -75,7 +78,7 @@ export function getDocsMetaTags(
 }
 
 export function getDocsBreadcrumbSchema(
-  meta: DocsPageMeta,
+  meta: Pick<DocsPageMeta, 'title'>,
   slug: string,
   options?: { canonicalSlug?: string },
 ) {
@@ -109,7 +112,8 @@ export function getDocsBreadcrumbSchema(
 }
 
 export function getDocsArticleSchema(
-  meta: DocsPageMeta,
+  meta: Pick<DocsPageMeta, 'title' | 'description'> &
+    Partial<Pick<DocsPageMeta, 'readingTimeMinutes'>>,
   slug: string,
   options?: { canonicalSlug?: string },
 ) {
