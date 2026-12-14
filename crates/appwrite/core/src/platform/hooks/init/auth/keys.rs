@@ -22,7 +22,7 @@ pub(super) enum KeyOwner {
 /// before the action as in PHP: the update and its cache purges are done
 /// by the time the response is sent. Not in shadow mode: neither the
 /// update, its lock nor its purges.
-pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: crate::database::project::Key) {
+pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: &crate::database::project::Key) {
     if context.state.is_shadow() {
         return;
     }

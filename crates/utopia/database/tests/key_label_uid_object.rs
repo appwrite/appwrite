@@ -153,7 +153,7 @@ fn label_test_values() {
 }
 
 #[test]
-#[allow(clippy::approx_constant)] // PHP's test value, not π
+#[expect(clippy::approx_constant, reason = "PHP's test value, not π")]
 fn label_non_string_values_rejected() {
     let object = label();
     assert!(!object.is_valid(&Value::Int(42)));

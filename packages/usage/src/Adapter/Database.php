@@ -77,10 +77,6 @@ class Database extends SQL
             throw new \Exception('You need to create the database before running Usage setup');
         }
 
-        // Event schema is a superset of the gauge schema for the dimensions
-        // that exist in both (resourceId, resourceInternalId, teamId,
-        // teamInternalId, ordinal), so a single Database collection backed
-        // by the event schema works for both types.
         $attributes = $this->getAttributeDocuments(Usage::TYPE_EVENT);
         $indexes = $this->getIndexDocuments(Usage::TYPE_EVENT);
 
@@ -88,6 +84,21 @@ class Database extends SQL
         // ClickHouse uses separate tables instead, so this lives in the Database adapter only.
         $attributes[] = Attribute::string(key: 'type', size: 16);
         $indexes[] = Index::key(key: 'index-type', attributes: ['type']);
+
+        // The gauge-only dimensions (parentInternalId) go last, after
+        // the columns earlier releases created in this order.
+        $keys = \array_map(static fn (Attribute $attribute): string => $attribute->key, $attributes);
+        foreach ($this->getAttributeDocuments(Usage::TYPE_GAUGE) as $attribute) {
+            if (!\in_array($attribute->key, $keys, true)) {
+                $attributes[] = $attribute;
+            }
+        }
+        $indexKeys = \array_map(static fn (Index $index): string => $index->key, $indexes);
+        foreach ($this->getIndexDocuments(Usage::TYPE_GAUGE) as $index) {
+            if (!\in_array($index->key, $indexKeys, true)) {
+                $indexes[] = $index;
+            }
+        }
 
         try {
             $this->db->createCollection(Collection::create(

@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, Boxes, Code2, LayoutGrid, List, Package } from 'lucide-react'
+import { ArrowUpRight, Boxes, Code2, Gauge, LayoutGrid, List, Package } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { LibrarySummary } from '@/lib/docs'
+import { times, type LibrarySummary } from '@/lib/docs'
 import { setLayout, useLayout, type Layout } from '@/lib/prefs'
 import { Crumbs } from './Crumbs'
 import { StatusBadge } from './Status'
@@ -69,6 +69,17 @@ function ClassesBadge({ lib, short }: { lib: LibrarySummary; short?: boolean }) 
   )
 }
 
+/** Its benchmarks against PHP in one figure: `3.9×` PHP's speed. */
+function SpeedBadge({ lib }: { lib: LibrarySummary }) {
+  if (!lib.bench) return null
+  return (
+    <span className="inline-flex items-center gap-1 text-ink-soft" title={`${times(lib.bench.speedup)} PHP's speed: the geometric mean of ${lib.bench.benchmarks} benchmarks`}>
+      <Gauge className="size-3 text-rust" />
+      {times(lib.bench.speedup)}
+    </span>
+  )
+}
+
 /** A library in a grid of cards. */
 export function LibraryCard({ lib }: { lib: LibrarySummary }) {
   return (
@@ -97,6 +108,7 @@ export function LibraryCard({ lib }: { lib: LibrarySummary }) {
             {lib.counts.examples} examples
           </span>
         ) : null}
+        <SpeedBadge lib={lib} />
         <ClassesBadge lib={lib} />
         <LinesBadge lib={lib} />
       </div>
@@ -131,6 +143,7 @@ export function LibraryRow({ lib }: { lib: LibrarySummary }) {
             {lib.counts.examples}
           </span>
         ) : null}
+        <SpeedBadge lib={lib} />
         <ClassesBadge lib={lib} short />
         <LinesBadge lib={lib} />
         <StatusBadge status={lib.status} />

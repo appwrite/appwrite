@@ -9,8 +9,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+appwrite-compute.workspace = true
 appwrite-core.workspace = true
-appwrite-functions.workspace = true
 php-std.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
@@ -27,3 +27,6 @@ utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
 utopia-telemetry.workspace = true
+
+[lints]
+workspace = true

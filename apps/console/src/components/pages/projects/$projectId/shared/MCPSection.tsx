@@ -8,7 +8,7 @@ import {
   MCP_OPENCODE_CONFIG_SNIPPET,
   MCP_SELF_HOSTED_DOCS_URL,
   MCP_SERVER_URL,
-  getCursorMcpInstallUrl,
+  getGrokBuildMcpInstallUrl,
   getMcpClaudeCodeInstallCommand,
   getSelfHostedClaudeCodeInstallCommand,
   getSelfHostedCodexConfig,
@@ -48,7 +48,7 @@ export type McpToolId =
   | 'claude-code'
   | 'chatgpt'
   | 'codex'
-  | 'cursor'
+  | 'grok-build'
   | 'claude-desktop'
   | 'vscode'
   | 'opencode'
@@ -95,12 +95,12 @@ export function getCloudMcpTools(t: Translator): McpToolConfig[] {
       code: MCP_CODEX_INSTALL_COMMAND,
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: jsonSnippet(MCP_EDITOR_CONFIG_SNIPPET),
-      installUrl: getCursorMcpInstallUrl(),
+      installUrl: getGrokBuildMcpInstallUrl(),
     },
     {
       id: 'claude-desktop',
@@ -150,9 +150,9 @@ function getSelfHostedMcpTools(
       code: getSelfHostedCodexConfig(projectId, endpoint),
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
       language: 'json',
       code: editorConfig,
     },
@@ -182,7 +182,7 @@ function getSelfHostedMcpTools(
 
 /**
  * MCP server section: Cloud uses the remote Appwrite MCP server with per-tool
- * install instructions; self-hosted uses local uvx + API key. Cursor and VS Code
+ * install instructions; self-hosted uses local uvx + API key. Grok Build and VS Code
  * include a one-click Install action on Cloud. Reused in project settings
  * Overview and Connect project modal.
  */
