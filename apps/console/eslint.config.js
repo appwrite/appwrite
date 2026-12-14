@@ -65,6 +65,7 @@ export default tseslint.config(
         },
       ],
       'unused-imports/no-unused-imports': 'error',
+      'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'no-irregular-whitespace': [
         'error',
