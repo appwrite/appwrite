@@ -14,7 +14,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { Query, type Models } from '@appwrite.io/console'
+import { Query, UsageInterval, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import {
@@ -23,7 +23,7 @@ import {
   type ResourceRow,
 } from '@/lib/admin/resources'
 import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
-import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
+import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 import { USAGE_EVENTS_METRICS_PER_REQUEST } from '@/lib/usage/usage-events-common'
 
@@ -410,12 +410,13 @@ export function adminProjectUsageQueryOptions(args: {
       const start = new Date(end.getTime() - (days - 1) * DAY_MS)
       start.setUTCHours(0, 0, 0, 0)
       const window = {
-        interval: '1d' as const,
+        interval: UsageInterval.OneDay,
         startAt: start.toISOString(),
         endAt: end.toISOString(),
-        orderBy: 'time' as const,
-        orderDir: 'asc' as const,
-        limit: USAGE_API_MAX_LIMIT,
+        ...resolveUsageListOrder({
+          interval: UsageInterval.OneDay,
+          hasDimensions: false,
+        }),
       }
       const usage = sdk.forProjectAs(projectId, region, actorId!).usage
       // The API takes a few metrics per request: ask in batches.

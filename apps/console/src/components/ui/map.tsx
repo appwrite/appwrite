@@ -77,7 +77,6 @@ export function Map({
   React.useEffect(() => {
     if (!mapContainerRef.current) return
 
-    let map: maplibregl.Map | null = null
     let resizeObserver: ResizeObserver | null = null
     let timeoutId: NodeJS.Timeout | null = null
     let mutationObserver: MutationObserver | null = null
@@ -118,7 +117,7 @@ export function Map({
       }
 
       try {
-        map = new maplibregl.Map({
+        const map = new maplibregl.Map({
           container: mapContainerRef.current,
           style: mapStyle,
           ...mapOptions,
@@ -135,7 +134,7 @@ export function Map({
           setIsLoaded(true)
           // Force resize after load
           setTimeout(() => {
-            if (map) {
+            if (mapRef.current === map) {
               map.resize()
             }
           }, 50)
@@ -147,9 +146,9 @@ export function Map({
 
         // Resize map when container dimensions change
         resizeObserver = new ResizeObserver(() => {
-          if (map && mapContainerRef.current && checkVisibility()) {
+          if (mapContainerRef.current && checkVisibility()) {
             requestAnimationFrame(() => {
-              map.resize()
+              if (mapRef.current === map) map.resize()
             })
           }
         })
@@ -161,10 +160,10 @@ export function Map({
         // Watch for visibility changes (e.g., when tab becomes visible)
         if (mapContainerRef.current.parentElement) {
           mutationObserver = new MutationObserver(() => {
-            if (checkVisibility() && map && !isLoaded) {
+            if (checkVisibility() && !isLoaded) {
               // Container just became visible, try to initialize
               setTimeout(() => {
-                if (map) {
+                if (mapRef.current === map) {
                   map.resize()
                 }
               }, 100)
@@ -219,15 +218,7 @@ export function Map({
 }
 
 // Marker context for popup/tooltip
-const MarkerContext = React.createContext<{
-  marker: maplibregl.Marker | null
-  popup: maplibregl.Popup | null
-  setPopup: (popup: maplibregl.Popup | null) => void
-}>({
-  marker: null,
-  popup: null,
-  setPopup: () => {},
-})
+const MarkerContext = React.createContext<maplibregl.Marker | null>(null)
 
 interface MapMarkerProps extends Omit<maplibregl.MarkerOptions, 'element'> {
   longitude: number
@@ -254,16 +245,12 @@ export function MapMarker({
   ...markerOptions
 }: MapMarkerProps) {
   const { map, isLoaded } = useMap()
-  const markerRef = React.useRef<maplibregl.Marker | null>(null)
-  const elementRef = React.useRef<HTMLDivElement | null>(null)
-  const popupRef = React.useRef<maplibregl.Popup | null>(null)
-  const [popup, setPopup] = React.useState<maplibregl.Popup | null>(null)
+  const [marker, setMarker] = React.useState<maplibregl.Marker | null>(null)
 
   React.useEffect(() => {
     if (!map || !isLoaded) return
 
     const element = document.createElement('div')
-    elementRef.current = element
 
     const marker = new maplibregl.Marker({
       element,
@@ -272,7 +259,7 @@ export function MapMarker({
       .setLngLat([longitude, latitude])
       .addTo(map)
 
-    markerRef.current = marker
+    setMarker(marker)
 
     // Enable popup on click by default if no onClick handler
     if (!onClick) {
@@ -280,13 +267,13 @@ export function MapMarker({
     }
 
     if (onClick) {
-      element.addEventListener('click', onClick as any)
+      element.addEventListener('click', onClick)
     }
     if (onMouseEnter) {
-      element.addEventListener('mouseenter', onMouseEnter as any)
+      element.addEventListener('mouseenter', onMouseEnter)
     }
     if (onMouseLeave) {
-      element.addEventListener('mouseleave', onMouseLeave as any)
+      element.addEventListener('mouseleave', onMouseLeave)
     }
     if (onDragStart) {
       marker.on('dragstart', () => {
@@ -309,37 +296,26 @@ export function MapMarker({
 
     return () => {
       marker.remove()
-      if (popupRef.current) {
-        popupRef.current.remove()
-      }
+      setMarker(null)
       if (onClick) {
-        element.removeEventListener('click', onClick as any)
+        element.removeEventListener('click', onClick)
       }
       if (onMouseEnter) {
-        element.removeEventListener('mouseenter', onMouseEnter as any)
+        element.removeEventListener('mouseenter', onMouseEnter)
       }
       if (onMouseLeave) {
-        element.removeEventListener('mouseleave', onMouseLeave as any)
+        element.removeEventListener('mouseleave', onMouseLeave)
       }
     }
   }, [map, isLoaded, longitude, latitude, onClick, onMouseEnter, onMouseLeave])
 
-  if (!elementRef.current) return null
+  if (!marker) return null
 
   return (
-    <MarkerContext.Provider
-      value={{
-        marker: markerRef.current,
-        popup: popupRef.current,
-        setPopup: (p) => {
-          popupRef.current = p
-          setPopup(p)
-        },
-      }}
-    >
+    <MarkerContext.Provider value={marker}>
       {createPortal(
         <div className="relative">{children || <DefaultMarker />}</div>,
-        elementRef.current,
+        marker.getElement(),
       )}
     </MarkerContext.Provider>
   )
@@ -375,77 +351,39 @@ export function MarkerPopup({
   closeButton = false,
   ...popupOptions
 }: MarkerPopupProps) {
-  const { marker, setPopup } = React.useContext(MarkerContext)
-  const containerRef = React.useRef<HTMLDivElement | null>(null)
-  const popupRef = React.useRef<maplibregl.Popup | null>(null)
+  const marker = React.useContext(MarkerContext)
+  const [container, setContainer] = React.useState<HTMLDivElement | null>(null)
 
   React.useEffect(() => {
     if (!marker) return
-
-    // Create container for popup content
-    const container = document.createElement('div')
-    container.className = cn('', className)
-    containerRef.current = container
-
-    // Create popup and attach to marker
+    const element = document.createElement('div')
+    element.className = cn(className)
     const popup = new maplibregl.Popup({
       closeButton,
       ...popupOptions,
-    })
-
-    popupRef.current = popup
+    }).setDOMContent(element)
     marker.setPopup(popup)
-    setPopup(popup)
-
-    // Set DOM content after a brief delay to ensure container is ready
-    const timeoutId = setTimeout(() => {
-      if (containerRef.current) {
-        popup.setDOMContent(containerRef.current)
-      }
-    }, 0)
+    setContainer(element)
 
     return () => {
-      clearTimeout(timeoutId)
-      if (popup) {
-        popup.remove()
-      }
-      setPopup(null)
+      marker.setPopup(null)
+      setContainer(null)
     }
-  }, [marker, closeButton, className, setPopup])
+  }, [marker, closeButton, className])
 
-  // Update popup content when children change
-  React.useEffect(() => {
-    if (containerRef.current && popupRef.current) {
-      popupRef.current.setDOMContent(containerRef.current)
-    }
-  }, [children])
-
-  // Render children into the container
-  if (containerRef.current) {
-    return createPortal(children, containerRef.current)
-  }
-
-  return null
+  return container ? createPortal(children, container) : null
 }
 
 interface MapControlsProps {
   position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
   showZoom?: boolean
-  showCompass?: boolean
-  showLocate?: boolean
-  showFullscreen?: boolean
   className?: string
-  onLocate?: (coords: { longitude: number; latitude: number }) => void
 }
 
 export function MapControls({
   position = 'bottom-right',
   showZoom = true,
-  showCompass = false,
-  showLocate = false,
-  showFullscreen = false,
   className,
-  onLocate,
 }: MapControlsProps) {
   const { map, isLoaded } = useMap()
 

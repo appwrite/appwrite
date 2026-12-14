@@ -21,7 +21,7 @@ import type {
   PaymentMethod as StripePaymentMethod,
   Stripe,
   StripeElements,
-  PaymentElement,
+  StripePaymentElement,
   StripeAddressElement,
 } from '@stripe/stripe-js'
 import { cn } from '@/lib/utils'
@@ -191,7 +191,7 @@ export function PaymentMethodForm({
 
   const stripeRef = useRef<Stripe | null>(null)
   const elementsRef = useRef<StripeElements | null>(null)
-  const paymentElementRef = useRef<PaymentElement | null>(null)
+  const paymentElementRef = useRef<StripePaymentElement | null>(null)
   const stripeContainerRef = useRef<HTMLDivElement>(null)
   const addressContainerRef = useRef<HTMLDivElement>(null)
   const createPaymentMethodMutationRef = useRef(
@@ -233,7 +233,7 @@ export function PaymentMethodForm({
     }
 
     let mounted = true
-    let currentPaymentElement: PaymentElement | null = null
+    let currentPaymentElement: StripePaymentElement | null = null
     let currentAddressElement: StripeAddressElement | null = null
     let hasInitialized = false
     let containerForCleanup: HTMLDivElement | null = null
