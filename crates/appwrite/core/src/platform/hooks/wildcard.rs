@@ -22,7 +22,6 @@ pub(in crate::platform) fn wildcard_route() -> Route {
             if context.state.config.fallback.is_some() || context.state.is_shadow() {
                 unported::decline(context, NotFound);
             }
-            context.error_view = Some(Vec::new());
             Err(Error::new(ErrorType::GeneralRouteNotFound))
         })
     }
