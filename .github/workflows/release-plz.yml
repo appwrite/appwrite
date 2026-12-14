@@ -1,10 +1,5 @@
 name: Release crates
 
-# On each push to main, release-plz keeps one release PR open that bumps the crates/utopia
-# crates changed since their crates.io version. Merging that PR pushes an rs/<name>/<version>
-# tag per bumped crate, and crates.yml publishes it and mirrors it to utopia-rs/<name>.
-# release-plz.toml sets publish = false: crates.yml is the only publisher.
-
 on:
   push:
     branches: [main]
@@ -22,7 +17,6 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.repository == 'appwrite/appwrite'
     steps:
-      # A tag pushed with GITHUB_TOKEN starts no workflow, so crates.yml would never run.
       - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         id: app-token
         with:
@@ -59,7 +53,6 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-      # utopia-image links libheif; release-plz packages each changed crate to compare it.
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libheif-dev
       - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149

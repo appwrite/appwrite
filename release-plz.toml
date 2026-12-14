@@ -1,16 +1,9 @@
-# release-plz opens a release PR on each push to main that bumps the crates/utopia crates
-# changed since their last crates.io version. Merging it pushes an rs/<name>/<version> tag per
-# bumped crate, and crates.yml publishes from that tag: release-plz never publishes itself.
-
 [workspace]
 publish = false
 git_release_enable = false
 changelog_update = false
 pr_draft = true
 pr_labels = ["release"]
-
-# Only the crates under crates/utopia are published; every other package sets publish = false.
-# Each crate tags rs/<name>/<version>, where utopia-<name> is the package, as crates.yml expects.
 
 [[package]]
 name = "utopia-abuse"

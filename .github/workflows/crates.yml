@@ -36,8 +36,6 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           persist-credentials: false
 
-      # rs/query/0.2.0 is the package utopia-query (crates/utopia/query) at 0.2.0, and
-      # rs/async-macros/0.1.0 is utopia-async-macros (crates/utopia/async/macros).
       - name: Resolve the crate
         id: crate
         env:
