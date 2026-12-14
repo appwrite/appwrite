@@ -129,6 +129,16 @@ type ThreatBlockPlan = {
   users: (threat: Models.Threat) => string[]
 }
 
+/** Cloud keeps at most this many characters of an organization block's reason. */
+const ORGANIZATION_REASON_LENGTH = 255
+
+/** A threat's description, cut to what an organization block keeps. */
+function organizationReason(reason: string | undefined) {
+  const chars = Array.from(reason ?? '')
+  if (chars.length <= ORGANIZATION_REASON_LENGTH) return reason
+  return `${chars.slice(0, ORGANIZATION_REASON_LENGTH - 1).join('')}…`
+}
+
 /** A threat's resource when it can be blocked on its own, inside its project. */
 function ownResource(threat: Models.Threat) {
   return BLOCKABLE.has(threat.resourceType) && threat.resourceType !== 'projects'
@@ -151,7 +161,12 @@ function threatBlocks(threat: Models.Threat, plan: ThreatBlockPlan | undefined) 
     if (target === 'organization') {
       blocks.push({
         key: `organization:${threat.teamId}`,
-        place: () => updateOrganizationStatus({ teamId: threat.teamId, status: false, reason }),
+        place: () =>
+          updateOrganizationStatus({
+            teamId: threat.teamId,
+            status: false,
+            reason: organizationReason(reason),
+          }),
       })
     }
     if (target === 'project') {
