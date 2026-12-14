@@ -16,6 +16,9 @@ export type CoverImageDimensions = {
 export function getCoverImageDimensions(
   coverPathOrUrl: string,
 ): CoverImageDimensions | undefined {
+  // og:image:width / og:image:height are read by crawlers from SSR/prerendered
+  // HTML; skip shipping the 53 KB 832-entry cover manifest in the client bundle.
+  if (import.meta.env.SSR === false) return undefined
   let path = coverPathOrUrl
   if (/^https?:\/\//.test(path)) {
     try {

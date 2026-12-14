@@ -24,7 +24,7 @@ import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
 import { FileArchive, Upload, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID } from '@appwrite.io/console'
+import { ID, Runtime } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useProject,
@@ -48,6 +48,7 @@ import { useFunctionWizard } from './WizardContext'
 import { FunctionDomainCard } from './_components/FunctionDomainCard'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import type { FunctionWizardVariable } from './RepositoryConfigView'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { validateVariables } from '@/lib/variables'
 import { cn } from '@/lib/utils'
@@ -185,7 +186,8 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
 
   const handleDeploy = async () => {
     if (!projectId) return
-    if (!functionName || !runtime) {
+    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    if (!functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
     }
@@ -219,7 +221,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
       await projectSdk.functions.create({
         functionId: finalFunctionId,
         name: functionName.trim(),
-        runtime: runtime as unknown,
+        runtime: selectedRuntime,
         execute: isPublic ? ['any'] : [],
         enabled: true,
         entrypoint: entrypoint.trim() || undefined,
@@ -268,7 +270,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
         search: { functionId: finalFunctionId, deploymentId: deployment.$id },
       })
     } catch (err: unknown) {
-      toast.error(err?.message || t('Failed to create function'))
+      toast.error(getErrorMessage(err, t('Failed to create function')))
       // The function exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the function instead.
       if (created) {

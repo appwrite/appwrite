@@ -89,7 +89,6 @@ import {
 } from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useMediaMinWidth } from '@/hooks/use-media-min-width'
-import type { Models } from '@appwrite.io/console'
 import { DatabaseType as ApiDatabaseType } from '@/lib/databases/database-type'
 import {
   databaseRouteKindFromApiType,
@@ -144,7 +143,6 @@ import {
   rowsFilterColumnsFromAttributes,
   tableColumnsFilterColumns,
   tableIndexesFilterColumns,
-  type TableIndexForFilters,
 } from '@/lib/table-filters'
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
@@ -567,7 +565,7 @@ export function Workspace({
     }
     if (sectionId === 'tables') {
       navigate({
-        to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+        to: '/projects/$projectId/databases/$dbKind/$databaseId',
         params: { projectId, dbKind: DB_KIND, databaseId },
       })
       return
@@ -803,10 +801,7 @@ export function Workspace({
     rowsFilterMap.size > 0 ? mapToQueryParam(rowsFilterMap) : ''
 
   const rowsFilterColumns = useMemo(() => {
-    const base = rowsFilterColumnsFromAttributes(
-      tableColumns,
-      tableIndexes as TableIndexForFilters[],
-    )
+    const base = rowsFilterColumnsFromAttributes(tableColumns, tableIndexes)
     return base
   }, [tableColumns, tableIndexes])
 
@@ -957,16 +952,8 @@ export function Workspace({
   const [indexesFiltersOpen, setIndexesFiltersOpen] = useState(false)
   const navigateTableDetailSearch = (updates: { query?: string }) => {
     navigate({
-      search: (prev: Record<string, unknown>) => {
-        const next = {
-          ...(typeof prev === 'object' && prev !== null ? prev : {}),
-          ...updates,
-        }
-        if ('query' in updates && updates.query === undefined) {
-          delete next.query
-        }
-        return next
-      },
+      to: '.',
+      search: (prev) => ({ ...prev, ...updates }),
       replace: true,
     })
   }
@@ -1864,7 +1851,7 @@ export function Workspace({
                 empty={dbTables.length === 0}
               />
             </div>
-            {database && (database as Models.Database).enabled === false ? (
+            {database?.enabled === false ? (
               <div className="border-b border-border bg-amber-500/5">
                 <div
                   className={cn(

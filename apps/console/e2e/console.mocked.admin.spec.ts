@@ -13,6 +13,8 @@ const ORG = 'phishorg000000000001'
 const PROJECT = 'phishproject00000001'
 const OWNER = 'phishowner0000000001'
 const STAFF = 'newstaff000000000001'
+/** A project Cloud has a block on already: creating another answers 409. */
+const BLOCKED_PROJECT = 'blockedproject000001'
 
 const now = new Date().toISOString()
 
@@ -106,7 +108,7 @@ function corsHeaders(route: Route): Record<string, string> {
   }
 }
 
-function threat(id: string, resourceId: string) {
+function threat(id: string, resourceId: string, description = `Phishing page on ${resourceId}`) {
   return {
     $id: id,
     $createdAt: now,
@@ -120,14 +122,17 @@ function threat(id: string, resourceId: string) {
     resourceCreatedAt: now,
     type: 'phishing',
     status: 'open',
-    description: `Phishing page on ${resourceId}`,
+    description,
     createdBy: 'scanner',
     hashSignature: '',
     analysisFiles: [],
   }
 }
 
-const THREATS = [threat('threat1', 'bank-login'), threat('threat2', 'wallet-login')]
+/** Analysis writes findings far longer than the 255 chars an organization block keeps. */
+const LONG_FINDING = `Phishing page on bank-login. ${'The page copies a bank sign-in form and posts the credentials to a third-party host. '.repeat(6)}`
+
+const THREATS = [threat('threat1', 'bank-login', LONG_FINDING), threat('threat2', 'wallet-login')]
 
 async function mockAppwriteApi(
   page: Page,
@@ -174,6 +179,15 @@ async function mockAppwriteApi(
         return json(200, user({ $id: OWNER, name: 'Mallory Phisher', status: false }))
       }
       if (path === '/manager/organizations/status' && method === 'PATCH') {
+        // Like Cloud: the reason is `Text(255)`.
+        if (Array.from(JSON.parse(request.postData() || '{}').reason ?? '').length > 255) {
+          return json(400, {
+            message: 'Invalid `reason` param: Value must be a valid string and no longer than 255 chars',
+            code: 400,
+            type: 'general_argument_invalid',
+            version: '1.0',
+          })
+        }
         return json(200, { ...organization, status: 'blocked' })
       }
       const one = THREATS.find((t) => path === `/admin/threats/${t.$id}`)
@@ -186,6 +200,25 @@ async function mockAppwriteApi(
       }
       if (path === `/users/${STAFF}` && method === 'GET') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com' }))
+      }
+      // Cloud lists a console user's organizations only through its
+      // organizations API.
+      if (path === '/teams' && method === 'GET') {
+        return json(403, {
+          message: 'For console projects, please use the organizations API.',
+          code: 403,
+          type: 'general_access_forbidden',
+          version: '1.0',
+        })
+      }
+      if (path === '/organizations' && method === 'GET') {
+        return json(200, { total: 1, teams: [team] })
+      }
+      if (path === `/teams/${ORG}/memberships` && method === 'GET') {
+        return json(200, {
+          total: 1,
+          memberships: [{ ...owner, $id: 'membership3', userId: STAFF, userName: 'Dana Okafor' }],
+        })
       }
       if (path === `/admin/users/${STAFF}/impersonator` && method === 'PATCH') {
         return json(200, user({ $id: STAFF, name: 'Dana Okafor', email: 'dana@example.com', impersonator: true }))
@@ -221,6 +254,14 @@ async function mockAppwriteApi(
         return json(201, { $id: 'credit1', teamId: ORG, credits: 50, total: 50, status: 'active' })
       }
       if (path === '/admin/blocks' && method === 'POST') {
+        if (JSON.parse(request.postData() || '{}').projectId === BLOCKED_PROJECT) {
+          return json(409, {
+            message: `Project '${BLOCKED_PROJECT}' already has a block on projects. Delete it to place another.`,
+            code: 409,
+            type: 'block_resource_already_exists',
+            version: '1.0',
+          })
+        }
         return json(201, { $id: 'block1', projectId: PROJECT, resourceType: 'sites' })
       }
       if (path === '/sites' && method === 'GET') {
@@ -280,7 +321,8 @@ test.describe('admin explorer (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Block site' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Block resources' })
-    await expect(dialog.getByLabel('Resource ID')).toHaveValue('bank-login')
+    // The resource the menu picked, shown in the dialog's resource picker.
+    await expect(dialog.getByRole('combobox', { name: 'Resource', exact: true })).toContainText('bank-login')
     await dialog.getByRole('button', { name: 'Block', exact: true }).click()
 
     await expect(dialog).toBeHidden()
@@ -366,6 +408,19 @@ test.describe('admin explorer (mocked API)', () => {
     expect(update?.body).toEqual({ roles: ['developer', 'billing'], reason: 'Ticket 4822' })
   })
 
+  test("lists a user's organizations and roles as the user", async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto(`/admin/users/${STAFF}?section=organizations`, { waitUntil: 'domcontentloaded' })
+
+    await expect(page.getByRole('cell', { name: /Personal projects/ })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'owner', exact: true })).toBeVisible()
+    const list = calls.find((c) => c.method === 'GET' && c.path === '/organizations')
+    expect(list).toMatchObject({ project: 'console', impersonate: STAFF })
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/teams')).toBe(false)
+  })
+
   test('adds a user to an organization from their page', async ({ page }) => {
     const calls: Call[] = []
     await mockAppwriteApi(page, calls)
@@ -374,8 +429,12 @@ test.describe('admin explorer (mocked API)', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Add to organization' })
     await expect(dialog.getByText('Dana Okafor')).toBeVisible()
-    await dialog.getByLabel('Organization ID').fill(ORG)
-    await expect(dialog.getByText('Personal projects')).toBeVisible()
+    // The organization picker: search it by ID, then pick the match.
+    const organization = dialog.getByRole('combobox', { name: 'Organization', exact: true })
+    await organization.click()
+    await page.getByPlaceholder('Name or organization ID').fill(ORG)
+    await page.getByRole('option', { name: /Personal projects/ }).first().click()
+    await expect(organization).toContainText('Personal projects')
     await dialog.getByLabel('Reason').fill('Ticket 4823')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
 
@@ -462,12 +521,48 @@ test.describe('admin explorer (mocked API)', () => {
     expect(accounts.map((c) => c.body)).toEqual([expect.objectContaining({ userId: OWNER, status: false })])
     const org = calls.find((c) => c.method === 'PATCH' && c.path === '/manager/organizations/status')
     expect(org?.body).toMatchObject({ teamId: ORG, status: false })
+    // The organization keeps the finding cut to 255 chars; the project block keeps all of it.
+    expect(org?.body.reason).toHaveLength(255)
+    expect(LONG_FINDING.startsWith(String(org?.body.reason).slice(0, -1))).toBe(true)
     const blocks = calls.filter((c) => c.method === 'POST' && c.path === '/admin/blocks')
     expect(blocks.map((c) => c.body)).toEqual([
-      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects' }),
+      expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason: LONG_FINDING }),
     ])
     const resolve = calls.find((c) => c.method === 'PATCH' && c.path === '/admin/threats/threat1/status')
     expect(resolve?.body).toMatchObject({ status: 'resolved' })
+  })
+
+  test('blocks an organization with its projects and accounts from one link', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+    const reason = 'Abuse: phishing (phishing, flagged 2026-12-14)'
+
+    await page.goto(
+      `/admin/organizations/${ORG}?action=block&projects=${PROJECT},${BLOCKED_PROJECT},spared0000000000001&users=${OWNER}&reason=${encodeURIComponent(reason)}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    const dialog = page.getByRole('dialog', { name: 'Block organization' })
+    await expect(dialog.getByRole('checkbox', { name: `Project ${PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Project ${BLOCKED_PROJECT}` })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: `Account ${OWNER}` })).toBeChecked()
+    // Spare one project.
+    await dialog.getByRole('checkbox', { name: 'Project spared0000000000001' }).click()
+    await dialog.getByRole('button', { name: 'Block all' }).click()
+
+    // A project blocked already counts as blocked.
+    await expect(page.getByText('Blocked the organization, 2 projects and 1 account')).toBeVisible()
+    const steps = calls.filter(
+      (c) =>
+        (c.method === 'POST' && c.path === '/admin/blocks') ||
+        (c.method === 'PATCH' && c.path.startsWith('/manager/')),
+    )
+    expect(steps.map((c) => [c.path, c.body])).toEqual([
+      ['/admin/blocks', expect.objectContaining({ projectId: PROJECT, resourceType: 'projects', reason })],
+      ['/admin/blocks', expect.objectContaining({ projectId: BLOCKED_PROJECT, resourceType: 'projects', reason })],
+      ['/manager/organizations/status', expect.objectContaining({ teamId: ORG, status: false, reason })],
+      ['/manager/users/status', expect.objectContaining({ userId: OWNER, status: false, reason })],
+    ])
   })
 
   test('searches what detections found', async ({ page }) => {
@@ -547,6 +642,32 @@ test.describe('admin explorer (mocked API)', () => {
     await row.getByRole('cell').nth(1).click({ button: 'right' })
     await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible()
     expect(await page.getByRole('menuitem').allTextContents()).toEqual(button)
+  })
+
+  test('opens the user picker from Impersonate in the header', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Impersonate', exact: true }).click()
+
+    await expect(page.getByRole('dialog', { name: 'Impersonate user' })).toBeVisible()
+  })
+
+  test('links to the dashboard from the account menu', async ({ page }) => {
+    const calls: Call[] = []
+    await mockAppwriteApi(page, calls)
+
+    await page.goto('/admin/staff', { waitUntil: 'domcontentloaded' })
+    await page.locator('[data-analytics="user-menu"]').click()
+
+    const menu = page.getByRole('menu')
+    await expect(menu.getByRole('menuitem', { name: 'Dashboard' })).toBeVisible()
+    await expect(
+      menu.getByRole('menuitem', { name: /^(Cache|Blocks|Explorer|Generator)$/ }),
+    ).toHaveCount(0)
+    await menu.getByRole('menuitem', { name: 'Dashboard' }).click()
+    await expect(page).toHaveURL(/\/admin$/)
   })
 
   test('shows a 404 to an account that is not staff', async ({ page }) => {

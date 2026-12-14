@@ -134,7 +134,7 @@ export function KeyboardShortcutsProvider({
         navigate({ to: '/projects/$projectId/settings', params: { projectId } })
         return
       }
-      navigate({ to: `/projects/${projectId}/${section}` as never })
+      navigate({ to: `/projects/${projectId}/${section}` })
     },
     [navigate, projectId, project?.teamId],
   )
@@ -206,7 +206,7 @@ export function KeyboardShortcutsProvider({
         })
       } else if (type === 'bucket') {
         navigate({
-          to: '/projects/$projectId/storage/',
+          to: '/projects/$projectId/storage',
           params: { projectId },
           search: { create: 'bucket' },
         })
@@ -319,7 +319,7 @@ export function KeyboardShortcutsProvider({
     if (canSeeProjectNavItem(access, features, 'sites')) {
       shortcuts['g w'] = () => navigateToSection('sites')
     }
-    if (features.videos && canSeeProjectNavItem(access, features, 'videos')) {
+    if (canSeeProjectNavItem(access, features, 'videos')) {
       shortcuts['g v'] = () => navigateToSection('videos')
     }
     if (features.activity && canSeeActivityNav(access, features)) {
@@ -352,7 +352,7 @@ export function KeyboardShortcutsProvider({
     if (canCreateTeam(access, features)) {
       shortcuts['c t'] = () => onCreateResource('team')
     }
-    if (features.videos && canCreateVideo(access, features)) {
+    if (canCreateVideo(access, features)) {
       shortcuts['c v'] = () => onCreateResource('video')
     }
 

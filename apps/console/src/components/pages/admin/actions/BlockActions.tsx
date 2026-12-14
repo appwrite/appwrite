@@ -1,19 +1,26 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { BlockMode, BlockResourceType, Query } from '@appwrite.io/console'
+import { AppwriteException, BlockMode, BlockResourceType, Query, type Models } from '@appwrite.io/console'
+import { TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
+import { DateTooltip } from '@/components/global/shared/DateTooltip'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { sdk } from '@/lib/appwrite/sdk'
+import { isReadOnlyBlock } from '@/lib/admin/blocks'
 import { BLOCK_MODES, BLOCK_RESOURCE_TYPES, isOneOf } from '@/lib/admin/labels'
 import type { AdminSearch } from '@/lib/admin/search'
+import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { useAdminRefresh } from '@/lib/react-query/hooks/admin'
 import {
-  useUpdateOrganizationStatus,
+  updateConsoleUserStatus,
+  updateOrganizationStatus,
   useUpdateUserStatus,
 } from '@/lib/react-query/hooks/manager'
+import { EntitySelector, ResourceSelector } from '../_components/Selectors'
+import { useAdminSearch } from '../_components/use-admin-search'
 import {
   ActionDialog,
   Field,
@@ -38,6 +45,7 @@ type ActionProps = {
 export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
   const refresh = useAdminRefresh()
   const [projectId, setProjectId] = useState(target.projectId ?? search.projectId ?? '')
+  const [projectOrganization, setProjectOrganization] = useState(target.organizationId)
   const [resourceType, setResourceType] = useState<BlockResourceType>(
     isOneOf(search.resourceType, BLOCK_RESOURCE_TYPES)
       ? search.resourceType
@@ -51,6 +59,26 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
   const [expiredAt, setExpiredAt] = useState<string | null>(search.expiredAt ?? null)
   const isProject = resourceType === BlockResourceType.Projects
   const canReadOnly = resourceType === BlockResourceType.Databases
+  const { openAction } = useAdminSearch()
+
+  // Cloud keeps one block per project, type and resource ID, expired or not.
+  const lookupId = useDebouncedValue(projectId.trim(), 300)
+  const blocks = useQuery({
+    queryKey: ['admin', 'blocks', 'existing', lookupId],
+    queryFn: () =>
+      sdk.forAdmin().listBlocks({
+        queries: [Query.equal('projectId', [lookupId]), Query.limit(100)],
+      }),
+    enabled: !!lookupId,
+  })
+  const existing =
+    lookupId === projectId.trim()
+      ? blocks.data?.blocks.find(
+          (block) =>
+            block.resourceType === resourceType &&
+            (block.resourceId || '') === (isProject ? '' : resourceId.trim()),
+        )
+      : undefined
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -83,7 +111,7 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       confirmLabel="Block"
       destructive
       pending={mutation.isPending}
-      disabled={!projectId.trim()}
+      disabled={!projectId.trim() || !!existing}
       onConfirm={() => mutation.mutate()}
       onClose={onClose}
       share={{
@@ -100,16 +128,30 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       {target.projectId ? (
         <Subject label="Project">{target.projectId}</Subject>
       ) : (
-        <Field label="Project ID" htmlFor="block-project">
-          <Input
+        <Field label="Project" htmlFor="block-project">
+          <EntitySelector
             id="block-project"
-            value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-            autoFocus
+            kind="project"
+            value={projectId.trim() || undefined}
+            onChange={(entity) => {
+              setProjectId(entity?.id ?? '')
+              setProjectOrganization(entity?.organizationId)
+            }}
           />
         </Field>
       )}
+      {existing ? (
+        <ExistingBlock
+          block={existing}
+          onRemove={() =>
+            openAction('unblock', {
+              projectId: target.projectId ? search.projectId : projectId.trim(),
+              resourceType,
+              resourceId: existing.resourceId || undefined,
+            })
+          }
+        />
+      ) : null}
       <Field label="What to block" htmlFor="block-type">
         <OptionSelect
           id="block-type"
@@ -120,15 +162,18 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
       </Field>
       {isProject ? null : (
         <Field
-          label="Resource ID"
+          label="Resource"
           htmlFor="block-resource"
           hint="Leave empty to block every resource of this type."
         >
-          <Input
+          <ResourceSelector
             id="block-resource"
-            value={resourceId}
-            onChange={(e) => setResourceId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
+            projectId={projectId.trim()}
+            organizationId={projectOrganization}
+            type={resourceType}
+            value={resourceId.trim() || undefined}
+            onChange={(id) => setResourceId(id ?? '')}
+            emptyLabel="Every resource of this type"
           />
         </Field>
       )}
@@ -156,6 +201,62 @@ export function ResourceBlockAction({ search, target, onClose }: ActionProps) {
         />
       </Field>
     </ActionDialog>
+  )
+}
+
+/** The block already on what the form names: Cloud refuses a second one. */
+function ExistingBlock({
+  block,
+  onRemove,
+}: {
+  block: Models.AdminBlock
+  onRemove: () => void
+}) {
+  const kind = block.resourceType.endsWith('s')
+    ? block.resourceType.slice(0, -1)
+    : block.resourceType
+  const expired = !!block.expiredAt && new Date(block.expiredAt).getTime() <= Date.now()
+  return (
+    <Alert className="border-amber-500/30 bg-transparent">
+      <TriangleAlert className="text-amber-600 dark:text-amber-400" />
+      <AlertTitle className="text-[13px] font-medium text-amber-700 dark:text-amber-400">
+        {block.resourceType === BlockResourceType.Projects
+          ? 'This project is already blocked'
+          : block.resourceId
+            ? `This ${kind} is already blocked`
+            : `Every ${kind} in this project is already blocked`}
+      </AlertTitle>
+      <AlertDescription className="text-[12px] leading-snug text-muted-foreground">
+        <p>
+          {isReadOnlyBlock(block) ? 'Read-only' : 'Full'} block placed{' '}
+          <DateTooltip date={block.$createdAt} showFormattedDate />
+          {block.expiredAt ? (
+            <>
+              , {expired ? 'expired' : 'expires'}{' '}
+              <DateTooltip date={block.expiredAt} showFormattedDate />
+            </>
+          ) : (
+            ', no expiry'
+          )}
+          .
+        </p>
+        {block.reason ? (
+          <p className="line-clamp-2" title={block.reason}>
+            {block.reason}
+          </p>
+        ) : null}
+        <p>
+          Remove it to place a new one.{' '}
+          <button
+            type="button"
+            onClick={onRemove}
+            className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
+          >
+            Remove block
+          </button>
+        </p>
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -213,7 +314,7 @@ export function ResourceUnblockAction({ search, target, onClose }: ActionProps) 
           Nothing matching is blocked in this project.
         </p>
       ) : (
-        <div className="max-h-64 space-y-1 overflow-y-auto">
+        <div className="max-h-64 space-y-1 overflow-y-auto overscroll-auto">
           {list.map((block) => (
             <label
               key={block.$id}
@@ -291,13 +392,12 @@ export function UserStatusAction({
       {target.userId ? (
         <Subject label="User">{target.userId}</Subject>
       ) : (
-        <Field label="User ID" htmlFor="user-status-id">
-          <Input
+        <Field label="User" htmlFor="user-status-id">
+          <EntitySelector
             id="user-status-id"
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            className="h-9 font-mono text-[13px]"
-            autoFocus
+            kind="user"
+            value={userId.trim() || undefined}
+            onChange={(entity) => setUserId(entity?.id ?? '')}
           />
         </Field>
       )}
@@ -314,7 +414,21 @@ export function UserStatusAction({
   )
 }
 
-/** Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`. */
+/** IDs from a comma-separated URL field, such as `?projects=<id>,<id>`. */
+function idList(value: string | undefined) {
+  return [...new Set((value ?? '').split(',').map((id) => id.trim()).filter(Boolean))]
+}
+
+function count(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/**
+ * Block or unblock an organization: Manager `PATCH /v1/manager/organizations/status`.
+ * A block link can name the organization's projects and Console accounts too
+ * (`?projects=<id>,<id>&users=<id>`): all are picked, and one confirm blocks
+ * the projects, then the organization, then the accounts.
+ */
 export function OrganizationStatusAction({
   search,
   target,
@@ -324,14 +438,63 @@ export function OrganizationStatusAction({
   const refresh = useAdminRefresh()
   const [reason, setReason] = useState(search.reason ?? '')
   const teamId = target.organizationId ?? ''
-  const mutation = useUpdateOrganizationStatus({
+  const projects = status ? [] : idList(search.projects)
+  const users = status ? [] : idList(search.users)
+  const [spared, setSpared] = useState<Set<string>>(new Set())
+  const pickedProjects = projects.filter((id) => !spared.has(`project:${id}`))
+  const pickedUsers = users.filter((id) => !spared.has(`user:${id}`))
+  const extras = projects.length + users.length > 0
+  const mutation = useMutation({
+    mutationFn: async () => {
+      // Projects stop serving first, then the organization, then its accounts.
+      for (const projectId of pickedProjects) {
+        await sdk
+          .forAdmin()
+          .createBlock({ projectId, resourceType: BlockResourceType.Projects, reason: reason.trim() || undefined })
+          .catch((error: unknown) => {
+            // A project blocked already counts as blocked.
+            if (!(error instanceof AppwriteException && error.code === 409)) throw error
+          })
+      }
+      await updateOrganizationStatus({ teamId, status, reason })
+      for (const userId of pickedUsers) {
+        await updateConsoleUserStatus({ userId, status: false, reason })
+      }
+    },
     onSuccess: async () => {
-      toast.success(status ? 'Organization unblocked' : 'Organization blocked')
+      const parts = [
+        'the organization',
+        ...(pickedProjects.length ? [count(pickedProjects.length, 'project')] : []),
+        ...(pickedUsers.length ? [count(pickedUsers.length, 'account')] : []),
+      ]
+      const last = parts.pop()
+      toast.success(
+        status
+          ? 'Organization unblocked'
+          : parts.length
+            ? `Blocked ${parts.join(', ')} and ${last}`
+            : 'Organization blocked',
+      )
       await refresh()
       onClose()
     },
-    onError: toastActionError,
+    onError: async (error) => {
+      toastActionError(error)
+      // What was blocked before the failure stays blocked.
+      await refresh()
+    },
   })
+  const spare = (key: string, picked: boolean) =>
+    setSpared((prev) => {
+      const next = new Set(prev)
+      if (picked) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const rows = [
+    ...projects.map((id) => ({ key: `project:${id}`, label: 'Project', id })),
+    ...users.map((id) => ({ key: `user:${id}`, label: 'Account', id })),
+  ]
 
   return (
     <ActionDialog
@@ -339,17 +502,39 @@ export function OrganizationStatusAction({
       description={
         status
           ? 'The organization is reinstated and its projects accept writes again.'
-          : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
+          : extras
+            ? 'The organization becomes read-only, and the projects and accounts you pick are blocked with it. Draft organizations cannot be blocked.'
+            : 'The organization becomes read-only until it is unblocked. Draft organizations cannot be blocked.'
       }
-      confirmLabel={status ? 'Unblock' : 'Block'}
+      confirmLabel={status ? 'Unblock' : pickedProjects.length + pickedUsers.length > 0 ? 'Block all' : 'Block'}
       destructive={!status}
       pending={mutation.isPending}
       disabled={!teamId}
-      onConfirm={() => mutation.mutate({ teamId, status, reason })}
+      onConfirm={() => mutation.mutate()}
       onClose={onClose}
       share={{ ...search, action: status ? 'unblock' : 'block', reason }}
     >
       <Subject label="Organization">{teamId}</Subject>
+      {rows.length > 0 ? (
+        <div className="max-h-64 space-y-1 overflow-y-auto overscroll-auto">
+          {rows.map((row) => (
+            <label
+              key={row.key}
+              className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent/50"
+            >
+              <Checkbox
+                aria-label={`${row.label} ${row.id}`}
+                checked={!spared.has(row.key)}
+                onCheckedChange={(checked) => spare(row.key, checked === true)}
+              />
+              <span className="min-w-0 text-[13px]">
+                <span className="font-medium text-foreground">{row.label}</span>
+                <span className="ms-1.5 font-mono text-[12px] text-muted-foreground">{row.id}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      ) : null}
       <Field label="Reason" htmlFor="org-status-reason">
         <Textarea
           id="org-status-reason"

@@ -41,9 +41,12 @@ import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 export type AdminMenuItem = {
   label: string
   icon: LucideIcon
-  onSelect: () => void
   disabled?: boolean
-}
+} & (
+  | { onSelect: () => void; items?: undefined }
+  /** A submenu: for actions that should take a deliberate step to reach. */
+  | { items: AdminMenuItem[]; onSelect?: undefined }
+)
 
 /**
  * One row's menu, in the Console's order: the tabs of the row's page, what
@@ -79,7 +82,7 @@ type Kit = {
   }>
   Separator: ComponentType
   Sub: ComponentType<{ children?: ReactNode }>
-  SubTrigger: ComponentType<{ children?: ReactNode }>
+  SubTrigger: ComponentType<{ children?: ReactNode; disabled?: boolean }>
   SubContent: ComponentType<{ children?: ReactNode; className?: string }>
 }
 
@@ -147,15 +150,23 @@ function linkItems(href: string | undefined): AdminMenuItem[] {
 function MenuItems({ menu, kit }: { menu: AdminMenu; kit: Kit }) {
   const { Item, Separator, Sub, SubTrigger, SubContent } = kit
   // Actions open dialogs, which must wait for the menu to let go of the page.
-  const later = (item: AdminMenuItem): AdminMenuItem => ({
-    ...item,
-    onSelect: () => openDialogAfterOverlayCloses(item.onSelect),
-  })
-  const item = (entry: AdminMenuItem) => (
-    <Item key={entry.label} disabled={entry.disabled} onSelect={entry.onSelect}>
-      <MenuItemContent icon={entry.icon}>{entry.label}</MenuItemContent>
-    </Item>
-  )
+  const later = (entry: AdminMenuItem): AdminMenuItem =>
+    entry.items
+      ? { ...entry, items: entry.items.map(later) }
+      : { ...entry, onSelect: () => openDialogAfterOverlayCloses(entry.onSelect) }
+  const item = (entry: AdminMenuItem): ReactNode =>
+    entry.items ? (
+      <Sub key={entry.label}>
+        <SubTrigger disabled={entry.disabled}>
+          <MenuItemContent icon={entry.icon}>{entry.label}</MenuItemContent>
+        </SubTrigger>
+        <SubContent className={CONTENT_CLASSNAME}>{entry.items.map(item)}</SubContent>
+      </Sub>
+    ) : (
+      <Item key={entry.label} disabled={entry.disabled} onSelect={entry.onSelect}>
+        <MenuItemContent icon={entry.icon}>{entry.label}</MenuItemContent>
+      </Item>
+    )
   const groups: ReactNode[] = [
     menu.tabs?.length ? menu.tabs.map(item) : null,
     menu.actions?.length ? menu.actions.map((entry) => item(later(entry))) : null,

@@ -31,9 +31,7 @@ export function installSiteTools(): void {
   // consoles, and only the runtime config (window.__APP_CONFIG__, set earlier
   // in the page) says which this is. Self-hosted consoles don't offer
   // Appwrite Cloud's tools.
-  const profile =
-    (window as unknown as { __APP_CONFIG__?: { consoleProfile?: string } })
-      .__APP_CONFIG__?.consoleProfile ?? ''
+  const profile = window.__APP_CONFIG__?.consoleProfile ?? ''
   if (profile.toLowerCase().trim().replace(/\s+/g, '-') === 'self-hosted') {
     return
   }

@@ -37,6 +37,7 @@ export async function verifyMfaReauth(
   if (!activeChallenge) {
     if (factors) {
       const factorMap = {
+        [AuthenticationFactor.Custom]: factors.custom,
         [AuthenticationFactor.Totp]: factors.totp,
         [AuthenticationFactor.Email]: factors.email,
         [AuthenticationFactor.Phone]: factors.phone,

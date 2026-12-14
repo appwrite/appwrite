@@ -173,8 +173,11 @@ export function IndexDrawer({
         (col, idx) => ({
           column: col,
           order:
-            (index.orders && index.orders[idx]) ||
-            (formData.type === 'spatial' ? null : 'ASC'),
+            index.type === 'spatial'
+              ? null
+              : index.orders?.[idx] === 'DESC'
+                ? 'DESC'
+                : 'ASC',
           length: (index.lengths && index.lengths[idx]) || null,
         }),
       )
@@ -197,7 +200,6 @@ export function IndexDrawer({
       setErrors({})
       resetCustomAttributeRows()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, open])
 
   useEffect(() => {

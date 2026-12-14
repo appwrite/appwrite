@@ -4,6 +4,8 @@ import { z } from 'zod'
  * Actions an Admin page opens from its URL. A link from another system (a
  * threat report, a support ticket, an alert) can open one prefilled, such as
  * `/admin/projects/<id>?action=block&resourceType=functions&resourceId=<id>`.
+ * Blocking an organization can take its projects and Console accounts along:
+ * `/admin/organizations/<id>?action=block&projects=<id>,<id>&users=<id>`.
  */
 export const ADMIN_ACTIONS = [
   'block',
@@ -80,6 +82,9 @@ export const adminSearchSchema = z.object({
   title: text,
   body: text,
   value: text,
+  /** Block organization: projects and Console accounts to block with it, comma-separated IDs. */
+  projects: text,
+  users: text,
 })
 
 export type AdminSearch = z.infer<typeof adminSearchSchema>
@@ -104,6 +109,8 @@ export const ADMIN_ACTION_FIELDS = [
   'title',
   'body',
   'value',
+  'projects',
+  'users',
 ] as const satisfies readonly (keyof AdminSearch)[]
 
 export type AdminActionSearch = Partial<
