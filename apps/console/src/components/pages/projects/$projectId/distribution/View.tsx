@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
-import { Package } from 'lucide-react'
+import { AlertCircle, Package } from 'lucide-react'
 import { ServiceHeader } from '../shared/ServiceHeader'
 import { ServiceListViewToggle } from '../shared/ServiceListViewToggle'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
+import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useServiceListViewMode } from '@/hooks/use-service-list-view-mode'
 import type { DistributionAppList } from '@/lib/appwrite/distribution'
@@ -17,6 +18,7 @@ import {
 } from '@/lib/react-query/hooks'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
 import { MIN_SEARCH_LENGTH } from '@/lib/table-filters'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { AppsEmptyState } from './_components/AppsEmptyState'
 import { AppsGrid } from './_components/AppsGrid'
 import { AppsTable } from './_components/AppsTable'
@@ -56,6 +58,8 @@ export function View({ initialData }: { initialData?: DistributionAppList }) {
     isLoading,
     isFetching,
     isPlaceholderData,
+    error,
+    refetch,
   } = useDistributionApps(
     projectId,
     requestedPage - 1,
@@ -72,8 +76,10 @@ export function View({ initialData }: { initialData?: DistributionAppList }) {
   const apps = showsInitialData ? initialData.apps : fetchedApps
   const total = showsInitialData ? initialData.total : fetchedTotal
   const showsLoading = isLoading && !showsInitialData
+  const showsError = !!error && !showsInitialData && apps.length === 0
   const showsFirstRun =
     !showsLoading &&
+    !showsError &&
     !isPlaceholderData &&
     !search &&
     !searchInput.trim() &&
@@ -118,6 +124,23 @@ export function View({ initialData }: { initialData?: DistributionAppList }) {
               {t('Loading apps...')}
             </p>
           </div>
+        ) : showsError ? (
+          <EmptyState
+            icon={AlertCircle}
+            title={t('Failed to load apps')}
+            description={getErrorMessage(error)}
+            variant="card"
+            iconSize="md"
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void refetch()}
+              >
+                {t('Try again')}
+              </Button>
+            }
+          />
         ) : showsFirstRun ? (
           <AppsEmptyState
             onCreate={openCreate}

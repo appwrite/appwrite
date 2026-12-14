@@ -163,6 +163,7 @@ export const heDistributionDictionary: Record<string, string> = {
   'Letters, numbers, hyphens and periods, as registered in your Apple Developer account.':
     'אותיות, ספרות, מקפים ונקודות, כפי שנרשם בחשבון Apple Developer שלכם.',
   'Name your app': 'מתן שם לאפליקציה',
+  'Failed to load apps': 'טעינת האפליקציות נכשלה',
   'No apps found': 'לא נמצאו אפליקציות',
   'No repository': 'אין מאגר',
   'Not available for this framework': 'לא זמין בפריימוורק הזה',

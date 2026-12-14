@@ -164,6 +164,7 @@ export const jaDistributionDictionary: Record<string, string> = {
   'Letters, numbers, hyphens and periods, as registered in your Apple Developer account.':
     'Apple Developer アカウントに登録したとおりの、英数字、ハイフン、ピリオドです。',
   'Name your app': 'アプリに名前を付ける',
+  'Failed to load apps': 'アプリの読み込みに失敗しました',
   'No apps found': 'アプリが見つかりません',
   'No repository': 'リポジトリなし',
   'Not available for this framework': 'このフレームワークでは利用できません',
