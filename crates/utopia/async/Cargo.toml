@@ -41,3 +41,6 @@ tower-service.workspace = true
 
 [package.metadata.utopia]
 category = "platform"
+
+[lints]
+workspace = true

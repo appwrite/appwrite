@@ -1,4 +1,4 @@
-import { useMemo, type ComponentType, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import type { LinkProps } from '@tanstack/react-router'
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { useTheme } from 'next-themes'
@@ -666,16 +666,11 @@ function siteItem(
     title: site.name,
     icon: (
       <OverviewListRowIcon className="w-12">
-        {screenshotUrl ? (
-          <img
-            src={screenshotUrl}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover object-top"
-          />
-        ) : (
-          <FrameworkIcon framework={site.framework} size="sm" />
-        )}
+        <SiteScreenshot
+          key={screenshotUrl}
+          url={screenshotUrl}
+          framework={site.framework}
+        />
       </OverviewListRowIcon>
     ),
     meta: <DeploymentStatus resource={site} />,
@@ -688,6 +683,32 @@ function siteItem(
       params: { projectId, siteId: site.$id },
     },
   }
+}
+
+/**
+ * A site can point at a screenshot whose file is gone (a preview build's, deleted
+ * by retention), so a failed load shows the framework icon, not a broken image.
+ */
+function SiteScreenshot({
+  url,
+  framework,
+}: {
+  url: string | null
+  framework: string
+}) {
+  const [failed, setFailed] = useState(false)
+  if (!url || failed) {
+    return <FrameworkIcon framework={framework} size="sm" />
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-full w-full object-cover object-top"
+    />
+  )
 }
 
 const RUNTIME_NAMES: Record<string, string> = {

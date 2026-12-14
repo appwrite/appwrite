@@ -327,7 +327,6 @@ const PROJECT_TABS: CommandEntry[] = [
       'codec',
     ],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos/profiles`,
   },

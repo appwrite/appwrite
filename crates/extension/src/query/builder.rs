@@ -18,7 +18,9 @@
 
 // The parameters are PHP's, in name and number, and a fluent method names its lifetime whether or not
 // an argument borrows.
-#![allow(non_snake_case, clippy::needless_lifetimes, clippy::too_many_arguments)]
+#![allow(non_snake_case)]
+#![expect(clippy::needless_lifetimes, reason = "a fluent method names its lifetime whether or not an argument borrows")]
+#![expect(clippy::too_many_arguments, reason = "the parameters are PHP's, in name and number")]
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -1092,6 +1094,7 @@ impl<C: Native> Overrides for Subclass<C> {
         // SAFETY: the crate lends its `Builder<C::Dialect>` for this call, and its owner is the
         // live PHP object `running()` set, which holds the builder.
         let object = unsafe { (*builder.cast::<Builder<C::Dialect>>()).owner() as *mut ZendObject };
+        // SAFETY: null, or the live PHP object that owns the builder (see above).
         let function = unsafe { object.as_ref() }.map(|object| declared(object.get_class_entry())[step as usize])?;
         if function.is_null() {
             return None;
@@ -1529,7 +1532,6 @@ fn referenced(value: Zval) -> Zval {
 fn number(value: &Value) -> f64 {
     match value {
         Value::Float(number) => *number,
-        #[allow(clippy::cast_precision_loss)]
         Value::Int(number) => *number as f64,
         _ => 0.0,
     }

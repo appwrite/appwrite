@@ -1,7 +1,4 @@
-import type {
-  CoverImageFormat,
-  CoverTemplateId,
-} from '@/lib/cover-generator/constants'
+import type { CoverImageFormat } from '@/lib/cover-generator/constants'
 import type { CoverBadgeColor, CoverThemeId } from '@/lib/cover-generator/themes'
 import type { CoverCodeSnippetLanguage } from '@/lib/cover-generator/code-snippet/constants'
 import { isCoverExtraTemplateId } from '@/lib/cover-generator/extra-templates/ids'
@@ -418,40 +415,4 @@ export function isCoverExtraTemplateData(
   data: CoverRenderData,
 ): data is CoverRenderData & CoverExtraTemplateData {
   return isCoverExtraTemplateId(data.template)
-}
-
-export type CoverFieldType =
-  | 'text'
-  | 'textarea'
-  | 'code'
-  | 'image'
-  | 'boolean'
-  | 'number'
-  | 'range'
-  | 'select'
-  | 'color'
-  | 'date'
-
-export type CoverFieldDefinition = {
-  key: string
-  label: string
-  type: CoverFieldType
-  placeholder?: string
-  min?: number
-  max?: number
-  step?: number
-  unit?: string
-  options?: Array<{ value: string; label: string; swatchClass?: string }>
-  description?: string
-  /** When set on image fields, shows the built-in icon picker above custom URL/upload. */
-  imagePicker?: 'builtin-icons'
-  /** When type is `code`, reads the Monaco language from this render-data key. */
-  codeLanguageField?: string
-}
-
-export type CoverTemplateDefinition = {
-  id: CoverTemplateId
-  label: string
-  description: string
-  fields: CoverFieldDefinition[]
 }
