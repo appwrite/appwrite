@@ -273,11 +273,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install zizmor
-        run: |
-          python3 -m venv "$RUNNER_TEMP/zizmor"
-          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet zizmor==1.30.1
-          echo "$RUNNER_TEMP/zizmor/bin" >> "$GITHUB_PATH"
+        run: pip install --quiet zizmor==1.30.1
 
       - name: Audit workflows
         env:
@@ -301,11 +303,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install Semgrep
-        run: |
-          python3 -m venv "$RUNNER_TEMP/semgrep"
-          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet semgrep==1.179.0
-          echo "$RUNNER_TEMP/semgrep/bin" >> "$GITHUB_PATH"
+        run: pip install --quiet semgrep==1.179.0
 
       - name: Validate rule fixtures
         run: semgrep test .semgrep
