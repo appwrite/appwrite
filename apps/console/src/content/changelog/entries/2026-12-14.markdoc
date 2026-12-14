@@ -6,9 +6,9 @@ cover: /images/blog/announcing-post-quantum-passkeys/cover.avif
 tags: auth, security
 ---
 
-Appwrite Auth passkeys now support ML-DSA, NIST's post-quantum digital signature standard, across every Appwrite Cloud region. During registration, Appwrite offers ML-DSA-87, ML-DSA-65, and ML-DSA-44 ahead of classical ES256 and RS256, and each authenticator picks the first algorithm it supports.
+Appwrite Auth passkeys now support ML-DSA, NIST's post-quantum digital signature standard, across every Appwrite Cloud region. When an app registers a new passkey, Appwrite asks the user's device or password manager for a post-quantum passkey first. If the device or password manager cannot make one, it creates a classical passkey as before.
 
-Existing passkeys continue to work with the algorithms they were created with, and no changes are needed in your app's code or project settings. As password managers, browsers, and platforms add ML-DSA support, new passkeys created with Appwrite become post-quantum automatically.
+Existing integrations need no code or settings changes. Passkeys already on user accounts keep working too. Appwrite remembers which algorithm each passkey uses and checks sign-ins with it. As password managers, browsers, and platforms add ML-DSA support, new passkeys made through Appwrite become post-quantum automatically.
 
 {% arrow_link href="/blog/post/announcing-post-quantum-passkeys" %}
 Read the announcement
