@@ -110,12 +110,11 @@ export function ManualUploadView() {
   useEffect(() => {
     if (framework) {
       const defaults = getFrameworkDefaults(framework)
-      if (!installCommand) setInstallCommand(defaults.installCommand)
-      if (!buildCommand) setBuildCommand(defaults.buildCommand)
-      if (!outputDirectory) setOutputDirectory(defaults.outputDirectory)
-      if (!fallbackFile) setFallbackFile(defaults.fallbackFile)
+      setInstallCommand((current) => current || defaults.installCommand)
+      setBuildCommand((current) => current || defaults.buildCommand)
+      setOutputDirectory((current) => current || defaults.outputDirectory)
+      setFallbackFile((current) => current || defaults.fallbackFile)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framework, getFrameworkDefaults])
 
   // Generate domain when site name changes

@@ -1,4 +1,11 @@
-import { useState, useEffect, useMemo, useRef, Fragment } from 'react'
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  Fragment,
+} from 'react'
 import {
   useParams,
   useNavigate,
@@ -120,11 +127,11 @@ export function View() {
 
   const isSitesIndex =
     location.pathname.replace(/\/$/, '') === `/projects/${projectId}/sites`
-  const defaultSitesSort = {
-    sortBy: SITES_DEFAULT_SORT_BY,
-    sortOrder: SITES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
-  }
   const sitesListParams = useMemo(() => {
+    const defaultSitesSort = {
+      sortBy: SITES_DEFAULT_SORT_BY,
+      sortOrder: SITES_DEFAULT_SORT_ORDER as 'asc' | 'desc',
+    }
     if (!isSitesIndex || typeof search !== 'object') return null
     const url = urlFromRouterLocation(location, window.location.origin)
     const parsed =
@@ -162,7 +169,7 @@ export function View() {
       sortBy: parsed.sortBy,
       sortOrder: parsed.sortOrder,
     }
-  }, [isSitesIndex, search, location.pathname, location.search, projectId])
+  }, [isSitesIndex, search, location])
 
   const urlPage = sitesListParams?.page ?? 1
   const urlLimit = sitesListParams?.limit ?? GRID_DEFAULT_PAGE_SIZE
@@ -231,6 +238,52 @@ export function View() {
     filterQueryString,
   ])
 
+  const navigateToSitesList = useCallback(
+    (params: SitesListSearch) => {
+      const hasQueryKey = 'query' in params
+      const hasSearchKey = 'search' in params
+      const hasSortKey = 'sort' in params
+      navigate({
+        to: '/projects/$projectId/sites',
+        params: { projectId },
+        search: (prev: Record<string, unknown>) => {
+          const built = buildListSearchParams({
+            search: hasSearchKey ? params.search : (urlSearch ?? undefined),
+            query: hasQueryKey ? params.query : filterQueryString || undefined,
+            page: params.page ?? 1,
+            limit: params.limit ?? urlLimit,
+            sort: hasSortKey
+              ? params.sort
+              : urlSortBy !== SITES_DEFAULT_SORT_BY ||
+                  urlSortOrder !== SITES_DEFAULT_SORT_ORDER
+                ? encodeSort(urlSortBy, urlSortOrder)
+                : undefined,
+          })
+          const next = { ...prev, ...built }
+          if (params.page === 1) delete next.page
+          if (hasQueryKey && params.query === undefined) delete next.query
+          if (
+            hasSearchKey &&
+            (params.search === undefined || params.search === '')
+          )
+            delete next.search
+          if (hasSortKey && params.sort === undefined) delete next.sort
+          return next
+        },
+        replace: true,
+      })
+    },
+    [
+      navigate,
+      projectId,
+      urlSearch,
+      filterQueryString,
+      urlLimit,
+      urlSortBy,
+      urlSortOrder,
+    ],
+  )
+
   useEffect(() => {
     if (!isSitesIndex) return
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
@@ -239,67 +292,12 @@ export function View() {
       if (trimmed === (urlSearch ?? '')) return
       // Only update URL (and trigger API) when cleared or at least MIN_SEARCH_LENGTH chars
       if (trimmed.length > 0 && trimmed.length < MIN_SEARCH_LENGTH) return
-      navigateToSitesList({
-        search: trimmed || undefined,
-        query: filterQueryString || undefined,
-        page: 1,
-        limit: urlLimit,
-        sort:
-          urlSortBy !== SITES_DEFAULT_SORT_BY ||
-          urlSortOrder !== SITES_DEFAULT_SORT_ORDER
-            ? encodeSort(urlSortBy, urlSortOrder)
-            : undefined,
-      })
+      navigateToSitesList({ search: trimmed || undefined, page: 1 })
     }, 300)
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
     }
-  }, [
-    searchInput,
-    urlSearch,
-    urlLimit,
-    urlSortBy,
-    urlSortOrder,
-    filterQueryString,
-    isSitesIndex,
-    navigate,
-    projectId,
-  ])
-
-  const navigateToSitesList = (params: SitesListSearch) => {
-    const hasQueryKey = 'query' in params
-    const hasSearchKey = 'search' in params
-    const hasSortKey = 'sort' in params
-    navigate({
-      to: '/projects/$projectId/sites',
-      params: { projectId },
-      search: (prev: Record<string, unknown>) => {
-        const built = buildListSearchParams({
-          search: hasSearchKey ? params.search : (urlSearch ?? undefined),
-          query: hasQueryKey ? params.query : filterQueryString || undefined,
-          page: params.page ?? 1,
-          limit: params.limit ?? urlLimit,
-          sort: hasSortKey
-            ? params.sort
-            : urlSortBy !== SITES_DEFAULT_SORT_BY ||
-                urlSortOrder !== SITES_DEFAULT_SORT_ORDER
-              ? encodeSort(urlSortBy, urlSortOrder)
-              : undefined,
-        })
-        const next = { ...prev, ...built }
-        if (params.page === 1) delete next.page
-        if (hasQueryKey && params.query === undefined) delete next.query
-        if (
-          hasSearchKey &&
-          (params.search === undefined || params.search === '')
-        )
-          delete next.search
-        if (hasSortKey && params.sort === undefined) delete next.sort
-        return next
-      },
-      replace: true,
-    })
-  }
+  }, [isSitesIndex, searchInput, urlSearch, navigateToSitesList])
 
   const handleSitesSortChange = (sortBy: string, sortOrder: 'asc' | 'desc') => {
     navigateToSitesList({
