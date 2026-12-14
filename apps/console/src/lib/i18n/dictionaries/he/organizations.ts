@@ -1372,6 +1372,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":
     'אמצעי התשלום שהוגדר כברירת מחדל נכשל ואין לכם אמצעי גיבוי. הוסיפו אמצעי תשלום חדש כדי להמשיך להשתמש בשירותים שלנו.',
   'Your feedback': 'המשוב שלכם',
+  'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'תוכלו להוסיף עוד קצת פרטים? משפט על מה שהשתבש עוזר לנו לתקן את זה.',
+  'How likely are you to recommend Appwrite to someone else?': 'עד כמה סביר שתמליצו על Appwrite למישהו אחר?',
+  'Not likely': 'לא סביר',
+  'Very likely': 'סביר מאוד',
   'Your last payment attempt failed. Please update your payment method and try again.':
     'ניסיון התשלום האחרון שלכם נכשל. עדכנו את אמצעי התשלום ונסו שוב.',
   'Your card issuer needs you to confirm this payment. Use Authorize on the invoice in payment history.':
