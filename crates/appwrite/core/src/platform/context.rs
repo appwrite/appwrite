@@ -251,6 +251,7 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.project(&self.project, self.authorization.clone())?;
+        self.scope(&db);
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
@@ -278,6 +279,7 @@ impl Context {
                 db
             }
         };
+        self.scope(&db);
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
     }
@@ -304,7 +306,15 @@ impl Context {
             return Ok(db.clone());
         }
         let db = self.state.databases.platform(self.authorization.clone())?;
+        self.scope(&db);
         Ok(self.platform_db.get_or_init(|| db).clone())
+    }
+
+    /// The `scope` of the database's metadata, `api.<method>.<uri>`: the request its
+    /// statements are run for, written into their comments as PHP's `dbForProject` does.
+    fn scope(&self, db: &Database) {
+        let scope = format!("api.{}.{}", self.request.method(), self.request.uri());
+        db.set_metadata("scope", utopia_database::Value::from(scope.as_str()));
     }
 
     /// Whether sensitive fields are visible (API keys and privileged users).
