@@ -28,10 +28,6 @@ import {
   usePaymentMethods,
   useOrganizations,
   deleteOrganization,
-  organizationsQueryOptions,
-  organizationQueryOptions,
-  organizationPlanQueryOptions,
-  billingPlansQueryOptions,
 } from '@/lib/react-query/hooks'
 import { useSelectableBillingPlans } from '@/hooks/use-selectable-billing-plans'
 import { prefetchOrganizationOverviewData } from '@/lib/organization-overview-prefetch'
@@ -111,7 +107,11 @@ import {
 } from './change-plan/OrganizationSetupProgress'
 import { Textarea } from '@/components/ui/textarea'
 import { confirmPayment } from '@/lib/utils/stripe'
-import { isPaymentAuthentication } from '@/lib/billing/addons'
+import {
+  isOrganizationWriteResult,
+  refreshOrganizationBilling,
+  seedCreatedOrganization,
+} from '@/lib/billing/organization-plan-cache'
 import {
   compareBillingPlanRefs,
   getBillingPlanDisplayLabel,
@@ -145,30 +145,6 @@ function usesFreeOrganizationSlot(org: {
   billingPlanDowngrade?: unknown
 }) {
   return org.plan === 'free' || !!org.billingPlanDowngrade
-}
-
-function isOrganizationWriteResult(
-  value: unknown,
-): value is Models.Organization {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    typeof (value as { $id?: unknown }).$id === 'string' &&
-    !isPaymentAuthentication(value)
-  )
-}
-
-function catalogPlanForId(
-  queryClient: ReturnType<typeof useQueryClient>,
-  planId: string | undefined,
-): Models.BillingPlan | undefined {
-  if (!planId) return undefined
-  const catalog = queryClient.getQueryData<{
-    plans?: Record<string, Models.BillingPlan>
-  }>(billingPlansQueryOptions().queryKey)
-  return resolveBillingPlanRecord(planId, catalog?.plans) as
-    | Models.BillingPlan
-    | undefined
 }
 
 function getInitialDowngradeProgressPhase({
@@ -313,167 +289,23 @@ export function ChangePlanWizardFullscreen() {
   const isCreateMode = !orgId
   const queryClient = useQueryClient()
   const refreshOrganizationBillingResources = useCallback(
-    async (
+    (
       organizationId: string,
       seedOrganization?: Models.Organization,
       targetPlanId?: string,
-    ) => {
-      // Drop in-flight org/plan refetches started by mutation onSuccess
-      // (those often still see Free while 3DS / validate is in progress).
-      await Promise.all([
-        queryClient.cancelQueries({
-          queryKey: ['organization', organizationId],
-        }),
-        queryClient.cancelQueries({
-          queryKey: ['organization', 'plan', organizationId],
-        }),
-        queryClient.cancelQueries({
-          queryKey: ['organizations', 'console'],
-        }),
-      ])
-
-      if (seedOrganization?.$id) {
-        queryClient.setQueryData(
-          ['organization', seedOrganization.$id],
-          seedOrganization,
-        )
-      }
-
-      // Member/project limits read this query. Seed from the plan catalog so
-      // seats unlock even if getPlan still returns the previous Free plan.
-      const planId = targetPlanId || seedOrganization?.billingPlan
-      const catalogPlan = catalogPlanForId(queryClient, planId)
-      if (catalogPlan) {
-        queryClient.setQueryData(
-          ['organization', 'plan', organizationId],
-          catalogPlan,
-        )
-      }
-
-      // Critical path: always populate/refresh these so the destination org page
-      // never mounts without the new org (avoids a bounce back to /upgrade).
-      // fetchQuery is required for organization detail after create: refetchQueries
-      // is a no-op when that query has never been observed.
-      const [fetchedOrganization, , fetchedPlan] = await Promise.all([
-        queryClient.fetchQuery(organizationQueryOptions(organizationId)),
-        queryClient.fetchQuery(organizationsQueryOptions()),
-        queryClient
-          .fetchQuery(organizationPlanQueryOptions(organizationId))
-          .catch(() => undefined),
-      ])
-
-      // List/get can lag the plan write. Keep the validate/update payload when
-      // it already has the new billingPlan so billing settings doesn't flash Free.
-      if (
-        seedOrganization?.billingPlan &&
-        fetchedOrganization?.billingPlan !== seedOrganization.billingPlan
-      ) {
-        queryClient.setQueryData(
-          ['organization', organizationId],
-          seedOrganization,
-        )
-        queryClient.setQueryData(
-          ['organizations', 'console'],
-          (
-            previous:
-              | { teams?: Array<{ $id: string }>; total?: number }
-              | undefined,
-          ) => {
-            if (!previous?.teams) return previous
-            return {
-              ...previous,
-              teams: previous.teams.map((team) =>
-                team.$id === organizationId
-                  ? { ...team, ...seedOrganization }
-                  : team,
-              ),
-            }
-          },
-        )
-      }
-
-      // getPlan can lag the same way. Keep catalog seats/limits so invite
-      // and member-limit UI unlock without a hard reload.
-      if (catalogPlan && fetchedPlan?.$id !== catalogPlan.$id) {
-        queryClient.setQueryData(
-          ['organization', 'plan', organizationId],
-          catalogPlan,
-        )
-      }
-
-      // Supporting billing data: never fail the setup flow if these error.
-      await Promise.allSettled([
-        queryClient.refetchQueries({
-          queryKey: ['organization-usage', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['organization-projects', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['projects', 'active', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['projects', 'pinned', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-aggregation', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['invoices', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['credits', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['payment-method', 'organization', organizationId],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['payment-methods', 'account'],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-addresses', 'account'],
-          type: 'all',
-        }),
-        queryClient.refetchQueries({
-          queryKey: ['billing-address'],
-          type: 'all',
-        }),
-      ])
-    },
+    ) =>
+      refreshOrganizationBilling(
+        queryClient,
+        organizationId,
+        seedOrganization,
+        targetPlanId,
+      ),
     [queryClient],
   )
 
   const seedCreatedOrganizationCache = useCallback(
-    (createdOrg: { $id: string; name?: string; [key: string]: unknown }) => {
-      queryClient.setQueryData(['organization', createdOrg.$id], createdOrg)
-      queryClient.setQueryData(
-        ['organizations', 'console'],
-        (
-          previous:
-            | { teams?: Array<{ $id: string }>; total?: number }
-            | undefined,
-        ) => {
-          const teams = previous?.teams ?? []
-          if (teams.some((team) => team.$id === createdOrg.$id)) {
-            return previous
-          }
-          return {
-            ...previous,
-            teams: [...teams, createdOrg],
-            total: (previous?.total ?? teams.length) + 1,
-          }
-        },
-      )
-    },
+    (createdOrg: { $id: string; name?: string; [key: string]: unknown }) =>
+      seedCreatedOrganization(queryClient, createdOrg),
     [queryClient],
   )
 
@@ -647,29 +479,39 @@ export function ChangePlanWizardFullscreen() {
     createOrgMutation.isPending ||
     setupProgress !== null
 
-  // Initialize selected plan from URL or default (only once)
+  // A plan named in the URL was already chosen, on the plan cards or a
+  // "Downgrade to Free" prompt: the wizard changes to that plan and shows no
+  // plan picker. Stripe's return after authentication still shows it.
+  const planParam =
+    search?.plan && search.plan in selectablePlans ? search.plan : null
+  const planLocked = !!planParam && search?.type !== 'payment_confirmed'
+
+  // Select the plan from the URL, or a default. A URL plan applies again
+  // whenever the URL names another one, so the page never shows a stale plan.
   const [planInitialized, setPlanInitialized] = useState(false)
+  const appliedPlanParam = useRef<string | null>(null)
   useEffect(() => {
-    if (planInitialized) return
     if (!selectablePlans || Object.keys(selectablePlans).length === 0) return
     if (!isCreateMode && orgId && !organization) return
 
-    const isValidPlan = (plan: string) => plan in selectablePlans
-
-    const planParam = search?.plan as string | undefined
-    if (planParam && isValidPlan(planParam)) {
-      setSelectedPlan(planParam as BillingPlanTierType)
+    if (planParam) {
+      if (appliedPlanParam.current !== planParam) {
+        appliedPlanParam.current = planParam
+        setSelectedPlan(planParam as BillingPlanTierType)
+      }
       setPlanInitialized(true)
       return
     }
 
-    if (defaultPlan && isValidPlan(defaultPlan)) {
+    if (planInitialized) return
+
+    if (defaultPlan && defaultPlan in selectablePlans) {
       setSelectedPlan(defaultPlan as BillingPlanTierType)
     }
 
     setPlanInitialized(true)
   }, [
-    search?.plan,
+    planParam,
     defaultPlan,
     planInitialized,
     isCreateMode,
@@ -1924,8 +1766,22 @@ export function ChangePlanWizardFullscreen() {
     currentTierStr === 'custom' ||
     currentTierStr === 'Custom'
 
-  const wizardTitle = isCreateMode ? t('Create organization') : t('Change plan')
+  const wizardTitle = isCreateMode
+    ? t('Create organization')
+    : planLocked && selfService && isDowngrade && selectedPlan
+      ? t('Downgrade to {plan}').replace(
+          '{plan}',
+          getBillingPlanDisplayLabel(selectedPlan),
+        )
+      : t('Change plan')
   const submitLabel = isCreateMode ? t('Create organization') : t('Change plan')
+
+  // Back to the plan cards, to pick another plan.
+  const showPlans = () =>
+    navigate({
+      to: '/upgrade',
+      search: { ...search, plan: undefined, step: undefined },
+    })
 
   if (setupProgress) {
     return (
@@ -1958,6 +1814,9 @@ export function ChangePlanWizardFullscreen() {
       fallbackPath={
         orgId ? `/organizations/${orgId}/settings/billing` : undefined
       }
+      showBackButton={planLocked}
+      backButtonLabel="Back to plans"
+      onBack={showPlans}
       footerAlign="right"
       sidebar={
         <>
@@ -2037,80 +1896,85 @@ export function ChangePlanWizardFullscreen() {
         </div>
       )}
 
-      {/* Select Plan Section */}
-      <div>
-        <Label className="mb-2 block">
-          {t('Select plan')} <span className="text-destructive">*</span>
-        </Label>
-        {!selfService ? (
-          <Alert className="mt-2">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>{t('Custom plan')}</AlertTitle>
-            <AlertDescription className="mt-2">
-              {t(
-                'You are on a custom plan. To change your plan, contact your customer success manager or',
-              )}{' '}
-              {orgId ? (
-                <Link
-                  to="/organizations/$orgId/support"
-                  params={{ orgId }}
+      {/* Select Plan Section: hidden when the plan was already chosen; a
+          custom plan still says why it cannot change. */}
+      {(!planLocked || !selfService) && (
+        <div>
+          {!planLocked && (
+            <Label className="mb-2 block">
+              {t('Select plan')} <span className="text-destructive">*</span>
+            </Label>
+          )}
+          {!selfService ? (
+            <Alert className="mt-2">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>{t('Custom plan')}</AlertTitle>
+              <AlertDescription className="mt-2">
+                {t(
+                  'You are on a custom plan. To change your plan, contact your customer success manager or',
+                )}{' '}
+                {orgId ? (
+                  <Link
+                    to="/organizations/$orgId/support"
+                    params={{ orgId }}
+                    className="underline hover:text-foreground"
+                  >
+                    {t('contact support')}
+                  </Link>
+                ) : (
+                  t('contact support')
+                )}
+                .
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <>
+              <p className="text-[13px] text-muted-foreground mb-4">
+                {t('For more details on our plans, visit our')}{' '}
+                <MarketingSiteLink
                   className="underline hover:text-foreground"
+                  href="/pricing"
                 >
-                  {t('contact support')}
-                </Link>
+                  {t('pricing page')}
+                </MarketingSiteLink>
+                .
+              </p>
+              {plansLoading ? (
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('Loading plans...')}
+                    </p>
+                  </div>
+                </div>
+              ) : Object.keys(selectablePlans).length > 0 ? (
+                <PlanSelection
+                  plans={selectablePlans}
+                  currentPlan={currentPlanEnum}
+                  selectedPlan={selectedPlan}
+                  onPlanSelect={(planId) => {
+                    setSelectedPlan(planId)
+                    upgradeAnalytics.planSelected(getAttempt(planId))
+                  }}
+                  selfService={selfService}
+                  hasFreeOrgs={hasFreeOrgs}
+                  isCreateMode={isCreateMode}
+                  variant="inline"
+                  orgId={orgId}
+                />
               ) : (
-                t('contact support')
+                <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+                  <div className="px-6 py-4">
+                    <p className="text-[13px] text-muted-foreground">
+                      {t('No plans available. Please try refreshing the page.')}
+                    </p>
+                  </div>
+                </div>
               )}
-              .
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <>
-            <p className="text-[13px] text-muted-foreground mb-4">
-              {t('For more details on our plans, visit our')}{' '}
-              <MarketingSiteLink
-                className="underline hover:text-foreground"
-                href="/pricing"
-              >
-                {t('pricing page')}
-              </MarketingSiteLink>
-              .
-            </p>
-            {plansLoading ? (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('Loading plans...')}
-                  </p>
-                </div>
-              </div>
-            ) : Object.keys(selectablePlans).length > 0 ? (
-              <PlanSelection
-                plans={selectablePlans}
-                currentPlan={currentPlanEnum}
-                selectedPlan={selectedPlan}
-                onPlanSelect={(planId) => {
-                  setSelectedPlan(planId)
-                  upgradeAnalytics.planSelected(getAttempt(planId))
-                }}
-                selfService={selfService}
-                hasFreeOrgs={hasFreeOrgs}
-                isCreateMode={isCreateMode}
-                variant="inline"
-                orgId={orgId}
-              />
-            ) : (
-              <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
-                <div className="px-6 py-4">
-                  <p className="text-[13px] text-muted-foreground">
-                    {t('No plans available. Please try refreshing the page.')}
-                  </p>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Plan change blockers reported by the server that the console cannot
           resolve through the resource selection below. */}

@@ -82,62 +82,10 @@ export async function submitFeedback(
 /** What someone deletes when the Console asks them why. */
 export type DeletionSubject = 'account' | 'organization'
 
-/** Why someone deletes their account or an organization. Fixed values, safe for analytics. */
-export const DELETION_REASONS = [
-  'switching',
-  'missing-features',
-  'too-expensive',
-  'hard-to-use',
-  'reliability',
-  'no-longer-needed',
-  'other',
-] as const
-
-export type DeletionReason = (typeof DELETION_REASONS)[number]
-
-/** English labels: rendered through `t()` and sent to the team as written here. */
-export const DELETION_REASON_LABELS: Record<DeletionReason, string> = {
-  switching: "I'm moving to another service",
-  'missing-features': "It's missing features I need",
-  'too-expensive': "It's too expensive",
-  'hard-to-use': "It's hard to use",
-  reliability: 'Performance or reliability problems',
-  'no-longer-needed': "I don't need it anymore",
-  other: 'Something else',
-}
-
-/** A question that fits each reason, shown as the comment placeholder. */
-export const DELETION_REASON_PROMPTS: Record<DeletionReason, string> = {
-  switching: 'Which service are you moving to, and why?',
-  'missing-features': 'Which features do you need?',
-  'too-expensive': 'What would a fair price look like for you?',
-  'hard-to-use': 'What was hard to use?',
-  reliability: 'What problems did you run into?',
-  'no-longer-needed': 'What did you use Appwrite for?',
-  other: 'Tell us what happened.',
-}
-
-export const MIN_DELETION_FEEDBACK_LENGTH = 10
 export const MAX_DELETION_FEEDBACK_LENGTH = 2000
-
-export interface DeletionFeedbackDraft {
-  reason: DeletionReason | null
-  message: string
-}
-
-/** A reason and a short comment are required before anything is deleted. */
-export function isDeletionFeedbackReady(draft: DeletionFeedbackDraft): boolean {
-  const length = draft.message.trim().length
-  return (
-    draft.reason !== null &&
-    length >= MIN_DELETION_FEEDBACK_LENGTH &&
-    length <= MAX_DELETION_FEEDBACK_LENGTH
-  )
-}
 
 export interface SubmitDeletionFeedbackParams {
   subject: DeletionSubject
-  reason: DeletionReason
   message: string
   /** The account email; the server reads it from the session when there is one. */
   email: string
@@ -161,7 +109,7 @@ export async function submitDeletionFeedback(
     email: params.email,
     name: params.name,
     subject: `feedback-${params.subject}-deletion`,
-    message: `Reason: ${DELETION_REASON_LABELS[params.reason]}\n\n${params.message.trim()}`,
+    message: params.message.trim(),
     organizationId: params.organizationId,
     attributes: {
       route: params.route,

@@ -31,6 +31,12 @@ extend({ ThreeGlobe: ThreeGlobe })
 const RING_PROPAGATION_SPEED = 3
 const CAMERA_Z = 300
 const ARC_STROKE = 0.3
+/**
+ * three-globe builds its layers (the land hexes are the heavy one) in a task
+ * debounced 1ms after their props change. Timers run in expiry order, so one
+ * set after the props fires once that build is done, even if it blocked.
+ */
+const LAYER_BUILD_WAIT_MS = 50
 
 /** Points and rings take one color: a gradient arc lends its first. */
 function arcStartColor(color: string | string[]): string {
@@ -72,7 +78,7 @@ interface WorldProps {
   /** When false, pauses the WebGL render loop (e.g. globe scrolled off-screen). */
   active?: boolean
   maxPixelRatio?: number
-  /** Fires once after the first rendered frame. */
+  /** Fires once, on the first frame drawn with the land and markers in place. */
   onReady?: () => void
 }
 
@@ -193,9 +199,12 @@ export function Globe({
   markers = [],
   active = true,
   instances,
+  onLayersBuilt,
 }: WorldProps & {
   /** Live globes, so `World` can destroy them when its canvas unmounts. */
   instances?: GlobeInstances
+  /** Fires once three-globe has built the layers set at first mount. */
+  onLayersBuilt?: () => void
 }) {
   const globeRef = useRef<ThreeGlobe | null>(null)
   const groupRef = useRef<Group | null>(null)
@@ -207,6 +216,8 @@ export function Globe({
   dataRef.current = data
   const markersRef = useRef(markers)
   markersRef.current = markers
+  const onLayersBuiltRef = useRef(onLayersBuilt)
+  onLayersBuiltRef.current = onLayersBuilt
 
   useEffect(() => {
     // A canvas root can finish setting up after `World` has gone: build nothing then.
@@ -376,6 +387,16 @@ export function Globe({
     }
   }, [data, isInitialized, markers])
 
+  // After the effects above have set every layer, so it outlasts their build.
+  useEffect(() => {
+    if (!isInitialized) return
+    const timer = window.setTimeout(
+      () => onLayersBuiltRef.current?.(),
+      LAYER_BUILD_WAIT_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [isInitialized])
+
   useEffect(() => {
     if (!active || !globeRef.current || !isInitialized) return
     if (data.length === 0 && markers.length === 0) return
@@ -486,6 +507,7 @@ export function World({
   const eventSourceRef = useRef<HTMLDivElement>(null)
   const webglAvailable = useWebGLAvailable()
   const skippedReadyRef = useRef(false)
+  const [layersBuilt, setLayersBuilt] = useState(false)
   const [globes] = useState<GlobeInstances>(() => ({
     live: new Set(),
     closed: false,
@@ -539,7 +561,8 @@ export function World({
       >
         <WebGLRendererConfig maxPixelRatio={maxPixelRatio} />
         <CameraSync />
-        <FirstFrameNotifier onReady={onReady} />
+        {/* A frame before the land is built shows a bare sphere: wait for it. */}
+        <FirstFrameNotifier onReady={layersBuilt ? onReady : undefined} />
         <GlobeRenderControl active={active} />
         <GlobeLights
           key={`${globeConfig.evenLighting ? 'even' : 'dir'}-${globeConfig.ambientLight}-${globeConfig.directionalLeftLight}-${globeConfig.pointLight}`}
@@ -551,6 +574,7 @@ export function World({
           markers={markers}
           active={active}
           instances={globes}
+          onLayersBuilt={() => setLayersBuilt(true)}
         />
         <OrbitControls
           enablePan={false}

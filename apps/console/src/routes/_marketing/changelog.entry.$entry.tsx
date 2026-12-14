@@ -108,7 +108,7 @@ function ChangelogEntryPage() {
 
   return (
     <>
-      <ChangelogSeenSync />
+      <ChangelogSeenSync entries={[entry]} />
       <DetailView entry={entry} />
     </>
   )

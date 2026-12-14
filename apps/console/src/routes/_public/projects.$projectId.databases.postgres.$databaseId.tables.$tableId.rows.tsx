@@ -5,7 +5,7 @@ import {
 } from '@/lib/postgres-database-routes'
 import { PostgresTableRowsView } from '@/components/pages/projects/$projectId/databases/postgres/PostgresTableRowsView'
 import { prefetchPostgresTableRowsRouteData } from '@/components/pages/projects/$projectId/databases/postgres/postgres-table-route-loader'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute(

@@ -11,7 +11,7 @@ use serde_json::{Map, Value as Json, json};
 
 use appwrite_core::Error;
 
-use super::{Failure, OAuth2, Outcome, POST, Provider, empty, field, query};
+use super::{Failure, OAuth2, Outcome, POST, Provider, empty, field, is_true, query};
 
 /// `Content-Type: application/x-www-form-urlencoded`, which the token requests name.
 const FORM: [(&str, &str); 1] = [("Content-Type", "application/x-www-form-urlencoded")];
@@ -186,7 +186,7 @@ impl Provider for Apple {
     }
 
     async fn is_email_verified(&mut self, _access_token: &str) -> Outcome<bool> {
-        Ok(!empty(self.claims.get("email_verified")))
+        Ok(is_true(self.claims.get("email_verified")))
     }
 
     async fn user_name(&mut self, _access_token: &str) -> Outcome<String> {
@@ -247,8 +247,12 @@ mod tests {
         let tokens = super::super::assoc(&format!(r#"{{"id_token":"h.{payload}.s"}}"#)).unwrap();
         let claims = Apple::claims(&tokens).ok().unwrap();
         assert_eq!(field(&claims, "sub"), "0001");
-        assert!(!empty(claims.get("email_verified")));
+        assert!(is_true(claims.get("email_verified")));
         assert!(matches!(Apple::claims(&Map::new()), Err(Failure::Server(_))));
+        let unverified =
+            php_std::encoding::base64_encode(br#"{"sub":"0001","email":"a@b.c","email_verified":"false"}"#);
+        let tokens = super::super::assoc(&format!(r#"{{"id_token":"h.{unverified}.s"}}"#)).unwrap();
+        assert!(!is_true(Apple::claims(&tokens).ok().unwrap().get("email_verified")));
         let one_segment = super::super::assoc(r#"{"id_token":"only"}"#).unwrap();
         assert!(Apple::claims(&one_segment).ok().unwrap().is_empty());
     }

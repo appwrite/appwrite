@@ -12,3 +12,6 @@ publish = false
 appwrite-core.workspace = true
 serde_json.workspace = true
 utopia-http.workspace = true
+
+[lints]
+workspace = true

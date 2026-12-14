@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useMatches, useNavigate } from '@tanstack/react-router'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { getActiveProfile } from '@/lib/console-profiles'
 import { isMarketingGatedRouteId } from '@/lib/marketing/marketing-route-guard'
 
 /**
@@ -12,20 +13,15 @@ export function MarketingDisabledRedirect() {
   const matches = useMatches()
   const navigate = useNavigate()
   const { features } = useConsoleProfile()
-  const [profileReady, setProfileReady] = useState(false)
   const onGatedRoute = matches.some((match) =>
     isMarketingGatedRouteId(match.routeId),
   )
 
   useEffect(() => {
-    setProfileReady(true)
-  }, [])
-
-  useEffect(() => {
-    if (!profileReady) return
-    if (features.marketing || !onGatedRoute) return
+    if (!onGatedRoute) return
+    if (features.marketing || getActiveProfile().features.marketing) return
     void navigate({ to: '/', replace: true })
-  }, [profileReady, features.marketing, onGatedRoute, navigate])
+  }, [features.marketing, onGatedRoute, navigate])
 
   return null
 }

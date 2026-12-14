@@ -879,6 +879,26 @@ if (class_exists(\Utopia\Detector\Detection\Framework\SvelteKit::class)) {
     {
     }
 }
+if (class_exists(\Utopia\Detector\Detection\Framework\Django::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkDjango extends \Utopia\Detector\Detection\Framework\Django
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\Express::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkExpress extends \Utopia\Detector\Detection\Framework\Express
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\Flask::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkFlask extends \Utopia\Detector\Detection\Framework\Flask
+    {
+    }
+}
+if (class_exists(\Utopia\Detector\Detection\Framework\NestJs::class)) {
+    class ExtendsUtopiaDetectorDetectionFrameworkNestJs extends \Utopia\Detector\Detection\Framework\NestJs
+    {
+    }
+}
 if (class_exists(\Utopia\Detector\Detection\Framework\TanStackStart::class)) {
     class ExtendsUtopiaDetectorDetectionFrameworkTanStackStart extends \Utopia\Detector\Detection\Framework\TanStackStart
     {

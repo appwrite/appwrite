@@ -27,7 +27,7 @@
         "test:e2e": "phpunit --testsuite e2e"
     },
     "require": {
-        "php": ">=8.4",
+        "php": ">=8.5",
         "ext-utopia": "*"
     },
     "require-dev": {

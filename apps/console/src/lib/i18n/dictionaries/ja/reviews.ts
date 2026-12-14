@@ -407,9 +407,9 @@ export const jaReviewsDictionary: Record<string, string> = {
     'スキルは git と GitHub CLI(または別の GitHub クライアント)を使うため、リポジトリでレビューをオンにしておく必要があります:',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'または Codex で /plugins を実行し、OpenAI Curated マーケットプレイスを開いて Appwrite をインストールします。',
-  'Install the Appwrite plugin from the Cursor Marketplace.':
-    'Cursor Marketplace から Appwrite プラグインをインストールします。',
-  'Open Cursor Marketplace': 'Cursor Marketplace を開く',
+  'Open the Appwrite plugin in the Marketplace and choose Add to Grok Build.':
+    'Marketplace で Appwrite プラグインを開き、Add to Grok Build を選択します。',
+  'Open Marketplace': 'Marketplace を開く',
   'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
     'プラグインなしでスキルを 1 つインストールします。appwrite-review-loop は下のどのスキルにも置き換えられます。',
   'Skills in the docs': 'ドキュメントのスキル',
