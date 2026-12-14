@@ -1,8 +1,12 @@
 name: CI
 
+# A pull request's newer commit cancels its older run, and so does a newer push to main: main's
+# newest run tests every lane on a tree that contains the commits before it, so the latest main
+# commit is always fully tested (nightly.yml takes the newest green push run). merge_group runs,
+# release branches and manual runs each keep a group of their own and are never cancelled.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
