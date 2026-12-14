@@ -622,6 +622,21 @@ trait WebhooksBase
         $this->assertEquals(true, $updated['body']['tls']);
         $this->assertIsBool($updated['body']['tls']);
 
+        // An update that omits tls keeps certificate verification on
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertTrue($updated['body']['tls']);
+
         // Cleanup
         $this->deleteWebhook($webhookId);
     }
@@ -664,6 +679,21 @@ trait WebhooksBase
         $get = $this->getWebhook($webhookId);
         $this->assertEquals(200, $get['headers']['status-code']);
         $this->assertEquals('newuser', $get['body']['authUsername']);
+
+        // An update that omits the user keeps it
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('newuser', $updated['body']['authUsername']);
+        $this->assertTrue($updated['body']['tls']);
 
         // 4-byte characters are the worst case for the encrypted size of the longest accepted password.
         $longest = $this->updateWebhook(
@@ -741,6 +771,21 @@ trait WebhooksBase
         $this->assertEquals(200, $updated['headers']['status-code']);
         $this->assertEquals(false, $updated['body']['enabled']);
         $this->assertIsBool($updated['body']['enabled']);
+
+        // An update that omits enabled keeps the webhook disabled
+        $updated = $this->updateWebhook(
+            $webhookId,
+            'Renamed Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertFalse($updated['body']['enabled']);
 
         // Re-enable the webhook (should reset attempts to 0)
         $updated = $this->updateWebhook(

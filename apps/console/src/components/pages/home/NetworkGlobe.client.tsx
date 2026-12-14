@@ -34,7 +34,7 @@ export function NetworkGlobe({
   return (
     <div
       className={cn(
-        'h-full w-full',
+        'h-full w-full transition-opacity duration-700 ease-out motion-reduce:transition-none',
         ready ? 'opacity-100' : 'opacity-0',
         className,
       )}

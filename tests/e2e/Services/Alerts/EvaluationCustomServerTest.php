@@ -227,7 +227,9 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame($this->getRoot()['$id'], $delivery['data']['acknowledgedBy']);
         $this->assertSame('firing', $delivery['data']['status']);
         // Every member's bell shows it, so none offers acknowledging it again.
-        $this->assertSame('acknowledged', $this->bellNotifications($name)[0]['status']);
+        $bell = $this->bellNotifications($name)[0];
+        $this->assertSame('acknowledged', $bell['status']);
+        $this->assertTrue($bell['read']);
 
         // Acknowledging again keeps the first member on it and fires nothing new.
         $again = $this->updateAlert($firing['alertId'], true);
@@ -586,6 +588,8 @@ final class EvaluationCustomServerTest extends Scope
         $named = $this->addMember($teamId, ['developer']);
         // Not a developer, so only the step naming them reaches them.
         $last = $this->addMember($teamId, ['admin']);
+        // Limited to another project, so even the step naming them does not reach them.
+        $elsewhere = $this->addMember($teamId, ['project-' . \uniqid() . '-developer']);
         $name = 'Escalation ' . \uniqid();
 
         for ($i = 0; $i < 5; $i++) {
@@ -599,7 +603,7 @@ final class EvaluationCustomServerTest extends Scope
             'steps' => [
                 ['delay' => 0, 'roles' => ['owner']],
                 ['delay' => 20, 'roles' => ['developer']],
-                ['delay' => 20, 'userIds' => [$this->memberId($teamId, $last)]],
+                ['delay' => 20, 'userIds' => [$this->memberId($teamId, $last), $this->memberId($teamId, $elsewhere)]],
             ],
         ]);
         $this->assertSame(201, $escalation['headers']['status-code']);
@@ -698,6 +702,8 @@ final class EvaluationCustomServerTest extends Scope
         }
 
         $this->assertSame([], $this->emailSubjects($lateDeveloper, $name));
+        // The member limited to another project heard nothing of this one, though step 3 named them.
+        $this->assertSame([], $this->emailSubjects($elsewhere, $name));
 
         // An escalation a monitor uses stays until the monitor moves back to roles.
         $refused = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalation['body']['$id'], $this->organizationHeaders($teamId));

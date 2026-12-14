@@ -31,7 +31,7 @@ pub const ROUTE: Route = route!(
 );
 
 /// `POST /v1/account/sessions/token`: a session for the token `secret` proves, named by
-/// `tokenId` (older clients' `userId`, which the 3.0.0 request filter renames).
+/// `tokenId` (older clients' `userId`, which the 2.8.0 request filter renames).
 pub async fn action(context: &mut Context) -> Result<Response> {
     let token_id = context.required_str("tokenId", &uid())?;
     let secret = context.required_str("secret", &Text::new(512))?;
