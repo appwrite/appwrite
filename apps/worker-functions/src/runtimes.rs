@@ -182,7 +182,13 @@ const CATALOG: &[RuntimeSpec] = &[
         family: "dotnet",
         name: ".NET",
         start_command: "bash helpers/server.sh",
-        versions: &[("6.0", ALL_ARCHES), ("7.0", ALL_ARCHES), ("8.0", ALL_ARCHES), ("10", ALL_ARCHES)],
+        versions: &[
+            ("6.0", ALL_ARCHES),
+            ("7.0", ALL_ARCHES),
+            ("8.0", ALL_ARCHES),
+            ("10", ALL_ARCHES),
+            ("11", X86_ARM64),
+        ],
     },
     RuntimeSpec {
         family: "java",
@@ -196,6 +202,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("21.0", ALL_ARCHES),
             ("22", ALL_ARCHES),
             ("25", ALL_ARCHES),
+            ("27", X86_ARM64),
         ],
     },
     RuntimeSpec {
@@ -220,6 +227,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("1.9", ALL_ARCHES),
             ("2.0", ALL_ARCHES),
             ("2.3", ALL_ARCHES),
+            ("2.5", X86_ARM64),
         ],
     },
     RuntimeSpec {
@@ -271,6 +279,7 @@ const CATALOG: &[RuntimeSpec] = &[
             ("3.38", X86_ARM64),
             ("3.41", X86_ARM64),
             ("3.44", X86_ARM64),
+            ("3.47", X86_ARM64),
         ],
     },
 ];
