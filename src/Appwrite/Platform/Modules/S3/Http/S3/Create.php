@@ -9,6 +9,7 @@ use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Functions\EventProcessor;
 use Appwrite\Platform\Modules\S3\Requests\CompleteMultipartUpload;
+use Appwrite\Platform\Modules\S3\Requests\DeleteObjects;
 use Appwrite\Platform\Modules\S3\Responses\S3Xml;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
@@ -58,9 +59,9 @@ class Create extends Base
         if ($request->getMethod() === Action::HTTP_REQUEST_METHOD_POST && $key === '' && $this->hasQuery($request, 'delete')) {
             $actor = $this->authorize($request, $project, $team, $user, $queueForEvents, ['files.write']);
             $bucket = $this->bucket($dbForProject, $bucketId);
-            $payload = $this->requestBody($request);
+            $deleteRequest = DeleteObjects::parse($this->requestBody($request));
             $deleted = [];
-            foreach ($this->deleteObjectKeys($payload) as $objectKey) {
+            foreach ($deleteRequest['keys'] as $objectKey) {
                 [$file, $removed] = $locks($this->objectLockKey($project, $bucket, $objectKey), 600, function () use ($dbForProject, $deviceForFiles, $bucket, $objectKey): array {
                     $file = $this->findObject($dbForProject, $bucket, $objectKey);
                     if ($file === null) {
@@ -89,7 +90,7 @@ class Create extends Base
                 $deleted[] = $objectKey;
             }
 
-            $this->sendXml($response, S3Xml::deleteObjects($deleted, $this->deleteQuiet($payload)));
+            $this->sendXml($response, S3Xml::deleteObjects($deleted, $deleteRequest['quiet']));
             return;
         }
 

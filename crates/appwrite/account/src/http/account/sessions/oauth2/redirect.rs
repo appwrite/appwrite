@@ -368,7 +368,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
 
     let invalidated_at = context.project.auth("sessionsInvalidatedAt").and_then(Json::as_str).map(str::to_owned);
     let current = user.as_ref().and_then(|user| {
-        auth::session_verify(&user.sessions, &context.store.secret, invalidated_at.as_deref()).map(|s| s.id.clone())
+        auth::session_verify(&user.sessions, &context.store.secret, invalidated_at.as_deref()).map(|s| s.id)
     });
     // What the request got into the account through, which must still exist when the sign-in
     // is stored.

@@ -540,15 +540,26 @@ class ClickHouse extends SQL
             $url .= '?' . http_build_query(['query_id' => $queryId]);
         }
 
-        $this->requestCount++;
-
-        $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
-
-        try {
-            $response = $this->client->sendRequest($request);
-        } catch (Throwable $e) {
-            $errorMsg = $this->buildErrorMessage("ClickHouse query failed: {$e->getMessage()}", null, $sql);
-            throw new Exception($errorMsg, 0, $e);
+        // A read whose connection was dropped is sent once more on a new request:
+        // a pooled keep-alive connection the server closed while idle fails the
+        // first use with "Connection reset by peer", and a read changes nothing.
+        // A timeout is not retried, so a heavy read does not double the load on a
+        // server that is already slow. Writes are sent once, because a failed
+        // INSERT or ALTER may have run.
+        $attempts = self::isRead($sql) ? 2 : 1;
+        for ($attempt = 1; ; $attempt++) {
+            $request = $this->requestFactory->multipart(HttpMethod::POST, $url, $parts, $this->buildHeaders());
+            $this->requestCount++;
+            try {
+                $response = $this->client->sendRequest($request);
+                break;
+            } catch (Throwable $e) {
+                if ($attempt < $attempts && self::isDroppedConnection($e)) {
+                    continue;
+                }
+                $errorMsg = $this->buildErrorMessage("ClickHouse query failed: {$e->getMessage()}", null, $sql);
+                throw new Exception($errorMsg, 0, $e);
+            }
         }
 
         $httpCode = $response->getStatusCode();
@@ -560,6 +571,35 @@ class ClickHouse extends SQL
         }
 
         return $bodyStr;
+    }
+
+    private static function isDroppedConnection(Throwable $error): bool
+    {
+        $message = strtolower($error->getMessage());
+        if (str_contains($message, 'timed out') || str_contains($message, 'timeout')) {
+            return false;
+        }
+
+        foreach (['connection reset', 'broken pipe', 'empty reply', 'connection closed', 'connection refused'] as $fragment) {
+            if (str_contains($message, $fragment)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isRead(string $sql): bool
+    {
+        $statement = strtoupper(ltrim($sql, " \t\n\r("));
+
+        foreach (['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'EXISTS', 'EXPLAIN'] as $keyword) {
+            if (str_starts_with($statement, $keyword)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1216,6 +1256,7 @@ class ClickHouse extends SQL
         );
 
         $this->ensureEventDimColumns();
+        $this->ensureInsertedAtColumn($this->getEventsTableName());
 
         $this->createDailyTable();
 
@@ -1228,6 +1269,7 @@ class ClickHouse extends SQL
         );
 
         $this->ensureGaugeDimColumns();
+        $this->ensureInsertedAtColumn($this->getGaugesTableName());
 
         $this->createSamplesTable();
         $this->ensureSampleColumns();
@@ -1265,9 +1307,10 @@ class ClickHouse extends SQL
      * parts a projection has not been built for, and mutations still running.
      * Retention and a projection's definition are not compared.
      *
-     * Kinds: table.missing, column.missing, column.drifted, index.missing,
-     * index.drifted, index.duplicate, projection.missing,
-     * projection.unmaterialized, mutation.unfinished, mutation.failing.
+     * Kinds: table.missing, column.missing, column.drifted,
+     * column.unmaterialized, index.missing, index.drifted, index.duplicate,
+     * projection.missing, projection.unmaterialized, mutation.unfinished,
+     * mutation.failing.
      *
      * @return list<array{table: string, kind: string, name: string, detail: string}>
      * @throws Exception
@@ -1297,6 +1340,7 @@ class ClickHouse extends SQL
             array_push(
                 $findings,
                 ...$this->inspectDimColumns($events, Metric::EVENT_COLUMNS, 'event'),
+                ...$this->inspectInsertedAt(Usage::TYPE_EVENT),
                 ...$this->inspectIndexes($events, $this->getEventIndexes()),
                 ...$this->inspectProjections($events, $eventProjections),
             );
@@ -1305,6 +1349,7 @@ class ClickHouse extends SQL
             array_push(
                 $findings,
                 ...$this->inspectDimColumns($gauges, Metric::GAUGE_COLUMNS, 'gauge'),
+                ...$this->inspectInsertedAt(Usage::TYPE_GAUGE),
                 ...$this->inspectIndexes($gauges, $this->getGaugeIndexes()),
                 ...$this->inspectProjections($gauges, $gaugeProjections),
             );
@@ -1511,6 +1556,228 @@ class ClickHouse extends SQL
     }
 
     /**
+     * When a row reached the table. Defaults to `time` until every existing
+     * part stores the column (materializeInsertedAt(), checked by inspect());
+     * changing the default to now64() before then stamps the old rows with the
+     * time of the rewrite instead.
+     */
+    private const INSERTED_AT_DEFINITION = "`insertedAt` DateTime64(3, 'UTC') DEFAULT time CODEC(Delta(4), LZ4)";
+
+    private const INSERTED_AT_SWITCHED_DEFAULT = 'now64(3)';
+
+    /**
+     * Store `insertedAt` in the parts written before the column existed, as a
+     * mutation that rewrites them. One partition (`202611`) at a time keeps
+     * each rewrite small; without one every part of the table is rewritten.
+     *
+     * @throws Exception
+     */
+    public function materializeInsertedAt(string $type, ?string $partition = null): void
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $month = $partition === null ? null : DateTime::createFromFormat('!Ym', $partition);
+        if ($partition !== null && ($month === false || $month?->format('Ym') !== $partition)) {
+            throw new Exception("Invalid partition '{$partition}'. Expected YYYYMM");
+        }
+
+        $this->setOperationContext('materializeInsertedAt()');
+        $this->query(
+            'ALTER TABLE ' . $this->buildTableReference($tableName) . ' MATERIALIZE COLUMN `insertedAt`'
+            . ($partition === null ? '' : " IN PARTITION {$partition}")
+        );
+    }
+
+    private function ensureInsertedAtColumn(string $tableName): void
+    {
+        $this->query('ALTER TABLE ' . $this->buildTableReference($tableName) . ' ADD COLUMN IF NOT EXISTS ' . self::INSERTED_AT_DEFINITION);
+    }
+
+    /**
+     * The parts that don't store `insertedAt` yet, by partition, oldest first:
+     * what materializeInsertedAt() still has to rewrite. Null when the table
+     * lacks the column. Read on the replica that answers.
+     *
+     * @return list<array{partition: string, parts: int, rows: int}>|null
+     * @throws Exception
+     */
+    public function getInsertedAtBacklog(string $type): ?array
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        if (!isset($this->getColumnShapes($tableName)['insertedAt'])) {
+            return null;
+        }
+
+        $rows = $this->decodeRows($this->query(
+            'SELECT partition, count() AS parts, sum(rows) AS total FROM system.parts '
+            . 'WHERE database = {database:String} AND table = {table:String} AND active AND rows > 0 '
+            . 'AND name NOT IN (SELECT name FROM system.parts_columns WHERE database = {database:String} AND table = {table:String} AND active AND column = \'insertedAt\') '
+            . 'GROUP BY partition ORDER BY partition FORMAT JSON',
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+
+        $backlog = [];
+        foreach ($rows as $row) {
+            $backlog[] = [
+                'partition' => is_string($row['partition'] ?? null) ? $row['partition'] : '',
+                'parts' => self::toInt($row['parts'] ?? 0),
+                'rows' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $backlog;
+    }
+
+    /**
+     * The parts without `insertedAt` on every replica of the cluster the
+     * server's `{cluster}` macro names, by replica and partition. A replica
+     * still without the column lists every part it holds. Null when the
+     * server has no such macro and the table isn't replicated, so the replica
+     * that answers is all there is.
+     *
+     * @return list<array{replica: string, partition: string, parts: int, rows: int}>|null
+     * @throws Exception
+     */
+    public function getInsertedAtBacklogAllReplicas(string $type): ?array
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $cluster = $this->getClusterMacro();
+        if ($cluster === null) {
+            if ($this->isReplicatedTable($tableName)) {
+                throw new Exception("{$tableName} is replicated, but the server has no {cluster} macro to reach its other replicas by");
+            }
+
+            return null;
+        }
+
+        $database = $this->quoteString($this->database);
+        $table = $this->quoteString($tableName);
+        $rows = $this->decodeRows($this->query(
+            'SELECT replica, partition, parts, total FROM clusterAllReplicas(' . $this->quoteString($cluster) . ', view('
+            . 'SELECT hostName() AS replica, partition, count() AS parts, sum(rows) AS total FROM system.parts '
+            . "WHERE database = {$database} AND table = {$table} AND active AND rows > 0 "
+            . "AND name NOT IN (SELECT name FROM system.parts_columns WHERE database = {$database} AND table = {$table} AND active AND column = 'insertedAt') "
+            . 'GROUP BY partition)) ORDER BY replica, partition FORMAT JSON'
+        ));
+
+        $backlog = [];
+        foreach ($rows as $row) {
+            $backlog[] = [
+                'replica' => is_string($row['replica'] ?? null) ? $row['replica'] : '',
+                'partition' => is_string($row['partition'] ?? null) ? $row['partition'] : '',
+                'parts' => self::toInt($row['parts'] ?? 0),
+                'rows' => self::toInt($row['total'] ?? 0),
+            ];
+        }
+
+        return $backlog;
+    }
+
+    /**
+     * Switch `insertedAt`'s default from `time` to `now64(3)`, so rows record
+     * when they reached the table. Metadata only: no part is rewritten.
+     *
+     * Refuses while any part, on this replica or another of the cluster,
+     * doesn't store the column: such a part reads the default, and the next
+     * merge or mutation writes the switch time into every one of its rows,
+     * for good. Returns false when the default is already `now64(3)`.
+     *
+     * @throws Exception
+     */
+    public function switchInsertedAtDefault(string $type): bool
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $backlog = $this->getInsertedAtBacklog($type);
+        if ($backlog === null) {
+            throw new Exception("{$tableName} has no insertedAt column; migrate() adds it");
+        }
+        if ($this->getInsertedAtDefault($tableName) === self::INSERTED_AT_SWITCHED_DEFAULT) {
+            return false;
+        }
+        if ($backlog !== []) {
+            throw new Exception("{$tableName} still has parts without insertedAt in " . count($backlog) . ' partitions; materializeInsertedAt() first');
+        }
+        $replicas = $this->getInsertedAtBacklogAllReplicas($type);
+        if ($replicas !== null && $replicas !== []) {
+            $where = array_values(array_unique(array_column($replicas, 'replica')));
+            throw new Exception("{$tableName} still has parts without insertedAt on " . implode(', ', $where) . '; materializeInsertedAt() and wait for every replica first');
+        }
+
+        $this->setOperationContext('switchInsertedAtDefault()');
+        $this->query('ALTER TABLE ' . $this->buildTableReference($tableName) . ' MODIFY COLUMN `insertedAt` DEFAULT ' . self::INSERTED_AT_SWITCHED_DEFAULT);
+
+        return true;
+    }
+
+    private function getInsertedAtDefault(string $tableName): string
+    {
+        $rows = $this->decodeRows($this->query(
+            'SELECT default_expression AS expression FROM system.columns '
+            . "WHERE database = {database:String} AND table = {table:String} AND name = 'insertedAt' FORMAT JSON",
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+
+        return str_replace(' ', '', is_string($rows[0]['expression'] ?? null) ? $rows[0]['expression'] : '');
+    }
+
+    private function getClusterMacro(): ?string
+    {
+        $rows = $this->decodeRows($this->query("SELECT substitution FROM system.macros WHERE macro = 'cluster' FORMAT JSON"));
+        $cluster = $rows[0]['substitution'] ?? null;
+
+        return is_string($cluster) && $cluster !== '' ? $cluster : null;
+    }
+
+    private function isReplicatedTable(string $tableName): bool
+    {
+        $rows = $this->decodeRows($this->query(
+            'SELECT engine FROM system.tables WHERE database = {database:String} AND name = {table:String} FORMAT JSON',
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+        $engine = $rows[0]['engine'] ?? null;
+
+        return is_string($engine) && str_starts_with($engine, 'Replicated');
+    }
+
+    private function quoteString(string $value): string
+    {
+        return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
+    }
+
+    private function getInsertedAtTableName(string $type): string
+    {
+        return match ($type) {
+            Usage::TYPE_EVENT => $this->getEventsTableName(),
+            Usage::TYPE_GAUGE => $this->getGaugesTableName(),
+            default => throw new Exception("Invalid type '{$type}'. Allowed: " . Usage::TYPE_EVENT . ', ' . Usage::TYPE_GAUGE),
+        };
+    }
+
+    /**
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectInsertedAt(string $type): array
+    {
+        $tableName = $this->getInsertedAtTableName($type);
+        $backlog = $this->getInsertedAtBacklog($type);
+        if ($backlog === null) {
+            return [['table' => $tableName, 'kind' => 'column.missing', 'name' => 'insertedAt', 'detail' => 'expected ' . self::INSERTED_AT_DEFINITION]];
+        }
+        if ($backlog === []) {
+            return [];
+        }
+
+        return [[
+            'table' => $tableName,
+            'kind' => 'column.unmaterialized',
+            'name' => 'insertedAt',
+            'detail' => 'parts without it, by partition: ' . implode(', ', array_map(
+                static fn (array $entry): string => "{$entry['partition']} ({$entry['parts']} parts, {$entry['rows']} rows)",
+                $backlog,
+            )),
+        ]];
+    }
+
+    /**
      * Create the immutable canonical-sample ledger. Retries remain as raw
      * physical rows; findSamples() groups by the canonical identity and
      * exposes conflicting payloads instead of allowing them to affect totals.
@@ -1653,9 +1920,11 @@ class ClickHouse extends SQL
     /**
      * Adds the skip indexes a table lacks, and realigns a defined name whose
      * expression or type differs, or another name duplicating a defined index:
-     * the index is dropped and the defined one materialized. Parts written
-     * before an added index stay unindexed until merged, which is also where
-     * an interrupted realignment leaves them.
+     * the index is dropped and the defined one materialized. A duplicate of a
+     * defined index that is already live is only dropped: the live index is
+     * left as it is, never rebuilt over the whole table. Parts written before an added index stay
+     * unindexed until merged, which is also where an interrupted realignment
+     * leaves them.
      *
      * @param array<array<string, mixed>> $indexes
      */
@@ -1697,7 +1966,9 @@ class ClickHouse extends SQL
             foreach ($defined as $definedName => $definition) {
                 if ($this->hasIndexShape($liveIndex, $definition['attributes'], $definition['type'])) {
                     $drops[] = $liveName;
-                    $materializes[] = $definedName;
+                    if (!isset($live[$definedName])) {
+                        $materializes[] = $definedName;
+                    }
                     break;
                 }
             }
@@ -2641,11 +2912,7 @@ class ClickHouse extends SQL
 
         $tableName = $this->getTableForType($type);
 
-        $statement = $this->newBuilder($type)
-            ->into($tableName)
-            ->insertFormat('JSONEachRow', $this->getInsertColumns($type))
-            ->insert();
-        $insertSql = $this->qualifyDdl($statement->query, $tableName);
+        $statements = [];
 
         foreach (\array_chunk($metrics, $batchSize) as $metricsBatch) {
             $rows = [];
@@ -2678,14 +2945,35 @@ class ClickHouse extends SQL
                     $row['tenant'] = $tenant;
                 }
 
-                $encoded = json_encode($row);
-                if ($encoded === false) {
-                    throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
-                }
-                $rows[] = $encoded;
+                $rows[] = $row;
             }
 
-            $this->insert($tableName, $insertSql, $rows);
+            $omitted = \array_filter(
+                $type === Usage::TYPE_GAUGE ? self::GAUGE_COLUMNS_OMITTED_WHEN_UNSET : [],
+                static fn (string $column): bool => \array_filter(\array_column($rows, $column), static fn (mixed $value): bool => $value !== null) === [],
+            );
+            $key = \implode(',', $omitted);
+            if (!isset($statements[$key])) {
+                $statement = $this->newBuilder($type)
+                    ->into($tableName)
+                    ->insertFormat('JSONEachRow', \array_values(\array_diff($this->getInsertColumns($type), $omitted)))
+                    ->insert();
+                $statements[$key] = $this->qualifyDdl($statement->query, $tableName);
+            }
+
+            $encoded = [];
+            foreach ($rows as $row) {
+                foreach ($omitted as $column) {
+                    unset($row[$column]);
+                }
+                $json = json_encode($row);
+                if ($json === false) {
+                    throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
+                }
+                $encoded[] = $json;
+            }
+
+            $this->insert($tableName, $statements[$key], $encoded);
         }
 
         return true;
@@ -3011,6 +3299,15 @@ class ClickHouse extends SQL
 
         return array_values(array_unique($discontinuities));
     }
+
+    /**
+     * Gauge columns left out of a batch's INSERT when no row in it sets them,
+     * so a table that does not have them yet still takes that batch. Each is
+     * Nullable without a DEFAULT, so leaving it out stores the same NULL.
+     * Kept to columns added after a release had shipped: every one adds an
+     * INSERT shape, and async inserts buffer per shape.
+     */
+    private const GAUGE_COLUMNS_OMITTED_WHEN_UNSET = ['parentInternalId'];
 
     /**
      * Columns declared in the INSERT envelope for the given type. Matches

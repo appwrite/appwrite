@@ -144,7 +144,7 @@ export const ONBOARDING_SOURCES: OnboardingOption[] = [
   },
   {
     id: 'coding-agent',
-    label: 'Coding agent (Claude Code, Cursor, Codex)',
+    label: 'Coding agent (Claude Code, Codex, Grok Build)',
     icon: SquareTerminal,
     askPrompt: true,
   },

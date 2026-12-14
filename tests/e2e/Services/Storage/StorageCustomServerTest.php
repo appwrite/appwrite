@@ -921,28 +921,59 @@ final class StorageCustomServerTest extends Scope
         $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', $headers, [
             'bucketId' => Id::unique(),
             'name' => 'Test Bucket Null Update',
+            'fileSecurity' => true,
+            'enabled' => false,
             'maximumFileSize' => 1000000,
+            'allowedFileExtensions' => ['png'],
             'compression' => Compression::GZIP,
             'encryption' => false,
+            'antivirus' => false,
+            'transformations' => false,
             'stripMetadata' => true,
         ]);
         $this->assertSame(201, $bucket['headers']['status-code']);
 
+        // A rename that omits every setting keeps them all
+        $bucket = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucket['body']['$id'], $headers, [
+            'name' => 'Test Bucket Renamed',
+        ]);
+        $this->assertSame(200, $bucket['headers']['status-code']);
+        $this->assertSame('Test Bucket Renamed', $bucket['body']['name']);
+        $this->assertTrue($bucket['body']['fileSecurity']);
+        $this->assertFalse($bucket['body']['enabled']);
+        $this->assertSame(1000000, $bucket['body']['maximumFileSize']);
+        $this->assertSame(['png'], $bucket['body']['allowedFileExtensions']);
+        $this->assertSame(Compression::GZIP, $bucket['body']['compression']);
+        $this->assertFalse($bucket['body']['encryption']);
+        $this->assertFalse($bucket['body']['antivirus']);
+        $this->assertFalse($bucket['body']['transformations']);
+        $this->assertTrue($bucket['body']['stripMetadata']);
+
         // An explicit null keeps the bucket's current value rather than resetting it to the param default
         $bucket = $this->client->call(Client::METHOD_PUT, '/storage/buckets/' . $bucket['body']['$id'], $headers, [
             'name' => 'Test Bucket Null Update',
+            'fileSecurity' => null,
+            'enabled' => null,
             'maximumFileSize' => null,
+            'allowedFileExtensions' => null,
             'compression' => null,
             'encryption' => null,
+            'antivirus' => null,
+            'transformations' => null,
             'stripMetadata' => null,
         ]);
         $this->assertSame(200, $bucket['headers']['status-code']);
 
         $bucket = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucket['body']['$id'], $headers);
         $this->assertSame(200, $bucket['headers']['status-code']);
+        $this->assertTrue($bucket['body']['fileSecurity']);
+        $this->assertFalse($bucket['body']['enabled']);
         $this->assertSame(1000000, $bucket['body']['maximumFileSize']);
+        $this->assertSame(['png'], $bucket['body']['allowedFileExtensions']);
         $this->assertSame(Compression::GZIP, $bucket['body']['compression']);
         $this->assertFalse($bucket['body']['encryption']);
+        $this->assertFalse($bucket['body']['antivirus']);
+        $this->assertFalse($bucket['body']['transformations']);
         $this->assertTrue($bucket['body']['stripMetadata']);
 
         $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], $headers);

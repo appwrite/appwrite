@@ -25,6 +25,7 @@ use crate::permission::Permission;
 use crate::query::Query;
 use crate::role::Role;
 use crate::value::{Array, ArrayKey, Str, Value, list, string};
+use php_std::types::KeyRef;
 
 fn assoc(pairs: Vec<(&str, Value)>) -> Array {
     pairs.into_iter().map(|(k, v)| (ArrayKey::normalize(Str::from(k)), v)).collect()
@@ -105,6 +106,62 @@ fn the_object_filter_keeps_empty_objects_and_arrays() {
         assert_eq!(encoded.get("meta"), Some(&string("{}")));
         let decoded = db.decode(&meta(), encoded, &[]).await.unwrap();
         assert!(matches!(decoded.get("meta"), Some(Value::Object(o)) if o.is_empty()));
+    });
+}
+
+/// Decoding keeps each stored value where it is, decodes the filtered ones
+/// in place, and adds what is missing or `null` after them: `null`, or `[]`
+/// for an array.
+#[test]
+fn decoding_keeps_stored_values_in_place_and_adds_the_missing_ones() {
+    block_on(async {
+        let db = memory();
+        let mut meta = Attribute::string("meta", LENGTH_KEY);
+        meta.filters.push("json".to_owned());
+        let collection = Collection::create(
+            "documents",
+            "documents",
+            vec![
+                Attribute::string("title", LENGTH_KEY),
+                Attribute::string("tags", LENGTH_KEY).array(true),
+                meta,
+                Attribute::string("missing", LENGTH_KEY),
+                Attribute::string("empty", LENGTH_KEY),
+                Attribute::string("labels", LENGTH_KEY).array(true),
+                Attribute::integer("count"),
+            ],
+            Vec::new(),
+            None,
+            true,
+            Array::new(),
+        )
+        .unwrap();
+        let stored = doc(vec![
+            ("count", Value::Int(3)),
+            ("$id", string("d1")),
+            ("meta", string(r#"{"a":1}"#)),
+            ("title", string("Hello")),
+            ("empty", Value::Null),
+            ("tags", list([string("x"), string("y")])),
+        ]);
+        let decoded = db.decode(&collection, stored, &[]).await.unwrap();
+        let keys: Vec<String> = decoded
+            .keys()
+            .take(8)
+            .map(|k| match k {
+                KeyRef::Str(s) => String::from_utf8_lossy(s).into_owned(),
+                KeyRef::Int(i) => i.to_string(),
+            })
+            .collect();
+        assert_eq!(keys, ["count", "$id", "meta", "title", "empty", "tags", "missing", "labels"]);
+        assert_eq!(decoded.get("count"), Some(&Value::Int(3)));
+        assert_eq!(decoded.get("title"), Some(&string("Hello")));
+        assert_eq!(decoded.get("tags"), Some(&list([string("x"), string("y")])));
+        assert_eq!(decoded.get("meta"), Some(&Value::Array(assoc(vec![("a", Value::Int(1))]))));
+        let stored = decoded.as_array();
+        assert_eq!(stored.get(&ArrayKey::from("empty")), Some(&Value::Null));
+        assert_eq!(stored.get(&ArrayKey::from("missing")), Some(&Value::Null));
+        assert_eq!(decoded.get("labels"), Some(&Value::Array(Array::new())));
     });
 }
 

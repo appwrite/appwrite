@@ -36,6 +36,7 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
@@ -474,6 +475,25 @@ Http::init()
                         ),
                         target: 'users'
                     );
+
+                    // A team is active when one of its members is. Only stale teams are written, so each team costs at most one write a day.
+                    $teamIds = [];
+                    foreach ($user->getAttribute('memberships', []) as $membership) {
+                        if (($membership['confirm'] ?? false) === true) {
+                            $teamIds[] = $membership['teamId'];
+                        }
+                    }
+                    if (! empty($teamIds)) {
+                        $authorization->skip(fn () => $dbForProject->updateDocuments('teams', new Document([
+                            'accessedAt' => $user->getAttribute('accessedAt'),
+                        ]), [
+                            Query::equal('$id', $teamIds),
+                            Query::or([
+                                Query::lessThan('accessedAt', DateTime::addSeconds(new \DateTime(), -APP_USER_ACCESS)),
+                                Query::isNull('accessedAt'),
+                            ]),
+                        ]));
+                    }
                 } else {
                     $lock->tryWithKey(
                         'lock:platform:'.$user->getSequence().':users:'.$user->getId().':accessedAt',

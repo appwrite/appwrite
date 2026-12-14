@@ -31,7 +31,6 @@ bytes.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 utopia-async.workspace = true
-utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true

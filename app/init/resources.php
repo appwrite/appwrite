@@ -25,8 +25,6 @@ use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Publisher\Video as VideoPublisher;
 use Appwrite\Execution\Store as ExecutionStore;
-use Appwrite\Exiftool\Client as ExiftoolClient;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Locking\Locks;
 use Appwrite\Logs\Adapter\ClickHouse as LogsClickHouse;
 use Appwrite\Logs\Logs;
@@ -190,17 +188,6 @@ $container->set('autogravity', function (Cache $cache) {
 
     return new AutogravityDetector($client === null ? null : new AutogravityClient($client), $cache);
 }, ['cache']);
-
-$container->set('exiftool', function () {
-    $host = System::getEnv('_APP_EXIFTOOL_HOST', '');
-    $client = $host === ''
-        ? null
-        : (new Client(new SwooleClientAdapter()))
-            ->withBaseUri($host)
-            ->withTimeout(30);
-
-    return new ExiftoolClient($client);
-}, []);
 
 $container->set('telemetry', fn () => new NoTelemetry(), []);
 
@@ -573,13 +560,6 @@ $container->set('cacheClient', fn () => new HttpClientPool(new Connections(
     ),
     timeout: 1.0,
 )), []);
-
-$container->set('geoClient', function () {
-    $endpoint = System::getEnv('_APP_GEO_ENDPOINT', '');
-    $secret = System::getEnv('_APP_GEO_SECRET', '');
-
-    return empty($endpoint) || empty($secret) ? null : GeoClient::pooled($endpoint, $secret);
-}, []);
 
 $container->set('passwordsDictionary', fn ($register) => $register->get('passwordsDictionary'), ['register']);
 

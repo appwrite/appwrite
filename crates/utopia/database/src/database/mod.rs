@@ -242,6 +242,9 @@ pub(crate) struct Toggles {
     pub(crate) grant_checking: Scoped<bool>,
     /// `$rewriting`: whether query hooks rewrite the queries of reads.
     pub(crate) rewriting: Scoped<bool>,
+    /// Whether a read may select a relationship attribute's stored column (internal: the
+    /// relationship hook's own reads, which skip population).
+    pub(crate) relationship_columns: Scoped<bool>,
 }
 
 impl Default for Toggles {
@@ -258,6 +261,7 @@ impl Default for Toggles {
             ignoring_duplicates: Scoped::new(false),
             grant_checking: Scoped::new(false),
             rewriting: Scoped::new(true),
+            relationship_columns: Scoped::new(false),
         }
     }
 }
@@ -681,8 +685,9 @@ impl Database {
         self
     }
 
-    /// `$cacheWriterTimeout`.
-    pub(crate) fn cache_writer_timeout(&self) -> i64 {
+    /// `$cacheWriterTimeout`: what [`Database::set_cache_writer_timeout`] set, or
+    /// [`crate::cache::Scope::WRITER_TIMEOUT`].
+    pub fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
 

@@ -1,22 +1,31 @@
 [package]
 name = "utopia-geo"
-description = "Async IP geolocation HTTP client with bounded LRU caching and typed records."
+description = "IP geolocation: the country and continent of an address from an embedded DB-IP database, and an optional async HTTP client with a bounded LRU cache for a geo service."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The code is BSD-3-Clause; data/country.bin is DB-IP's IP to Country Lite database, CC-BY-4.0.
+license = "BSD-3-Clause AND CC-BY-4.0"
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# `Client`: lookups against a geo service over HTTP, for a database too large to embed.
+client = ["dep:futures-util", "dep:lru", "dep:serde_json", "dep:thiserror", "dep:utopia-client"]
+
 [dependencies]
-futures-util.workspace = true
-lru.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-utopia-client.workspace = true
+futures-util = { workspace = true, optional = true }
+lru = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+utopia-client = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+
+[[example]]
+name = "export"
+path = "data/export.rs"
 
 [package.metadata.utopia]
 category = "transport"

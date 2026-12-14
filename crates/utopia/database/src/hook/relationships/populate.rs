@@ -8,6 +8,7 @@
 //! the holdings are resolved once, deepest first, as PHP's shared objects
 //! would have shown them.
 
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use futures_util::StreamExt;
@@ -40,14 +41,28 @@ pub(super) struct Tree {
     /// Every document: the populated ones first, then each batch of related
     /// documents in the order they were read.
     pub(super) docs: Vec<Document>,
-    /// `(holder, key, held)`, in the order they were set.
-    pub(super) links: Vec<(usize, String, Link)>,
+    /// `(holder, key, held)`, in the order they were set; `None` for one
+    /// set again or removed since.
+    links: Vec<Option<(usize, String, Link)>>,
+    /// Where the holding each holder's keys hold now is in `links`.
+    live: HashMap<usize, Vec<(String, usize)>>,
 }
 
 impl Tree {
     /// A tree of the documents to populate.
     pub(super) fn new(documents: Vec<Document>) -> Self {
-        Tree { docs: documents, links: Vec::new() }
+        Tree { docs: documents, links: Vec::new(), live: HashMap::new() }
+    }
+
+    /// Drops what `key` of `node` holds: a key holds one holding at most.
+    fn unlink(&mut self, node: usize, key: &str) {
+        let Some(slots) = self.live.get_mut(&node) else {
+            return;
+        };
+        if let Some(at) = slots.iter().position(|(k, _)| k == key) {
+            let (_, slot) = slots.swap_remove(at);
+            self.links[slot] = None;
+        }
     }
 
     /// Adds documents; returns their range.
@@ -59,14 +74,14 @@ impl Tree {
 
     /// `$document->removeAttribute($key)`.
     pub(super) fn remove(&mut self, node: usize, key: &str) {
-        self.links.retain(|(holder, k, _)| !(*holder == node && k == key));
+        self.unlink(node, key);
         self.docs[node].remove(key);
     }
 
     /// `$document->setAttribute($key, $value)` with a value that holds no
     /// document of the tree.
     pub(super) fn set(&mut self, node: usize, key: &str, value: Value) {
-        self.links.retain(|(holder, k, _)| !(*holder == node && k == key));
+        self.unlink(node, key);
         self.docs[node].put(key, value);
     }
 
@@ -75,14 +90,18 @@ impl Tree {
     /// resolved.
     pub(super) fn link(&mut self, node: usize, key: &str, link: Link) {
         self.set(node, key, Value::Null);
-        self.links.push((node, key.to_owned(), link));
+        self.live.entry(node).or_default().push((key.to_owned(), self.links.len()));
+        self.links.push(Some((node, key.to_owned(), link)));
     }
 
     /// The first `count` documents with every holding resolved, the latest
     /// set first: a held document is complete when it is copied into its
     /// holder, as the levels below set their holdings after it was set.
     pub(super) fn resolve(mut self, count: usize) -> Vec<Document> {
-        while let Some((holder, key, link)) = self.links.pop() {
+        while let Some(entry) = self.links.pop() {
+            let Some((holder, key, link)) = entry else {
+                continue;
+            };
             let value = match link {
                 Link::One(held) => Value::from(self.docs[held].clone()),
                 Link::Many(held) => value::list(held.iter().map(|&h| Value::from(self.docs[h].clone()))),
@@ -109,6 +128,12 @@ struct Level {
     explicit: bool,
 }
 
+/// The definitions of the related collections a population on a pooled
+/// adapter has read, by their ids, `None` for one that does not exist: each
+/// is read once per population. A population that reads one call at a time
+/// reads each again where PHP does, so its statements stay PHP's.
+type Definitions = Vec<(String, Option<Collection>)>;
+
 /// The select queries of `queries`, and the others.
 fn split_selects(queries: &[Query]) -> (Vec<Query>, Vec<Query>) {
     queries.iter().cloned().partition(|q| q.method() == Method::Select)
@@ -125,10 +150,22 @@ fn reference(value: Option<&Value>) -> Option<String> {
 }
 
 /// `(key, nodes)` pairs grouped in first-seen order.
-fn group(groups: &mut Vec<(String, Vec<usize>)>, key: String, node: usize) {
-    match groups.iter_mut().find(|(k, _)| *k == key) {
-        Some((_, nodes)) => nodes.push(node),
-        None => groups.push((key, vec![node])),
+#[derive(Default)]
+struct Groups {
+    groups: Vec<(String, Vec<usize>)>,
+    /// The position of each key in `groups`.
+    at: HashMap<String, usize>,
+}
+
+impl Groups {
+    fn push(&mut self, key: String, node: usize) {
+        match self.at.get(&key) {
+            Some(&at) => self.groups[at].1.push(node),
+            None => {
+                self.at.insert(key.clone(), self.groups.len());
+                self.groups.push((key, vec![node]));
+            }
+        }
     }
 }
 
@@ -140,14 +177,14 @@ fn assign_pages(
     tree: &mut Tree,
     docs: &[usize],
     key: &str,
-    related_by_document: &[(String, Vec<usize>)],
+    related_by_document: &HashMap<String, Vec<usize>>,
     page: Option<&Page>,
 ) -> Vec<usize> {
     let mut assigned: Vec<usize> = Vec::new();
+    // The position of each id in `assigned`.
+    let mut positions: HashMap<String, usize> = HashMap::new();
     for &node in docs {
-        let id = tree.docs[node].id().to_owned();
-        let mut held =
-            related_by_document.iter().find(|(d, _)| *d == id).map(|(_, held)| held.clone()).unwrap_or_default();
+        let mut held = related_by_document.get(tree.docs[node].id()).cloned().unwrap_or_default();
         if let Some(page) = page {
             let ids: Vec<&str> = held.iter().map(|&h| tree.docs[h].id()).collect();
             let window = page.window(&ids);
@@ -155,9 +192,12 @@ fn assign_pages(
         }
         for &h in &held {
             let held_id = tree.docs[h].id();
-            match assigned.iter().position(|&a| tree.docs[a].id() == held_id) {
-                Some(position) => assigned[position] = h,
-                None => assigned.push(h),
+            match positions.get(held_id) {
+                Some(&position) => assigned[position] = h,
+                None => {
+                    positions.insert(held_id.to_owned(), assigned.len());
+                    assigned.push(h);
+                }
             }
         }
         tree.link(node, key, Link::Many(held));
@@ -223,6 +263,9 @@ struct Populate {
     /// Whether the level selected the relationship (`$hasNestedSelects`).
     nested: bool,
     plan: Plan,
+    /// Whether the related documents are found under `related_collection`
+    /// as the plan read it, rather than reading the definition again.
+    reuse_definition: bool,
 }
 
 /// What populating one relationship of a level reads, taken from the
@@ -305,24 +348,39 @@ fn plan(
     }
 }
 
+/// The relationship of `attribute` when a level populates or removes it:
+/// not one the level skips (`skipKey`), nor one its explicit selections
+/// leave out.
+fn planned<'a>(level: &Level, attribute: &'a crate::attribute::Attribute) -> Option<&'a Relationship> {
+    let (Some(relationship), Some(_)) = (&attribute.relationship, attribute.side) else {
+        return None;
+    };
+    let key = attribute.key.as_str();
+    let selected = level.selects.iter().any(|(k, _)| k == key);
+    if level.skip_key.as_deref() == Some(key) || (level.explicit && !selected) {
+        return None;
+    }
+    Some(relationship)
+}
+
 /// The ids `key` of `docs` holds, and which documents hold each.
 fn by_id(tree: &Tree, docs: &[usize], key: &str) -> Plan {
     let mut related_ids = Vec::new();
-    let mut holders: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut holders = Groups::default();
     for &node in docs {
         match tree.docs[node].get(key) {
             None | Some(Value::Ext(Ext::Document(_))) => continue,
             Some(v) => {
                 let id = value::to_text(v);
                 related_ids.push(id.clone());
-                group(&mut holders, id, node);
+                holders.push(id, node);
             }
         }
     }
     if related_ids.is_empty() {
         return Plan::Nothing;
     }
-    Plan::ById { ids: unique(related_ids), holders }
+    Plan::ById { ids: unique(related_ids), holders: holders.groups }
 }
 
 /// The ids of `docs`, for the related documents referencing them.
@@ -334,15 +392,11 @@ fn back_referenced(tree: &Tree, docs: &[usize]) -> Plan {
     Plan::BackReferenced { ids }
 }
 
-/// The first node of each id among `range`, the last read winning.
-fn nodes_by_id(tree: &Tree, range: Range<usize>) -> Vec<(String, usize)> {
-    let mut by_id: Vec<(String, usize)> = Vec::new();
+/// The node of each id among `range`, the last read winning.
+fn nodes_by_id(tree: &Tree, range: Range<usize>) -> HashMap<String, usize> {
+    let mut by_id = HashMap::with_capacity(range.len());
     for node in range {
-        let id = tree.docs[node].id().to_owned();
-        match by_id.iter_mut().find(|(i, _)| *i == id) {
-            Some((_, n)) => *n = node,
-            None => by_id.push((id, node)),
-        }
+        by_id.insert(tree.docs[node].id().to_owned(), node);
     }
     by_id
 }
@@ -393,6 +447,7 @@ impl Relationships {
                 explicit,
             }];
             let mut current = fetch_depth;
+            let mut definitions = Definitions::new();
 
             // An adapter that reads one call at a time (one connection, or a
             // transaction's) populates as PHP does, each relationship's
@@ -408,7 +463,8 @@ impl Relationships {
                             continue;
                         }
                         for attribute in attributes(&level.collection)? {
-                            let Some(step) = self.plan_step(&db, &tree, index, level, &attribute, current).await?
+                            let Some(step) =
+                                self.plan_step(&db, &tree, index, level, &attribute, current, None).await?
                             else {
                                 continue;
                             };
@@ -422,7 +478,7 @@ impl Relationships {
                         }
                     }
                 } else {
-                    let (steps, failed) = self.plan_level(&db, &tree, &queue, current).await;
+                    let (steps, failed) = self.plan_level(&db, &tree, &queue, current, &mut definitions).await;
                     let fetched = self.fetch_level(&db, &steps).await;
                     for (step, fetched) in steps.into_iter().zip(fetched) {
                         self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
@@ -493,13 +549,18 @@ impl Relationships {
     /// The steps of one level, in PHP's order: each entry of the queue,
     /// each of its relationships. A failure ends the plan; it is returned
     /// beside the steps before it, which run first, as in PHP.
+    ///
+    /// The related collections the level has not read yet are read first,
+    /// at the same time ([`Relationships::read_definitions`]).
     async fn plan_level(
         &self,
         db: &Database,
         tree: &Tree,
         queue: &[Level],
         current: i64,
+        definitions: &mut Definitions,
     ) -> (Vec<Step>, Option<Error>) {
+        self.read_definitions(db, queue, current, definitions).await;
         let mut steps = Vec::new();
         for (index, level) in queue.iter().enumerate() {
             if level.docs.is_empty() {
@@ -510,7 +571,7 @@ impl Relationships {
                 Err(error) => return (steps, Some(error)),
             };
             for attribute in attributes {
-                match self.plan_step(db, tree, index, level, &attribute, current).await {
+                match self.plan_step(db, tree, index, level, &attribute, current, Some(&mut *definitions)).await {
                     Ok(Some(step)) => steps.push(step),
                     Ok(None) => {}
                     Err(error) => return (steps, Some(error)),
@@ -520,9 +581,54 @@ impl Relationships {
         (steps, None)
     }
 
+    /// Reads, at the same time, the definitions of the collections the
+    /// steps of a level relate to that `definitions` does not hold yet, as
+    /// many at once as the database's fan-out allows ([`Database::fan_out`]:
+    /// a definition read from the database holds one connection). Without a
+    /// free branch, or with one collection to read, [`Relationships::plan_step`]
+    /// reads them one by one. A read that fails is left out: `plan_step`
+    /// reads it again, in PHP's order, and fails there.
+    async fn read_definitions(&self, db: &Database, queue: &[Level], current: i64, definitions: &mut Definitions) {
+        if current + 1 >= RELATION_MAX_DEPTH {
+            return;
+        }
+        let mut wanted: Vec<String> = Vec::new();
+        for level in queue.iter().filter(|level| !level.docs.is_empty()) {
+            let Ok(attributes) = attributes(&level.collection) else {
+                continue;
+            };
+            for attribute in &attributes {
+                let Some(relationship) = planned(level, attribute) else {
+                    continue;
+                };
+                let id = &relationship.related_collection;
+                if !wanted.contains(id) && !definitions.iter().any(|(known, _)| known == id) {
+                    wanted.push(id.clone());
+                }
+            }
+        }
+        let Some(branches) = db.fan_out(wanted.len().saturating_sub(1)) else {
+            return;
+        };
+        let width = 1 + branches.num_permits();
+        let mut reads: Vec<BoxFuture<'_, Result<Option<Collection>>>> = Vec::with_capacity(wanted.len());
+        for id in &wanted {
+            reads.push(Box::pin(db.find_collection(id)));
+        }
+        let read: Vec<Result<Option<Collection>>> = futures_util::stream::iter(reads).buffered(width).collect().await;
+        drop(branches);
+        for (id, found) in wanted.into_iter().zip(read) {
+            if let Ok(found) = found {
+                definitions.push((id, found));
+            }
+        }
+    }
+
     /// The step of `attribute` of the queue's entry `index`, `level`; `None`
     /// for an attribute that is not a relationship, one the level skips, or
-    /// one whose related collection was deleted.
+    /// one whose related collection was deleted. With `definitions`, the
+    /// related collection's definition is read once per population.
+    #[allow(clippy::too_many_arguments)]
     async fn plan_step(
         &self,
         db: &Database,
@@ -531,23 +637,37 @@ impl Relationships {
         level: &Level,
         attribute: &crate::attribute::Attribute,
         current: i64,
+        definitions: Option<&mut Definitions>,
     ) -> Result<Option<Step>> {
-        let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
+        let Some(relationship) = planned(level, attribute) else {
+            return Ok(None);
+        };
+        let Some(side) = attribute.side else {
             return Ok(None);
         };
         let key = attribute.key.as_str();
         let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
-        if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
-            return Ok(None);
-        }
 
         if current + 1 >= RELATION_MAX_DEPTH {
             return Ok(Some(Step { level: index, key: key.to_owned(), action: Action::Remove }));
         }
 
+        let id = relationship.related_collection.as_str();
+        let reuse_definition = definitions.is_some();
+        let related_collection = match definitions {
+            None => db.find_collection(id).await?,
+            Some(definitions) => match definitions.iter().find(|(known, _)| known == id) {
+                Some((_, found)) => found.clone(),
+                None => {
+                    let found = db.find_collection(id).await?;
+                    definitions.push((id.to_owned(), found.clone()));
+                    found
+                }
+            },
+        };
         // A relationship whose related collection was deleted
         // keeps its stored value (`relatedCollection()`, 8.3.6).
-        let Some(related_collection) = db.find_collection(&relationship.related_collection).await? else {
+        let Some(related_collection) = related_collection else {
             return Ok(None);
         };
 
@@ -561,6 +681,7 @@ impl Relationships {
                 queries: selected.cloned().unwrap_or_default(),
                 nested: selected.is_some(),
                 plan,
+                reuse_definition,
             })),
         }))
     }
@@ -630,17 +751,16 @@ impl Relationships {
     /// The reads of one relationship's plan, each chunk of ids read with at
     /// most `width` others at the same time.
     async fn fetch(&self, db: &Database, key: &str, populate: &Populate, width: usize) -> Result<Fetched> {
-        let related = populate.related_collection.id();
         let (_, other_queries) = split_selects(&populate.queries);
         match &populate.plan {
             Plan::Nothing | Plan::Unset => Ok(Fetched::Documents(Vec::new())),
             Plan::ById { ids, .. } => {
-                Ok(Fetched::Documents(self.read_related(db, related, document::ID, ids, &other_queries, width).await?))
+                Ok(Fetched::Documents(self.read_related(db, populate, document::ID, ids, &other_queries, width).await?))
             }
             Plan::BackReferenced { ids } => {
                 let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
                 let (_, other_queries) = Page::from(other_queries);
-                Ok(Fetched::Documents(self.read_related(db, related, &two_way_key, ids, &other_queries, width).await?))
+                Ok(Fetched::Documents(self.read_related(db, populate, &two_way_key, ids, &other_queries, width).await?))
             }
             Plan::Junction { junction, ids } => {
                 let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
@@ -655,6 +775,7 @@ impl Relationships {
 
                 let mut related_ids = Vec::new();
                 let mut by_document: Vec<(String, Vec<String>)> = Vec::new();
+                let mut at: HashMap<String, usize> = HashMap::new();
                 for junction in &junctions {
                     let (Some(document_id), Some(related_id)) = (junction.get(&two_way_key), junction.get(key)) else {
                         continue;
@@ -664,9 +785,12 @@ impl Relationships {
                     else {
                         continue;
                     };
-                    match by_document.iter_mut().find(|(d, _)| *d == document_id) {
-                        Some((_, ids)) => ids.push(related_id.clone()),
-                        None => by_document.push((document_id, vec![related_id.clone()])),
+                    match at.get(&document_id) {
+                        Some(&at) => by_document[at].1.push(related_id.clone()),
+                        None => {
+                            at.insert(document_id.clone(), by_document.len());
+                            by_document.push((document_id, vec![related_id.clone()]));
+                        }
                     }
                     related_ids.push(related_id);
                 }
@@ -676,7 +800,7 @@ impl Relationships {
                 } else {
                     let (_, other_queries) = Page::from(other_queries);
                     Some(
-                        self.read_related(db, related, document::ID, &unique(related_ids), &other_queries, width)
+                        self.read_related(db, populate, document::ID, &unique(related_ids), &other_queries, width)
                             .await?,
                     )
                 };
@@ -686,11 +810,12 @@ impl Relationships {
     }
 
     /// The related documents of `ids` (`$attribute` among them), read chunk
-    /// by chunk with `queries` appended, at most `width` chunks at a time.
+    /// by chunk with `queries` appended, at most `width` chunks at a time,
+    /// from the collection `populate` relates to.
     async fn read_related(
         &self,
         db: &Database,
-        collection: &str,
+        populate: &Populate,
         attribute: &str,
         ids: &[String],
         queries: &[Query],
@@ -701,7 +826,14 @@ impl Relationships {
             .map(|chunk| {
                 let mut all = vec![Query::equal(attribute, chunk.to_vec()), Query::limit(i64::MAX)];
                 all.extend(queries.iter().cloned());
-                db.find(collection, all, PermissionType::Read)
+                let collection = &populate.related_collection;
+                if populate.reuse_definition {
+                    let read: BoxFuture<'_, Result<Vec<Document>>> =
+                        Box::pin(db.find_in(collection, all, PermissionType::Read));
+                    read
+                } else {
+                    db.find(collection.id(), all, PermissionType::Read)
+                }
             })
             .collect();
         self.read_chunks(db, reads, width).await
@@ -751,8 +883,8 @@ impl Relationships {
                 db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
 
                 for (related_id, holders) in holders {
-                    match by_id.iter().find(|(i, _)| i == related_id) {
-                        Some(&(_, held)) => {
+                    match by_id.get(related_id.as_str()) {
+                        Some(&held) => {
                             for &node in holders {
                                 tree.link(node, key, Link::One(held));
                             }
@@ -772,10 +904,10 @@ impl Relationships {
                 let (page, _) = Page::from(other_queries);
                 let range = tree.add(found.unwrap_or_default());
 
-                let mut by_holder: Vec<(String, Vec<usize>)> = Vec::new();
+                let mut by_holder: HashMap<String, Vec<usize>> = HashMap::new();
                 for node in range.clone() {
                     if let Some(holder) = reference(tree.docs[node].get(&two_way_key)) {
-                        group(&mut by_holder, holder, node);
+                        by_holder.entry(holder).or_default().push(node);
                     }
                 }
 
@@ -787,7 +919,7 @@ impl Relationships {
             Plan::Junction { .. } => {
                 let (page, other_queries) = Page::from(other_queries);
 
-                let mut related: Vec<(String, Vec<usize>)> = Vec::new();
+                let mut related: HashMap<String, Vec<usize>> = HashMap::new();
                 if let Some(found) = found {
                     let range = tree.add(found);
                     let by_id = nodes_by_id(tree, range.clone());
@@ -806,22 +938,31 @@ impl Relationships {
                         sort_documents(&tree.docs, &mut found, &attributes, &directions);
                     }
 
+                    // The positions in `found` of each id, when ordered.
+                    let mut ranks: HashMap<&str, Vec<usize>> = HashMap::new();
+                    if ordered {
+                        for (rank, &node) in found.iter().enumerate() {
+                            ranks.entry(tree.docs[node].id()).or_default().push(rank);
+                        }
+                    }
                     for (document_id, ids) in by_document {
                         let held: Vec<usize> = if ordered {
-                            found
-                                .iter()
-                                .copied()
-                                .filter(|&node| ids.iter().any(|id| id == tree.docs[node].id()))
-                                .collect()
+                            // `found` filtered by `ids`: each found document once, in its order.
+                            let mut wanted: Vec<usize> = Vec::new();
+                            let mut seen: HashSet<&str> = HashSet::new();
+                            for id in &ids {
+                                if seen.insert(id.as_str())
+                                    && let Some(ranks) = ranks.get(id.as_str())
+                                {
+                                    wanted.extend_from_slice(ranks);
+                                }
+                            }
+                            wanted.sort_unstable();
+                            wanted.into_iter().map(|rank| found[rank]).collect()
                         } else {
-                            ids.iter()
-                                .filter_map(|id| by_id.iter().find(|(i, _)| i == id).map(|&(_, node)| node))
-                                .collect()
+                            ids.iter().filter_map(|id| by_id.get(id.as_str()).copied()).collect()
                         };
-                        match related.iter_mut().find(|(d, _)| *d == document_id) {
-                            Some((_, h)) => *h = held,
-                            None => related.push((document_id, held)),
-                        }
+                        related.insert(document_id, held);
                     }
                 }
 

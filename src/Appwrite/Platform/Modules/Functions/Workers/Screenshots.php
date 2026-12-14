@@ -232,10 +232,20 @@ class Screenshots extends Action
                 ->setPayload($deployment->getArrayCopy())
                 ->trigger();
 
-            $site = $dbForProject->updateDocument('sites', $site->getId(), new Document([
-                'deploymentScreenshotDark' => $deployment->getAttribute('screenshotDark', ''),
-                'deploymentScreenshotLight' => $deployment->getAttribute('screenshotLight', ''),
-            ]));
+            // Every build is captured, but the site shows its active deployment. The row lock keeps
+            // an activation from landing between the check and the write.
+            $site = $dbForProject->withTransaction(function () use ($dbForProject, $siteId, $deployment): Document {
+                $site = $dbForProject->getDocument('sites', $siteId, forUpdate: true);
+
+                if ($site->isEmpty() || $site->getAttribute('deploymentId') !== $deployment->getId()) {
+                    return $site;
+                }
+
+                return $dbForProject->updateDocument('sites', $site->getId(), new Document([
+                    'deploymentScreenshotDark' => $deployment->getAttribute('screenshotDark', ''),
+                    'deploymentScreenshotLight' => $deployment->getAttribute('screenshotLight', ''),
+                ]));
+            });
 
             // Unless the site is gone: its Deletes worker may have read this deployment before the update above.
             if ($site->isEmpty()) {

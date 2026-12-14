@@ -1,0 +1,79 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="petraGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="petraBack">
+<path d="M96 296V66C104 60 114 60 120 66C126 72 132 70 138 76C144 82 148 90 150 98L154 100C156 110 158 118 162 126L166 130C168 142 170 154 172 160L176 168V296Z"/>
+<path d="M386 296V60C378 54 368 54 362 60C356 66 350 64 344 70C338 76 334 86 332 96L328 98C326 108 322 118 318 126L314 130C312 142 310 154 308 160L306 168V296Z"/>
+</g>
+<g id="petra">
+<path d="M166 288H316V296H166Z"/>
+<path d="M172 212H310V288H172Z"/>
+<path d="M174 218H182V284H174Z"/>
+<path d="M174 218L172 212H184L182 218Z"/>
+<path d="M172 284H184V288H172Z"/>
+<path d="M198 218H206V284H198Z"/>
+<path d="M198 218L196 212H208L206 218Z"/>
+<path d="M196 284H208V288H196Z"/>
+<path d="M222 218H230V284H222Z"/>
+<path d="M222 218L220 212H232L230 218Z"/>
+<path d="M220 284H232V288H220Z"/>
+<path d="M252 218H260V284H252Z"/>
+<path d="M252 218L250 212H262L260 218Z"/>
+<path d="M250 284H262V288H250Z"/>
+<path d="M276 218H284V284H276Z"/>
+<path d="M276 218L274 212H286L284 218Z"/>
+<path d="M274 284H286V288H274Z"/>
+<path d="M300 218H308V284H300Z"/>
+<path d="M300 218L298 212H310L308 218Z"/>
+<path d="M298 284H310V288H298Z"/>
+<path d="M172 182H310V200H172Z"/>
+<path d="M170 200H312V212H170Z"/>
+<path d="M192 200L241 182L290 200Z"/>
+<path d="M172 172H310V182H172Z"/>
+<path d="M172 134H208V172H172Z"/>
+<path d="M208 134H274V172H208Z"/>
+<path d="M274 134H310V172H274Z"/>
+<path d="M174.5 140H181.5V172H174.5Z"/>
+<path d="M174.5 140L173 134H183L181.5 140Z"/>
+<path d="M198.5 140H205.5V172H198.5Z"/>
+<path d="M198.5 140L197 134H207L205.5 140Z"/>
+<path d="M276.5 140H283.5V172H276.5Z"/>
+<path d="M276.5 140L275 134H285L283.5 140Z"/>
+<path d="M300.5 140H307.5V172H300.5Z"/>
+<path d="M300.5 140L299 134H309L307.5 140Z"/>
+<path d="M217 140H223V172H217Z"/>
+<path d="M217 140L215.5 134H224.5L223 140Z"/>
+<path d="M231 140H237V172H231Z"/>
+<path d="M231 140L229.5 134H238.5L237 140Z"/>
+<path d="M245 140H251V172H245Z"/>
+<path d="M245 140L243.5 134H252.5L251 140Z"/>
+<path d="M259 140H265V172H259Z"/>
+<path d="M259 140L257.5 134H266.5L265 140Z"/>
+<path d="M170 126H312V134H170Z"/>
+<path d="M170 126L210 110V126Z"/>
+<path d="M312 126L272 110V126Z"/>
+<path d="M214 126C224 121 232 115 237 110H245C250 115 258 121 268 126Z"/>
+<path d="M236 110L234 104H248L246 110Z"/>
+<path d="M237 104C233 101 233 95 236 93H246C249 95 249 101 245 104Z"/>
+<path d="M239 93V89H243V93Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#petraBack" fill="#19191C"/>
+<use href="#petraBack" fill="url(#petraGrad)"/>
+<use href="#petraBack" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M100 118C112 114 124 120 142 116"/><path d="M100 166C114 162 130 168 160 162"/><path d="M100 216C116 212 134 218 170 212"/><path d="M100 256C118 252 140 258 170 252"/><path d="M118 72L122 100"/><path d="M382 112C370 108 356 114 334 110"/><path d="M382 160C368 156 350 162 318 156"/><path d="M382 210C366 206 346 212 312 206"/><path d="M382 252C364 248 342 254 312 248"/><path d="M362 60L358 92"/></g>
+<use href="#petra" fill="#19191C"/>
+<use href="#petra" fill="url(#petraGrad)"/>
+<use href="#petra" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M233 238H249V288H233Z"/><path d="M186 250H194V284H186Z"/><path d="M288 250H296V284H288Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M170 205H312"/><path d="M200 197L241 185L282 197"/><path d="M172 177H310"/><path d="M170 130H312"/><path d="M166 292H316"/></g>
+</svg>
