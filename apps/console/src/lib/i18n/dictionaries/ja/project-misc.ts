@@ -2588,8 +2588,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     '選択したトピックに加えて、プロジェクトユーザーを追加し、アカウント上の一致するすべてのチャンネルターゲット (メール、SMS、プッシュ) に配信します。',
   'Add subscriber': 'サブスクライバーの追加',
-  'Add subscriber functionality coming soon':
-    'サブスクライバー追加機能は近日公開予定です',
   'Add subscribers': 'サブスクライバーの追加',
   'Add subscribers to this topic': 'このトピックにサブスクライバーを追加',
   'Add subscribers to this topic to start sending messages':
@@ -2870,8 +2868,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'Service Account JSON',
   'Service account JSON must be valid JSON':
     'サービスアカウント JSON は有効な JSON である必要があります',
-  'Settings tab coming soon': '設定タブは近日公開予定です',
-  'Settings update functionality coming soon': '設定更新機能は近日公開予定です',
   Sound: 'サウンド',
   'Subscriber ID': 'サブスクライバー ID',
   'Subscriber actions': 'サブスクライバーアクション',

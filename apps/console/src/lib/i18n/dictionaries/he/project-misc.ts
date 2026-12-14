@@ -3073,7 +3073,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     'הוסיפו משתמשי פרויקט כדי לשלוח לכל יעד ערוץ תואם בחשבונם (אימייל, SMS או Push), בנוסף לנושאים שבחרתם.',
   'Add subscriber': 'הוספת מנוי',
-  'Add subscriber functionality coming soon': 'אפשרות הוספת מנויים תגיע בקרוב',
   'Add subscribers': 'הוספת מנויים',
   'Add subscribers to this topic': 'הוסיפו מנויים לנושא הזה',
   'Add subscribers to this topic to start sending messages':
@@ -3348,8 +3347,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'JSON של חשבון שירות',
   'Service account JSON must be valid JSON':
     'ה-JSON של חשבון השירות חייב להיות JSON תקין',
-  'Settings tab coming soon': 'לשונית ההגדרות תגיע בקרוב',
-  'Settings update functionality coming soon': 'אפשרות עדכון הגדרות תגיע בקרוב',
   Sound: 'צליל',
   'Subscriber ID': 'מזהה מנוי',
   'Subscriber actions': 'פעולות מנוי',
