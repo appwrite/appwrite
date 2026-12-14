@@ -367,7 +367,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     })
 
     return nodes
-  }, [tables, expandedColumns])
+  }, [tables, expandedColumns, t])
 
   // Detect relationships between tables
   const relationships = useMemo<Relationship[]>(() => {
@@ -474,7 +474,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
         }
       }
     }
-  }, [nodes, isLoading, hasAutoFocused])
+  }, [nodes, isLoading, hasAutoFocused, canvasRef, setPan, setZoom])
 
   // Toggle column expansion
   const toggleColumns = (tableId: string) => {
@@ -1195,7 +1195,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
       width: viewportRight - viewportLeft,
       height: viewportBottom - viewportTop,
     }
-  }, [pan, zoom, minimapBounds])
+  }, [canvasRef, minimapBounds, pan.x, pan.y, zoom])
 
   // Context menu handlers
   const handleNavigateToTable = (tableId: string) => {

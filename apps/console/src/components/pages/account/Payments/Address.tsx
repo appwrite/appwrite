@@ -81,14 +81,6 @@ export function AddressModal({
 
   const countries = countriesData?.countries || []
 
-  const resolveLocaleCountryCode = () => {
-    const raw = localeData?.countryCode?.trim()
-    if (!raw || raw === '--') return ''
-    const normalized = raw.toUpperCase()
-    const match = countries.find((c) => c.code.toUpperCase() === normalized)
-    return match?.code ?? normalized
-  }
-
   // Reset / populate form when the modal opens or switches between create and edit
   useEffect(() => {
     if (!open) {
@@ -120,22 +112,19 @@ export function AddressModal({
     setState('')
     setPostalCode('')
 
-    const localeCountry = resolveLocaleCountryCode()
-    setCountry(localeCountry)
-    if (localeCountry) {
-      didPrefillCountryRef.current = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialize once per open/address change
+    setCountry('')
   }, [open, address])
 
   // Prefill country from locale once it (and countries) are available in create mode
   useEffect(() => {
     if (!open || address || didPrefillCountryRef.current) return
-    const localeCountry = resolveLocaleCountryCode()
-    if (!localeCountry) return
-    setCountry(localeCountry)
+    const code = localeData?.countryCode?.trim().toUpperCase()
+    if (!code || code === '--') return
+    const match = countriesData?.countries.find(
+      (c) => c.code.toUpperCase() === code,
+    )
+    setCountry(match?.code ?? code)
     didPrefillCountryRef.current = true
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- prefill only until applied
   }, [open, address, localeData?.countryCode, countriesData?.countries])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -258,6 +247,7 @@ export function AddressModal({
                             key={c.code}
                             value={`${c.name} ${c.code}`}
                             onSelect={() => {
+                              didPrefillCountryRef.current = true
                               setCountry(c.code)
                               setCountryPopoverOpen(false)
                             }}

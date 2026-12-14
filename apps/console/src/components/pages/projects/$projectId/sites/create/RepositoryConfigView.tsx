@@ -195,8 +195,7 @@ export function RepositoryConfigView({
   const { Icon: RepositoryProviderIcon, label: repositoryProviderLabel } =
     getVcsProvider(repository?.provider ?? installationProvider)
   useEffect(() => {
-    if (repoName && !siteName) setSiteName(repoName)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (repoName) setSiteName((current) => current || repoName)
   }, [repoName])
 
   // Framework detection via VCS service (createRepositoryDetection type=framework)
@@ -278,26 +277,31 @@ export function RepositoryConfigView({
   }, [refetchRepository, runFrameworkDetection])
 
   // Run VCS framework detection when we have URL params (repo selected) or root directory changes
+  const { mutate: detectFramework } = detectFrameworkMutation
   useEffect(() => {
     if (!installationId || !providerRepositoryId || !projectId) return
-    detectFrameworkMutation.mutate({
+    detectFramework({
       installationId,
       providerRepositoryId,
       rootDirectory: rootDirectory || './',
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, installationId, providerRepositoryId, rootDirectory])
+  }, [
+    projectId,
+    installationId,
+    providerRepositoryId,
+    rootDirectory,
+    detectFramework,
+  ])
 
   // Prefill build settings from SDK framework defaults when framework changes
   useEffect(() => {
     if (framework) {
       const defaults = getFrameworkDefaults(framework)
-      if (!installCommand) setInstallCommand(defaults.installCommand)
-      if (!buildCommand) setBuildCommand(defaults.buildCommand)
-      if (!outputDirectory) setOutputDirectory(defaults.outputDirectory)
-      if (!fallbackFile) setFallbackFile(defaults.fallbackFile)
+      setInstallCommand((current) => current || defaults.installCommand)
+      setBuildCommand((current) => current || defaults.buildCommand)
+      setOutputDirectory((current) => current || defaults.outputDirectory)
+      setFallbackFile((current) => current || defaults.fallbackFile)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [framework, getFrameworkDefaults])
 
   // Generate domain when site name changes
