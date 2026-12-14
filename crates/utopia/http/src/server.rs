@@ -18,6 +18,7 @@
 
 mod app;
 mod compression_layer;
+mod header_timer;
 mod in_flight;
 mod mode;
 mod server_options;
@@ -40,7 +41,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use tower::Service;
-use utopia_async::hyper::{Io, Timer};
+use utopia_async::hyper::Io;
 use utopia_async::net::TcpListener;
 use utopia_async::sync::watch;
 
@@ -49,6 +50,7 @@ use crate::{Request, Response};
 
 pub use app::App;
 pub use compression_layer::{Compressed, CompressionLayer};
+use header_timer::HeaderTimer;
 use in_flight::InFlight;
 pub use mode::Mode;
 pub use server_options::ServerOptions;
@@ -120,7 +122,7 @@ where
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
                 .title_case_headers(true)
-                .timer(Timer)
+                .timer(HeaderTimer::default())
                 .header_read_timeout(header_read_timeout)
                 .serve_connection(Io::new(stream), service);
             utopia_async::pin!(conn);
@@ -395,4 +397,26 @@ async fn drain(body: &mut Incoming, mut read: usize, options: &ServerOptions) {
         }
     };
     let _ = utopia_async::timeout(options.drain_timeout, rest).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyper::rt::Timer;
+
+    #[utopia_async::test]
+    async fn each_header_read_uses_its_own_deadline() {
+        let timer = HeaderTimer::default();
+        let now = std::time::Instant::now();
+        let mut first = timer.sleep_until(now + Duration::from_millis(30));
+        assert!(futures_util::poll!(&mut first).is_pending());
+        drop(first);
+
+        let mut next = timer.sleep_until(now + Duration::from_secs(5));
+        assert!(utopia_async::timeout(Duration::from_millis(80), &mut next).await.is_err());
+        drop(next);
+
+        let shorter = timer.sleep_until(std::time::Instant::now() + Duration::from_millis(20));
+        utopia_async::timeout(Duration::from_secs(1), shorter).await.unwrap();
+    }
 }
