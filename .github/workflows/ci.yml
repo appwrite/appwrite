@@ -2363,6 +2363,7 @@ jobs:
       - dependencies
       - security
       - checks
+      - rust-dependencies
       - locale
       - workflows
       - static-rules
