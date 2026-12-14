@@ -105,6 +105,10 @@ export function DowngradeFeedback({ value, onChange }: DowngradeFeedbackProps) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        <div className="mt-1.5 flex justify-between text-[12px] text-muted-foreground">
+          <span>{t('Not likely')}</span>
+          <span>{t('Very likely')}</span>
+        </div>
       </fieldset>
     </div>
   )
