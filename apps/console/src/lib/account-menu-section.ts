@@ -4,8 +4,6 @@
  */
 export type AccountMenuSection = 'home' | 'docs' | 'changelog'
 
-export type AccountMenuLink = AccountMenuSection | 'console'
-
 const ACCOUNT_MENU_SECTION_PATHS: readonly (readonly [
   AccountMenuSection,
   string,
@@ -29,27 +27,15 @@ export function getActiveAccountMenuSection(
   return null
 }
 
-type AccountMenuLinksOptions = {
-  pathname: string
-  /** True on the marketing/docs header, where the console is somewhere to go. */
-  showMarketingNav: boolean
-}
-
 /**
  * Ordered account-menu destinations, minus the page you are already on.
- * The header renders these in this order; keep the JSX in sync.
+ * The header renders these in this order; keep the JSX in sync. The console
+ * link sits at the top of the menu on every page, so it is not listed here.
  */
-export function getAccountMenuLinks({
-  pathname,
-  showMarketingNav,
-}: AccountMenuLinksOptions): AccountMenuLink[] {
+export function getAccountMenuLinks(pathname: string): AccountMenuSection[] {
   const active = getActiveAccountMenuSection(pathname)
-  const links: AccountMenuLink[] = []
 
-  if (active !== 'home') links.push('home')
-  if (showMarketingNav) links.push('console')
-  if (active !== 'docs') links.push('docs')
-  if (active !== 'changelog') links.push('changelog')
-
-  return links
+  return ACCOUNT_MENU_SECTION_PATHS.map(([section]) => section).filter(
+    (section) => section !== active,
+  )
 }

@@ -22,6 +22,7 @@
 //! | `Utopia\Feed\Id`, `Key`, `Extensions` | [`id`], [`key`], [`filter_extensions`] |
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod batch;
 mod consumer;

@@ -15,3 +15,6 @@ thiserror.workspace = true
 [package.metadata.utopia]
 category = "transport"
 php-sync = "01bb343382f6042251fbea33df3f108875bea4eb"
+
+[lints]
+workspace = true

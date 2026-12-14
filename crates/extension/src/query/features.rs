@@ -447,6 +447,7 @@ unsafe extern "C" fn finish() -> i32 {
     if previous != 0 {
         // SAFETY: stored from the hook itself in `register`.
         let previous: unsafe extern "C" fn() -> i32 = unsafe { std::mem::transmute(previous) };
+        // SAFETY: the previous hook, called as the engine calls it, with no arguments.
         if unsafe { previous() } != 0 {
             return -1;
         }

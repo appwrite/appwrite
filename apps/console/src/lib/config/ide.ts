@@ -65,13 +65,15 @@ export const IDE_CONFIGS: IDEConfig[] = [
   },
   // AI-powered IDEs (desktop apps with deeplinks)
   {
-    id: 'cursor',
-    name: 'Cursor',
-    iconPath: '/icons/cursor-ai.svg',
+    // Cursor until Nov 30, 2026. The desktop app kept Cursor's `cursor://`
+    // scheme, `~/.cursor/mcp.json` and cursor.com Marketplace.
+    id: 'grok-build',
+    name: 'Grok Build',
+    iconPath: '/icons/grok-build.svg',
     supportsAIChat: true,
     aiChatDeeplink: 'cursor://anysphere.cursor-deeplink/prompt?text={prompt}',
-    pluginDocsUrl: '/docs/tooling/ai/agents/cursor',
-    mcpDocsUrl: '/docs/tooling/ai/agents/cursor',
+    pluginDocsUrl: '/docs/tooling/ai/agents/grok-build',
+    mcpDocsUrl: '/docs/tooling/ai/agents/grok-build',
   },
   {
     id: 'windsurf',
@@ -106,13 +108,6 @@ export const IDE_CONFIGS: IDEConfig[] = [
     mcpDocsUrl: '/docs/tooling/ai/agents/antigravity',
   },
   {
-    id: 'grok-build',
-    name: 'Grok Build',
-    iconPath: '/icons/grok-build.svg',
-    supportsAIChat: false,
-    mcpDocsUrl: '/docs/tooling/ai/agents/grok-build',
-  },
-  {
     id: 'opencode',
     name: 'OpenCode',
     iconPath: '/icons/opencode.svg',
@@ -143,7 +138,7 @@ export function getMCPIDEs(): IDEConfig[] {
 }
 
 /** Official Appwrite-maintained plugins (home page and marketing). */
-export const OFFICIAL_PLUGIN_IDS = ['cursor', 'claude-code', 'codex'] as const
+export const OFFICIAL_PLUGIN_IDS = ['claude-code', 'codex', 'grok-build'] as const
 
 export type HomePluginConfig = {
   id: string
@@ -153,7 +148,7 @@ export type HomePluginConfig = {
 }
 
 /**
- * Official plugins: Cursor, Claude Code, and Codex.
+ * Official plugins: Claude Code, Codex, and Grok Build.
  */
 export function getOfficialPlugins(): HomePluginConfig[] {
   return OFFICIAL_PLUGIN_IDS.map((id) => {
@@ -207,7 +202,6 @@ function getDocsHomeAiToolTitle(ide: IDEConfig): string {
  * MCP integrations shown in the home page avatar stack (explicit order).
  */
 export const HOME_MCP_STACK_VISIBLE_IDS = [
-  'grok-build',
   'vscode',
   'opencode',
   'google-antigravity',

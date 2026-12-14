@@ -19,7 +19,24 @@ import { join } from 'path'
 import { ESLint } from 'eslint'
 
 const ROOT = join(import.meta.dirname, '..')
-const TARGETS = ['src', 'e2e', 'tests', '*.ts', '*.js', '*.cjs', '*.mjs']
+const EXTENSIONS = '{js,jsx,cjs,mjs,ts,tsx,cts,mts}'
+const TARGET_GLOBS = [
+  `src/**/*.${EXTENSIONS}`,
+  `e2e/**/*.${EXTENSIONS}`,
+  `tests/**/*.${EXTENSIONS}`,
+  `*.${EXTENSIONS}`,
+]
+const IGNORED_PREFIXES = [
+  'dist/',
+  'node_modules/',
+  'scripts/',
+  'src/components/pages/projects/$projectId/shared/connect-snippets/',
+  '.output/',
+  '.nitro/',
+]
+// Any file that does not mention alert, confirm, or prompt (or a unicode escape
+// that could spell one) cannot trigger no-restricted-globals/properties.
+const CANDIDATE_PATTERN = /\b(?:alert|confirm|prompt)\b|\\u/
 
 export function createNativeDialogLinter() {
   return new ESLint({
@@ -31,9 +48,46 @@ export function createNativeDialogLinter() {
   })
 }
 
+async function collectCandidateFiles(): Promise<{
+  scanned: number
+  candidates: string[]
+}> {
+  const files: string[] = []
+  for (const pattern of TARGET_GLOBS) {
+    for await (const file of new Bun.Glob(pattern).scan({ cwd: ROOT })) {
+      if (IGNORED_PREFIXES.some((prefix) => file.startsWith(prefix))) {
+        continue
+      }
+      files.push(file)
+    }
+  }
+
+  const candidates: string[] = []
+  const batchSize = 128
+  for (let i = 0; i < files.length; i += batchSize) {
+    const batch = files.slice(i, i + batchSize)
+    const contents = await Promise.all(
+      batch.map((file) => Bun.file(join(ROOT, file)).text()),
+    )
+    for (let j = 0; j < batch.length; j++) {
+      if (CANDIDATE_PATTERN.test(contents[j]!)) {
+        candidates.push(batch[j]!)
+      }
+    }
+  }
+
+  return { scanned: files.length, candidates }
+}
+
 async function main() {
+  const { scanned, candidates } = await collectCandidateFiles()
+  if (candidates.length === 0) {
+    console.log(`Native dialogs: none found in ${scanned} file(s).`)
+    return
+  }
+
   const eslint = createNativeDialogLinter()
-  const results = await eslint.lintFiles(TARGETS)
+  const results = await eslint.lintFiles(candidates)
   const failing = results.filter((result) => result.errorCount > 0)
 
   if (failing.length > 0) {
@@ -45,7 +99,9 @@ async function main() {
     process.exit(1)
   }
 
-  console.log(`Native dialogs: none found in ${results.length} file(s).`)
+  console.log(
+    `Native dialogs: none found in ${scanned} file(s) (${results.length} checked).`,
+  )
 }
 
 if (import.meta.main) {

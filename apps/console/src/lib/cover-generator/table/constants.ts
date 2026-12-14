@@ -42,19 +42,6 @@ export function getCoverTableHeaderKeys(count = COVER_TABLE_MAX_COLUMNS): CoverT
   return Array.from({ length: count }, (_, col) => getCoverTableHeaderKey(col))
 }
 
-export function getCoverTableCellKeys(
-  rows = COVER_TABLE_MAX_ROWS,
-  columns = COVER_TABLE_MAX_COLUMNS,
-): CoverTableCellKey[] {
-  const keys: CoverTableCellKey[] = []
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < columns; col += 1) {
-      keys.push(getCoverTableCellKey(row, col))
-    }
-  }
-  return keys
-}
-
 export function buildCoverTableDefaultFieldParams(): Record<string, string> {
   const params: Record<string, string> = {}
 

@@ -483,25 +483,53 @@ pub fn format_address(email: &str, name: &str) -> String {
     }
 }
 
-/// Convert HTML into a readable plain-text fallback:
-/// - removes `<style>...</style>` and `<script>...</script>` blocks completely
-/// - inserts line breaks for block-level tags and `<br>`
-/// - preserves mathematical `<` comparisons (`1 < 2 and 3 > 2`)
-/// - decodes common HTML entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&#039;`, `&nbsp;`)
+/// Tags that start and end a paragraph of the plain-text rendering.
+const BLOCKS: &[&str] = &[
+    "p",
+    "div",
+    "tr",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "table",
+    "ul",
+    "ol",
+    "blockquote",
+    "section",
+    "header",
+    "footer",
+    "hr",
+    "pre",
+];
+
+/// Convert HTML into a readable plain-text fallback, as the PHP mailer did:
+/// - removes `<style>`, `<script>`, `<title>` and `<template>` blocks completely
+/// - puts each block on its own line, a blank line between blocks, and a line break for `<br>`
+/// - writes each link's address beside its text (`Confirm email: https://...`), or alone when it has none
+/// - decodes named, decimal and hex HTML entities
+/// - drops invisible preheader padding and collapses source whitespace the way a browser does
+/// - preserves mathematical `<` comparisons (`1 < 2 and 3 > 2`) and `<pre>` text as written
 pub fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let bytes = html.as_bytes();
     let mut i = 0;
+    let mut text_start = 0;
     let mut skip_until: Option<&'static str> = None;
+    let mut preformatted = 0usize;
+    let mut links: Vec<(usize, String)> = Vec::new();
 
     while i < bytes.len() {
         if let Some(close_tag) = skip_until {
-            if let Some(pos) = find_ascii_case_insensitive(&html[i..], close_tag) {
-                i += pos + close_tag.len();
-                skip_until = None;
-            } else {
-                break;
+            match find_ascii_case_insensitive(&html[i..], close_tag) {
+                Some(pos) => i += pos + close_tag.len(),
+                None => i = bytes.len(),
             }
+            text_start = i;
+            skip_until = None;
             continue;
         }
 
@@ -510,6 +538,8 @@ pub fn html_to_text(html: &str) -> String {
             && (next.is_ascii_alphabetic() || matches!(next, b'/' | b'!' | b'?'))
             && let Some(rel_end) = html[i..].find('>')
         {
+            push_text(&mut out, &html[text_start..i], preformatted > 0);
+
             let tag_inner = &html[i + 1..i + rel_end];
             let tag_name = tag_inner
                 .trim_start_matches('/')
@@ -519,30 +549,145 @@ pub fn html_to_text(html: &str) -> String {
                 .to_ascii_lowercase();
             let is_closing = tag_inner.starts_with('/');
 
-            if !is_closing && tag_name == "style" {
-                skip_until = Some("</style>");
-            } else if !is_closing && tag_name == "script" {
-                skip_until = Some("</script>");
-            } else if matches!(
-                tag_name.as_str(),
-                "br" | "p" | "div" | "li" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-            ) && (tag_name == "br" || is_closing)
-                && !out.ends_with('\n')
-                && !out.is_empty()
-            {
-                out.push('\n');
+            match (tag_name.as_str(), is_closing) {
+                ("style", false) => skip_until = Some("</style>"),
+                ("script", false) => skip_until = Some("</script>"),
+                ("title", false) => skip_until = Some("</title>"),
+                ("template", false) => skip_until = Some("</template>"),
+                ("br", _) => out.push('\n'),
+                ("a", false) => links.push((out.len(), attribute(tag_inner, "href").unwrap_or_default())),
+                ("a", true) => {
+                    if let Some((start, href)) = links.pop() {
+                        link(&mut out, start, href.trim());
+                    }
+                }
+                _ => {}
+            }
+
+            if matches!(tag_name.as_str(), "pre" | "textarea") {
+                preformatted = if is_closing { preformatted.saturating_sub(1) } else { preformatted + 1 };
+            }
+
+            if BLOCKS.contains(&tag_name.as_str()) {
+                out.push_str("\n\n");
             }
 
             i += rel_end + 1;
+            text_start = i;
             continue;
         }
 
-        let ch = html[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
+        i += html[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    push_text(&mut out, &html[text_start..], preformatted > 0);
+
+    // Blocks end a line; a single blank line between them keeps paragraphs apart.
+    let mut text = String::with_capacity(out.len());
+    for line in out.split('\n') {
+        let line = line.trim_matches(' ');
+        if !line.is_empty() || !text.ends_with("\n\n") {
+            text.push_str(line);
+            text.push('\n');
+        }
     }
 
-    decode_common_entities(&out).trim().to_owned()
+    // Preformatted lines are joined with a carriage return so the trim above leaves them alone.
+    text.trim().replace('\r', "\n")
+}
+
+/// Characters that take no space: preheader padding is built from these and spaces.
+fn is_invisible(ch: char) -> bool {
+    matches!(ch, '\u{00AD}' | '\u{034F}' | '\u{200B}'..='\u{200F}' | '\u{2060}' | '\u{FEFF}')
+}
+
+/// Append a text run: decoded, with source whitespace collapsed to single spaces and runs of
+/// invisible padding dropped. Invisible characters between two visible ones (a ZWJ in an emoji,
+/// a ZWNJ in Persian) shape the text, so they stay.
+fn push_text(out: &mut String, raw: &str, preformatted: bool) {
+    if raw.is_empty() {
+        return;
+    }
+    let decoded = decode_entities(raw);
+    if preformatted {
+        out.push_str(&decoded.replace("\r\n", "\n").replace('\n', "\r"));
+        return;
+    }
+
+    let mut blank = String::new();
+    let mut visible = false;
+    for ch in decoded.chars() {
+        if ch.is_ascii_whitespace() || ch == '\u{00A0}' || is_invisible(ch) {
+            blank.push(ch);
+            continue;
+        }
+        if !blank.is_empty() {
+            if blank.chars().any(|c| !is_invisible(c)) {
+                out.push(' ');
+            } else if visible {
+                out.push_str(&blank);
+            }
+            blank.clear();
+        }
+        out.push(ch);
+        visible = true;
+    }
+    if blank.chars().any(|c| !is_invisible(c)) {
+        out.push(' ');
+    }
+}
+
+/// Replace a link's rendered text, which starts at `start`, with its text and address.
+fn link(out: &mut String, start: usize, href: &str) {
+    let label = out[start..].trim().to_owned();
+    if href.is_empty()
+        || href.starts_with('#')
+        || href.get(..11).is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
+        || href == label
+    {
+        return;
+    }
+    out.truncate(start);
+    if label.is_empty() {
+        out.push_str(href);
+    } else {
+        out.push_str(&label);
+        out.push_str(": ");
+        out.push_str(href);
+    }
+}
+
+/// Decoded value of attribute `name` in a tag's inner text (`a href="..." class=x`).
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let mut rest = tag.split_once(|c: char| c.is_ascii_whitespace())?.1;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '=').unwrap_or(rest.len());
+        let key = &rest[..end];
+        rest = rest[end..].trim_start();
+        let mut value = "";
+        if let Some(after) = rest.strip_prefix('=') {
+            let after = after.trim_start();
+            match after.chars().next() {
+                Some(quote @ ('"' | '\'')) => {
+                    let body = &after[1..];
+                    let close = body.find(quote).unwrap_or(body.len());
+                    value = &body[..close];
+                    rest = body.get(close + 1..).unwrap_or("");
+                }
+                _ => {
+                    let close = after.find(|c: char| c.is_ascii_whitespace()).unwrap_or(after.len());
+                    value = &after[..close];
+                    rest = &after[close..];
+                }
+            }
+        }
+        if key.eq_ignore_ascii_case(name) {
+            return Some(decode_entities(value));
+        }
+    }
 }
 
 fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
@@ -560,16 +705,99 @@ fn find_ascii_case_insensitive(haystack: &str, needle: &str) -> Option<usize> {
     None
 }
 
-fn decode_common_entities(input: &str) -> String {
-    input
-        .replace("&nbsp;", " ")
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&amp;", "&")
+/// Decode `&name;`, `&#NNN;` and `&#xHH;` entities; anything unrecognised is left as written.
+fn decode_entities(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        let decoded = rest.as_bytes()[1..]
+            .iter()
+            .take(11)
+            .position(|b| *b == b';')
+            .and_then(|semi| entity(&rest[1..=semi]).map(|ch| (ch, semi + 2)));
+        match decoded {
+            Some((ch, len)) => {
+                out.push(ch);
+                rest = &rest[len..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
+
+fn entity(name: &str) -> Option<char> {
+    if let Some(number) = name.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => number.parse().ok()?,
+        };
+        return char::from_u32(code).filter(|ch| *ch != '\0');
+    }
+    ENTITIES.binary_search_by_key(&name, |(entity, _)| entity).ok().map(|index| ENTITIES[index].1)
+}
+
+/// HTML 4 named character references (plus `&apos;`), sorted by name for binary search.
+#[rustfmt::skip]
+const ENTITIES: &[(&str, char)] = &[
+    ("AElig", '\u{C6}'), ("Aacute", '\u{C1}'), ("Acirc", '\u{C2}'), ("Agrave", '\u{C0}'), ("Alpha", '\u{391}'),
+    ("Aring", '\u{C5}'), ("Atilde", '\u{C3}'), ("Auml", '\u{C4}'), ("Beta", '\u{392}'), ("Ccedil", '\u{C7}'),
+    ("Chi", '\u{3A7}'), ("Dagger", '\u{2021}'), ("Delta", '\u{394}'), ("ETH", '\u{D0}'), ("Eacute", '\u{C9}'),
+    ("Ecirc", '\u{CA}'), ("Egrave", '\u{C8}'), ("Epsilon", '\u{395}'), ("Eta", '\u{397}'), ("Euml", '\u{CB}'),
+    ("Gamma", '\u{393}'), ("Iacute", '\u{CD}'), ("Icirc", '\u{CE}'), ("Igrave", '\u{CC}'), ("Iota", '\u{399}'),
+    ("Iuml", '\u{CF}'), ("Kappa", '\u{39A}'), ("Lambda", '\u{39B}'), ("Mu", '\u{39C}'), ("Ntilde", '\u{D1}'),
+    ("Nu", '\u{39D}'), ("OElig", '\u{152}'), ("Oacute", '\u{D3}'), ("Ocirc", '\u{D4}'), ("Ograve", '\u{D2}'),
+    ("Omega", '\u{3A9}'), ("Omicron", '\u{39F}'), ("Oslash", '\u{D8}'), ("Otilde", '\u{D5}'), ("Ouml", '\u{D6}'),
+    ("Phi", '\u{3A6}'), ("Pi", '\u{3A0}'), ("Prime", '\u{2033}'), ("Psi", '\u{3A8}'), ("Rho", '\u{3A1}'),
+    ("Scaron", '\u{160}'), ("Sigma", '\u{3A3}'), ("THORN", '\u{DE}'), ("Tau", '\u{3A4}'), ("Theta", '\u{398}'),
+    ("Uacute", '\u{DA}'), ("Ucirc", '\u{DB}'), ("Ugrave", '\u{D9}'), ("Upsilon", '\u{3A5}'), ("Uuml", '\u{DC}'),
+    ("Xi", '\u{39E}'), ("Yacute", '\u{DD}'), ("Yuml", '\u{178}'), ("Zeta", '\u{396}'), ("aacute", '\u{E1}'),
+    ("acirc", '\u{E2}'), ("acute", '\u{B4}'), ("aelig", '\u{E6}'), ("agrave", '\u{E0}'), ("alefsym", '\u{2135}'),
+    ("alpha", '\u{3B1}'), ("amp", '&'), ("and", '\u{2227}'), ("ang", '\u{2220}'), ("apos", '\''),
+    ("aring", '\u{E5}'), ("asymp", '\u{2248}'), ("atilde", '\u{E3}'), ("auml", '\u{E4}'), ("bdquo", '\u{201E}'),
+    ("beta", '\u{3B2}'), ("brvbar", '\u{A6}'), ("bull", '\u{2022}'), ("cap", '\u{2229}'), ("ccedil", '\u{E7}'),
+    ("cedil", '\u{B8}'), ("cent", '\u{A2}'), ("chi", '\u{3C7}'), ("circ", '\u{2C6}'), ("clubs", '\u{2663}'),
+    ("cong", '\u{2245}'), ("copy", '\u{A9}'), ("crarr", '\u{21B5}'), ("cup", '\u{222A}'), ("curren", '\u{A4}'),
+    ("dArr", '\u{21D3}'), ("dagger", '\u{2020}'), ("darr", '\u{2193}'), ("deg", '\u{B0}'), ("delta", '\u{3B4}'),
+    ("diams", '\u{2666}'), ("divide", '\u{F7}'), ("eacute", '\u{E9}'), ("ecirc", '\u{EA}'), ("egrave", '\u{E8}'),
+    ("empty", '\u{2205}'), ("emsp", '\u{2003}'), ("ensp", '\u{2002}'), ("epsilon", '\u{3B5}'), ("equiv", '\u{2261}'),
+    ("eta", '\u{3B7}'), ("eth", '\u{F0}'), ("euml", '\u{EB}'), ("euro", '\u{20AC}'), ("exist", '\u{2203}'),
+    ("fnof", '\u{192}'), ("forall", '\u{2200}'), ("frac12", '\u{BD}'), ("frac14", '\u{BC}'), ("frac34", '\u{BE}'),
+    ("frasl", '\u{2044}'), ("gamma", '\u{3B3}'), ("ge", '\u{2265}'), ("gt", '>'), ("hArr", '\u{21D4}'),
+    ("harr", '\u{2194}'), ("hearts", '\u{2665}'), ("hellip", '\u{2026}'), ("iacute", '\u{ED}'), ("icirc", '\u{EE}'),
+    ("iexcl", '\u{A1}'), ("igrave", '\u{EC}'), ("image", '\u{2111}'), ("infin", '\u{221E}'), ("int", '\u{222B}'),
+    ("iota", '\u{3B9}'), ("iquest", '\u{BF}'), ("isin", '\u{2208}'), ("iuml", '\u{EF}'), ("kappa", '\u{3BA}'),
+    ("lArr", '\u{21D0}'), ("lambda", '\u{3BB}'), ("lang", '\u{2329}'), ("laquo", '\u{AB}'), ("larr", '\u{2190}'),
+    ("lceil", '\u{2308}'), ("ldquo", '\u{201C}'), ("le", '\u{2264}'), ("lfloor", '\u{230A}'), ("lowast", '\u{2217}'),
+    ("loz", '\u{25CA}'), ("lrm", '\u{200E}'), ("lsaquo", '\u{2039}'), ("lsquo", '\u{2018}'), ("lt", '<'),
+    ("macr", '\u{AF}'), ("mdash", '\u{2014}'), ("micro", '\u{B5}'), ("middot", '\u{B7}'), ("minus", '\u{2212}'),
+    ("mu", '\u{3BC}'), ("nabla", '\u{2207}'), ("nbsp", '\u{A0}'), ("ndash", '\u{2013}'), ("ne", '\u{2260}'),
+    ("ni", '\u{220B}'), ("not", '\u{AC}'), ("notin", '\u{2209}'), ("nsub", '\u{2284}'), ("ntilde", '\u{F1}'),
+    ("nu", '\u{3BD}'), ("oacute", '\u{F3}'), ("ocirc", '\u{F4}'), ("oelig", '\u{153}'), ("ograve", '\u{F2}'),
+    ("oline", '\u{203E}'), ("omega", '\u{3C9}'), ("omicron", '\u{3BF}'), ("oplus", '\u{2295}'), ("or", '\u{2228}'),
+    ("ordf", '\u{AA}'), ("ordm", '\u{BA}'), ("oslash", '\u{F8}'), ("otilde", '\u{F5}'), ("otimes", '\u{2297}'),
+    ("ouml", '\u{F6}'), ("para", '\u{B6}'), ("part", '\u{2202}'), ("permil", '\u{2030}'), ("perp", '\u{22A5}'),
+    ("phi", '\u{3C6}'), ("pi", '\u{3C0}'), ("piv", '\u{3D6}'), ("plusmn", '\u{B1}'), ("pound", '\u{A3}'),
+    ("prime", '\u{2032}'), ("prod", '\u{220F}'), ("prop", '\u{221D}'), ("psi", '\u{3C8}'), ("quot", '"'),
+    ("rArr", '\u{21D2}'), ("radic", '\u{221A}'), ("rang", '\u{232A}'), ("raquo", '\u{BB}'), ("rarr", '\u{2192}'),
+    ("rceil", '\u{2309}'), ("rdquo", '\u{201D}'), ("real", '\u{211C}'), ("reg", '\u{AE}'), ("rfloor", '\u{230B}'),
+    ("rho", '\u{3C1}'), ("rlm", '\u{200F}'), ("rsaquo", '\u{203A}'), ("rsquo", '\u{2019}'), ("sbquo", '\u{201A}'),
+    ("scaron", '\u{161}'), ("sdot", '\u{22C5}'), ("sect", '\u{A7}'), ("shy", '\u{AD}'), ("sigma", '\u{3C3}'),
+    ("sigmaf", '\u{3C2}'), ("sim", '\u{223C}'), ("spades", '\u{2660}'), ("sub", '\u{2282}'), ("sube", '\u{2286}'),
+    ("sum", '\u{2211}'), ("sup", '\u{2283}'), ("sup1", '\u{B9}'), ("sup2", '\u{B2}'), ("sup3", '\u{B3}'),
+    ("supe", '\u{2287}'), ("szlig", '\u{DF}'), ("tau", '\u{3C4}'), ("there4", '\u{2234}'), ("theta", '\u{3B8}'),
+    ("thetasym", '\u{3D1}'), ("thinsp", '\u{2009}'), ("thorn", '\u{FE}'), ("tilde", '\u{2DC}'), ("times", '\u{D7}'),
+    ("trade", '\u{2122}'), ("uArr", '\u{21D1}'), ("uacute", '\u{FA}'), ("uarr", '\u{2191}'), ("ucirc", '\u{FB}'),
+    ("ugrave", '\u{F9}'), ("uml", '\u{A8}'), ("upsih", '\u{3D2}'), ("upsilon", '\u{3C5}'), ("uuml", '\u{FC}'),
+    ("weierp", '\u{2118}'), ("xi", '\u{3BE}'), ("yacute", '\u{FD}'), ("yen", '\u{A5}'), ("yuml", '\u{FF}'),
+    ("zeta", '\u{3B6}'), ("zwj", '\u{200D}'), ("zwnj", '\u{200C}'),
+];
 
 #[cfg(test)]
 mod tests {
@@ -649,6 +877,34 @@ mod tests {
     #[test]
     fn html_to_text_strips_style_script_decodes_entities_and_preserves_math() {
         let html = "<style>body { color: red; }</style><script>alert(1)</script><p>Hello&nbsp;Ada &amp; Bob</p><p>1 < 2 and 3 > 2</p>";
-        assert_eq!(html_to_text(html), "Hello Ada & Bob\n1 < 2 and 3 > 2");
+        assert_eq!(html_to_text(html), "Hello Ada & Bob\n\n1 < 2 and 3 > 2");
+    }
+
+    #[test]
+    fn html_to_text_writes_link_addresses_beside_their_text() {
+        let html = "<p><a href=\"https://a.test/v?x=1&amp;y=2\" class=button>Confirm  email</a></p>\
+            <p><a href='https://b.test'>https://b.test</a> <a href=\"https://c.test\"><img alt=\"\"></a></p>\
+            <p><a href=\"#top\">Top</a> <a href=\"JavaScript:void(0)\">Run</a> <a>Bare</a></p>";
+        assert_eq!(
+            html_to_text(html),
+            "Confirm email: https://a.test/v?x=1&y=2\n\nhttps://b.test https://c.test\n\nTop Run Bare"
+        );
+    }
+
+    #[test]
+    fn html_to_text_decodes_numeric_entities_and_drops_preheader_padding() {
+        let padding = "&#x200C;&nbsp;".repeat(48);
+        let html = format!(
+            "<div>Verify your email.\n  <div>{padding}</div></div><p>Preview{padding}</p>\
+             <p>&#8217;&#x2014;&hellip; caf&#233; d&eacute;j&agrave; &thetasym; &bogus; & &#xZZ;</p>\
+             <p>\u{1F468}\u{200D}\u{1F469} \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}</p>\
+             <pre>a\n  b</pre><p>Thanks,\n    <br/>\n    Team</p>"
+        );
+        assert_eq!(
+            html_to_text(&html),
+            "Verify your email.\n\nPreview\n\n\u{2019}\u{2014}\u{2026} caf\u{E9} d\u{E9}j\u{E0} \u{3D1} &bogus; & &#xZZ;\n\n\
+             \u{1F468}\u{200D}\u{1F469} \u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}\n\n\
+             a\n  b\n\nThanks,\nTeam"
+        );
     }
 }

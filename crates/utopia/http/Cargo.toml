@@ -56,3 +56,6 @@ php-sync = "88ab2cbc5ccc09d3b12934caecc625851ffe5ea4"
 [[test]]
 name = "server"
 required-features = ["server"]
+
+[lints]
+workspace = true

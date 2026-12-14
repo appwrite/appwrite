@@ -146,11 +146,7 @@ class Apple extends OAuth2
      */
     public function isEmailVerified(string $accessToken): bool
     {
-        if ($this->claims['email_verified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($this->claims['email_verified'] ?? null);
     }
 
     /**
