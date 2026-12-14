@@ -267,6 +267,36 @@ final class ClientTest extends AdapterContract
         }
     }
 
+    public function testARefusedHostIsNeverConnectedTo(): void
+    {
+        // A listening port and a closed one must fail the same way, without a connection
+        $open = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($open);
+        $closed = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($closed);
+        $closedAddress = (string) \stream_socket_get_name($closed, false);
+        \fclose($closed);
+
+        $client = $this->createAdapter(destinations: new PublicInternet());
+        $factory = new Request\Factory();
+
+        $errors = [];
+        foreach ([(string) \stream_socket_get_name($open, false), $closedAddress] as $address) {
+            try {
+                $client->sendRequest($factory->createRequest(Method::GET, 'http://' . $address . '/'));
+                $this->fail('The request reached ' . $address);
+            } catch (DestinationException $destinationException) {
+                $errors[] = [$destinationException->getCode(), $destinationException->getMessage()];
+            }
+        }
+
+        $this->assertSame([
+            [\CURLE_ABORTED_BY_CALLBACK, 'Connection to 127.0.0.2 refused: not an allowed destination.'],
+            [\CURLE_ABORTED_BY_CALLBACK, 'Connection to 127.0.0.2 refused: not an allowed destination.'],
+        ], $errors);
+        $this->assertFalse(@\stream_socket_accept($open, 0.2), 'The refused host was connected to.');
+    }
+
     /**
      * @param array<int, mixed> $transportOptions
      */

@@ -503,13 +503,14 @@ class Client implements Adapter, ResponseStreamingClientInterface
         $found = \array_values(\array_filter($found, \is_string(...)));
 
         if ($found === []) {
-            throw new DnsException($request, "Could not resolve host: {$host}");
+            throw new DnsException($request, "Could not resolve host: {$host}", \CURLE_COULDNT_RESOLVE_HOST);
         }
 
         $allowed = \array_filter($found, $this->destinations->allows(...));
 
         if ($allowed === []) {
-            throw new DestinationException($request, "Connection to {$found[0]} refused: not an allowed destination.");
+            // The same code as a refusal after connecting, so callers cannot tell which check refused
+            throw new DestinationException($request, "Connection to {$found[0]} refused: not an allowed destination.", \CURLE_ABORTED_BY_CALLBACK);
         }
 
         $port = $uri->getPort() ?? ($uri->getScheme() === 'https' ? 443 : 80);
