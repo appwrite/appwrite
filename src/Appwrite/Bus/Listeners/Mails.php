@@ -3,6 +3,7 @@
 namespace Appwrite\Bus\Listeners;
 
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Bus\Events\EmailChanged;
 use Appwrite\Bus\Events\SessionCreated;
 use Appwrite\Event\Message\Mail as MailMessage;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
@@ -24,13 +25,13 @@ class Mails extends Listener
 
     public static function getEvents(): array
     {
-        return [SessionCreated::class];
+        return [SessionCreated::class, EmailChanged::class];
     }
 
     public function __construct()
     {
         $this
-            ->desc('Sends session alert emails')
+            ->desc('Sends session alert and email change notice emails')
             ->inject('publisherForMails')
             ->inject('locale')
             ->inject('platform')
@@ -38,8 +39,13 @@ class Mails extends Listener
             ->callback($this->handle(...));
     }
 
-    public function handle(SessionCreated $event, MailPublisher $publisherForMails, Locale $locale, array $platform, Database $dbForProject): void
+    public function handle(SessionCreated|EmailChanged $event, MailPublisher $publisherForMails, Locale $locale, array $platform, Database $dbForProject): void
     {
+        if ($event instanceof EmailChanged) {
+            $this->notifyEmailChanged($event, $publisherForMails, $locale, $platform);
+            return;
+        }
+
         $project = new Document($event->project);
 
         if (!($project->getAttribute('auths', [])['sessionAlerts'] ?? false)) {
@@ -153,6 +159,92 @@ class Mails extends Listener
             bodyTemplate: __DIR__ . '/../../../../app/config/locale/templates/' . $smtpBaseTemplate . '.tpl',
             body: $body,
             preview: $preview,
+            smtp: $smtpConfig,
+            variables: $emailVariables,
+            customMailOptions: $isBranded ? ['senderName' => $platform['emailSenderName']] : [],
+            platform: $platform,
+        ));
+    }
+
+    /**
+     * Tell the previous address that it no longer belongs to the account. The new address is
+     * masked, as the previous one may now belong to someone else.
+     */
+    private function notifyEmailChanged(EmailChanged $event, MailPublisher $publisherForMails, Locale $locale, array $platform): void
+    {
+        if ($event->previous === '') {
+            return;
+        }
+
+        $project = new Document($event->project);
+        $locale->setDefault($event->locale);
+
+        $smtp = $project->getAttribute('smtp', []);
+        $smtpBaseTemplate = $project->getAttribute('smtpBaseTemplate', 'email-base');
+
+        if (!(new FileName())->isValid($smtpBaseTemplate)) {
+            throw new \Exception('Invalid template path');
+        }
+
+        $isBranded = $smtpBaseTemplate === APP_BRANDED_EMAIL_BASE_TEMPLATE;
+
+        [$local, $domain] = \explode('@', (string) ($event->user['email'] ?? ''), 2) + ['', ''];
+
+        $now = new \DateTime();
+        $emailVariables = [
+            'direction' => $locale->getText('settings.direction'),
+            'date' => $now->format('F j'),
+            'year' => $now->format('Y'),
+            'time' => $now->format('H:i:s'),
+            'user' => $event->user['name'] ?? '',
+            'project' => $project->getId() === 'console' ? $platform['platformName'] : $project->getAttribute('name'),
+            'email' => \substr($local, 0, 1) . '***@' . $domain,
+        ];
+
+        if ($isBranded) {
+            $emailVariables += [
+                'accentColor' => $platform['accentColor'],
+                'logoUrl' => $platform['logoUrl'],
+                'twitter' => $platform['twitterUrl'],
+                'discord' => $platform['discordUrl'],
+                'github' => $platform['githubUrl'],
+                'terms' => $platform['termsUrl'],
+                'privacy' => $platform['privacyUrl'],
+                'platform' => $platform['platformName'],
+            ];
+        }
+
+        $body = Template::fromFile(__DIR__ . '/../../../../app/config/locale/templates/email-email-changed.tpl')
+            ->setParam('{{hello}}', $locale->getText('emails.emailChanged.hello'))
+            ->setParam('{{body}}', $locale->getText('emails.emailChanged.body'))
+            ->setParam('{{footer}}', $locale->getText('emails.emailChanged.footer'))
+            ->setParam('{{thanks}}', $locale->getText('emails.emailChanged.thanks'))
+            ->setParam('{{signature}}', $locale->getText('emails.emailChanged.signature'))
+            ->render();
+
+        $smtpConfig = [];
+        if ($smtp['enabled'] ?? false) {
+            $smtpConfig = [
+                'host' => $smtp['host'] ?? '',
+                'port' => $smtp['port'] ?? '',
+                'username' => $smtp['username'] ?? '',
+                'password' => $smtp['password'] ?? '',
+                'secure' => $smtp['secure'] ?? '',
+                'replyToEmail' => ($smtp['replyToEmail'] ?? '') ?: ($smtp['replyTo'] ?? ''), // Includes backwards compatibility
+                'replyToName' => $smtp['replyToName'] ?? '',
+                'senderEmail' => ($smtp['senderEmail'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM),
+                'senderName' => ($smtp['senderName'] ?? '') ?: System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'),
+            ];
+        }
+
+        $publisherForMails->enqueue(new MailMessage(
+            project: $project,
+            recipient: $event->previous,
+            subject: $locale->getText('emails.emailChanged.subject'),
+            template: MAIL_TEMPLATE_EMAIL_CHANGED,
+            bodyTemplate: __DIR__ . '/../../../../app/config/locale/templates/' . $smtpBaseTemplate . '.tpl',
+            body: $body,
+            preview: $locale->getText('emails.emailChanged.preview'),
             smtp: $smtpConfig,
             variables: $emailVariables,
             customMailOptions: $isBranded ? ['senderName' => $platform['emailSenderName']] : [],
