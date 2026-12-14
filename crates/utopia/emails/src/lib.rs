@@ -19,6 +19,7 @@
 //! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod canonicals;
 mod email;

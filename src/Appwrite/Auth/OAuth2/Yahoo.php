@@ -168,7 +168,7 @@ class Yahoo extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        return $user['email_verified'] ?? false;
+        return $this->isTrue($user['email_verified'] ?? null);
     }
 
     /**

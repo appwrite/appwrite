@@ -5,7 +5,13 @@ import {
   MarketingHeroSection,
   MarketingSectionHeading,
 } from '@/components/pages/marketing/MarketingSections'
+import { ProductExploreSection } from '@/components/pages/products/ProductExploreSection'
+import {
+  ZeroCommandBar,
+  ZeroPromptButton,
+} from '@/components/pages/zero/_components/ZeroCommand'
 import { Button } from '@/components/ui/button'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import {
   FOR_AGENTS_MCP_URL,
@@ -16,12 +22,16 @@ import {
   forAgentsHero,
   forAgentsIdes,
   forAgentsSteps,
+  forAgentsZero,
 } from '@/lib/for-agents/content'
 import { useT } from '@/lib/i18n/translate'
+import { isProductReleased } from '@/lib/products/availability'
 import { cn } from '@/lib/utils'
 
 export function View() {
   const t = useT()
+  const { features } = useConsoleProfile()
+  const zero = isProductReleased('zero', features)
 
   return (
     <div className="relative overflow-x-hidden bg-background">
@@ -54,6 +64,38 @@ export function View() {
           </Button>
         </div>
       </MarketingHeroSection>
+
+      {zero ? (
+        <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <MarketingSectionHeading
+              title={forAgentsZero.title}
+              description={forAgentsZero.description}
+              size="md"
+            />
+            <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <ZeroCommandBar />
+              <ZeroPromptButton />
+            </div>
+            <div className="mt-4 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <Button asChild variant="outline" size="sm" className="h-9 text-[13px]">
+                <Link
+                  to="/docs/$"
+                  params={{ _splat: 'zero' }}
+                  {...analyticsAttrs('for-agents-zero-docs')}
+                >
+                  {t('Zero docs')}
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-9 text-[13px]">
+                <Link to="/zero" {...analyticsAttrs('for-agents-zero-page')}>
+                  {t('About Appwrite Zero')}
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
@@ -104,7 +146,9 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
+      <ProductExploreSection className="border-t-0 border-b" />
+
+      <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <MarketingSectionHeading
             title="When to pick Appwrite"
@@ -140,7 +184,7 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border py-16 sm:py-20">
+      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <MarketingSectionHeading
             title="Per-IDE setup"
@@ -172,7 +216,7 @@ export function View() {
         </div>
       </section>
 
-      <section className="border-b border-border bg-muted/20 py-16 sm:py-20">
+      <section className="border-b border-border py-16 sm:py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <MarketingSectionHeading
               title="Where agents look it up"

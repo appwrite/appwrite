@@ -20,9 +20,18 @@ function readChangelogEntryPathsFromDirectories(
   for (const directory of directories) {
     if (!fs.existsSync(directory)) continue
 
-    for (const filename of fs.readdirSync(directory)) {
-      if (!filename.endsWith('.markdoc') && !filename.endsWith('.html')) continue
-      slugs.add(filename.replace(/\.(markdoc|html)$/, ''))
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (
+        entry.isFile() &&
+        (entry.name.endsWith('.markdoc') || entry.name.endsWith('.html'))
+      ) {
+        slugs.add(entry.name.replace(/\.(markdoc|html)$/, ''))
+      } else if (
+        entry.isDirectory() &&
+        fs.existsSync(path.join(directory, entry.name, 'index.html'))
+      ) {
+        slugs.add(entry.name)
+      }
     }
   }
 

@@ -20,7 +20,6 @@ use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Extend\Exception;
 use Appwrite\Functions\EventProcessor;
-use Appwrite\Geo\Client as GeoClient;
 use Appwrite\Geo\Geo;
 use Appwrite\GraphQL\Complexity;
 use Appwrite\GraphQL\ResolverLock;
@@ -44,7 +43,6 @@ use Appwrite\Utopia\Database\Hook\UserEvents;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use OpenRuntimes\Orchestrator\Jobs;
-use Swoole\Table;
 use Utopia\Agents\Adapters\Appwrite as AppwriteAdapter;
 use Utopia\Audit\Adapter\Database as AdapterDatabase;
 use Utopia\Audit\Audit;
@@ -272,8 +270,14 @@ return function (Container $context): void {
     $context->set('allowedHostnames', function (array $platform, Document $project, Document $rule, Request $request, string $mode): array {
         $allowed = [...($platform['hostnames'] ?? [])];
 
-        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         $consoleHostname = \parse_url($platform['consoleUrl'] ?? '', PHP_URL_HOST);
+
+        /* The console session reaches loopback pages only when the console itself runs there */
+        if ($project->getId() === 'console' || $mode === APP_MODE_ADMIN) {
+            $allowed = Platform::getConsoleHostnames($allowed, [$platform['consoleHostname'] ?? '', (string) $consoleHostname]);
+        }
+
+        /* Add the console host, the default OAuth2 redirects land on it even when _APP_CONSOLE_URL points elsewhere */
         if (! empty($consoleHostname)) {
             $allowed[] = $consoleHostname;
         }
@@ -1257,9 +1261,5 @@ return function (Container $context): void {
         timeout: (int) System::getEnv('_APP_EMBEDDING_TIMEOUT', '30000'),
     ));
 
-    $context->set('geo', fn (Locale $locale, ?GeoClient $geoClient, Table $geoRecords) => new Geo(
-        $geoClient,
-        $locale,
-        $geoRecords
-    ), ['locale', 'geoClient', 'geoRecords']);
+    $context->set('geo', fn (Locale $locale) => new Geo(null, $locale), ['locale']);
 };
