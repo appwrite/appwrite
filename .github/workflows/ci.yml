@@ -1226,7 +1226,6 @@ jobs:
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
     env:
-      # As in Build: each pull request keeps a layer cache of its own beside main's.
       CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
     steps:
       - name: Checkout repository
@@ -1235,7 +1234,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
 
-      # As in Build: a pull request that changes the Rust sources compiles without LTO.
       - name: Choose the Rust profile
         id: rust
         if: github.event_name == 'pull_request'
@@ -1261,7 +1259,6 @@ jobs:
           cache-from: |
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
             type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
-          # Release branches read main's cache but leave it alone.
           cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
           build-args: ${{ steps.rust.outputs.arguments }}
 
