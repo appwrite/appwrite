@@ -753,6 +753,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Your current plan includes up to': '現在のプランには次まで含まれます',
   'Your feedback': 'フィードバック',
   'Could you add a bit more detail? A sentence on what went wrong helps us fix it.': 'もう少し詳しく教えていただけますか？何が問題だったかを一文書いていただけると改善に役立ちます。',
+  'How likely are you to recommend Appwrite to someone else?': 'Appwrite を他の人に勧める可能性はどのくらいありますか？',
   'Your plan changes immediately.': 'プランはすぐに変更されます。',
   'Your support ticket has been submitted': 'サポートチケットを送信しました',
   'Your transfer code': '移管コード',
