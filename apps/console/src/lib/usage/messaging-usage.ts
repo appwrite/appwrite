@@ -5,6 +5,7 @@ import {
   fetchProjectUsageEventBreakdown,
   fetchProjectUsageMetricSeriesInWindow,
   fetchProjectUsageMetricTotals,
+  fetchProjectUsageMetricTotalsByResource,
   fetchProjectUsageMetricsOverview,
   type FetchUsageOverviewOptions,
   type UsageBreakdownItem,
@@ -14,7 +15,11 @@ import {
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
 import { fetchProjectUsageGaugesChartOverview } from '@/lib/usage/usage-gauges-common'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retention'
+import {
+  DEFAULT_USAGE_LOG_RETENTION_HOURS,
+  getUsageLogRetentionFloor,
+} from '@/lib/usage/usage-log-retention'
+import { hasFiniteLogRetentionHours } from '@/lib/date-range-retention'
 import { OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT } from '@/lib/usage/breakdown-limits'
 
 /**
@@ -558,6 +563,115 @@ export async function fetchProjectMessagingMessageTotals(
     failed: totals.get(MESSAGING_MESSAGES_FAILED_EVENT_METRIC) ?? 0,
     providers: providerDeliveryRows(totals, services),
   }
+}
+
+const PUSH_PROVIDER_SERVICES = MESSAGING_PROVIDER_SERVICES.filter(
+  (service) => service.channel === 'push',
+)
+
+/**
+ * Whether a message's push deliveries can be looked up: a push the worker has
+ * sent (not a draft, scheduled or still sending) that finished inside the
+ * plan's usage retention. A push scheduled long before it ran still counts.
+ * Pass a null floor when retention is unlimited.
+ */
+export function hasPushDeliveries(
+  message: Pick<Models.Message, 'providerType' | 'status' | 'deliveredAt'>,
+  retentionFloor: Date | null,
+): boolean {
+  if (message.providerType !== 'push') return false
+  if (message.status !== 'sent' && message.status !== 'failed') return false
+  if (!message.deliveredAt) return false
+  return (
+    !retentionFloor ||
+    Date.parse(message.deliveredAt) >= retentionFloor.getTime()
+  )
+}
+
+type PushDeliveriesMessage = Pick<
+  Models.Message,
+  '$id' | '$createdAt' | 'scheduledAt' | 'deliveredAt'
+>
+
+/**
+ * When a message started sending: its schedule if it ran on it, otherwise its
+ * creation. A sent draft can keep a suggested time later than its real send,
+ * so a schedule after `deliveredAt` doesn't count.
+ */
+function getSendStart(message: PushDeliveriesMessage): number {
+  const scheduled = message.scheduledAt
+    ? Date.parse(message.scheduledAt)
+    : Number.NaN
+  const delivered = message.deliveredAt
+    ? Date.parse(message.deliveredAt)
+    : Number.NaN
+  return scheduled <= delivered ? scheduled : Date.parse(message.$createdAt)
+}
+
+/**
+ * Where a page's push deliveries start: a minute before the earliest send
+ * start, and never before the retention floor.
+ */
+export function getPushDeliveriesStart(
+  messages: readonly PushDeliveriesMessage[],
+  retentionFloor: Date | null,
+): Date {
+  const earliest = Math.min(
+    ...messages.map((message) => getSendStart(message) - 60_000),
+  )
+  return new Date(Math.max(earliest, retentionFloor?.getTime() ?? earliest))
+}
+
+/**
+ * Each message's push deliveries by provider service, busiest first, from
+ * per-message totals. Every message asked for gets a list, empty when nothing
+ * was recorded for it.
+ */
+export function getPushProviderRows(
+  totalsByMessage: ReadonlyMap<string, Map<string, number>>,
+  messageIds: readonly string[],
+): Map<string, MessagingDeliveryRow[]> {
+  return new Map(
+    messageIds.map((messageId) => [
+      messageId,
+      providerDeliveryRows(
+        totalsByMessage.get(messageId) ?? new Map(),
+        PUSH_PROVIDER_SERVICES,
+      ),
+    ]),
+  )
+}
+
+/**
+ * Push deliveries by provider service for every message given, from one
+ * request: from the oldest send to now, split by message.
+ */
+export async function fetchProjectMessagingPushProviderTotals(
+  projectId: string,
+  messages: readonly PushDeliveriesMessage[],
+  logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
+): Promise<Map<string, MessagingDeliveryRow[]>> {
+  if (messages.length === 0) return new Map()
+  const now = Date.now()
+  const from = getPushDeliveriesStart(
+    messages,
+    hasFiniteLogRetentionHours(logRetentionHours)
+      ? getUsageLogRetentionFloor(logRetentionHours, now)
+      : null,
+  )
+  const messageIds = messages.map((message) => message.$id)
+  const totals = await fetchProjectUsageMetricTotalsByResource(
+    projectId,
+    PUSH_PROVIDER_SERVICES.flatMap((service) => [
+      messagingProviderMetric('push', service.provider, 'sent'),
+      messagingProviderMetric('push', service.provider, 'failed'),
+    ]),
+    MESSAGING_MESSAGE_RESOURCE_TYPE,
+    messageIds,
+    { from, to: new Date(now) },
+    logRetentionHours,
+  )
+  return getPushProviderRows(totals, messageIds)
 }
 
 /** Messages that delivered to the most targets over the window. */
