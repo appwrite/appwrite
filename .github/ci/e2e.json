@@ -1,163 +1,45 @@
 {
-  "paths": {
-    "all": [
-      ".github/workflows/ci.yml",
-      ".github/actions/",
-      ".github/ci/",
-      ".github/scripts/changes.mjs",
-      ".github/scripts/check-native-crashes.sh",
-      ".github/gcrunner.yml"
-    ],
-    "console": [
-      "apps/console/",
-      ".github/workflows/console",
-      ".github/scripts/console/"
-    ],
-    "ignore": [
-      "apps/",
-      "*.md",
-      ".github/ISSUE_TEMPLATE/",
-      ".github/PULL_REQUEST_TEMPLATE",
-      "LICENSE"
-    ],
-    "extension": [
-      "crates/",
-      "apps/task-stats-resources/",
-      "apps/worker-executions/",
-      "apps/worker-functions/",
-      "apps/worker-mails/",
-      "apps/worker-screenshots/",
-      "apps/worker-webhooks/",
-      "Cargo.toml",
-      "Cargo.lock",
-      ".cargo/",
-      "rustfmt.toml",
-      "rust-toolchain.toml",
-      "packages/image/",
-      "packages/validators/",
-      "packages/auth/",
-      "packages/detector/",
-      "packages/compression/",
-      "packages/balancer/",
-      "Dockerfile",
-      ".dockerignore",
-      "tests/compat/",
-      "bin/compat",
-      "bin/compat-php",
-      "Dockerfile.rust",
-      "docker-compose.override.yml",
-      "packages/abuse/",
-      "packages/cache/",
-      "packages/domains/",
-      "packages/emails/",
-      "packages/http/",
-      "packages/lock/",
-      "packages/query/",
-      "packages/queue/",
-      "packages/storage/",
-      "packages/system/",
-      "packages/user-agent/",
-      "src/Appwrite/Platform/Modules/Account/",
-      "src/Appwrite/Platform/Modules/Databases/",
-      "src/Appwrite/Platform/Modules/Functions/",
-      "src/Appwrite/Platform/Modules/Health/",
-      "src/Appwrite/Platform/Modules/Messaging/",
-      "src/Appwrite/Platform/Modules/Mock/",
-      "src/Appwrite/Platform/Modules/Sites/",
-      "src/Appwrite/Platform/Modules/Storage/",
-      "src/Appwrite/Platform/Modules/Teams/",
-      "src/Appwrite/Platform/Modules/Users/",
-      "src/Appwrite/Presences/",
-      "src/Appwrite/Utopia/Database/Validator/Queries",
-      "src/Appwrite/Utopia/Response/Model/",
-      "app/init/constants.php",
-      "app/init/database/",
-      "app/config/auth.php",
-      "app/config/collections",
-      "app/config/console.php",
-      "app/config/cors.php",
-      "app/config/errors.php",
-      "app/config/locale/",
-      "app/config/oAuthProviders.php",
-      "app/config/onboarding.php",
-      "app/config/platform.php",
-      "app/config/roles.php",
-      "app/config/scopes/",
-      "app/config/storage/",
-      "app/assets/security/"
-    ],
-    "checks": [
-      "crates/",
-      "apps/task-stats-resources/",
-      "apps/worker-executions/",
-      "apps/worker-functions/",
-      "apps/worker-mails/",
-      "apps/worker-screenshots/",
-      "apps/worker-webhooks/",
-      "Cargo.toml",
-      "Cargo.lock",
-      ".cargo/",
-      "rustfmt.toml",
-      "rust-toolchain.toml",
-      ".github/",
-      "docs/",
-      "tests/unit/",
-      "tests/benchmarks/",
-      "packages/*/tests/",
-      "src/Appwrite/Platform/Tasks/Specs.php",
-      "src/Appwrite/Platform/Tasks/SDKs.php",
-      "src/Appwrite/Platform/Tasks/Install.php",
-      "src/Appwrite/Platform/Tasks/Upgrade.php",
-      "src/Appwrite/Platform/Tasks/Doctor.php",
-      "src/Appwrite/Platform/Tasks/Vars.php",
-      "src/Appwrite/Platform/Tasks/Version.php",
-      "src/Appwrite/Platform/Tasks/Migrate.php",
-      "src/Appwrite/Platform/Installer/",
-      "app/views/install/",
-      "src/Appwrite/Migration/",
-      "src/Appwrite/SDK/Specification/Format",
-      "packages/openapi/",
-      "packages/nats/",
-      "packages/orchestration/",
-      "packages/analytics/",
-      "packages/queue/src/Broker/Nats.php"
-    ]
-  },
   "services": [
     {
-      "name": "Account",
+      "name": "Identity",
       "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Account/",
-        "src/Appwrite/Network/Validator/Origin.php",
-        "src/Appwrite/Network/Validator/Redirect.php",
-        "src/Appwrite/Auth/OAuth2",
-        "src/Appwrite/Auth/OIDC/",
-        "src/Appwrite/Auth/Passkey/",
-        "src/Appwrite/Auth/MFA/",
-        "src/Appwrite/Auth/OTPToken.php",
-        "apps/worker-mails/",
-        "app/config/oAuthProviders.php",
-        "packages/messaging/",
-        "app/config/locale/",
-        "packages/smtp/"
+      "suites": [
+        {
+          "name": "Account",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Users",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Tokens",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Avatars",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Locale",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Health",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Console",
+          "functional": true,
+          "processes": null
+        }
       ]
-    },
-    {
-      "name": "Avatars",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": ["src/Appwrite/Platform/Modules/Avatars/"]
-    },
-    {
-      "name": "Console",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": ["src/Appwrite/Platform/Modules/Console/"]
     },
     {
       "name": "Databases",
@@ -165,467 +47,184 @@
       "functional": false,
       "processes": 3,
       "documentsdb": true,
-      "embedding": true,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php",
-        "packages/agents/"
-      ]
+      "embedding": true
     },
     {
       "name": "TablesDB",
       "runner": "e2e-large",
       "functional": false,
-      "processes": 3,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php",
-        "packages/agents/"
-      ]
+      "processes": 3
     },
     {
       "name": "Functions",
       "runner": "e2e",
       "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/VCS/",
-        "apps/worker-executions/",
-        "apps/worker-functions/",
-        "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
-        "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
-        "src/Appwrite/Platform/Tasks/QueueRetry.php",
-        "packages/vcs/",
-        "src/Appwrite/Certificates/",
-        "packages/detector/"
+      "processes": null
+    },
+    {
+      "name": "Schedules",
+      "runner": "e2e",
+      "suites": [
+        {
+          "name": "FunctionsSchedule",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "VCSGitHub",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "VCSEntire",
+          "functional": false,
+          "processes": null
+        },
+        {
+          "name": "VCSOrigin",
+          "functional": false,
+          "processes": null
+        }
       ]
     },
     {
-      "name": "FunctionsSchedule",
+      "name": "Events",
       "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "apps/worker-functions/",
-        "src/Appwrite/Platform/Tasks/ScheduleFunctions.php",
-        "src/Appwrite/Platform/Tasks/ScheduleExecutions.php",
-        "src/Appwrite/Platform/Tasks/Interval.php"
+      "suites": [
+        {
+          "name": "Messaging",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Notifications",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Webhooks",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "ProjectWebhooks",
+          "functional": false,
+          "processes": null
+        },
+        {
+          "name": "Storage",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "GraphQL",
+          "functional": false,
+          "processes": null
+        }
       ]
     },
     {
-      "name": "GraphQL",
+      "name": "Platform",
       "runner": "e2e",
-      "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/GraphQL/",
-        "src/Appwrite/Platform/Modules/Account/",
-        "src/Appwrite/Platform/Modules/Avatars/",
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/Locale/",
-        "src/Appwrite/Platform/Modules/Messaging/",
-        "src/Appwrite/Platform/Modules/Presences/",
-        "src/Appwrite/Platform/Modules/Storage/",
-        "src/Appwrite/Platform/Modules/Teams/",
-        "src/Appwrite/Platform/Modules/Users/",
-        "app/config/locale/",
-        "src/Appwrite/GraphQL/",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php"
+      "suites": [
+        {
+          "name": "Project",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Organization",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Presences",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Usage",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Advisor",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Reviews",
+          "functional": false,
+          "processes": null
+        }
       ]
     },
     {
-      "name": "Health",
+      "name": "Documents",
       "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": ["src/Appwrite/Platform/Modules/Health/"]
-    },
-    {
-      "name": "Advisor",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": ["src/Appwrite/Platform/Modules/Advisor/"]
-    },
-    {
-      "name": "Reviews",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Reviews/",
-        "src/Appwrite/Platform/Modules/VCS/",
-        "src/Appwrite/Event/Message/Review.php",
-        "src/Appwrite/Event/Publisher/Review.php",
-        "packages/vcs/"
-      ]
-    },
-    {
-      "name": "Alerts",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
       "documentsdb": true,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Alerts/",
-        "src/Appwrite/Alert/",
-        "src/Appwrite/Schedule/Source/Alerts.php",
-        "src/Appwrite/Platform/Tasks/ScheduleAlerts.php",
-        "src/Appwrite/Platform/Workers/Notifications.php",
-        "src/Appwrite/Utopia/Messaging/",
-        "src/Appwrite/Utopia/Response/Model/Notification.php",
-        "app/config/alerts.php",
-        "app/config/locale/templates/email-alert.tpl"
+      "suites": [
+        {
+          "name": "Alerts",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Migrations",
+          "functional": true,
+          "processes": 1
+        }
       ]
-    },
-    {
-      "name": "Locale",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": ["src/Appwrite/Platform/Modules/Locale/", "app/config/locale/"]
     },
     {
       "name": "Projects",
       "runner": "e2e",
       "functional": true,
       "processes": null,
-      "documentsdb": true,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Projects/",
-        "src/Appwrite/Platform/Workers/StatsResources.php",
-        "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "src/Appwrite/Platform/Workers/Certificates.php",
-        "src/Appwrite/Certificates/",
-        "src/Appwrite/Maintenance/",
-        "src/Appwrite/Platform/Tasks/ScheduleMaintenance.php",
-        "src/Appwrite/Platform/Tasks/Schedule.php",
-        "src/Appwrite/Schedule/Source/Maintenance.php",
-        "src/Appwrite/Platform/Workers/Deletes.php",
-        "src/Appwrite/Platform/Workers/Maintenance.php",
-        "src/Appwrite/Event/Message/Maintenance.php",
-        "src/Appwrite/Event/Publisher/Maintenance.php",
-        "app/config/workers.php",
-        "app/init/resources.php",
-        "packages/schedule/"
-      ]
+      "documentsdb": true
     },
     {
       "name": "Realtime",
       "runner": "e2e",
       "functional": false,
       "processes": null,
-      "documentsdb": true,
-      "paths": [
-        "app/realtime.php",
-        "src/Appwrite/Realtime/",
-        "src/Appwrite/Platform/Modules/Account/",
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/Messaging/",
-        "src/Appwrite/Platform/Modules/Storage/",
-        "src/Appwrite/Platform/Modules/Teams/",
-        "src/Appwrite/Platform/Modules/Users/",
-        "apps/worker-functions/",
-        "src/Appwrite/Messaging/Adapter/Realtime.php",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php"
-      ]
+      "documentsdb": true
     },
     {
       "name": "Sites",
       "runner": "e2e",
       "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Sites/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/VCS/",
-        "src/Appwrite/Platform/Tasks/Screenshot.php",
-        "apps/worker-screenshots/",
-        "packages/vcs/",
-        "packages/detector/"
-      ]
+      "processes": null
     },
     {
       "name": "Proxy",
       "runner": "e2e",
       "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Proxy/",
-        "src/Appwrite/Platform/Workers/Certificates.php",
-        "src/Appwrite/Certificates/"
-      ]
-    },
-    {
-      "name": "Storage",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Storage/",
-        "src/Appwrite/Platform/Modules/S3/",
-        "src/Appwrite/Platform/Modules/Tokens/"
-      ]
-    },
-    {
-      "name": "Tokens",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Tokens/",
-        "src/Appwrite/Platform/Modules/Storage/"
-      ]
+      "processes": null
     },
     {
       "name": "Teams",
       "runner": "e2e",
       "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Teams/",
-        "src/Appwrite/Platform/Modules/Organization/",
-        "apps/worker-mails/",
-        "app/config/locale/",
-        "packages/smtp/"
-      ]
-    },
-    {
-      "name": "Usage",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Usage/",
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/Storage/",
-        "src/Appwrite/Platform/Workers/StatsResources.php",
-        "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "src/Appwrite/Platform/Tasks/StatsResources.php",
-        "src/Appwrite/Platform/Tasks/UsageSetup.php",
-        "apps/task-stats-resources/",
-        "apps/worker-executions/",
-        "apps/worker-functions/",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php"
-      ]
-    },
-    {
-      "name": "Users",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Users/",
-        "src/Appwrite/Auth/MFA/",
-        "src/Appwrite/Auth/Passkey/",
-        "apps/worker-mails/",
-        "packages/smtp/"
-      ]
+      "processes": null
     },
     {
       "name": "Videos",
       "runner": "e2e",
       "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Videos/",
-        "src/Appwrite/Video/",
-        "src/Appwrite/Storage/",
-        "src/Appwrite/Platform/Modules/Storage/Http/Buckets/Files/Download/",
-        "src/Appwrite/Event/Publisher/Video.php",
-        "src/Appwrite/Event/Message/Video",
-        "src/Appwrite/Platform/Modules/Project/Http/Project/Videos/Profiles/",
-        "src/Appwrite/Platform/Workers/Deletes.php",
-        "src/Appwrite/Utopia/Response/Model/Video",
-        "src/Appwrite/Utopia/Database/Validator/Queries/Videos.php",
-        "src/Appwrite/Usage/Video.php",
-        "src/Appwrite/Messaging/Adapter/Realtime.php",
-        "app/views/videos/",
-        "app/config/videos-"
-      ]
-    },
-    {
-      "name": "ProjectWebhooks",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Webhooks/",
-        "src/Appwrite/Platform/Workers/Webhooks.php",
-        "apps/worker-webhooks/"
-      ]
-    },
-    {
-      "name": "Webhooks",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Webhooks/",
-        "src/Appwrite/Platform/Modules/Account/",
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Platform/Modules/Functions/",
-        "src/Appwrite/Platform/Modules/Compute/",
-        "src/Appwrite/Platform/Modules/Storage/",
-        "src/Appwrite/Platform/Modules/Teams/",
-        "src/Appwrite/Platform/Modules/Users/",
-        "src/Appwrite/Platform/Workers/Webhooks.php",
-        "apps/worker-webhooks/",
-        "src/Appwrite/Platform/Tasks/QueueRetry.php",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php"
-      ]
-    },
-    {
-      "name": "VCSGitHub",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/VCS/",
-        "packages/vcs/",
-        "packages/detector/"
-      ]
-    },
-    {
-      "name": "VCSEntire",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/VCS/",
-        "packages/vcs/"
-      ]
-    },
-    {
-      "name": "VCSOrigin",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/VCS/",
-        "packages/vcs/"
-      ]
+      "processes": null
     },
     {
       "name": "VCSGitea",
       "runner": "e2e",
       "functional": false,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/VCS/",
-        "src/Appwrite/Platform/Modules/Functions/Workers/Builds.php",
-        "packages/vcs/",
-        "packages/detector/"
-      ]
-    },
-    {
-      "name": "Messaging",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Messaging/",
-        "src/Appwrite/Platform/Workers/Messaging.php",
-        "src/Appwrite/Platform/Tasks/ScheduleMessages.php",
-        "src/Appwrite/Messaging/Adapter/Push/",
-        "packages/messaging/",
-        "packages/smtp/"
-      ]
-    },
-    {
-      "name": "Notifications",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Notifications/",
-        "src/Appwrite/Platform/Modules/Messaging/",
-        "src/Appwrite/Platform/Workers/Notifications.php",
-        "src/Appwrite/Utopia/Messaging/",
-        "src/Appwrite/Utopia/Response/Model/Notification.php",
-        "src/Appwrite/Messaging/Adapter/Push/",
-        "packages/messaging/",
-        "packages/smtp/"
-      ]
-    },
-    {
-      "name": "Migrations",
-      "runner": "e2e",
-      "functional": true,
-      "processes": 1,
-      "documentsdb": true,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Migrations/",
-        "src/Appwrite/Platform/Modules/Databases/",
-        "src/Appwrite/Platform/Workers/Migrations.php",
-        "src/Appwrite/Databases/",
-        "src/Appwrite/Utopia/Database/Validator/Indexes.php"
-      ]
-    },
-    {
-      "name": "Project",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Project/",
-        "src/Appwrite/Platform/Workers/StatsResources.php",
-        "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "packages/smtp/"
-      ]
-    },
-    {
-      "name": "Organization",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Organization/",
-        "src/Appwrite/Platform/Modules/Teams/"
-      ]
-    },
-    {
-      "name": "Presences",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "paths": [
-        "src/Appwrite/Platform/Modules/Presences/",
-        "src/Appwrite/Presences/",
-        "app/realtime.php",
-        "src/Appwrite/Realtime/",
-        "src/Appwrite/Messaging/Adapter/Realtime.php"
-      ]
+      "processes": null
     },
     {
       "name": "Mqtt",
       "runner": "e2e",
       "functional": false,
-      "processes": 1,
-      "paths": [
-        "app/mqtt.php",
-        "app/init/mqtt/",
-        "src/Appwrite/Mqtt/",
-        "src/Appwrite/Messaging/Adapter/Mqtt.php",
-        "src/Appwrite/Messaging/Adapter/Push/",
-        "src/Appwrite/Platform/Workers/Messaging.php"
-      ]
+      "processes": 1
     }
   ],
   "groups": [
@@ -637,7 +236,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "",
-      "services": ["Account", "Realtime", "Videos"]
+      "services": ["Identity", "Realtime", "Videos"]
     },
     {
       "label": "Screenshots",
@@ -657,7 +256,7 @@
       "storage_antivirus": "enabled",
       "compose_profiles": "antivirus",
       "wait": "clamav",
-      "services": ["Storage"]
+      "services": ["Events"]
     },
     {
       "label": "S3 Storage",
@@ -668,7 +267,7 @@
       "compose_profiles": "s3",
       "wait": "executor",
       "storage_device": "s3",
-      "services": ["Functions", "Project", "Storage", "Videos"]
+      "services": ["Functions", "Platform", "Events", "Videos"]
     },
     {
       "label": "Response Cache",
@@ -681,7 +280,7 @@
       "storage_cache_percent": "50",
       "worker_per_core": "1",
       "services": [
-        "Storage"
+        "Events"
       ]
     },
     {
@@ -692,7 +291,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "",
-      "services": ["Usage"]
+      "services": ["Platform"]
     },
     {
       "label": "Queue Retry",
@@ -702,7 +301,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "executor",
-      "services": ["Functions", "Storage", "Webhooks"]
+      "services": ["Functions", "Events"]
     }
   ]
 }
