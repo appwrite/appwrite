@@ -17,6 +17,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "appwrite-vs-instantdb",
+    "href": "/blog/post/appwrite-vs-instantdb",
+    "title": "Appwrite vs InstantDB: key differences",
+    "description": "Compare Appwrite vs InstantDB on database, auth, realtime, and pricing, and migrate before Instant Cloud shuts down in August 2027.",
+    "date": "2026-12-14",
+    "lastUpdated": "2026-12-14",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite vs InstantDB: the best alternative",
+    "cover": "/images/blog/appwrite-vs-instantdb/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-cursor-origin-support",
     "href": "/blog/post/announcing-cursor-origin-support",
     "title": "Announcing Origin support for Sites and Functions",
