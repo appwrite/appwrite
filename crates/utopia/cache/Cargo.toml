@@ -45,3 +45,6 @@ utopia-telemetry.workspace = true
 [package.metadata.utopia]
 category = "data"
 php-sync = "d814e60996261a03a48ebd4d602b4578cc3da558"
+
+[lints]
+workspace = true

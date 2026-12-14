@@ -26,3 +26,6 @@ tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-th
 
 [package.metadata.utopia]
 category = "transport"
+
+[lints]
+workspace = true

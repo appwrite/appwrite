@@ -59,18 +59,28 @@ export const Route = createFileRoute(
     const billingAccess = await resolveOrganizationAccess(queryClient, orgId)
     const canFetchBillingInvoices = canSeeOrganizationBilling(billingAccess)
 
+    const plan = queryClient.ensureQueryData(
+      organizationPlanQueryOptions(orgId),
+    )
+
     // Usage enriches saved charges, so it must not block billing navigation.
-    if (canFetchBillingInvoices && orgData?.billingAggregationId) {
-      void queryClient.prefetchQuery(
-        organizationBillingAggregationQueryOptions(
-          orgId,
-          orgData.billingAggregationId,
-        ),
-      )
+    // Only organizations the summary reads it for: no invoice, or a plan whose
+    // invoice has no per-project lines.
+    const aggregationId = orgData?.billingAggregationId
+    if (canFetchBillingInvoices && aggregationId) {
+      const prefetchUsage = () =>
+        void queryClient.prefetchQuery(
+          organizationBillingAggregationQueryOptions(orgId, aggregationId),
+        )
+      if (!orgData.billingInvoiceId) prefetchUsage()
+      else
+        void plan.then((loaded) => {
+          if (!loaded?.usagePerProject) prefetchUsage()
+        }, prefetchUsage)
     }
 
     await Promise.all([
-      queryClient.ensureQueryData(organizationPlanQueryOptions(orgId)),
+      plan,
       ...(canFetchBillingInvoices
         ? [
             queryClient.ensureQueryData(

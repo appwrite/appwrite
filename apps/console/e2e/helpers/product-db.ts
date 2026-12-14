@@ -22,6 +22,7 @@ import {
   selectFirstEnabledSpecification,
   selectServerlessSpecificationIfPresent,
   selectWizardDatabaseType,
+  turnOffDedicatedOptions,
   uniqueSuffix,
   type WizardDatabaseType,
 } from './wizard'
@@ -129,6 +130,7 @@ export async function createProductDatabaseViaWizard(
     await selectServerlessSpecificationIfPresent(page)
   } else {
     await selectFirstEnabledSpecification(page)
+    await turnOffDedicatedOptions(page)
   }
 
   const createButton = page.getByRole('button', { name: 'Create database' })

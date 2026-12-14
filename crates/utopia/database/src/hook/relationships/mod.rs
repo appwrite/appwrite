@@ -621,13 +621,8 @@ fn not_referencing(two_way_key: &str, document_id: &str) -> Query {
 
 /// `array_values(array_unique($strings))`.
 fn unique(strings: Vec<String>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::with_capacity(strings.len());
-    for s in strings {
-        if !out.contains(&s) {
-            out.push(s);
-        }
-    }
-    out
+    let mut seen = std::collections::HashSet::with_capacity(strings.len());
+    strings.into_iter().filter(|s| seen.insert(s.clone())).collect()
 }
 
 /// `array_values(array_diff($strings, $remove))`.
@@ -637,7 +632,8 @@ fn diff(strings: &[String], remove: &[String]) -> Vec<String> {
 
 /// `array_values(array_intersect($strings, $keep))`.
 fn intersect(strings: &[String], keep: &[String]) -> Vec<String> {
-    strings.iter().filter(|s| keep.contains(s)).cloned().collect()
+    let keep: std::collections::HashSet<&str> = keep.iter().map(String::as_str).collect();
+    strings.iter().filter(|s| keep.contains(s.as_str())).cloned().collect()
 }
 
 /// `empty($string)`.

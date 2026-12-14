@@ -37,6 +37,23 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Suostei Cambodia': 'Suostei Cambodia',
   'Selam Ethiopia': 'Selam Ethiopia',
   'Karibu Tanzania': 'Karibu Tanzania',
+  'Halo Indonesia': 'Halo Indonesia',
+  'Bonjour Cameroon': 'Bonjour Cameroon',
+  "Akwaba Côte d'Ivoire": "Akwaba Côte d'Ivoire",
+  'Nanga def, Senegal': 'Nanga def, Senegal',
+  'Salut Benin': 'Salut Benin',
+  'Woezor Togo': 'Woezor Togo',
+  'Bonjour Burkina Faso': 'Bonjour Burkina Faso',
+  'Muraho Rwanda': 'Muraho Rwanda',
+  'Mulishani Zambia': 'Mulishani Zambia',
+  'Mhoro Zimbabwe': 'Mhoro Zimbabwe',
+  'Moni Malawi': 'Moni Malawi',
+  'Mbote DR Congo': 'Mbote DR Congo',
+  'Olá Angola': 'Olá Angola',
+  'Salama Madagascar': 'Salama Madagascar',
+  'Hola Peru': 'Hola Peru',
+  'Hola Bolivia': 'Hola Bolivia',
+  'Marhaba Jordan': 'Marhaba Jordan',
   'Appwrite Start, a plan built for Bangladeshi developers.':
     'Appwrite Start。バングラデシュの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Filipino developers.':
@@ -67,6 +84,40 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'Appwrite Start。エチオピアの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Tanzanian developers.':
     'Appwrite Start。タンザニアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Indonesian developers.':
+    'Appwrite Start。インドネシアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Cameroonian developers.':
+    'Appwrite Start。カメルーンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ivorian developers.':
+    'Appwrite Start。コートジボワールの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Senegalese developers.':
+    'Appwrite Start。セネガルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Beninese developers.':
+    'Appwrite Start。ベナンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Togolese developers.':
+    'Appwrite Start。トーゴの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Burkinabè developers.':
+    'Appwrite Start。ブルキナファソの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Rwandan developers.':
+    'Appwrite Start。ルワンダの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zambian developers.':
+    'Appwrite Start。ザンビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Zimbabwean developers.':
+    'Appwrite Start。ジンバブエの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malawian developers.':
+    'Appwrite Start。マラウイの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Congolese developers.':
+    'Appwrite Start。コンゴ民主共和国の開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Angolan developers.':
+    'Appwrite Start。アンゴラの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Malagasy developers.':
+    'Appwrite Start。マダガスカルの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Peruvian developers.':
+    'Appwrite Start。ペルーの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Bolivian developers.':
+    'Appwrite Start。ボリビアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Jordanian developers.':
+    'Appwrite Start。ヨルダンの開発者向けに設計されたプラン。',
   'New': '新規',
   'PostgreSQL announcement banner': 'PostgreSQL お知らせバナー',
   'Read more': '詳しく見る',
@@ -634,7 +685,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to load metrics': 'メトリクスの読み込みに失敗しました',
   'Failed to open ChatGPT': 'ChatGPT を開けませんでした',
   'Failed to open Claude': 'Claude を開けませんでした',
-  'Failed to open Cursor': 'Cursor を開けませんでした',
+  'Failed to open Grok Build': 'Grok Build を開けませんでした',
   'Failed to open Lovable': 'Lovable を開けませんでした',
   'Failed to restore backup': 'バックアップの復元に失敗しました',
   'Failed to save changes': '変更の保存に失敗しました',
@@ -929,7 +980,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Open transactions will be rolled back.': 'オープンなトランザクションはロールバックされます。',
   'Opening ChatGPT with schema context...': 'スキーマコンテキスト付きで ChatGPT を開いています...',
   'Opening Claude with schema context...': 'スキーマコンテキスト付きで Claude を開いています...',
-  'Opening Cursor with schema context...': 'スキーマコンテキスト付きで Cursor を開いています...',
+  'Opening Grok Build with schema context...': 'スキーマコンテキスト付きで Grok Build を開いています...',
   'Opening Lovable with schema context...': 'スキーマコンテキスト付きで Lovable を開いています...',
   'Optional table comment': 'テーブルコメント (任意)',
   'Order': '順序',
@@ -1078,7 +1129,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Schema tools': 'スキーマツール',
   'Schema created': 'スキーマを作成しました',
   'Schema copied to clipboard': 'スキーマをクリップボードにコピーしました',
-  'Schema copied to clipboard. Paste it in Cursor.': 'スキーマをクリップボードにコピーしました。Cursor に貼り付けてください。',
+  'Schema copied to clipboard. Paste it in Grok Build.': 'スキーマをクリップボードにコピーしました。Grok Build に貼り付けてください。',
   'Schema downloaded': 'スキーマをダウンロードしました',
   'Schema exported as SVG': 'スキーマを SVG としてエクスポートしました',
   'Schema not loaded yet': 'スキーマはまだ読み込まれていません',

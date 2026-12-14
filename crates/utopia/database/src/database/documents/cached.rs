@@ -184,6 +184,10 @@ impl Database {
         let document = self.new_document(collection, plain_array(&copy.document))?;
         if copy.kept {
             let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            // A document whose copy the cache no longer keeps is never served
+            // again, and may be large: it goes, so the documents built stay
+            // within what the cache keeps.
+            built.retain(|(source, _, _)| source.is_alive());
             built.insert(document_key.to_owned(), (copy.document.downgrade(), class, document.clone()));
         }
         Ok(document)
@@ -232,18 +236,30 @@ impl Database {
         document_key: &str,
         field: &str,
     ) -> Result<Option<CachedDefinition>> {
-        let Some(php_std::Value::Array(entry)) = self.cache().load(document_key, TTL, field).await? else {
-            return Ok(None);
+        let entry = self.cache().load(document_key, TTL, field).await?;
+        Ok(self.served_definition(document_key, field, entry))
+    }
+
+    /// What a read may serve from a definition slot's `entry` as loaded for
+    /// `field` ([`Database::load_cached_definition`] once the entry is read).
+    pub(crate) fn served_definition(
+        &self,
+        document_key: &str,
+        field: &str,
+        entry: Option<php_std::Value>,
+    ) -> Option<CachedDefinition> {
+        let Some(php_std::Value::Array(entry)) = entry else {
+            return None;
         };
         let Some(php_std::Value::Array(document)) = entry.get_str(VALUE) else {
-            return Ok(None);
+            return None;
         };
         if !is_text(entry.get_str(FIELD), field) {
-            return Ok(None);
+            return None;
         }
         let document = definition_array(document_key, document);
         if document.get_str(CACHE_EMPTY_MARKER).is_some_and(|v| !matches!(v, Value::Null)) {
-            return Ok(Some(CachedDefinition { document, collection_epoch: None }));
+            return Some(CachedDefinition { document, collection_epoch: None });
         }
         let epoch = entry.get_str(COLLECTION_EPOCH);
         if matches!(epoch, None | Some(php_std::Value::Null)) {
@@ -256,7 +272,7 @@ impl Database {
                 (Some(blocked_at), Some(checked_at))
                     if blocked_at.saturating_add(self.cache_writer_timeout()) > now
                         && checked_at.saturating_add(RECHECK) > now => {}
-                _ => return Ok(None),
+                _ => return None,
             }
         }
         // PHP hands any epoch value on; readers take it only as a string.
@@ -264,7 +280,7 @@ impl Database {
             Some(php_std::Value::Str(s)) => Some(String::from_utf8_lossy(s.as_bytes()).into_owned()),
             _ => None,
         };
-        Ok(Some(CachedDefinition { document, collection_epoch }))
+        Some(CachedDefinition { document, collection_epoch })
     }
 
     /// Caches a definition's copy (`saveCachedDefinition()`); `validity`
