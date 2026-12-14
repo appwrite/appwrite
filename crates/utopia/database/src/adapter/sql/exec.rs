@@ -149,6 +149,7 @@ impl Prepared {
             (ParamType::Str, value @ Value::Str(_)) => value,
             (ParamType::Str, value) => Value::Str(value.to_php_string().map_err(Error::from)?),
         };
+        crate::macros::step!();
         match self.slots.get(&param) {
             Some(&slot) => self.params[slot].1 = value,
             None => {
@@ -660,6 +661,20 @@ fn php_type(value: &Value) -> &'static str {
 mod tests {
     use super::{Param, ParamType, Prepared, format_float};
     use crate::value::Value;
+
+    #[test]
+    fn binding_many_values_does_linear_work() {
+        let steps = |count: usize| {
+            let mut prepared = Prepared::new(String::new());
+            crate::macros::steps();
+            for n in 1..=count {
+                prepared.bind_value(n, Value::Int(n as i64), ParamType::Int).unwrap();
+            }
+            crate::macros::steps()
+        };
+        let (small, large) = (steps(1000), steps(2000));
+        assert!(small > 0 && large * 10 <= small * 22, "steps grew from {small} to {large} at twice the size");
+    }
 
     #[test]
     fn binding_a_parameter_again_replaces_its_value_in_place() {
