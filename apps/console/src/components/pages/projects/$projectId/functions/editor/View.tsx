@@ -334,7 +334,7 @@ function getLanguageFromPath(path: string): Language {
 /**
  * Compress a string to gzip and return as Uint8Array.
  */
-async function gzipString(str: string): Promise<Uint8Array> {
+async function gzipString(str: string): Promise<Uint8Array<ArrayBuffer>> {
   const bytes = new TextEncoder().encode(str)
   const stream = new Blob([bytes])
     .stream()

@@ -406,10 +406,10 @@ describe('forceReloadForStaleChunk', () => {
       replace: mock(() => {}),
       assign: mock(() => {}),
     }
-    ;(globalThis as { window: { location: typeof locationMock } }).window = {
+    Reflect.set(globalThis, 'window', {
       location: locationMock,
       setTimeout: globalThis.setTimeout.bind(globalThis),
-    }
+    })
     return locationMock
   }
 

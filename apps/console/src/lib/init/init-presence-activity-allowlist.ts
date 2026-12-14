@@ -21,11 +21,15 @@ import {
   getInitNamedDayWaitingActivities,
 } from '@/lib/init/init-presence-activity'
 import { INIT_REACTIONS, getInitReactionActivity } from '@/lib/init/reactions'
-import type { LaunchEvent } from '@/lib/init/types'
+import {
+  isLaunchEventDayLocked,
+  type LaunchEventDayView,
+  type LaunchEvent,
+} from '@/lib/init/types'
 
 /** Exact activity strings the Init UI may show for a given event. */
 export function buildInitPresenceActivityAllowlist(
-  event: LaunchEvent,
+  event: LaunchEvent<LaunchEventDayView>,
 ): ReadonlySet<string> {
   const allowed = new Set<string>([
     INIT_PRESENCE_ACTIVITY_ON_INIT,
@@ -69,6 +73,7 @@ export function buildInitPresenceActivityAllowlist(
   }
 
   for (const day of event.days) {
+    if (isLaunchEventDayLocked(day)) continue
     allowed.add(buildInitViewingDayActivity(day.day, day.title, day.label))
     allowed.add(
       buildInitReadingDayActivity(day.day, {

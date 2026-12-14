@@ -11,7 +11,11 @@ export function useUsageChartErrorCopy(
   const { retentionDays } = useUsageLogRetentionFromPlan(organizationPlan)
 
   return useMemo(
-    () => resolveUsageChartErrorCopy(error, retentionDays, fallback),
+    () =>
+      resolveUsageChartErrorCopy(error, retentionDays, {
+        title: fallback.title,
+        message: fallback.message,
+      }),
     [error, retentionDays, fallback.title, fallback.message],
   )
 }

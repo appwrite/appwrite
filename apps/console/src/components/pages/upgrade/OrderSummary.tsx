@@ -82,6 +82,7 @@ export function OrderSummary({
   onBusinessChange,
   taxId,
   onTaxIdChange,
+  gstin,
   budget,
   onBudgetChange,
   onChangePlan,
@@ -107,6 +108,7 @@ export function OrderSummary({
   onBusinessChange: (business: boolean) => void
   taxId: string
   onTaxIdChange: (taxId: string) => void
+  gstin: boolean
   budget: number | undefined
   onBudgetChange: (budget: number | undefined) => void
   onChangePlan: () => void
@@ -265,6 +267,7 @@ export function OrderSummary({
             onEnabledChange={onBusinessChange}
             taxId={taxId}
             onTaxIdChange={onTaxIdChange}
+            gstin={gstin}
             disabled={disabled}
           />
           <BudgetCap

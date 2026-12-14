@@ -7,13 +7,6 @@ import { organizationAppQueryOptions } from '@/lib/react-query/hooks'
 export const Route = createFileRoute(
   '/_public/organizations/$orgId/marketplace/$appId/',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.app?.name ?? 'App', 'Marketplace'),
-      },
-    ],
-  }),
   loader: async ({ params, context }) => {
     if (typeof window === 'undefined') return undefined
 
@@ -35,6 +28,13 @@ export const Route = createFileRoute(
 
     return app ? { app } : undefined
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.app?.name ?? 'App', 'Marketplace'),
+      },
+    ],
+  }),
   component: MarketplaceCatalogAppPage,
 })
 

@@ -111,7 +111,7 @@ export async function redirectLegacyAgentLocation(options: {
   const href = mapLegacyAgentPathToOrg(orgId, pathname)
 
   throw redirect({
-    to: href as never,
+    to: href,
     replace: true,
   })
 }

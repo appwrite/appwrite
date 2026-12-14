@@ -1,5 +1,10 @@
 'use client'
 
+import {
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+} from '@/components/ui/accordion'
 import Markdoc from '@markdoc/markdoc'
 import React, { useMemo, type ReactNode } from 'react'
 import {
@@ -80,7 +85,7 @@ const markdocComponents = {
   Accordion: MarkdocAccordion,
   AccordionItem: MarkdocAccordionItem,
   Section: () => null,
-  ArrowLink: ({ href, children }: { href?: string; children?: ReactNode }) => (
+  ArrowLink: ({ href, children }: { href?: string; children: ReactNode }) => (
     <ChangelogArrowLink href={href}>{children}</ChangelogArrowLink>
   ),
   CallToAction: ({ href, title }: { href?: string; title?: string }) => (
@@ -134,7 +139,7 @@ export function ChangelogMarkdown({
         ...markdocComponents,
         Link: (props: {
           href?: string
-          children?: ReactNode
+          children: ReactNode
           className?: string
         }) => (
           <ChangelogLink
@@ -147,7 +152,7 @@ export function ChangelogMarkdown({
           children,
         }: {
           href?: string
-          children?: ReactNode
+          children: ReactNode
         }) => (
           <ChangelogArrowLink href={href} textClassName={arrowLinkTextClass}>
             {children}
@@ -156,18 +161,18 @@ export function ChangelogMarkdown({
         Heading: (props: {
           level?: number
           id?: string
-          children?: ReactNode
+          children: ReactNode
         }) => <Heading {...props} proseVariant={proseVariant} />,
-        Blockquote: (props: { children?: ReactNode }) => (
+        Blockquote: (props: { children: ReactNode }) => (
           <Blockquote {...props} proseVariant={proseVariant} />
         ),
-        Info: (props: { title: string; children?: ReactNode }) => (
+        Info: (props: { title: string; children: ReactNode }) => (
           <Info {...props} proseVariant={proseVariant} />
         ),
-        Tabs: (props: { children?: ReactNode }) => (
+        Tabs: (props: { children: ReactNode }) => (
           <Tabs {...props} proseVariant={proseVariant} />
         ),
-        MarkdocTableCell: (props: { children?: ReactNode }) => (
+        MarkdocTableCell: (props: { children: ReactNode }) => (
           <MarkdocTableCell {...props} proseVariant={proseVariant} />
         ),
         AccordionItem: ({

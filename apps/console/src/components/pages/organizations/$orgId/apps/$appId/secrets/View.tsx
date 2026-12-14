@@ -86,7 +86,7 @@ export function View() {
 
   const handleCreateSecret = async () => {
     try {
-      const created = await createSecretMutation.mutateAsync()
+      const created = await createSecretMutation.mutateAsync({ appId })
       setNewSecretPlaintext(created.secret)
       toast.success(t('OAuth secret created'))
     } catch (error) {

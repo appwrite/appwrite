@@ -1,7 +1,7 @@
 [package]
 name = "utopia-circuit-breaker"
 description = "Circuit breakers judged on a rolling failure rate, with half-open probes, state shared through Redis or an in-process table, and telemetry."
-version.workspace = true
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
