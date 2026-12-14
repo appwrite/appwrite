@@ -161,7 +161,8 @@
         ],
         "account.updateEmail": [
             "email",
-            "password"
+            "password",
+            "url"
         ],
         "account.updateEmailVerification": [
             "userId",
@@ -1193,7 +1194,8 @@
         ],
         "account.updateEmail": [
             "email",
-            "password"
+            "password",
+            "url"
         ],
         "account.updateEmailVerification": [
             "userId",
@@ -3397,6 +3399,9 @@
             "enabled"
         ],
         "project.updateDenyRealtimeGuestsPolicy": [
+            "enabled"
+        ],
+        "project.updateEmailChangeVerificationPolicy": [
             "enabled"
         ],
         "project.updateEmailTemplate": [
@@ -5813,7 +5818,8 @@
         ],
         "account.updateEmail": [
             "email",
-            "password"
+            "password",
+            "url"
         ],
         "account.updateEmailVerification": [
             "userId",
@@ -7944,6 +7950,9 @@
             "enabled"
         ],
         "project.updateDenyRealtimeGuestsPolicy": [
+            "enabled"
+        ],
+        "project.updateEmailChangeVerificationPolicy": [
             "enabled"
         ],
         "project.updateEmailTemplate": [
