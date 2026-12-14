@@ -27,7 +27,6 @@ import {
   setBodyResizeDragActive,
 } from '@/lib/layout/horizontal-resize'
 import { cn } from '@/lib/utils'
-import { AgentPanelContent } from './AgentChat'
 import {
   useConsoleRightPane,
   type ConsoleRightPaneContent,
@@ -35,10 +34,13 @@ import {
 
 export type { ConsoleRightPaneContent }
 
-// The docs reader brings the docs content, its navigation and the Markdoc
-// renderer. It loads when the pane first opens on docs, not with every page.
+// The docs reader and agent panel bring heavy UI dependencies (Markdoc,
+// Recharts, Prism, resizable panels). Load each only when the pane opens.
 const DocsPreviewContent = lazy(() =>
   import('./DocsPreview').then((m) => ({ default: m.DocsPreviewContent })),
+)
+const AgentPanelContent = lazy(() =>
+  import('./AgentChat').then((m) => ({ default: m.AgentPanelContent })),
 )
 
 const AUTH_ROUTE_PATHNAMES = new Set([
@@ -186,7 +188,9 @@ export function ConsoleRightPane() {
             <DocsPreviewContent />
           </Suspense>
         ) : (
-          <AgentPanelContent />
+          <Suspense fallback={null}>
+            <AgentPanelContent />
+          </Suspense>
         )}
       </div>
     </div>

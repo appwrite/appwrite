@@ -14,16 +14,19 @@ export const Route = createFileRoute('/_marketing/startups')({
   ...marketingRouteLifetime,
   staticData: MARKETING_PAGE_ROUTE_STATIC_DATA,
   ssr: true,
-  head: () => {
+  loader: async () => ({ faq: startupsPage.faq.items }),
+  head: ({ loaderData }) => {
     const seo = getMarketingRouteHead({
       canonicalPath: '/startups',
       pageName: 'Startups',
       description:
         'Auth, databases, storage, functions, and hosting for startups. Start on the Free plan and move to Pro when the product has users.',
     })
-    return { ...seo, scripts: [getMarketingFaqScript(startupsPage.faq.items)] }
+    return {
+      ...seo,
+      scripts: loaderData?.faq ? [getMarketingFaqScript(loaderData.faq)] : [],
+    }
   },
-  loader: async () => {},
   component: StartupsPage,
 })
 

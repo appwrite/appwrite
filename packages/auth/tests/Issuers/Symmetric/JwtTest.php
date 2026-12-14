@@ -28,7 +28,7 @@ final class JwtTest extends TestCase
         ]);
         $after = time();
 
-        $claims = (new Symmetric($secret, issuer: 'https://example.com', audience: 'preview', type: 'JWT'))
+        $claims = new Symmetric($secret, issuer: 'https://example.com', audience: 'preview', type: 'JWT')
             ->verify($token);
 
         $this->assertSame('https://example.com', $claims['iss']);

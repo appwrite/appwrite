@@ -247,7 +247,7 @@ abstract class Base extends Action
         return 's3.multipart.index.' . $project->getId() . '.' . $bucket->getId();
     }
 
-    protected function createMultipartUpload(callable $locks, Database $dbForProject, Cache $cache, Document $project, Device $deviceForFiles, Document $bucket, string $key, string $uploadId, string $contentType, array $metadata): array
+    protected function createMultipartUpload(callable $locks, Database $dbForProject, Cache $cache, Document $project, Device $deviceForFiles, Document $bucket, array $plan, string $key, string $uploadId, string $contentType, array $metadata): array
     {
         // Listing aborts the bucket's expired staging before more is created.
         $this->getMultipartUploads($locks, $cache, $dbForProject, $project, $deviceForFiles, $bucket);
@@ -259,7 +259,7 @@ abstract class Base extends Action
         // Stage each upload independently; destination identity is chosen only at locked completion.
         $fileId = Id::unique();
         $name = $object['name'];
-        $this->validateFileConstraints($bucket, $name, 0);
+        $this->validateFileConstraints($bucket, $plan, $name, 0);
         $path = $this->path($deviceForFiles, $bucket, $fileId, $name);
         $contentType = $this->contentType($name, $contentType);
         $deviceMetadata = [];
@@ -311,7 +311,7 @@ abstract class Base extends Action
         $cache->save($this->multipartStateKey($project, (string) $upload['uploadId']), \json_encode($upload, JSON_THROW_ON_ERROR));
     }
 
-    protected function uploadMultipartPart(Cache $cache, Document $project, Device $deviceForFiles, Document $bucket, array $upload, int $partNumber, string $body, string $etag): array
+    protected function uploadMultipartPart(Cache $cache, Document $project, Device $deviceForFiles, Document $bucket, array $plan, array $upload, int $partNumber, string $body, string $etag): array
     {
         if ($partNumber < 1 || $partNumber > self::MULTIPART_MAX_PARTS) {
             throw new AppwriteException(AppwriteException::GENERAL_ARGUMENT_INVALID, 'Part number must be an integer between 1 and ' . self::MULTIPART_MAX_PARTS . '.');
@@ -330,7 +330,7 @@ abstract class Base extends Action
                 $size += (int) ($part['size'] ?? 0);
             }
         }
-        $this->validateFileConstraints($bucket, (string) ($upload['name'] ?? $upload['key'] ?? ''), $size);
+        $this->validateFileConstraints($bucket, $plan, (string) ($upload['name'] ?? $upload['key'] ?? ''), $size);
         // Completion requires part 1 and a retry must resend the same bytes, so part 1 decides the type.
         if ($partNumber === 1) {
             $this->validateContent($bucket, (string) ($upload['name'] ?? $upload['key'] ?? ''), $body);
@@ -471,9 +471,12 @@ abstract class Base extends Action
         return $format ?? 'application/octet-stream';
     }
 
-    protected function validateFileConstraints(Document $bucket, string $name, int $size): void
+    /**
+     * @param array<string, mixed> $plan
+     */
+    protected function validateFileConstraints(Document $bucket, array $plan, string $name, int $size): void
     {
-        $maximumFileSize = (int) $bucket->getAttribute('maximumFileSize', 0);
+        $maximumFileSize = $this->bucketFileSize($bucket, $plan);
         if ($maximumFileSize > 0 && $size > $maximumFileSize) {
             throw new AppwriteException(AppwriteException::STORAGE_INVALID_FILE_SIZE, 'File size not allowed');
         }
@@ -516,9 +519,12 @@ abstract class Base extends Action
         }
     }
 
-    protected function validateCopySize(Document $bucket, Document $sourceFile): void
+    /**
+     * @param array<string, mixed> $plan
+     */
+    protected function validateCopySize(Document $bucket, array $plan, Document $sourceFile): void
     {
-        $maximumFileSize = (int) $bucket->getAttribute('maximumFileSize', 0);
+        $maximumFileSize = $this->bucketFileSize($bucket, $plan);
         $sourceSize = (int) $sourceFile->getAttribute('sizeOriginal', 0);
 
         if ($maximumFileSize > 0 && $sourceSize > $maximumFileSize) {
@@ -651,6 +657,16 @@ abstract class Base extends Action
     }
 
     /**
+     * A bucket set to 0 inherits the plan's limit, capped by the server's, as the REST upload does.
+     *
+     * @param array<string, mixed> $plan
+     */
+    protected function bucketFileSize(Document $bucket, array $plan): int
+    {
+        return (int) $bucket->getAttribute('maximumFileSize', 0) ?: \min(self::maximumFileSize($plan), (int) System::getEnv('_APP_STORAGE_LIMIT', 0));
+    }
+
+    /**
      * @param array<string, mixed> $plan The organization's plan, which caps each file
      */
     protected function createBucket(Database $dbForProject, string $bucketId, array $plan): void
@@ -708,7 +724,7 @@ abstract class Base extends Action
         }
     }
 
-    protected function putObject(Database $dbForProject, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, string $key, string $body, string $contentType, array $metadata = []): Document
+    protected function putObject(Database $dbForProject, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, array $plan, string $key, string $body, string $contentType, array $metadata = []): Document
     {
         $existing = $this->findObject($dbForProject, $bucket, $key);
         $object = $existing === null ? $this->newObjectPath($key) : [
@@ -718,7 +734,7 @@ abstract class Base extends Action
         $fileId = $existing?->getId() ?: Id::unique();
         $folder = $object['folder'];
         $name = $object['name'];
-        $this->validateFileConstraints($bucket, $name, \strlen($body));
+        $this->validateFileConstraints($bucket, $plan, $name, \strlen($body));
         $this->validateContent($bucket, $name, $body);
         $previousPath = $existing?->getAttribute('path', '') ?? '';
         $path = $existing === null
@@ -822,14 +838,14 @@ abstract class Base extends Action
     /**
      * @return array{0: Document, 1: string}
      */
-    protected function putObjectLocked(callable $locks, Database $dbForProject, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, string $key, string $body, string $contentType, array $metadata = []): array
+    protected function putObjectLocked(callable $locks, Database $dbForProject, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, array $plan, string $key, string $body, string $contentType, array $metadata = []): array
     {
         $this->validateAntivirus($bucket, $deviceForFiles, \strlen($body));
 
         // Storage permits duplicate names, so lookup and write must share one key-scoped critical section.
-        return $locks($this->objectLockKey($project, $bucket, $key), 600, function () use ($dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $key, $body, $contentType, $metadata): array {
+        return $locks($this->objectLockKey($project, $bucket, $key), 600, function () use ($dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $key, $body, $contentType, $metadata, $plan): array {
             $existing = $this->findObject($dbForProject, $bucket, $key);
-            $file = $this->putObject($dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $key, $body, $contentType, $metadata);
+            $file = $this->putObject($dbForProject, $project, $publisherForDeletes, $deviceForFiles, $bucket, $plan, $key, $body, $contentType, $metadata);
 
             return [$file, $existing === null ? 'create' : 'update'];
         }, timeout: 120.0);
@@ -923,23 +939,6 @@ abstract class Base extends Action
         }
 
         return $metadata;
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    protected function deleteObjectKeys(string $body): array
-    {
-        if (!\preg_match_all('/<Key>\s*([^<]+)\s*<\/Key>/', $body, $matches)) {
-            return [];
-        }
-
-        return \array_map('html_entity_decode', $matches[1]);
-    }
-
-    protected function deleteQuiet(string $body): bool
-    {
-        return \preg_match('/<Quiet>\s*true\s*<\/Quiet>/i', $body) === 1;
     }
 
     protected function getObject(Database $dbForProject, Document $bucket, string $key): Document
@@ -1045,7 +1044,7 @@ abstract class Base extends Action
     /**
      * @return array{0: Document, 1: string|null}
      */
-    protected function completeMultipartUpload(callable $locks, Database $dbForProject, Cache $cache, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, array $upload, array $selected): array
+    protected function completeMultipartUpload(callable $locks, Database $dbForProject, Cache $cache, Document $project, DeletePublisher $publisherForDeletes, Device $deviceForFiles, Document $bucket, array $plan, array $upload, array $selected): array
     {
         $parts = $this->getMultipartParts($upload);
         $partsByNumber = [];
@@ -1073,7 +1072,7 @@ abstract class Base extends Action
             $expected++;
         }
 
-        $this->validateFileConstraints($bucket, (string) ($upload['name'] ?? $upload['key']), $size);
+        $this->validateFileConstraints($bucket, $plan, (string) ($upload['name'] ?? $upload['key']), $size);
         $this->validateAntivirus($bucket, $deviceForFiles, $size);
 
         $etag = \md5($etagBytes) . '-' . \count($selected);

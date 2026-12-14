@@ -6,7 +6,7 @@
 composer require web-auth/webauthn-lib
 ```
 
-Defaults follow the passkey profile: discoverable credentials, user verification required, attestation `none`, ES256 and RS256 (see [Algorithms](#algorithms)). Cross-origin (iframe) ceremonies are rejected. Signature counters are only relaxed for backup-eligible (synced) credentials, and backup eligibility may not change after registration.
+Defaults follow the passkey profile: discoverable credentials, user verification required, attestation `none`, and all locally supported signature algorithms (see [Algorithms](#algorithms)). Cross-origin (iframe) ceremonies are rejected. Signature counters are only relaxed for backup-eligible (synced) credentials, and backup eligibility may not change after registration.
 
 ## Relying party
 
@@ -38,7 +38,7 @@ Passing the user's existing records excludes authenticators that already hold on
 
 ## Algorithms
 
-`Algorithm` lists the supported signature algorithms by COSE identifier. A ceremony offers ES256, then RS256, unless you pass its own list, most preferred first:
+`Algorithm` lists the supported signature algorithms by COSE identifier. With cose-lib 4.9 or later and an OpenSSL provider that supports ML-DSA, a ceremony offers ML-DSA-87, ML-DSA-65, ML-DSA-44, ES256 and RS256 in that order. Otherwise it offers ES256 and RS256. You can pass an explicit list in preference order:
 
 ```php
 use Utopia\Auth\Passkeys\Algorithm;
