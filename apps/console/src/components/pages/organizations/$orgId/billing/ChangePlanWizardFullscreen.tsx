@@ -397,7 +397,8 @@ export function ChangePlanWizardFullscreen() {
   const [billingBudget, setBillingBudget] = useState<number | undefined>(
     undefined,
   )
-  const [feedbackMessage, setFeedbackMessage] = useState<string>('')
+  const [downgradeFeedback, setDowngradeFeedback] =
+    useState<DowngradeFeedbackDraft>({ message: '', score: null })
   const [couponModalOpen, setCouponModalOpen] = useState(false)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [confirmPlanChangeOpen, setConfirmPlanChangeOpen] = useState(false)
@@ -2155,8 +2156,8 @@ export function ChangePlanWizardFullscreen() {
               </Label>
               <Textarea
                 id="downgrade-message"
-                value={feedbackMessage}
-                onChange={(e) => setFeedbackMessage(e.target.value)}
+                value={downgradeFeedback.message}
+                onChange={(e) => setDowngradeFeedback({ ...downgradeFeedback, message: e.target.value })}
                 placeholder={t(
                   'Please share anything that influenced your decision to downgrade...',
                 )}
