@@ -671,7 +671,10 @@ pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, sid
 
 /// `Collections\Create` and the attribute actions: collection `id` of database `database_id`
 /// (sequence `database`), readable as `permissions` say, with `columns`. Returns its table.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 pub async fn collection_of(
     db: &Database,
     database: &str,

@@ -23,3 +23,6 @@ serde_json.workspace = true
 utopia-cache.workspace = true
 utopia-database.workspace = true
 zstd = "0.14"
+
+[lints]
+workspace = true

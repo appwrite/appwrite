@@ -628,7 +628,10 @@ impl Relationships {
     /// for an attribute that is not a relationship, one the level skips, or
     /// one whose related collection was deleted. With `definitions`, the
     /// related collection's definition is read once per population.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     async fn plan_step(
         &self,
         db: &Database,
