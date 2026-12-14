@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Ports utopia-php/database's tests to compat cases by recording them in PHP:
+#
+#   bin/compat-record <profile> [<file filter>[,<file filter>...]]
+#   bin/compat-record units [<path filter>[,<path filter>...]]
+#
+# A profile records one e2e adapter suite (tests/compat/database/recorder/Profile.php lists
+# them); `units` records the unit test classes. The case files it writes are compressed, their
+# expectations recorded with `bin/compat record database`, and tied join rows masked
+# (recorder/ties.py). Needs the compat services (tests/compat/database/services.sh up) and a dev
+# image whose vendor/ holds the utopia-php/database composer.lock pins (COMPAT_IMAGE).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+recorder=tests/compat/database/recorder
+cases=tests/compat/database/cases
+[ $# -ge 1 ] || { sed -n '2,11p' "$0" | cut -c3- >&2; exit 2; }
+if [ "$1" = units ]; then
+    shift
+    script="$recorder/units.php"
+else
+    script="$recorder/record.php"
+fi
+written=$(bin/compat-php "$script" "$@" | python3 -c 'import json, sys; print("\n".join(json.load(sys.stdin)))')
+for name in $written; do
+    zstd -q -19 -f --rm "$cases/$name" -o "$cases/$name.zst"
+done
+status=0
+for name in $written; do
+    bin/compat record database --case "/$name.zst#" || status=1
+done
+python3 "$recorder/ties.py" --write
+exit "$status"

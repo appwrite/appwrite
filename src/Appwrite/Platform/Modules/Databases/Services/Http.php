@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Databases\Services;
 
 use Appwrite\Platform\Modules\Databases\Http\Init\Timeout;
+use Appwrite\Platform\Modules\Databases\Http\Init\TransactionParam;
 use Appwrite\Platform\Modules\Databases\Services\Registry\DocumentsDB as DocumentsDBRegistry;
 use Appwrite\Platform\Modules\Databases\Services\Registry\Embeddings as EmbeddingsRegistry;
 use Appwrite\Platform\Modules\Databases\Services\Registry\Legacy as LegacyRegistry;
@@ -16,7 +17,8 @@ class Http extends Service
     {
         $this->type = Service::TYPE_HTTP;
 
-        $this->addAction(Timeout::getName(), new Timeout());
+        $this->addAction('projectDatabaseTimeout', Timeout::class);
+        $this->addAction('databasesTransactionParam', TransactionParam::class);
 
         foreach ([
             LegacyRegistry::class,

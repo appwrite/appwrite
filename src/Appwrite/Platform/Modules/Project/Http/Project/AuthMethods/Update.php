@@ -76,6 +76,8 @@ class Update extends Action
         $auth = Config::getParam('auth')[$methodId] ?? [];
         $authKey = $auth['key'] ?? '';
 
+        $this->validate($methodId, $enabled, $project);
+
         $auths = $project->getAttribute('auths', []);
         $auths[$authKey] = $enabled;
 
@@ -87,5 +89,14 @@ class Update extends Action
         $queueForEvents->setParam('methodId', $methodId);
 
         $response->dynamic($project, Response::MODEL_PROJECT);
+    }
+
+    /**
+     * Refuse a change the method cannot take yet, before anything is saved. Every method
+     * here can be switched freely; an edition that adds a method needing its own
+     * configuration first overrides this to require it.
+     */
+    protected function validate(string $methodId, bool $enabled, Document $project): void
+    {
     }
 }

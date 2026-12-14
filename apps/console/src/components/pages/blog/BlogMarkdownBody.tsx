@@ -1,13 +1,36 @@
 'use client'
 
-import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  ImagePreviewGalleryDialog,
-  type ImagePreviewGalleryItem,
-} from '@/components/global/shared/ImagePreviewGallery'
-import { YoutubePlayerDialog } from '@/components/global/shared/YoutubePlayerDialog'
+  lazy,
+  startTransition,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { createPortal } from 'react-dom'
+import type { ImagePreviewGalleryItem } from '@/components/global/shared/ImagePreviewGallery'
+import type { PublicVideo } from '@/components/global/shared/VideoPlayerDialog'
 import { copyToClipboard } from '@/lib/utils/context-menu'
+
+const ImagePreviewGalleryDialogLazy = lazy(() =>
+  import('@/components/global/shared/ImagePreviewGallery').then((m) => ({
+    default: m.ImagePreviewGalleryDialog,
+  })),
+)
+
+const YoutubePlayerDialogLazy = lazy(() =>
+  import('@/components/global/shared/YoutubePlayerDialog').then((m) => ({
+    default: m.YoutubePlayerDialog,
+  })),
+)
+
+const VideoPlayerDialogLazy = lazy(() =>
+  import('@/components/global/shared/VideoPlayerDialog').then((m) => ({
+    default: m.VideoPlayerDialog,
+  })),
+)
 import { cn } from '@/lib/utils'
 import {
   BLOG_BODY_TEXT_CLASS,
@@ -83,6 +106,32 @@ function selectBlogTab(group: HTMLElement, tabId: string) {
   }
 }
 
+/**
+ * Plays `autoplay` videos only while they are on screen. A video inside the
+ * hidden theme wrapper never intersects, so only the active theme's copy plays.
+ */
+function playVisibleVideos(root: HTMLElement): () => void {
+  const videos = [
+    ...root.querySelectorAll<HTMLVideoElement>('video[data-blog-autoplay]'),
+  ]
+  if (videos.length === 0 || typeof IntersectionObserver === 'undefined') {
+    return () => {}
+  }
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const video = target as HTMLVideoElement
+      if (isIntersecting) {
+        video.muted = true
+        void video.play().catch(() => {})
+      } else {
+        video.pause()
+      }
+    }
+  })
+  for (const video of videos) observer.observe(video)
+  return () => observer.disconnect()
+}
+
 export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [galleryItems, setGalleryItems] = useState<ImagePreviewGalleryItem[]>(
@@ -94,6 +143,8 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
     null,
   )
   const [youtubeOpen, setYoutubeOpen] = useState(false)
+  const [video, setVideo] = useState<PublicVideo | null>(null)
+  const [videoOpen, setVideoOpen] = useState(false)
   // React rewrites innerHTML whenever this object changes identity, which
   // would detach the portal targets below on every state update.
   const innerHtml = useMemo(() => ({ __html: html }), [html])
@@ -179,6 +230,23 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
           })
           setYoutubeOpen(true)
         })
+        return
+      }
+
+      const videoButton = target.closest<HTMLElement>('[data-blog-video-id]')
+      if (videoButton) {
+        event.preventDefault()
+        const projectId = videoButton.getAttribute('data-blog-video-project')
+        const videoId = videoButton.getAttribute('data-blog-video-id')
+        if (!projectId || !videoId) return
+        startTransition(() => {
+          setVideo({
+            projectId,
+            videoId,
+            title: videoButton.getAttribute('data-blog-video-title') ?? 'Video',
+          })
+          setVideoOpen(true)
+        })
       }
     }
 
@@ -210,9 +278,11 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
 
     root.addEventListener('click', onClick)
     root.addEventListener('keydown', onKeyDown)
+    const stopAutoplay = playVisibleVideos(root)
     return () => {
       root.removeEventListener('click', onClick)
       root.removeEventListener('keydown', onKeyDown)
+      stopAutoplay()
     }
   }, [html])
 
@@ -236,17 +306,34 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
           `multicode-${key}`,
         ),
       )}
-      <ImagePreviewGalleryDialog
-        items={galleryItems}
-        activeIndex={activeIndex}
-        onActiveIndexChange={setActiveIndex}
-      />
-      <YoutubePlayerDialog
-        open={youtubeOpen}
-        onOpenChange={setYoutubeOpen}
-        embed={youtube?.embed ?? null}
-        title={youtube?.title}
-      />
+      {activeIndex !== null ? (
+        <Suspense fallback={null}>
+          <ImagePreviewGalleryDialogLazy
+            items={galleryItems}
+            activeIndex={activeIndex}
+            onActiveIndexChange={setActiveIndex}
+          />
+        </Suspense>
+      ) : null}
+      {youtubeOpen && youtube ? (
+        <Suspense fallback={null}>
+          <YoutubePlayerDialogLazy
+            open={youtubeOpen}
+            onOpenChange={setYoutubeOpen}
+            embed={youtube.embed}
+            title={youtube.title}
+          />
+        </Suspense>
+      ) : null}
+      {videoOpen && video ? (
+        <Suspense fallback={null}>
+          <VideoPlayerDialogLazy
+            open={videoOpen}
+            onOpenChange={setVideoOpen}
+            video={video}
+          />
+        </Suspense>
+      ) : null}
     </>
   )
 }

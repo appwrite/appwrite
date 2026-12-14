@@ -44,9 +44,7 @@ export function BillingTab() {
   const [retryInvoiceOpen, setRetryInvoiceOpen] = useState(false)
 
   const { organization, isLoading: orgLoading } = useOrganizationById(orgId)
-  const orgRefs = organization
-    ? asOrganizationPaymentRefs(organization)
-    : null
+  const orgRefs = organization ? asOrganizationPaymentRefs(organization) : null
 
   const primaryPaymentMethod = useOrganizationPaymentMethod(
     orgId,
@@ -59,8 +57,7 @@ export function BillingTab() {
 
   const failedInvoice = orgRefs?.failedInvoice
   const hasFailedInvoice = isSubscriptionFailedInvoiceWithError(failedInvoice)
-  const { data: invoicePresence } =
-    useOrganizationBillingInvoicePresence(orgId)
+  const { data: invoicePresence } = useOrganizationBillingInvoicePresence(orgId)
   const hasInvoiceRequiringAuthentication =
     !hasFailedInvoice &&
     invoicePresence?.hasInvoiceRequiringAuthentication === true
@@ -220,10 +217,10 @@ export function BillingTab() {
             'upgrade',
             'downgrade',
             'change plan',
-      'pro',
-      'scale',
-      'core',
-      'free',
+            'pro',
+            'scale',
+            'core',
+            'free',
             'next payment',
             'charges',
             'billing cycle',
@@ -235,7 +232,13 @@ export function BillingTab() {
         id: 'payment-history',
         search: {
           title: 'Payment history',
-          keywords: ['invoice', 'invoices', 'receipt', 'payment history', 'paid'],
+          keywords: [
+            'invoice',
+            'invoices',
+            'receipt',
+            'payment history',
+            'paid',
+          ],
         },
         node: <PaymentHistory />,
       },
@@ -280,7 +283,13 @@ export function BillingTab() {
         id: 'budget-cap',
         search: {
           title: 'Budget cap',
-          keywords: ['budget', 'spending limit', 'cap', 'overage', 'usage limit'],
+          keywords: [
+            'budget',
+            'spending limit',
+            'cap',
+            'overage',
+            'usage limit',
+          ],
         },
         node: <BudgetCapSection orgId={orgId} />,
       },
@@ -296,7 +305,14 @@ export function BillingTab() {
         id: 'available-credits',
         search: {
           title: 'Available credits',
-          keywords: ['credits', 'balance', 'coupon', 'promo', 'prepaid', 'add credits'],
+          keywords: [
+            'credits',
+            'balance',
+            'coupon',
+            'promo',
+            'prepaid',
+            'add credits',
+          ],
         },
         node: (
           <AvailableCreditsSection

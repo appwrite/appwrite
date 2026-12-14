@@ -1,16 +1,15 @@
 import { useLoaderData, useNavigate, useLocation } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { clearConsoleSessionLocally } from '@/lib/appwrite/sdk'
-import { AppwriteException } from '@appwrite.io/console'
+import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { ReactNode, useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useConsoleImpersonationRevision } from '@/hooks/use-console-impersonation-revision'
+import { useOpenAiAdsLead } from '@/lib/hooks/useOpenAiAdsLead'
 import { isHttpForbiddenError } from '@/lib/utils/error-formatting'
 import {
   consoleAccountQueryOptions,
   isConsoleSigningOut,
-  performConsoleSignOut,
-} from '@/lib/react-query/hooks/auth'
+} from '@/lib/react-query/hooks/console-account'
 import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAccessBlockedScreen'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
@@ -22,10 +21,6 @@ import {
   requiresConsoleEmailVerification,
 } from '@/lib/post-auth-navigation'
 import {
-  maybeMeasureOpenAiAdsRegistrationAfterAuth,
-  syncOpenAiAdsUser,
-} from '@/lib/openai-ads'
-import {
   applyScreenshotModeAccount,
   subscribeScreenshotMode,
 } from '@/lib/screenshot-mode'
@@ -36,6 +31,7 @@ function isAuthPage(pathname: string): boolean {
     pathname === '/sign-in' ||
     pathname === '/sign-up' ||
     pathname === '/recovery' ||
+    pathname === '/sso' ||
     pathname === '/reset' ||
     pathname === '/join' ||
     pathname === '/mfa' ||
@@ -50,6 +46,11 @@ export function isOptionalAuthPage(pathname: string): boolean {
   if (pathname === '/oauth2/consent') return true
   // Native SDK OAuth relays open in a browser with no console session.
   if (pathname.startsWith('/auth/oauth2/')) return true
+  // Alert email unsubscribe links carry a token instead of a session.
+  if (pathname === '/auth/alerts/unsubscribe') return true
+  // Transfer links are opened by whoever they were shared with, signed in or
+  // not; the page asks a guest to sign in and returns to it afterwards.
+  if (pathname === '/transfer') return true
   const features = getActiveProfileFeatures()
   if (pathname === '/init' || pathname.startsWith('/init/')) {
     return isInitSurfaceEnabled()
@@ -76,6 +77,7 @@ export function isOptionalAuthPage(pathname: string): boolean {
   // Debug demos must stay reachable without auth redirects (and without
   // signing the user out via linked auth routes).
   if (pathname.startsWith('/debug/')) return true
+  if (pathname === '/player' || pathname.startsWith('/player/')) return true
   // Do not gate on the marketing feature flag. Debug profile overrides can flip
   // that after hydrate; a guest 401 must not bounce /blog to /sign-in.
   return matchesMarketingPagePath(pathname)
@@ -136,6 +138,8 @@ function shouldSkipDuplicateAuthRedirect(key: string): boolean {
  */
 export function shouldRedirectToConsoleMfa(pathname: string): boolean {
   if (pathname === '/mfa') return false
+  // A guest signing in to claim a transfer finishes MFA and comes back.
+  if (pathname === '/transfer') return true
   return !isOptionalAuthPage(pathname)
 }
 
@@ -157,9 +161,7 @@ function useAuthErrorNavigation(error: unknown, location: RouterLocation) {
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
 
-  const needsMfa =
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
+  const needsMfa = isAppwriteExceptionType(error, 'user_more_factors_required')
 
   useEffect(() => {
     // Sign-out uses a hard redirect; SPA MFA navigation would flash under it.
@@ -214,10 +216,7 @@ export interface AuthData {
 }
 
 function isMfaRequiredError(error: unknown) {
-  return (
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
-  )
+  return isAppwriteExceptionType(error, 'user_more_factors_required')
 }
 
 // Client-side sign out - always hard-redirects to sign-in when complete.
@@ -226,10 +225,14 @@ async function signOut(
   queryClient?: ReturnType<typeof useQueryClient>,
 ) {
   if (queryClient) {
+    const { performConsoleSignOut } = await import(
+      '@/lib/react-query/hooks/auth'
+    )
     await performConsoleSignOut(queryClient)
     return
   }
 
+  const { clearConsoleSessionLocally } = await import('@/lib/appwrite/sdk')
   clearConsoleSessionLocally()
   if (typeof window !== 'undefined') {
     window.location.replace('/sign-in')
@@ -310,9 +313,16 @@ export function RequireAuth({
   const account = applyScreenshotModeAccount(accountData)
 
   useEffect(() => {
-    syncOpenAiAdsUser(accountData)
-    maybeMeasureOpenAiAdsRegistrationAfterAuth(accountData)
+    if (!accountData?.$id) return
+    void import('@/lib/openai-ads').then(
+      ({ maybeMeasureOpenAiAdsRegistrationAfterAuth, syncOpenAiAdsUser }) => {
+        syncOpenAiAdsUser(accountData)
+        maybeMeasureOpenAiAdsRegistrationAfterAuth(accountData)
+      },
+    )
   }, [accountData])
+
+  useOpenAiAdsLead(error ? undefined : accountData)
 
   useAuthErrorNavigation(error, location)
 
@@ -451,7 +461,9 @@ export function useAuth(): AuthData {
 
   useEffect(() => {
     if (error || !accountData?.$id) return
-    syncOpenAiAdsUser(accountData)
+    void import('@/lib/openai-ads').then(({ syncOpenAiAdsUser }) => {
+      syncOpenAiAdsUser(accountData)
+    })
   }, [accountData, error])
 
   const accountAccessBlocked = !!error && isHttpForbiddenError(error)

@@ -263,10 +263,11 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $notified = true;
             $onResponse($builder->build($parsed['status'], $parsed['reason'], $parsed['headers'], '', $parsed['protocol']));
         };
+        $exceeded = false;
         $options = $this->options($request, $headers, $refused, static function (string $chunk) use ($sink, $notify): void {
             $notify();
             $sink($chunk);
-        }, $decompress);
+        }, $decompress, $exceeded);
 
         try {
             if (curl_setopt_array($handle, $options) === false) {
@@ -284,6 +285,10 @@ class Client implements Adapter, ResponseStreamingClientInterface
 
             if ($refused !== null) {
                 throw new DestinationException($request, "Connection to {$refused} refused: not an allowed destination.", $code);
+            }
+
+            if ($exceeded) {
+                throw $this->networkException($request, 'Response body exceeds the maximum file size.', \CURLE_FILESIZE_EXCEEDED);
             }
 
             throw $this->networkException($request, $message === '' ? 'Curl request failed.' : $message, $code);
@@ -341,8 +346,13 @@ class Client implements Adapter, ResponseStreamingClientInterface
      *
      * @return array<int, mixed>
      */
-    private function options(RequestInterface $request, string &$headers, ?string &$refused, callable $sink, bool $decompress): array
+    private function options(RequestInterface $request, string &$headers, ?string &$refused, callable $sink, bool $decompress, bool &$exceeded): array
     {
+        // cURL checks CURLOPT_MAXFILESIZE against the bytes on the wire, before content decoding,
+        // so a small compressed body could still expand past it in memory. The same cap is applied
+        // to the bytes handed to the sink, which are the decoded ones.
+        $limit = DecodedSizeLimit::fromOptions($this->options);
+
         $options = [
             \CURLOPT_URL => (string) $request->getUri(),
             \CURLOPT_CUSTOMREQUEST => $request->getMethod(),
@@ -415,6 +425,13 @@ class Client implements Adapter, ResponseStreamingClientInterface
         // the helpers.
         $merged[\CURLOPT_FORBID_REUSE] = !$this->reuseConnections;
         $merged[\CURLOPT_FOLLOWLOCATION] = $this->followRedirects;
+
+        // The adapter owns the response body. PHP's cURL lets the last of these options win, so a caller's
+        // CURLOPT_WRITEFUNCTION or CURLOPT_FILE was overridden by CURLOPT_RETURNTRANSFER and sent the body to
+        // standard output, past the decoded-size cap. Set them last, and only the adapter's own.
+        unset($merged[\CURLOPT_RETURNTRANSFER], $merged[\CURLOPT_FILE], $merged[\CURLOPT_WRITEFUNCTION]);
+        $merged[\CURLOPT_RETURNTRANSFER] = false;
+        $merged[\CURLOPT_WRITEFUNCTION] = $limit instanceof DecodedSizeLimit ? $limit->wrap($options[\CURLOPT_WRITEFUNCTION], $exceeded) : $options[\CURLOPT_WRITEFUNCTION];
 
         // Checked once connected, before anything is sent, against the address curl
         // actually connected to: every connection and every redirect hop. Authoritative
@@ -620,6 +637,12 @@ class Client implements Adapter, ResponseStreamingClientInterface
 
         if (!$request->hasHeader('Host') && $request->getUri()->getHost() !== '') {
             $headers[] = 'Host: ' . $this->host($request);
+        }
+
+        // cURL sends Expect: 100-continue for bodies over 1 MiB and then waits up to a second
+        // for a 100 response that many servers never send. An empty value drops the header.
+        if (!$request->hasHeader('Expect')) {
+            $headers[] = 'Expect:';
         }
 
         return $headers;

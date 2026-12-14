@@ -11,12 +11,18 @@ import { useLocation } from '@tanstack/react-router'
 import {
   resolveDocsPreviewView,
   type DocsPreviewView,
-} from '@/lib/docs/docs-preview-menu'
+} from '@/lib/docs/docs-preview-view'
 import { isConsoleDocsPreviewPath } from '@/lib/docs/docs-preview-context'
 import {
   isAgentDocsEnabled,
   isAgentDocsSlug,
 } from '@/lib/docs/agent-docs-feature'
+import {
+  isAnalyticsDocsEnabled,
+  isAnalyticsDocsSlug,
+} from '@/lib/docs/analytics-docs-feature'
+import { isBeepDocsEnabled, isBeepDocsSlug } from '@/lib/docs/beep-docs-feature'
+import { isZeroDocsEnabled, isZeroDocsSlug } from '@/lib/docs/zero-docs-feature'
 import {
   isDomainsDocsEnabled,
   isDomainsDocsSlug,
@@ -75,6 +81,9 @@ export function DocsPreviewProvider({ children }: { children: ReactNode }) {
       if (isDomainsDocsSlug(nextSlug) && !isDomainsDocsEnabled()) return
       if (isFirewallDocsSlug(nextSlug) && !isFirewallDocsEnabled()) return
       if (isAgentDocsSlug(nextSlug) && !isAgentDocsEnabled()) return
+      if (isAnalyticsDocsSlug(nextSlug) && !isAnalyticsDocsEnabled()) return
+      if (isBeepDocsSlug(nextSlug) && !isBeepDocsEnabled()) return
+      if (isZeroDocsSlug(nextSlug) && !isZeroDocsEnabled()) return
       showDocs()
       setSlug(nextSlug)
       setView(resolveDocsPreviewView(nextSlug, options?.view))

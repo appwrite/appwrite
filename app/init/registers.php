@@ -10,6 +10,7 @@ use Utopia\Cache\Adapter\Pool as CachePool;
 use Utopia\Cache\Adapter\Redis as RedisCache;
 use Utopia\Cache\Adapter\Sharding;
 use Utopia\Cache\Cache;
+use Utopia\Cache\Codec\Compat;
 use Utopia\Cache\Codec\Igbinary;
 use Utopia\Config\Config;
 use Utopia\Database\Adapter\MariaDB;
@@ -150,6 +151,13 @@ $register->set('pools', function () {
 
     $poolTimeout = (float) System::getEnv('_APP_CONNECTIONS_TIMEOUT', 10);
 
+    // Bounds every Redis connect and reply, so an unresponsive Redis fails a request
+    // instead of holding it. Must stay above the 2 s a queue retry blocks on a pop.
+    $redisTimeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
+
+    // MongoDB keeps a pool's data in the database its DSN names; Database\Factory reads it from here
+    $mongoDatabases = [];
+
     foreach ($connections as $key => $connection) {
         $type = $connection['type'];
         $multiple = $connection['multiple'];
@@ -178,6 +186,10 @@ $register->set('pools', function () {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, "Invalid console database scheme");
             }
 
+            if ($type === 'database' && $dsnScheme === 'mongodb') {
+                $mongoDatabases[$name] = $dsnDatabase;
+            }
+
             /**
              * Get Resource
              *
@@ -204,13 +216,14 @@ $register->set('pools', function () {
                 'postgresql' => function () use ($dsnHost, $dsnPort, $dsnUser, $dsnPass, $dsnDatabase) {
                     return new PDO("pgsql:host={$dsnHost};port={$dsnPort};dbname={$dsnDatabase};connect_timeout=3", $dsnUser, $dsnPass, APP_DATABASE_PDO_ATTRIBUTES + [\PDO::ATTR_PERSISTENT => false]);
                 },
-                default => function () use ($dsnHost, $dsnPort, $dsnUser, $dsnPass) {
+                default => function () use ($dsnHost, $dsnPort, $dsnUser, $dsnPass, $redisTimeout) {
                     $redis = new \Redis();
-                    @$redis->pconnect($dsnHost, (int)$dsnPort);
+                    @$redis->pconnect($dsnHost, (int)$dsnPort, $redisTimeout);
+                    // Not the pconnect argument: a socket reused from the persistent pool keeps its old read timeout
+                    $redis->setOption(\Redis::OPT_READ_TIMEOUT, $redisTimeout);
                     if ($dsnPass !== null && $dsnPass !== '') {
                         $redis->auth($dsnUser !== null && $dsnUser !== '' ? [$dsnUser, $dsnPass] : $dsnPass);
                     }
-                    $redis->setOption(\Redis::OPT_READ_TIMEOUT, -1);
 
                     return $redis;
                 },
@@ -231,7 +244,7 @@ $register->set('pools', function () {
                 default => $poolSize,
             };
 
-            $pool = new Pool(new SwoolePool(), $name, $connectionPoolSize, function () use ($type, $resource, $dsn) {
+            $pool = new Pool(new SwoolePool(), $name, $connectionPoolSize, function () use ($type, $resource, $dsn, $redisTimeout) {
                 // Get Adapter
                 switch ($type) {
                     case 'database':
@@ -253,15 +266,19 @@ $register->set('pools', function () {
                     case 'publisher':
                         // Publishers never block on receive, so one connection backs both broker slots.
                         return match ($dsn->getScheme()) {
-                            'redis' => (function () use ($dsn) {
-                                $connection = Queue\Connection\Redis::fromDSN($dsn);
+                            'redis' => (function () use ($dsn, $redisTimeout) {
+                                $connection = Queue\Connection\Redis::fromDSN($dsn, $redisTimeout, $redisTimeout);
                                 return new Queue\Broker\Redis($connection, $connection);
                             })(),
                             default => null
                         };
                     case 'cache':
                         $adapter = match ($dsn->getScheme()) {
-                            'redis' => new RedisCache($resource(), new Igbinary()),
+                            // Every PHP entrypoint (http, worker, cli, realtime, mqtt) takes its
+                            // cache adapters from these pools. Writes stay igbinary; reads also
+                            // understand JSON and MessagePack, so a writer can change later
+                            // without a miss storm. CE does not read _APP_CACHE_CODEC (Cloud does).
+                            'redis' => new RedisCache($resource(), new Compat(new Igbinary())),
                             default => null
                         };
 
@@ -284,6 +301,8 @@ $register->set('pools', function () {
 
         Config::setParam('pools-' . $key, $config);
     }
+
+    Config::setParam('mongodb-databases', $mongoDatabases);
 
     return $group;
 });
@@ -348,7 +367,7 @@ $register->set('smtp', function () {
     $size = max(
         1,
         (int) System::getEnv('_APP_WORKER_MAX_COROUTINES', 1),
-        ((int) ($workers['mails']['coroutines'] ?? 1)) + ((int) ($workers['notifications']['coroutines'] ?? 1)),
+        (int) ($workers['notifications']['coroutines'] ?? 1),
     );
 
     return new Pool(

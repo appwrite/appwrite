@@ -1,13 +1,17 @@
 import { ArrowDown, ArrowRight, ArrowUpRight, Globe } from 'lucide-react'
+import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { Fragment } from 'react'
 import { ProductAvatarsList } from '@/components/global/shared/ProductAvatarsList'
 import { useT } from '@/lib/i18n/translate'
 import { pricingServices } from '@/lib/pricing/services'
+import type { ProductIcon } from '@/lib/products/types'
 import { cn } from '@/lib/utils'
 
 export type MarketingProductPill = {
   label: string
   href: string
+  /** The product's own icon; without one, the pricing services list is checked by name. */
+  icon?: ProductIcon
 }
 
 type MarketingProductPillsProps = {
@@ -30,7 +34,7 @@ function getProductIcon(label: string) {
 function toAvatarItems(products: readonly MarketingProductPill[]) {
   return products.map((product) => ({
     name: product.label,
-    icon: getProductIcon(product.label),
+    icon: product.icon ?? getProductIcon(product.label),
     href: product.href,
   }))
 }
@@ -77,11 +81,13 @@ function GroupArrow() {
       className="flex h-9 shrink-0 items-center justify-center sm:h-10"
       aria-hidden
     >
-      <ArrowRight
+      <SpriteIcon
+        icon={ArrowRight}
         className="hidden size-4 text-muted-foreground/50 sm:block"
         strokeWidth={1.5}
       />
-      <ArrowDown
+      <SpriteIcon
+        icon={ArrowDown}
         className="size-4 text-muted-foreground/50 sm:hidden"
         strokeWidth={1.5}
       />

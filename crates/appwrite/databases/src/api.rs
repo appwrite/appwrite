@@ -1,0 +1,175 @@
+//! What tells the legacy Databases API from TablesDB, and the steps every read of a document
+//! takes before it reads one (`Modules/Databases/Http/Databases/Action.php` and
+//! `Http/Databases/Collections/Documents/Action.php`).
+
+use appwrite_core::database::documents::sequence_text;
+use appwrite_core::database::filters::lacks_format_options;
+use appwrite_core::platform::Context;
+use appwrite_core::{Error, ErrorType, Result};
+use utopia_database::validator::uid::Uid;
+use utopia_database::{Database, Document, Value};
+
+/// The API a route belongs to. TablesDB's actions are the legacy ones under other names
+/// (`Documents\Action::getContext()`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Api {
+    /// `/v1/databases`: collections of documents.
+    Collections,
+    /// `/v1/tablesdb`: tables of rows.
+    Tables,
+}
+
+/// `DATABASE_TYPE_LEGACY` and `DATABASE_TYPE_TABLESDB`: the database types both APIs serve
+/// (`getAllowedDatabaseTypes()`).
+const ALLOWED_TYPES: [&str; 2] = ["legacy", "tablesdb"];
+
+/// `METRIC_DATABASES_OPERATIONS_READS`, which both APIs record (`getDatabasesOperationReadMetric()`).
+pub(crate) const METRIC_READS: &str = "databases.operations.reads";
+
+impl Api {
+    /// `getCollectionsEventsContext()`: `collection` or `table`, the `$<context>Id` attribute.
+    pub fn context(self) -> &'static str {
+        match self {
+            Api::Collections => "collection",
+            Api::Tables => "table",
+        }
+    }
+
+    /// `getContext()`: `document` or `row`.
+    pub fn resource(self) -> &'static str {
+        match self {
+            Api::Collections => "document",
+            Api::Tables => "row",
+        }
+    }
+
+    /// The path param naming the collection (`getGroupId()`).
+    pub fn group_param(self) -> &'static str {
+        match self {
+            Api::Collections => "collectionId",
+            Api::Tables => "tableId",
+        }
+    }
+
+    /// The path param naming the document (`getResourceId()`).
+    pub fn resource_param(self) -> &'static str {
+        match self {
+            Api::Collections => "documentId",
+            Api::Tables => "rowId",
+        }
+    }
+
+    /// `$<context>Id`.
+    pub fn context_attribute(self) -> &'static str {
+        match self {
+            Api::Collections => "$collectionId",
+            Api::Tables => "$tableId",
+        }
+    }
+
+    /// `getSDKGroup()`: the list model's key.
+    pub fn sdk_group(self) -> &'static str {
+        match self {
+            Api::Collections => "documents",
+            Api::Tables => "rows",
+        }
+    }
+
+    /// `getParentNotFoundException()`.
+    pub fn parent_not_found(self, id: &str) -> Error {
+        let kind = match self {
+            Api::Collections => ErrorType::CollectionNotFound,
+            Api::Tables => ErrorType::TableNotFound,
+        };
+        Error::with_params(kind, &[id])
+    }
+
+    /// `getNotFoundException()`.
+    pub fn not_found(self, id: &str) -> Error {
+        let kind = match self {
+            Api::Collections => ErrorType::DocumentNotFound,
+            Api::Tables => ErrorType::RowNotFound,
+        };
+        Error::with_params(kind, &[id])
+    }
+}
+
+/// `new UID($dbForProject->getMaxUidLength())`.
+pub(crate) fn uid(db: &Database) -> Uid {
+    Uid::new(db.max_uid_length())
+}
+
+/// The database and the collection a read names, as every document read finds them: the
+/// database of a type the API serves, enabled unless the caller is a key or privileged, and its
+/// collection, enabled on the same terms.
+pub(crate) struct Parents {
+    pub database: Document,
+    pub collection: Document,
+    /// `database_<database sequence>_collection_<collection sequence>`: the collection's table.
+    pub table: String,
+}
+
+impl Parents {
+    /// The database's `$sequence`, as text.
+    pub fn database_sequence(&self) -> String {
+        sequence_text(&self.database)
+    }
+
+    /// Whether the collection has a relationship attribute (`hasRelationships()`).
+    pub fn has_relationships(&self) -> bool {
+        self.collection.documents("attributes").unwrap_or_default().iter().any(
+            |attribute| matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship"),
+        )
+    }
+}
+
+/// The database named `database_id` (`getDocument('databases', $databaseId)` without
+/// authorization), refused as not found when it is missing, of a type the API does not serve
+/// (`isDatabaseTypeMismatch()`) or disabled for a caller that is neither a key nor privileged.
+pub(crate) async fn database(context: &Context, db: &Database, database_id: &str) -> Result<Document> {
+    let database = db.authorization().skip(db.get_document("databases", database_id, Vec::new(), false)).await?;
+    let mismatch = !matches!(database.get("type"), Some(Value::Str(kind)) if ALLOWED_TYPES.iter().any(|t| kind.as_bytes() == t.as_bytes()));
+    if database.is_empty() || mismatch || (!enabled(&database) && !trusted(context)) {
+        return Err(Error::with_params(ErrorType::DatabaseNotFound, &[database_id]));
+    }
+    appwrite_core::platform::remember(&context.project.id, "databases", &database);
+    Ok(database)
+}
+
+/// The collection `collection_id` of `database` (`getDocument('database_<sequence>', ...)`
+/// without authorization), refused as not found when it is missing or disabled for a caller
+/// that is neither a key nor privileged.
+pub(crate) async fn collection(
+    context: &Context,
+    api: Api,
+    db: &Database,
+    database: Document,
+    collection_id: &str,
+) -> Result<Parents> {
+    let catalog = format!("database_{}", sequence_text(&database));
+    let mut collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
+    // A collection Rust cached before `subQueryAttributes` set `elements`, `min` and `max` is
+    // read again, so PHP is not served it from the cache. A shadow cannot purge, so leaves it.
+    if lacks_format_options(&collection)
+        && !context.state.is_shadow()
+        && db.purge_cached_document(&catalog, collection_id).await.is_ok()
+    {
+        collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
+    }
+    if collection.is_empty() || (!enabled(&collection) && !trusted(context)) {
+        return Err(api.parent_not_found(collection_id));
+    }
+    appwrite_core::platform::remember(&context.project.id, &catalog, &collection);
+    let table = format!("{catalog}_collection_{}", sequence_text(&collection));
+    Ok(Parents { database, collection, table })
+}
+
+/// `getAttribute('enabled', false)`, as PHP's `!` reads it.
+fn enabled(document: &Document) -> bool {
+    document.get("enabled").is_some_and(Value::truthy)
+}
+
+/// `$user->isKey($roles) || $user->isPrivileged($roles)`.
+pub(crate) fn trusted(context: &Context) -> bool {
+    context.is_key() || context.is_privileged()
+}

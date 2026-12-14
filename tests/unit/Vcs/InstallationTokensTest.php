@@ -7,8 +7,10 @@ namespace Tests\Unit\Vcs;
 use Appwrite\Auth\OAuth2;
 use Appwrite\Auth\OAuth2\Exception as OAuth2Exception;
 use Appwrite\Extend\Exception;
+use Appwrite\Vcs\Factory;
 use Appwrite\Vcs\InstallationTokens;
 use PHPUnit\Framework\TestCase;
+use Utopia\Cache\Cache;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
 use Utopia\Database\Database;
@@ -105,6 +107,7 @@ final class InstallationTokensTest extends TestCase
     public function testExpiredTokenIsRefreshedAndPersisted(): void
     {
         $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
 
         $db->expects($this->once())
             ->method('updateDocument')
@@ -118,6 +121,22 @@ final class InstallationTokensTest extends TestCase
         $oauth2 = $this->fakeOAuth2();
 
         $result = (new InstallationTokens())->refresh($this->expired(), $db, $oauth2);
+
+        $this->assertSame('fresh-token', $result->getAttribute('personalAccessToken'));
+        $this->assertSame(1, $oauth2->refreshCalls);
+    }
+
+    public function testTokenAboutToExpireIsRefreshed(): void
+    {
+        $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
+
+        $oauth2 = $this->fakeOAuth2();
+
+        // A token handed out now must outlast the work it is handed out for
+        $installation = $this->expired()->setAttribute('personalAccessTokenExpiry', DateTime::addSeconds(new \DateTime(), InstallationTokens::EXPIRY_MARGIN - 60));
+        $result = (new InstallationTokens())->refresh($installation, $db, $oauth2);
 
         $this->assertSame('fresh-token', $result->getAttribute('personalAccessToken'));
         $this->assertSame(1, $oauth2->refreshCalls);
@@ -346,6 +365,55 @@ final class InstallationTokensTest extends TestCase
             'personalRefreshToken' => 'stale-refresh',
             'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), -3600),
         ]);
+    }
+
+    public function testGithubProviderSkipsPersonalTokenRefresh(): void
+    {
+        $installation = new Document([
+            '$id' => 'installation1',
+            'provider' => 'github',
+            'personal' => true,
+            'personalAccessToken' => 'stale-token',
+            'personalRefreshToken' => 'stale-refresh',
+            'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), -3600),
+        ]);
+
+        // Empty registry: oauth2FromProvider('github') would throw if it were
+        // ever called, proving GitHub never reaches the OAuth2 refresh path.
+        $vcsFactory = new Factory($this->createStub(Cache::class), new Client(new CurlAdapter()), []);
+
+        $result = (new InstallationTokens())->refreshForInstallation($installation, $this->db(), $vcsFactory);
+
+        $this->assertSame('stale-token', $result->getAttribute('personalAccessToken'));
+    }
+
+    public function testNonGithubProviderStillRefreshesPersonalToken(): void
+    {
+        $oauth2 = $this->fakeOAuth2();
+        $vcsFactory = new Factory($this->createStub(Cache::class), new Client(new CurlAdapter()), [
+            'gitlab' => [
+                'oauth2' => fn () => $oauth2,
+                'variables' => [],
+            ],
+        ]);
+
+        $db = $this->createMock(Database::class);
+        $db->method('getAuthorization')->willReturn(new Authorization());
+        $db->expects($this->once())->method('updateDocument')->willReturnArgument(2);
+
+        $installation = new Document([
+            '$id' => 'installation1',
+            'provider' => 'gitlab',
+            'personal' => true,
+            'personalAccessToken' => 'stale-token',
+            'personalRefreshToken' => 'stale-refresh',
+            'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), -3600),
+        ]);
+
+        $result = (new InstallationTokens())->refreshForInstallation($installation, $db, $vcsFactory);
+
+        $this->assertSame('fresh-token', $result->getAttribute('personalAccessToken'));
+        $this->assertSame(1, $oauth2->refreshCalls);
     }
 
     /**

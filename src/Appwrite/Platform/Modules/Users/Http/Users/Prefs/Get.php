@@ -59,6 +59,9 @@ class Get extends Action
 
         $prefs = $user->getAttribute('prefs', []);
 
-        $response->dynamic(new Document($prefs), Response::MODEL_PREFERENCES);
+        $preferences = new Document();
+        $preferences->exchangeArray($prefs);
+
+        $response->dynamic($preferences, Response::MODEL_PREFERENCES);
     }
 }

@@ -4,37 +4,31 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
+use Appwrite\Platform\Modules\Alerts\Services\Workers as AlertsWorkers;
 use Appwrite\Platform\Modules\Databases\Services\Workers as DatabasesWorkers;
 use Appwrite\Platform\Modules\Functions\Services\Workers as FunctionsWorkers;
 use Appwrite\Platform\Modules\Usage\Services\Workers as UsageWorkers;
+use Appwrite\Platform\Modules\Videos\Services\Workers as VideosWorkers;
 use Appwrite\Platform\Services\Workers;
-use Appwrite\Platform\Workers\Executions;
-use Appwrite\Platform\Workers\Mails;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
 use Utopia\Config\Config;
 
 final class RegistrationTest extends TestCase
 {
-    public function testMailsAndNotificationsWorkersAreRegisteredSeparately(): void
+    public function testNotificationsWorkerIsRegistered(): void
     {
         $service = new Workers();
 
-        $this->assertInstanceOf(Mails::class, $service->getAction('mails'));
         $this->assertInstanceOf(Notifications::class, $service->getAction('notifications'));
-    }
-
-    public function testExecutionsWorkerIsRegistered(): void
-    {
-        $service = new Workers();
-
-        $this->assertInstanceOf(Executions::class, $service->getAction('executions'));
+        $this->assertArrayNotHasKey('mails', $service->getActions());
+        $this->assertArrayNotHasKey('functions', $service->getActions());
     }
 
     public function testRegisteredWorkerNamesMatchConfigWithoutDuplicates(): void
     {
         $names = [];
-        foreach ([new Workers(), new DatabasesWorkers(), new FunctionsWorkers(), new UsageWorkers()] as $service) {
+        foreach ([new Workers(), new AlertsWorkers(), new DatabasesWorkers(), new FunctionsWorkers(), new UsageWorkers(), new VideosWorkers()] as $service) {
             foreach ($service->getActions() as $key => $action) {
                 $name = \strtolower((string) $key);
                 $this->assertArrayNotHasKey($name, $names, "Duplicate worker action '{$name}'");

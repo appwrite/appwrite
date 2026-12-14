@@ -13,6 +13,7 @@ import {
   withConsoleVideoAccess,
 } from './useDashPlayer'
 import { useHlsPlayer, type HlsPlayerState } from './useHlsPlayer'
+import type { VideoStreamAccess } from '@/lib/videos/video-stream-access'
 
 export type {
   StreamPlayerState,
@@ -51,19 +52,24 @@ function mapHlsState(state: HlsPlayerState): StreamPlayerState {
     events: state.events,
     stats: state.stats,
     fatalError: state.fatalError,
+    fatalStatus: state.fatalStatus,
     loadStartedAt: state.loadStartedAt,
+    requestedAt: state.requestedAt,
     manifestLoadedAt: state.manifestLoadedAt,
     firstFrameAt: state.firstFrameAt,
   }
 }
 
 /**
- * HLS and progressive files use hls.js; DASH uses Shaka Player.
+ * HLS and progressive files use hls.js; DASH uses Shaka Player. A `jwt`
+ * streams as that app user (see `videoStreamRequest`).
  */
 export function useStreamPlayer(
   videoRef: RefObject<HTMLVideoElement | null>,
   source: PlayerSource | null,
   reloadToken: number,
+  access: VideoStreamAccess = 'console',
+  jwt: string | null = null,
 ) {
   const hlsSource = useMemo(() => {
     if (!source || source.type === 'dash') return null
@@ -78,8 +84,8 @@ export function useStreamPlayer(
     return { url: source.url, type: 'dash' as const }
   }, [source])
 
-  const hls = useHlsPlayer(videoRef, hlsSource, reloadToken)
-  const dash = useDashPlayer(videoRef, dashSource, reloadToken)
+  const hls = useHlsPlayer(videoRef, hlsSource, reloadToken, access, jwt)
+  const dash = useDashPlayer(videoRef, dashSource, reloadToken, access, jwt)
   const hlsState = useMemo(() => mapHlsState(hls.state), [hls.state])
 
   if (source?.type === 'dash') return dash

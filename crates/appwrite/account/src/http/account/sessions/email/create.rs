@@ -1,0 +1,142 @@
+//! `POST /v1/account/sessions/email`: `Modules/Account/Http/Account/Sessions/Email/Create.php`.
+
+use serde_json::{Value as Json, json};
+use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Value};
+use utopia_emails::EmailValidator;
+use utopia_http::Response;
+use utopia_validators::object::{Nullable, Range};
+
+use appwrite_core::auth::proofs;
+use appwrite_core::database::documents::{Attributes, Session, User};
+use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
+use appwrite_core::validators::Password;
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::base::{self, Issued, PROVIDER_EMAIL, owner_permissions, user_role};
+use crate::{GROUPS_AUTH_SESSION, SESSIONS_WRITE, audit};
+
+const LIMITS: &[Limit] = &[
+    Limit::failures(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600),
+    Limit::failures(&[Part::ProjectId, Part::Url, Part::Ip], 100, 3600),
+];
+
+pub const ROUTE: Route = route!(
+    POST "/v1/account/sessions/email",
+    aliases: &["/v1/account/sessions"],
+    name: "createEmailPasswordSession",
+    sdk: "createEmailPasswordSession",
+    scopes: SESSIONS_WRITE,
+    event: "users.[userId].sessions.[sessionId].create",
+    audit: audit("session.create", "user/{response.userId}"),
+    groups: GROUPS_AUTH_SESSION,
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailPassword), ..Labels::NONE },
+    dry_run: true,
+    action: action
+);
+
+/// `POST /v1/account/sessions/email`: a session of the account whose email
+/// and password the request names.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    let email = context.required_str("email", &EmailValidator::default())?;
+    let password = context.required_str("password", &Password::default())?;
+    let duration =
+        context.optional("duration", Json::Null, &Nullable(Range::new(60, proofs::TOKEN_EXPIRATION_LOGIN_LONG)))?;
+    let device = context.auth_device().await?;
+    let email = email.to_lowercase();
+
+    let max = base::max_duration(context);
+    let duration = match Range::value(&duration) {
+        Some(duration) if duration > max => {
+            return Err(Error::with_message(
+                ErrorType::GeneralArgumentInvalid,
+                format!("Session duration cannot exceed the project maximum session length of {max} seconds."),
+            ));
+        }
+        Some(duration) => duration,
+        None => max,
+    };
+
+    let profile = base::user_by(context, "email", &email).await?;
+    let has_password = |p: &Document| p.string("passwordUpdate").is_some_and(|at| !at.is_empty() && at != "0");
+    let Some(profile) = profile.filter(has_password) else {
+        // An email without a password answers as slowly as a wrong password.
+        proofs::hash_password(password).await?;
+        return Err(Error::new(ErrorType::UserInvalidCredentials));
+    };
+    let mut user = User::from(&profile);
+    let proof = proofs::proof();
+    let kind = user.hash.clone().unwrap_or_else(|| proof.name().to_owned());
+    let options = user
+        .hash_options
+        .clone()
+        .unwrap_or_else(|| proofs::hash_options(proof.as_ref()).try_to_json().unwrap_or(json!({})));
+    let stored = user.password.clone().unwrap_or_default();
+    if !proofs::verify_password(kind, options, password.clone(), stored).await? {
+        return Err(Error::new(ErrorType::UserInvalidCredentials));
+    }
+    if user.status == Some(false) {
+        return Err(Error::new(ErrorType::UserBlocked));
+    }
+    let updated = user.password_update;
+    let rotation = context.project.auth("passwordRotation").cloned().unwrap_or(Json::Null);
+    if rotation.get("enabled").is_some_and(php_std::value::truthy) {
+        let max_age = rotation.get("maxAge").and_then(Json::as_f64).unwrap_or(31_536_000.0);
+        let age = updated.map(|at| (Timestamp::now().unix() - at.unix()) as f64).unwrap_or(f64::MAX);
+        if age > max_age {
+            return Err(Error::new(ErrorType::UserPasswordResetRequired));
+        }
+    }
+    // A project-wide password reset refuses every password set before it.
+    let invalidated = context.project.auth("passwordsInvalidatedAt").and_then(Json::as_str).and_then(Timestamp::parse);
+    if let (Some(invalidated), Some(updated)) = (invalidated, updated)
+        && updated <= invalidated
+    {
+        return Err(Error::new(ErrorType::UserPasswordResetRequired));
+    }
+    context.state.hooks.password_validator(context, &password, Some(&user)).await?;
+
+    let secret = proofs::session_secret();
+    let expire = Timestamp::now().add_seconds(duration);
+    let mut session =
+        base::new_session(context, &user, device.as_ref(), PROVIDER_EMAIL, &["password"], &secret, expire).await?;
+    session.put("providerUid", Value::from(email.as_str()));
+    context.authorization.add_role(&user_role(&user.id));
+
+    let db = context.db()?;
+    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Json::Null);
+    if policy.get("enabled").map(php_std::value::truthy).unwrap_or(true) {
+        // Every sign-in records the outcome; only the `sessions` option refuses the sign-in.
+        let pwned = context.state.pwned.is_pwned(&password).await?;
+        if Some(pwned) != user.password_pwned {
+            user.password_pwned = Some(pwned);
+            let mut updates = Document::default();
+            updates.put("passwordPwned", Value::Bool(pwned));
+            db.update_document("users", &user.id, updates).await?;
+        }
+        if pwned && policy.get("sessions").is_some_and(php_std::value::truthy) {
+            return Err(Error::new(ErrorType::UserPasswordResetRequired));
+        }
+    }
+    // Re-hashed when not on the recommended algorithm or its costs (read from the hash).
+    if user.hash.as_deref() != Some(proof.name()) || proofs::needs_rehash(user.password.as_deref().unwrap_or("")) {
+        let hash = proofs::hash_password(password).await?;
+        let options = proofs::hash_options(proof.as_ref());
+        let mut updates = Document::default();
+        updates.put("password", Value::from(hash.as_str()));
+        updates.put("hash", Value::from(proof.name()));
+        updates.put("hashOptions", options.clone());
+        db.update_document("users", &user.id, updates).await?;
+        user.password = Some(hash);
+        user.hash = Some(proof.name().to_owned());
+        user.hash_options = options.try_to_json();
+    }
+
+    session.put("$permissions", owner_permissions(&user.id));
+    let session = db.create_document("sessions", session).await?;
+    db.purge_cached_document("users", &user.id).await?;
+    let typed = Session::from(&session);
+    let response = base::respond(context, Issued { user: user.clone(), session, secret, expire }, device).await?;
+    base::session_alert(context, &user, &typed).await;
+    Ok(response)
+}

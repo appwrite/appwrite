@@ -17,6 +17,8 @@ import {
   Runtime,
   FunctionTemplateUseCase,
   ID,
+  ProxyResourceType,
+  StatusCode,
 } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -25,6 +27,7 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { SpecificationType } from '@/lib/specifications'
 import {
   fetchAllVariables,
@@ -39,11 +42,7 @@ import {
 } from './constants'
 import { Dependencies } from './dependencies'
 import { keepNewerLatestDeployment } from '@/lib/utils/deployment-status'
-import { isFeatureEnabled } from '@/lib/console-profiles'
-import {
-  proxyRuleProtocolQuery,
-  type SmtpProxyRule,
-} from '@/lib/function-smtp-domain'
+import type { SmtpProxyRule } from '@/lib/function-smtp-domain'
 
 const EMPTY_PROXY_RULES: Models.ProxyRule[] = []
 
@@ -258,6 +257,9 @@ function templatesSortKey(arr: string[] | undefined): string {
   if (!arr?.length) return ''
   return [...arr].sort().join('\u0001')
 }
+
+/** Use case of the alert function templates. */
+export const ALERT_TEMPLATES_USE_CASE = 'monitoring'
 
 /** SDK types use enum arrays; API accepts the same string values as the template catalog. */
 function listTemplatesFilterPayload(
@@ -562,26 +564,31 @@ export async function fetchFunctionDomains(
   }
 
   const projectSdk = sdk.forProject(projectId)
+  const trimmedSearch = search?.trim() || ''
+
+  // The SDK's listRules has no text `search` param; match domain or `$id` in queries.
+  const searchQueries = trimmedSearch
+    ? [
+        Query.or([
+          Query.contains('domain', trimmedSearch.toLowerCase()),
+          Query.startsWith('$id', trimmedSearch),
+        ]),
+      ]
+    : []
+
   const fixedQueries = [
     Query.equal('type', ['deployment', 'redirect']),
     Query.equal('deploymentResourceType', 'function'),
     Query.equal('deploymentResourceId', functionId),
     Query.equal('trigger', 'manual'),
-    // SMTP rules share type=deployment; filter them out on the server so
-    // pagination and totals stay correct (see proxyRuleProtocolQuery).
-    ...(isFeatureEnabled('functionEmailDomains')
-      ? [proxyRuleProtocolQuery('http')]
-      : []),
     ...(filterQueries ?? []),
+    ...searchQueries,
     Query.orderDesc('$createdAt'),
     Query.limit(limit),
     Query.offset(page * limit),
   ]
 
-  const response = await projectSdk.proxy.listRules({
-    queries: fixedQueries,
-    search: search?.trim() || undefined,
-  })
+  const response = await projectSdk.proxy.listRules({ queries: fixedQueries })
 
   return {
     rules: response.rules || [],
@@ -852,8 +859,6 @@ export function functionDomainsQueryOptions(
   filterQueries?: string[],
 ) {
   const hasFilters = filterQueries !== undefined && filterQueries.length > 0
-  // The email domains flag adds a protocol filter, so toggling it must refetch.
-  const emailDomains = isFeatureEnabled('functionEmailDomains')
   return queryOptions({
     queryKey: [
       'proxy-rules',
@@ -864,7 +869,6 @@ export function functionDomainsQueryOptions(
       limit,
       search,
       ...(hasFilters ? [filterQueries] : []),
-      ...(emailDomains ? ['email-domains'] : []),
     ],
     queryFn: () =>
       fetchFunctionDomains(
@@ -1166,7 +1170,8 @@ export function useFunctionExecutions(
 }
 
 /**
- * Hook to fetch function variables with pagination
+ * Hook to fetch function variables with pagination.
+ * `variables` is the current page. `allVariables` is the full list.
  *
  * @param projectId - The project ID
  * @param functionId - The function ID
@@ -1198,6 +1203,7 @@ export function useFunctionVariables(
   return {
     data,
     variables,
+    allVariables: all,
     total,
     isLoading,
     error,
@@ -1456,6 +1462,35 @@ export function useProjectRuntimes(projectId: string | null | undefined) {
   return useQuery(projectRuntimesQueryOptions(projectId))
 }
 
+export function functionFrameworksQueryOptions(
+  projectId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['functionFrameworks', 'project', projectId],
+    queryFn: () => sdk.forProject(projectId!).functions.listFrameworks(),
+    enabled: !!projectId,
+    staleTime: LONG_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useFunctionFrameworks(projectId: string | null | undefined) {
+  // While the feature flag is off the list is empty, which hides every framework UI.
+  const { features } = useConsoleProfile()
+  const { data, isLoading } = useQuery({
+    ...functionFrameworksQueryOptions(projectId),
+    enabled: features.functionFrameworks && !!projectId,
+  })
+  return {
+    frameworks: features.functionFrameworks ? (data?.frameworks ?? []) : [],
+    isLoading,
+  }
+}
+
 /**
  * Hook to fetch function specifications
  */
@@ -1519,9 +1554,6 @@ export function useCreateFunctionDomainRule(
         if (!redirectUrl?.trim() || !statusCode) {
           throw new Error('Redirect URL and status code are required')
         }
-        const { ProxyResourceType, StatusCode } = await import(
-          '@appwrite.io/console'
-        )
         const codeMap: Record<
           string,
           (typeof StatusCode)[keyof typeof StatusCode]
@@ -1553,92 +1585,18 @@ export function useCreateFunctionDomainRule(
         functionId,
       })
     },
-    onSuccess: () => {
+    onSuccess: async (_rule, { functionId }) => {
+      // Refetch, not invalidate: the domains list is unmounted behind the
+      // add route and uses refetchOnMount: false, so it would stay stale
+      // when the wizard is left on its verify step.
+      await queryClient.refetchQueries({
+        queryKey: ['proxy-rules', 'function', projectId, functionId],
+      })
       queryClient.invalidateQueries({
         queryKey: ['proxy-rules'],
       })
     },
   })
-}
-
-/**
- * Query function to fetch SMTP (inbound email) proxy rules for a function.
- * Only `protocol=smtp` rows, not HTTP function domains.
- */
-export async function fetchFunctionSmtpDomains(
-  projectId: string,
-  functionId: string,
-  page: number = 0,
-  limit: number = DEFAULT_PAGE_SIZE,
-) {
-  if (!projectId || !functionId) {
-    return { rules: [] as SmtpProxyRule[], total: 0 }
-  }
-
-  const projectSdk = sdk.forProject(projectId)
-  // Filter on `protocol` server-side so pagination and totals only count SMTP
-  // rules (see proxyRuleProtocolQuery).
-  const queries = [
-    Query.equal('type', ['deployment']),
-    Query.equal('deploymentResourceType', 'function'),
-    Query.equal('deploymentResourceId', functionId),
-    Query.equal('trigger', 'manual'),
-    proxyRuleProtocolQuery('smtp'),
-    Query.orderDesc('$createdAt'),
-    Query.limit(limit),
-    Query.offset(page * limit),
-  ]
-
-  const response = await projectSdk.proxy.listRules({ queries })
-
-  return {
-    rules: (response.rules || []) as SmtpProxyRule[],
-    total: response.total || 0,
-  }
-}
-
-export function functionSmtpDomainsQueryOptions(
-  projectId: string | null | undefined,
-  functionId: string | null | undefined,
-  page: number = 0,
-  limit: number = DEFAULT_PAGE_SIZE,
-) {
-  return queryOptions({
-    queryKey: [
-      'proxy-rules',
-      'smtp',
-      'function',
-      projectId,
-      functionId,
-      page,
-      limit,
-    ],
-    queryFn: () =>
-      fetchFunctionSmtpDomains(projectId!, functionId!, page, limit),
-    enabled:
-      !!projectId && !!functionId && isFeatureEnabled('functionEmailDomains'),
-    staleTime: DEFAULT_STALE_TIME,
-    retry: false,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    gcTime: projectId && functionId ? 5 * 60 * 1000 : 0,
-    placeholderData: keepPreviousData,
-  })
-}
-
-/**
- * Hook to fetch inbound email (SMTP) domains for a function.
- */
-export function useFunctionSmtpDomains(
-  projectId: string | null | undefined,
-  functionId: string | null | undefined,
-  page: number = 0,
-  limit: number = DEFAULT_PAGE_SIZE,
-) {
-  return useQuery(
-    functionSmtpDomainsQueryOptions(projectId, functionId, page, limit),
-  )
 }
 
 /**
@@ -1657,26 +1615,11 @@ export async function createSmtpDomainRule(
     throw new Error('Domain and Function ID are required')
   }
 
-  const projectSdk = sdk.forProject(projectId)
-  const uri = new URL(`${projectSdk.client.config.endpoint}/proxy/rules/smtp`)
-  const payload: Record<string, string> = {
+  return (await sdk.forProject(projectId).proxy.createSMTPRule({
     domain,
     functionId,
-  }
-  if (params.branch?.trim()) {
-    payload.branch = params.branch.trim()
-  }
-
-  return (await projectSdk.client.call(
-    'post',
-    uri,
-    {
-      'X-Appwrite-Project': projectSdk.client.config.project,
-      'content-type': 'application/json',
-      accept: 'application/json',
-    },
-    payload,
-  )) as SmtpProxyRule
+    branch: params.branch?.trim() || undefined,
+  })) as SmtpProxyRule
 }
 
 /**
@@ -1696,7 +1639,13 @@ export function useCreateSmtpDomainRule(projectId: string | null | undefined) {
       }
       return await createSmtpDomainRule(projectId, params)
     },
-    onSuccess: () => {
+    onSuccess: async (_rule, { functionId }) => {
+      // Refetch, not invalidate: the domains list is unmounted behind the
+      // add route and uses refetchOnMount: false, so it would stay stale
+      // when the wizard is left on its verify step.
+      await queryClient.refetchQueries({
+        queryKey: ['proxy-rules', 'function', projectId, functionId],
+      })
       queryClient.invalidateQueries({
         queryKey: ['proxy-rules'],
       })

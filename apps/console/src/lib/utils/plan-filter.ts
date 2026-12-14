@@ -21,7 +21,10 @@ export type CanonicalPlanId =
  * - tier-1-1 → 'start' (must be checked before the generic tier-1 prefix)
  * - tier-1 → 'pro'
  * - tier-2 → 'core' (legacy API name: Scale)
+ * - official-tier-1, official-tier-2 → 'core' (the internal plan for Appwrite's
+ *   own orgs is named Core whatever tier it is built on)
  * - auto-1 → 'education'
+ * - zero → 'free' (an unclaimed Appwrite Zero project runs on a Free-based plan)
  * - anything else → 'custom'
  */
 export function getPlanNameFromTier(
@@ -41,6 +44,9 @@ export function getPlanNameFromTier(
 
     const normalized = trimmed.toLowerCase()
     if (normalized === 'tier-1-1' || normalized === 'start') return 'start'
+    if (normalized === 'zero') return 'free'
+    // Before the tier match, which would read official-tier-1 as Pro.
+    if (normalized.startsWith('official-')) return 'core'
 
     const tierMatch = trimmed.match(/tier-(\d+)/i)
     if (tierMatch) {
@@ -116,6 +122,26 @@ export function isPayingBillingPlan(
   plan: { price?: number } | null | undefined,
 ): boolean {
   return (plan?.price ?? 0) > 0
+}
+
+/**
+ * True when an organization's raw tier is one it pays for: every plan but Free
+ * and Education. For rows that carry only the tier, with no plan record (and
+ * price) loaded; custom contracts count as paying.
+ */
+export function isPayingTier(tier: string | number | null | undefined): boolean {
+  const plan = getPlanNameFromTier(tier)
+  return plan !== 'free' && plan !== 'education'
+}
+
+/**
+ * True for a self-serve Pro plan. Excludes Start, Core, custom contracts, and
+ * self-hosted, whose plan record has `selfService: false`.
+ */
+export function isSelfServiceProPlan(
+  plan: { $id?: string; selfService?: boolean } | null | undefined,
+): boolean {
+  return getPlanNameFromTier(plan?.$id) === 'pro' && plan?.selfService !== false
 }
 
 export type BillingPlanRecord = {

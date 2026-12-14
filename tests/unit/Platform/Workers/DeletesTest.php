@@ -8,12 +8,16 @@ use Appwrite\Deployment\Retention;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
+use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store as ExecutionStore;
+use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Workers\Deletes;
 use Appwrite\Schedule\Source\Functions as FunctionSchedules;
 use Executor\Executor;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Appwrite\Messaging\Adapter\Fakes\RecordingPubSub;
 use Utopia\Bus\Bus;
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
@@ -25,6 +29,7 @@ use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Lock\Distributed;
 use Utopia\Queue\Message;
 use Utopia\Schedule\Clock\Test as TestClock;
 use Utopia\Schedule\Scheduler;
@@ -41,6 +46,8 @@ final class DeletesTest extends TestCase
     private Database $database;
 
     private string|false $key;
+
+    private string $idle;
 
     protected function setUp(): void
     {
@@ -74,6 +81,11 @@ final class DeletesTest extends TestCase
         \putenv($this->key === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $this->key);
     }
 
+    private function mqtt(): Mqtt
+    {
+        return new Mqtt(new NoTelemetry(), new RecordingPubSub());
+    }
+
     public function testQueuedFileCleanupOnlyDeletesTheObsoletePath(): void
     {
         $directory = sys_get_temp_dir() . '/s3-version-' . bin2hex(random_bytes(8));
@@ -98,7 +110,9 @@ final class DeletesTest extends TestCase
                     deviceForFunctions: $device,
                     deviceForSites: $device,
                     deviceForBuilds: $device,
+                    deviceForVideos: $device,
                     telemetry: new NoTelemetry(),
+                    mqtt: $this->mqtt(),
                     certificates: $this->createStub(Certificates::class),
                     executor: $this->createStub(Executor::class),
                     executionRetention: '',
@@ -108,6 +122,7 @@ final class DeletesTest extends TestCase
                     publisherForUsage: $this->createStub(UsagePublisher::class),
                     bus: new Bus(),
                     executionStore: $this->createStub(ExecutionStore::class),
+                    queueForRealtime: $this->createStub(Realtime::class),
                 );
                 $this->assertFileDoesNotExist($oldPath);
                 $this->assertSame('replacement', file_get_contents($currentPath));
@@ -163,7 +178,9 @@ final class DeletesTest extends TestCase
                 deviceForFunctions: $device,
                 deviceForSites: $device,
                 deviceForBuilds: $device,
+                deviceForVideos: $device,
                 telemetry: $telemetry,
+                mqtt: $this->mqtt(),
                 certificates: $certificates,
                 executor: $this->createStub(Executor::class),
                 executionRetention: '',
@@ -173,6 +190,7 @@ final class DeletesTest extends TestCase
                 publisherForUsage: $this->createStub(UsagePublisher::class),
                 bus: new Bus(),
                 executionStore: $executionStore,
+                queueForRealtime: $this->createStub(Realtime::class),
             );
         } catch (AssertionFailedError $failure) {
             // An unexpected call on a double is the failure under test, not the refusal.
@@ -228,7 +246,9 @@ final class DeletesTest extends TestCase
             deviceForFunctions: $this->createStub(Device::class),
             deviceForSites: $this->createStub(Device::class),
             deviceForBuilds: $this->createStub(Device::class),
+            deviceForVideos: $this->createStub(Device::class),
             telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
             certificates: $this->createStub(Certificates::class),
             executor: $this->createStub(Executor::class),
             executionRetention: DateTime::format(new \DateTime('-14 days')),
@@ -238,6 +258,7 @@ final class DeletesTest extends TestCase
             publisherForUsage: $this->createStub(UsagePublisher::class),
             bus: new Bus(),
             executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
         );
 
         $session = $this->database->skipFilters(fn () => $this->database->getDocument('sessions', 'platform-session'));
@@ -280,6 +301,249 @@ final class DeletesTest extends TestCase
         $scheduler->reconcile();
 
         $this->assertSame(1, $scheduler->count(), 'only the schedule of the project that still exists may fire');
+    }
+
+    public function testIdleUploadKeepsItsRowUntilTheAbortRetriesRunOut(): void
+    {
+        $collection = $this->createIdleUploads(['failing' => [], 'missing' => []]);
+
+        $device = $this->createMock(Device::class);
+        $device->method('abort')->willReturnCallback(fn (string $path, string $uploadId): bool => $uploadId === 'missing'
+            ? throw new \Utopia\Storage\Exception\NotFoundException()
+            : throw new \Exception('Abort failed'));
+        $device->expects($this->once())->method('delete')->with('/uploads/failing', true);
+
+        $this->runMaintenance($device);
+        $this->assertTrue($this->database->getDocument($collection, 'missing')->isEmpty(), 'an upload the device no longer has is removed at once');
+
+        $this->runMaintenance($device);
+        $failing = $this->database->getDocument($collection, 'failing');
+        $this->assertSame(2, $failing->getAttribute('metadata')['abortAttempts']);
+        $this->assertSame('failing', $failing->getAttribute('metadata')['uploadId'], 'the upload ID is kept for the next attempt');
+        $this->assertSame(\strtotime($this->idle), \strtotime($failing->getUpdatedAt()), 'a failed attempt leaves the row idle');
+
+        $this->runMaintenance($device);
+        $this->assertTrue($this->database->getDocument($collection, 'failing')->isEmpty(), 'the last attempt removes the row');
+    }
+
+    public function testUploadCleanupStopsOnceItsLeaseIsLost(): void
+    {
+        if (!\class_exists(\Redis::class)) {
+            $this->markTestSkipped('The redis extension is required');
+        }
+
+        $collection = $this->createIdleUploads(['failing' => ['abortAttempts' => 2]]);
+
+        $device = $this->createMock(Device::class);
+        $device->expects($this->once())->method('abort')->willThrowException(new \Exception('Abort failed'));
+        $device->expects($this->never())->method('delete');
+
+        // The lease is held for the abort and lapses before the fallback delete.
+        $redis = $this->createStub(\Redis::class);
+        $redis->method('eval')->willReturnOnConsecutiveCalls(1, 0);
+        $lock = (new Distributed($redis, 'upload'))->adopt('token');
+
+        $this->runMaintenance($device, fn (string $key, int $ttl, callable $callback) => $callback($lock));
+
+        $this->assertFalse($this->database->getDocument($collection, 'failing')->isEmpty(), 'a resumed upload keeps its row and bytes');
+    }
+
+    /**
+     * @param array<string, array<string, mixed>> $uploads file ID => extra metadata
+     */
+    private function createIdleUploads(array $uploads): string
+    {
+        $collections = Config::getParam('collections', []);
+        foreach (['targets', 'sessions', 'tokens', 'challenges', 'transactions', 'transactionLogs', 'presenceLogs', 'pushLedger', 'sites', 'deployments', 'migrations', 'rules', 'videosRenditions', 'videosCaptions', 'reviews'] as $id) {
+            $schema = $collections['console'][$id] ?? $collections['projects'][$id];
+            $this->database->createCollection(Collection::create(id: $id, attributes: $schema['attributes'], indexes: $schema['indexes']));
+        }
+        $buckets = $collections['projects']['buckets'];
+        $this->database->createCollection(Collection::create(id: 'buckets', attributes: $buckets['attributes'], indexes: $buckets['indexes']));
+        $bucket = $this->database->createDocument('buckets', new Document([
+            '$id' => 'uploads',
+            'name' => 'Uploads',
+            'enabled' => true,
+            'maximumFileSize' => 0,
+            'allowedFileExtensions' => [],
+            'compression' => 'none',
+            'encryption' => false,
+            'antivirus' => false,
+        ]));
+        $files = $collections['buckets']['files'];
+        $collection = 'bucket_' . $bucket->getSequence();
+        $this->database->createCollection(Collection::create(id: $collection, attributes: $files['attributes'], indexes: $files['indexes']));
+
+        $this->idle = DateTime::format(new \DateTime('-8 days'));
+        foreach ($uploads as $fileId => $metadata) {
+            $this->database->withPreserveDates(true, fn () => $this->database->createDocument($collection, new Document([
+                '$id' => $fileId,
+                '$updatedAt' => $this->idle,
+                'bucketId' => 'uploads',
+                'bucketInternalId' => $bucket->getSequence(),
+                'name' => $fileId,
+                'path' => '/uploads/' . $fileId,
+                'signature' => '',
+                'chunksTotal' => 2,
+                'chunksUploaded' => 1,
+                'metadata' => ['uploadId' => $fileId, ...$metadata],
+            ])));
+        }
+
+        return $collection;
+    }
+
+    /**
+     * Retention deletes a deployment's row and queues its cleanup, without the delete endpoints.
+     *
+     * @param array<string, string> $attributes
+     */
+    #[DataProvider('provideDeployedResources')]
+    public function testDeletedDeploymentIsNoLongerTheLatest(string $collection, array $attributes): void
+    {
+        $schemas = Config::getParam('collections', []);
+        foreach ([
+            'sites' => $schemas['projects']['sites'],
+            'deployments' => $schemas['projects']['deployments'],
+            'variables' => $schemas['projects']['variables'],
+            'rules' => $schemas['console']['rules'],
+        ] as $id => $schema) {
+            $this->database->createCollection(Collection::create(
+                id: $id,
+                attributes: $schema['attributes'],
+                indexes: $schema['indexes'],
+            ));
+        }
+
+        $this->database->skipFilters(function () use ($collection, $attributes): void {
+            $resource = $this->database->createDocument($collection, new Document([
+                '$id' => 'resource',
+                'name' => 'resource',
+                ...$attributes,
+                'enabled' => true,
+                'live' => true,
+                'logging' => true,
+                'deploymentId' => 'active',
+            ]));
+
+            foreach (['active', 'preview', 'newest'] as $index => $id) {
+                $deployment = $this->database->createDocument('deployments', new Document([
+                    '$id' => $id,
+                    '$createdAt' => "2026-09-1{$index}T00:00:00.000+00:00",
+                    'resourceId' => $resource->getId(),
+                    'resourceInternalId' => $resource->getSequence(),
+                    'resourceType' => $collection,
+                    'type' => 'manual',
+                    'status' => 'ready',
+                ]));
+            }
+
+            $this->database->updateDocument($collection, 'resource', new Document([
+                'latestDeploymentId' => $deployment->getId(),
+                'latestDeploymentInternalId' => $deployment->getSequence(),
+                'latestDeploymentCreatedAt' => $deployment->getCreatedAt(),
+                'latestDeploymentStatus' => 'building',
+            ]));
+        });
+
+        // An older deployment leaves the latest one in place
+        $this->deleteDeployment('preview');
+        $this->assertSame('newest', $this->database->getDocument($collection, 'resource')->getAttribute('latestDeploymentId'));
+
+        // A parallel deletion left the latest one on a deployment that is gone too
+        $this->database->skipFilters(fn () => $this->database->updateDocument($collection, 'resource', new Document(['latestDeploymentId' => 'preview'])));
+
+        $active = $this->database->getDocument('deployments', 'active');
+        $this->deleteDeployment('newest');
+        $resource = $this->database->getDocument($collection, 'resource');
+        $this->assertSame('active', $resource->getAttribute('latestDeploymentId'));
+        $this->assertSame($active->getSequence(), $resource->getAttribute('latestDeploymentInternalId'));
+        $this->assertSame($active->getCreatedAt(), $resource->getAttribute('latestDeploymentCreatedAt'));
+        $this->assertSame('ready', $resource->getAttribute('latestDeploymentStatus'));
+
+        $this->deleteDeployment('active');
+        $resource = $this->database->getDocument($collection, 'resource');
+        $this->assertSame('', $resource->getAttribute('latestDeploymentId'));
+        $this->assertSame('', $resource->getAttribute('latestDeploymentInternalId'));
+        $this->assertNull($resource->getAttribute('latestDeploymentCreatedAt'));
+        $this->assertSame('', $resource->getAttribute('latestDeploymentStatus'));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, string>}>
+     */
+    public static function provideDeployedResources(): \Iterator
+    {
+        yield 'site' => ['sites', ['framework' => 'other', 'buildRuntime' => 'node-22']];
+        yield 'function' => ['functions', ['runtime' => 'node-22']];
+    }
+
+    private function deleteDeployment(string $deploymentId): void
+    {
+        $deployment = $this->database->getDocument('deployments', $deploymentId);
+        $this->database->deleteDocument('deployments', $deploymentId);
+
+        $device = $this->createStub(Device::class);
+        (new Deletes())->action(
+            message: (new Message())->setPayload((new DeleteMessage(
+                type: DELETE_TYPE_DOCUMENT,
+                document: $deployment,
+            ))->toArray()),
+            project: new Document(['$id' => 'project', '$sequence' => '1']),
+            dbForPlatform: $this->database,
+            getProjectDB: fn () => $this->database,
+            getDatabasesDB: fn () => $this->database,
+            deviceForFiles: $device,
+            deviceForFunctions: $device,
+            deviceForSites: $device,
+            deviceForBuilds: $device,
+            deviceForVideos: $device,
+            telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
+            certificates: $this->createStub(Certificates::class),
+            executor: $this->createStub(Executor::class),
+            executionRetention: '',
+            executionsRetentionCount: 0,
+            deploymentRetention: new Retention(),
+            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForUsage: $this->createStub(UsagePublisher::class),
+            bus: new Bus(),
+            executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
+        );
+    }
+
+    private function runMaintenance(Device $deviceForFiles, ?callable $locks = null): void
+    {
+        $project = new Document(['$id' => 'project', '$sequence' => '1']);
+        (new Deletes())->action(
+            message: (new Message())->setPayload([
+                'type' => DELETE_TYPE_MAINTENANCE,
+                'project' => ['$id' => $project->getId(), '$sequence' => $project->getSequence()],
+            ]),
+            project: $project,
+            dbForPlatform: $this->database,
+            getProjectDB: fn () => $this->database,
+            getDatabasesDB: fn () => $this->database,
+            deviceForFiles: $deviceForFiles,
+            deviceForFunctions: $this->createStub(Device::class),
+            deviceForSites: $this->createStub(Device::class),
+            deviceForBuilds: $this->createStub(Device::class),
+            deviceForVideos: $this->createStub(Device::class),
+            telemetry: new NoTelemetry(),
+            mqtt: $this->mqtt(),
+            certificates: $this->createStub(Certificates::class),
+            executor: $this->createStub(Executor::class),
+            executionRetention: DateTime::format(new \DateTime('-14 days')),
+            executionsRetentionCount: 0,
+            deploymentRetention: new Retention(),
+            publisherForDeletes: $this->createStub(DeletePublisher::class),
+            publisherForUsage: $this->createStub(UsagePublisher::class),
+            bus: new Bus(),
+            executionStore: $this->createStub(ExecutionStore::class),
+            queueForRealtime: $this->createStub(Realtime::class),
+            locks: $locks,
+        );
     }
 
     private function addSchedule(string $projectId, string $functionId): void

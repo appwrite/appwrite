@@ -41,25 +41,18 @@ export type ConsoleProfileFeatures = {
   accountPasskeys: boolean
   /** Console account Applications page (OAuth2 consents granted on the account). */
   accountApplications: boolean
-  /**
-   * Extra Git (VCS) OAuth connect providers (Origin). GitHub, GitLab, and
-   * Bitbucket are always shown. Existing installations of a hidden provider
-   * still render; only new connect actions are gated.
-   */
-  extraVcsOAuth: boolean
-  /**
-   * Entire on Git connect. Off until Entire makes plugin installs available to
-   * every Entire account; existing installations still render.
-   */
-  vcsEntire: boolean
   /** Organization compliance (DPA, BAA, SOC 2) */
   compliance: boolean
   /** Organization API keys */
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
-  /** Console notifications center (header bell and inbox popover) */
-  notifications: boolean
+  /**
+   * Project Agents page (`/projects/:projectId/agents`) and the MCP connection
+   * status on its sidebar entry. The status reads the account's OAuth2
+   * consents, a Cloud-only API, so it is off on self-hosted.
+   */
+  agents: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
   /** Database backup policies and archives */
@@ -70,10 +63,30 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /** Videos product (transcoding, renditions, subtitles, HLS/DASH playback) via the `videos` SDK service. */
-  videos: boolean
-  /** Project environments switcher in the project sidebar (`/project/environments`, Cloud only). */
-  projectEnvironments: boolean
+  /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
+  gitInstallationReuse: boolean
+  /**
+   * Internal only, switched on from the debug menu. Sandboxes product (live
+   * workspaces you run commands, files, processes and terminals in) via the
+   * Cloud-only `sandboxes` service.
+   */
+  sandboxes: boolean
+  /** Internal only, switched on from the debug menu. Function frameworks: the picker, the settings card and the badges. */
+  functionFrameworks: boolean
+  /**
+   * Internal only, switched on from the debug menu. The Monitors Uptime tab:
+   * endpoint uptime against an SLA target, the error budget and incidents.
+   */
+  uptime: boolean
+  /**
+   * Organization settings → Single sign-on (Cloud only, owners). Owners verify
+   * domains with a DNS record and connect identity providers, so people on
+   * those domains sign in with single sign-on. Also single sign-on for the
+   * teams of a project: the Single sign-on tab of a team and the project's
+   * add-on. Generally available on Cloud; never on self-hosted, which has no
+   * API for it.
+   */
+  sso: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
   /**
@@ -97,21 +110,25 @@ export type ConsoleProfileFeatures = {
    * instead of 404ing. Preview-only: keep off for public deployments.
    */
   blogDrafts: boolean
-  /** Product analytics: tracked properties, visitor stats, and per-event metrics */
-  analytics: boolean
   /**
-   * Clicking Humans / Bots in analytics filters the page. `trafficType` isn't
-   * a query attribute, so this filters on an empty vs non-empty
-   * `botCategory`, which depends on how the backend stores human events.
-   * Off until that's confirmed.
+   * Product analytics: tracked properties, visitor stats, and per-event
+   * metrics. Generally available on Cloud; off on self-hosted.
    */
-  analyticsTrafficFilter: boolean
-  /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
-  appwritePush: boolean
-  /** Inbound email (SMTP) trigger card in function Executions settings. */
-  functionEmail: boolean
-  /** Custom inbound email (SMTP) domains on the function Domains tab. */
-  functionEmailDomains: boolean
+  analytics: boolean
+  /** Runtime logs: the project Logs page, the Runtime logs tabs on functions and sites, and the deployment page Build / Runtime switch. Cloud only: served by `/v1/logs`. */
+  runtimeLogs: boolean
+  /**
+   * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
+   * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
+   * On for Cloud; off on self-hosted, where the page returns 404.
+   */
+  zero: boolean
+  /**
+   * Appwrite Beep marketing page (`/products/beep`), the Beep mobile app's
+   * Products menu and footer links. On for Cloud; off on self-hosted, where
+   * the page returns 404.
+   */
+  beep: boolean
 }
 
 /** Short labels for debug UI (profile comparison, etc.). */
@@ -133,19 +150,20 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   accountOAuth: 'Account OAuth sign-in',
   accountPasskeys: 'Account passkeys',
   accountApplications: 'Account applications',
-  extraVcsOAuth: 'Extra VCS OAuth',
-  vcsEntire: 'Entire Git provider',
   compliance: 'Compliance',
   orgApiKeys: 'Partners keys',
   agent: 'Agent',
-  notifications: 'Notifications',
+  agents: 'Agents',
   browserAlerts: 'Browser alerts',
   databaseBackups: 'Database backups',
   databasePitrRestore: 'Database PITR restore',
   databaseSpecifications: 'Database specifications',
   nativeDbsMongo: 'Native DBs: MongoDB',
-  videos: 'Videos',
-  projectEnvironments: 'Project environments',
+  gitInstallationReuse: 'Git installation reuse',
+  sandboxes: 'Sandboxes',
+  functionFrameworks: 'Function frameworks',
+  uptime: 'Uptime',
+  sso: 'Single sign-on',
   multiRegion: 'Multi-region',
   edgeNetwork: 'Edge network',
   userVerification: 'User verification',
@@ -153,10 +171,9 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   cookieBanner: 'Cookie banner',
   blogDrafts: 'Blog drafts',
   analytics: 'Analytics',
-  analyticsTrafficFilter: 'Analytics humans/bots filter',
-  appwritePush: 'Appwrite push',
-  functionEmail: 'Function email trigger',
-  functionEmailDomains: 'Function email domains',
+  runtimeLogs: 'Runtime logs',
+  zero: 'Zero',
+  beep: 'Beep',
 }
 
 export type ConsoleProfile = {
@@ -190,32 +207,31 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountOAuth: true,
       accountPasskeys: true,
       accountApplications: true,
-      extraVcsOAuth: false,
-      vcsEntire: false,
       compliance: true,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      agents: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: false,
-      projectEnvironments: false,
+      gitInstallationReuse: false,
+      sandboxes: false,
+      functionFrameworks: false,
+      uptime: false,
+      sso: true,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
       affiliates: true,
       cookieBanner: true,
       blogDrafts: false,
+      analytics: true,
       // Off until launch; enable from Debug → Feature flags.
-      analytics: false,
-      analyticsTrafficFilter: false,
-      appwritePush: false,
-      // Off until launch; enable from Debug → Feature flags.
-      functionEmail: false,
-      functionEmailDomains: false,
+      runtimeLogs: false,
+      zero: true,
+      beep: true,
     },
   },
   'self-hosted': {
@@ -237,19 +253,20 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       accountOAuth: false,
       accountPasskeys: false,
       accountApplications: false,
-      extraVcsOAuth: false,
-      vcsEntire: false,
       compliance: false,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      agents: false,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,
       databaseSpecifications: false,
       nativeDbsMongo: false,
-      videos: false,
-      projectEnvironments: false,
+      gitInstallationReuse: false,
+      sandboxes: false,
+      functionFrameworks: false,
+      uptime: false,
+      sso: false,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,
@@ -257,10 +274,9 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       cookieBanner: false,
       blogDrafts: false,
       analytics: false,
-      analyticsTrafficFilter: false,
-      appwritePush: false,
-      functionEmail: false,
-      functionEmailDomains: false,
+      runtimeLogs: false,
+      zero: false,
+      beep: false,
     },
   },
 }
@@ -367,6 +383,15 @@ const REMOVED_PROFILE_FEATURE_KEYS = [
   'aiAssistant',
   'executionLogs',
   'extraOAuthLogin',
+  'projectTransfers',
+  'extraVcsOAuth',
+  'vcsOrigin',
+  'projectEnvironments',
+  'videos',
+  'alerts',
+  'appwritePush',
+  'notifications',
+  'alertCtas',
 ] as const
 
 function migrateStoredProfileFeatures(
@@ -420,6 +445,7 @@ function syncDebugProfileCookie(profile: StoredConsoleProfile | null) {
   if (typeof document === 'undefined') return
   const secure = window.location.protocol === 'https:' ? '; Secure' : ''
   if (!profile) {
+    if (!document.cookie.includes(`${DEBUG_PROFILE_COOKIE}=`)) return
     document.cookie = `${DEBUG_PROFILE_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`
     return
   }
@@ -536,7 +562,9 @@ function applyCloudOnlyFeatureGates(
       init: false,
       marketing: false,
       multiTenancy: false,
-      projectEnvironments: false,
+      sso: false,
+      zero: false,
+      beep: false,
     }
   }
   return features
@@ -555,9 +583,8 @@ function parseEnvFeatureOverride(value: string): boolean | null {
 /**
  * Per-feature overrides from runtime env vars (e.g.
  * VITE_CONSOLE_USER_VERIFICATION, VITE_CONSOLE_COOKIE_BANNER,
- * VITE_CONSOLE_BLOG_DRAFTS, VITE_CONSOLE_EXTRA_VCS_OAUTH, VITE_CONSOLE_VCS_ENTIRE,
- * VITE_CONSOLE_DATABASE_PITR_RESTORE,
- * VITE_CONSOLE_PROJECT_ENVIRONMENTS, VITE_CONSOLE_BROWSER_ALERTS), applied on top
+ * VITE_CONSOLE_BLOG_DRAFTS, VITE_CONSOLE_DATABASE_PITR_RESTORE,
+ * VITE_CONSOLE_BROWSER_ALERTS), applied on top
  * of the canonical profile. A stored debug override still wins.
  */
 function applyEnvFeatureOverrides(
@@ -578,26 +605,11 @@ function applyEnvFeatureOverrides(
   if (blogDrafts !== null) {
     next = { ...next, blogDrafts }
   }
-  const extraVcsOAuth = parseEnvFeatureOverride(config.extraVcsOAuth)
-  if (extraVcsOAuth !== null) {
-    next = { ...next, extraVcsOAuth }
-  }
-  const vcsEntire = parseEnvFeatureOverride(config.vcsEntire)
-  if (vcsEntire !== null) {
-    next = { ...next, vcsEntire }
-  }
   const databasePitrRestore = parseEnvFeatureOverride(
     config.databasePitrRestore,
   )
   if (databasePitrRestore !== null) {
     next = { ...next, databasePitrRestore }
-  }
-  // Self-hosted has no `/project/environments` and rejects `parentId` in project list queries.
-  const projectEnvironments = parseEnvFeatureOverride(
-    config.projectEnvironments,
-  )
-  if (projectEnvironments !== null && profileId === 'cloud') {
-    next = { ...next, projectEnvironments }
   }
   const browserAlerts = parseEnvFeatureOverride(config.browserAlerts)
   if (browserAlerts !== null) {
@@ -628,18 +640,43 @@ export function getActiveProfileWithoutDebugOverride(): ConsoleProfile {
   }
 }
 
-export function getActiveProfile(): ConsoleProfile {
-  const stored = getStoredProfile()
-  const profileId = stored?.id ?? getProfileFromEnv()
-  const canonical = CONSOLE_PROFILES[profileId]
+function resolveProfile(stored: StoredConsoleProfile | null): ConsoleProfile {
   if (!stored) {
     return getActiveProfileWithoutDebugOverride()
   }
-  const mergedFeatures = applyCloudOnlyFeatureGates(profileId, {
-    ...applyEnvFeatureOverrides(profileId, canonical.features),
+  const canonical = CONSOLE_PROFILES[stored.id]
+  const mergedFeatures = applyCloudOnlyFeatureGates(stored.id, {
+    ...applyEnvFeatureOverrides(stored.id, canonical.features),
     ...stored.features,
   } as ConsoleProfileFeatures)
   return { ...stored, features: mergedFeatures }
+}
+
+export function getActiveProfile(): ConsoleProfile {
+  return resolveProfile(getStoredProfile())
+}
+
+const DEBUG_PROFILE_COOKIE_PATTERN = new RegExp(
+  `(?:^|;\\s*)${DEBUG_PROFILE_COOKIE}=([^;]*)`,
+)
+
+/**
+ * Feature flags for a document request on the server, honoring the debug
+ * profile override through its cookie mirror (localStorage is browser-only).
+ */
+export function getProfileFeaturesForCookieHeader(
+  cookieHeader: string | null | undefined,
+): ConsoleProfileFeatures {
+  const raw = cookieHeader?.match(DEBUG_PROFILE_COOKIE_PATTERN)?.[1]
+  let stored: StoredConsoleProfile | null = null
+  if (raw) {
+    try {
+      stored = parseStoredProfileRaw(decodeURIComponent(raw))
+    } catch {
+      stored = null
+    }
+  }
+  return resolveProfile(stored).features
 }
 
 /**

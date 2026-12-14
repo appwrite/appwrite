@@ -6,6 +6,7 @@ namespace Utopia\Http\Tests;
 
 use PHPUnit\Framework\TestCase;
 use Utopia\Http\Adapter\FPM\Response;
+use Utopia\Http\Exception\Disconnected;
 
 final class FPMResponseTest extends TestCase
 {
@@ -112,7 +113,8 @@ final class FPMResponseTest extends TestCase
     public function testFailedFinalChunkDoesNotFinishOrCountPayload(): void
     {
         $response = new FailingWriteResponse();
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(Disconnected::class);
+        $this->expectExceptionCode(499);
         ob_start();
         try {
             @$response->chunk(\str_repeat('x', 1024), true);
@@ -121,6 +123,57 @@ final class FPMResponseTest extends TestCase
             $this->assertFalse($response->isSent());
             $this->assertLessThan(1024, $response->getSize());
         }
+    }
+
+    public function testStreamedChunksDecodeAsTheyArrive(): void
+    {
+        $response = new Response();
+        $response->setAcceptEncoding('gzip')->setContentType(Response::CONTENT_TYPE_HTML);
+        $decoder = \inflate_init(ZLIB_ENCODING_GZIP) ?: $this->fail('zlib cannot decode gzip');
+        ob_start();
+        try {
+            @$response->stream('first-');
+            $first = \inflate_add($decoder, (string) ob_get_contents());
+            ob_clean();
+            @$response->stream('last');
+            @$response->stream('', true);
+            $rest = \inflate_add($decoder, (string) ob_get_contents(), ZLIB_FINISH);
+        } finally {
+            ob_end_clean();
+        }
+
+        $this->assertSame('first-', $first);
+        $this->assertSame('last', $rest);
+    }
+
+    public function testCompressedStreamDropsContentLength(): void
+    {
+        $response = new Response();
+        $response
+            ->setAcceptEncoding('gzip')
+            ->setContentType(Response::CONTENT_TYPE_HTML)
+            ->addHeader('Content-Length', '6');
+        ob_start();
+        try {
+            @$response->stream('first-');
+        } finally {
+            ob_end_clean();
+        }
+
+        $this->assertFalse($response->hasHeader('Content-Length'));
+    }
+
+    public function testFailedStreamWriteReturnsFalse(): void
+    {
+        $response = new FailingWriteResponse();
+        ob_start();
+        try {
+            $written = @$response->stream('first-');
+        } finally {
+            ob_end_clean();
+        }
+
+        $this->assertFalse($written);
     }
 
     public function testCanSendMinimalCookie(): void

@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { useLocation, useNavigate } from '@tanstack/react-router'
 import { useNavigationHistorySafe } from '@/components/global/providers/NavigationHistoryProvider'
 
 interface UseSmartNavigationOptions {
@@ -15,7 +15,9 @@ interface UseSmartNavigationOptions {
  *
  * Navigation priority:
  * 1. If fallbackPath is provided → navigate to that path
- * 2. If no fallbackPath → go back to previous internal console page
+ * 2. If no fallbackPath → go back to the last internal console page on
+ *    another path: earlier steps of this page (the same path with other
+ *    search params) are skipped, so closing never lands on one
  * 3. If no internal history → go to root
  *
  * Important: This hook only considers navigation within the console.
@@ -37,6 +39,7 @@ export function useSmartNavigation({
 }: UseSmartNavigationOptions = {}) {
   const navigate = useNavigate()
   const navigationHistory = useNavigationHistorySafe()
+  const pathname = useLocation({ select: (location) => location.pathname })
 
   const goBack = useCallback(() => {
     // Priority 1: If explicit path is provided, always use it
@@ -45,18 +48,24 @@ export function useSmartNavigation({
       return
     }
 
-    // Priority 2: Go back to previous internal console page
+    // Priority 2: Go back to the last internal console page on another path
     if (navigationHistory) {
-      const previousPath = navigationHistory.popHistory()
-      if (previousPath) {
-        navigate({ to: previousPath as unknown })
+      const previous = navigationHistory
+        .getBackStack()
+        .reverse()
+        .find((entry) => entry.path.split('?')[0] !== pathname)
+      if (previous) {
+        navigationHistory.popUntil(previous.path)
+        // A step back: the page being closed is not history to return to.
+        navigationHistory.skipNextPush()
+        navigate({ to: previous.path as unknown })
         return
       }
     }
 
     // Priority 3: No internal history, go to root
     navigate({ to: '/' as unknown })
-  }, [navigate, fallbackPath, navigationHistory])
+  }, [navigate, fallbackPath, navigationHistory, pathname])
 
   return goBack
 }

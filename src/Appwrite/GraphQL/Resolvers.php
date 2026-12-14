@@ -345,16 +345,26 @@ class Resolvers
             $resolverResponse = clone $utopia->context()->get('response');
             $utopia->context()->set('request', static fn () => $request);
             $utopia->context()->set('response', static fn () => $resolverResponse);
+            // The organization comes from the matched route, so resolve it, and the key and
+            // anything else built from it, for this field's route rather than /v1/graphql.
+            $utopia->context()->scope('team');
             $resolverResponse->setContentType(Response::CONTENT_TYPE_NULL);
             $resolverResponse->setSent(false);
 
             $request->setRoute($utopia->match($request)?->route);
 
-            // Roles a field grants itself end with that field
-            $authorization->withRoles(
-                $authorization->getRoles(),
-                fn () => $utopia->execute($request, $resolverResponse)
-            );
+            // Roles a field grants itself end with that field, and so does the
+            // authorization status: a field's hooks may disable authorization for
+            // its own route, which must not carry over to the fields after it.
+            $status = $authorization->getStatus();
+            try {
+                $authorization->withRoles(
+                    $authorization->getRoles(),
+                    fn () => $utopia->execute($request, $resolverResponse)
+                );
+            } finally {
+                $authorization->setStatus($status);
+            }
 
             self::mergeResponseSideEffects($resolverResponse, $response);
 

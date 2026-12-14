@@ -169,7 +169,7 @@ class Delete extends Base
         if ($status === 'waiting' || $status === 'processing') {
             $timeout = $function->getAttribute('timeout', 900);
             $elapsed = \time() - \strtotime($execution->getCreatedAt());
-            if ($elapsed >= $timeout) {
+            if ($elapsed >= $timeout + APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE) {
                 $status = 'failed';
             }
         }
@@ -209,7 +209,7 @@ class Delete extends Base
         $queueForEvents
             ->setParam('functionId', $function->getId())
             ->setParam('executionId', $execution->getId())
-            ->setPayload($response->output($execution, Response::MODEL_EXECUTION));
+            ->setPayload($response->output($execution, Response::MODEL_EXECUTION), sensitive: ['logs', 'errors']);
 
         $response->noContent();
     }

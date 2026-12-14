@@ -23,7 +23,7 @@ export const Route = createFileRoute('/_marketing/enterprise')({
     });
     return { ...seo, scripts: [getMarketingFaqScript(enterpriseFaqItems)] };
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: EnterprisePage,
 })

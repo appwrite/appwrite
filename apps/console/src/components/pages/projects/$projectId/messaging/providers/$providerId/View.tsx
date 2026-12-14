@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate, useLocation } from '@tanstack/react-router'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { useProvider, useProject } from '@/lib/react-query/hooks'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../../../shared/ServiceHeader'
@@ -31,7 +31,6 @@ import { MessagingProviderIcon } from '@/components/global/shared/MessagingProvi
 
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import { patchMessagingProvider } from '@/lib/messaging/patch-messaging-provider'
 import {
@@ -42,6 +41,7 @@ import {
 import { AwsSesRegionSelect } from '../../_components/AwsSesRegionSelect'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import type { Models } from '@appwrite.io/console'
+import { ProviderDeliveriesCard } from '../../_components/ProviderDeliveriesCard'
 
 function formatJsonConfig(value: unknown) {
   try {
@@ -68,7 +68,6 @@ export function View({
   initialProvider?: Models.Provider
 } = {}) {
   const t = useT()
-  const { features } = useConsoleProfile()
   const { projectId, providerId } = useParams({
     strict: false,
   })
@@ -583,6 +582,10 @@ export function View({
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-6">
         {showOverview && (
         <div className="space-y-6">
+          {projectId ? (
+            <ProviderDeliveriesCard projectId={projectId} provider={provider} />
+          ) : null}
+
           {/* Update Name Section - First Card */}
           <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
             <div className="px-6 py-4">
@@ -920,8 +923,7 @@ export function View({
                     </div>
                   </>
                 )}
-                {features.appwritePush &&
-                  provider.type === 'push' &&
+                {provider.type === 'push' &&
                   provider.provider === 'appwrite' && (
                     <>
                       <div>

@@ -16,10 +16,12 @@ use Appwrite\Platform\Installer\Server as InstallerServer;
 use Appwrite\Platform\Installer\Validator\AppDomain;
 use Appwrite\Utopia\View;
 use Swoole\Coroutine;
+use Utopia\Analytics\Adapter\Appwrite as Analytics;
 use Utopia\Auth\Proofs\Password;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
 use Utopia\Config\Config;
+use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Platform\Action;
 use Utopia\Psr7\ContentType;
@@ -45,6 +47,10 @@ class Install extends Action
 
     private const string PATTERN_ENV_VAR_NAME = '/^[A-Z0-9_]+$/';
     private const string PATTERN_DB_PASSWORD_VAR = '/^_APP_DB_.*_PASS$/';
+    private const string USAGE_PASSWORD_VAR = '_APP_USAGE_PASS';
+    // Their defaults are the shared passwords older installs were created with: kept for upgrades, replaced on a fresh install.
+    private const array DATABASE_PASSWORD_VARS = ['_APP_DB_PASS', '_APP_DB_ROOT_PASS'];
+    private const array USAGE_DSN_VARS = ['_APP_CONNECTIONS_DB_USAGE', '_APP_CONNECTIONS_DB_EXECUTIONS'];
     private const string PATTERN_SESSION_COOKIE = '/a_session_console=([^;]+)/';
 
     public const string CHANNEL_STABLE = 'stable';
@@ -53,6 +59,8 @@ class Install extends Action
     private const string APPWRITE_API_URL = 'http://appwrite';
     private const string PROJECT = 'console';
     private const string INSTALLATIONS_URL = 'https://cloud.appwrite.io/v1/growth/installations';
+    private const string ANALYTICS_PROJECT = 'self-hosted';
+    private const string ANALYTICS_PROPERTY = 'installs';
 
     protected bool $isUpgrade = false;
     protected bool $migrate = false;
@@ -317,15 +325,11 @@ class Install extends Action
         }
         $userInput['_APP_DB_ADAPTER'] = $userInput['_APP_DB_ADAPTER'] ?? $database;
         $database = $userInput['_APP_DB_ADAPTER'];
-        if ($database === 'postgresql') {
-            $userInput['_APP_DB_HOST'] = 'postgresql';
-            $userInput['_APP_DB_PORT'] = 5432;
-        } elseif ($database === 'mongodb') {
-            $userInput['_APP_DB_HOST'] = 'mongodb';
-            $userInput['_APP_DB_PORT'] = 27017;
-        } elseif ($database === 'mariadb') {
-            $userInput['_APP_DB_HOST'] = 'mariadb';
-            $userInput['_APP_DB_PORT'] = 3306;
+
+        $conflict = $this->findDatabaseVolumeConflict($database);
+        if ($conflict !== null) {
+            Console::error($conflict);
+            Console::exit(1);
         }
 
         $shouldGenerateSecrets = !$existingInstallation && !$isUpgrade;
@@ -373,19 +377,25 @@ class Install extends Action
 
         $this->setInstallerConfig($config);
 
-        // Start Swoole-based installer server in background
-        // Redirect stdout/stderr to a log file so exec() returns immediately
-        // (otherwise the backgrounded process holds the pipe open and exec() hangs)
+        // Start Swoole-based installer server in background. The script sends its
+        // output to a log file, so the shell exits at once instead of waiting on a
+        // pipe the server holds open, and prints its PID. The variable name, the
+        // log path and the command reach it as positional parameters, never in
+        // its text, and the secret arrives on stdin so no process list shows it.
         $secret = Secret::generate()->value;
-        $serverScript = \escapeshellarg(dirname(__DIR__) . '/Installer/Server.php');
         $logFile = \sys_get_temp_dir() . '/appwrite-installer-server.log';
-        $output = [];
-        \exec(
-            Secret::ENVIRONMENT . '=' . \escapeshellarg($secret)
-            . " php {$serverScript} > " . \escapeshellarg($logFile) . " 2>&1 & echo \$!",
-            $output
-        );
-        $pid = isset($output[0]) ? (int) $output[0] : 0;
+        $server = (new Command('sh'))
+            ->flag('-c')
+            ->argument('IFS= read -r secret; export "$1=$secret"; log=$2; shift 2; "$@" > "$log" 2>&1 & echo $!')
+            ->argument('sh')
+            ->argument(Secret::ENVIRONMENT)
+            ->argument($logFile)
+            ->argument('php')
+            ->argument(dirname(__DIR__) . '/Installer/Server.php');
+        $stdout = '';
+        $stderr = '';
+        Console::execute($server, $secret . "\n", $stdout, $stderr);
+        $pid = (int) \trim($stdout);
 
         \register_shutdown_function(function () use ($pid) {
             if ($pid > 0 && \function_exists('posix_kill')) {
@@ -415,6 +425,7 @@ class Install extends Action
     public function prepareEnvironmentVariables(array $userInput, array $vars, bool $shouldGenerateSecrets = true): array
     {
         $input = [];
+        $defaults = [];
         $password = new Password();
 
         // Start with all defaults
@@ -422,9 +433,11 @@ class Install extends Action
             $filter = $var['filter'] ?? null;
             $default = $var['default'] ?? null;
             $hasDefault = $default !== null && $default !== '';
+            $defaults[$var['name']] = $default;
 
             if ($filter === 'password') {
-                if ($hasDefault) {
+                $replaceDefault = $shouldGenerateSecrets && \in_array($var['name'], self::DATABASE_PASSWORD_VARS, true);
+                if ($hasDefault && !$replaceDefault) {
                     $input[$var['name']] = $default;
                 } elseif ($shouldGenerateSecrets) {
                     /*;#+@:/?& broke DSNs locally */
@@ -456,11 +469,27 @@ class Install extends Action
                 : EncryptionKey::resolve($value, $shouldGenerateSecrets);
         }
 
+        // The bundled ClickHouse DSNs carry its password, so a fresh install writes the generated or chosen one into them.
+        $usagePassword = (string) ($input[self::USAGE_PASSWORD_VAR] ?? '');
+        if ($shouldGenerateSecrets && $usagePassword !== '') {
+            foreach (self::USAGE_DSN_VARS as $name) {
+                $dsn = (string) ($input[$name] ?? '');
+                if ($dsn === '' || $dsn === ($defaults[$name] ?? null)) {
+                    $input[$name] = 'http://appwrite:' . \rawurlencode($usagePassword) . '@clickhouse:8123/appwrite';
+                }
+            }
+        }
+
         // Multiline values (e.g. GitHub App PEM private keys) are allowed; env.phtml
         // encodes them as escaped single-line double-quoted assignments.
 
-        // Set database-specific connection details
+        // Point at the bundled database container, unless the host is an external database kept from the existing .env
         $database = $input['_APP_DB_ADAPTER'] ?? 'postgresql';
+        $host = (string) ($input['_APP_DB_HOST'] ?? '');
+        if ($host !== '' && !\in_array($host, ['mongodb', 'mariadb', 'postgresql'], true)) {
+            return $input;
+        }
+
         if ($database === 'mongodb') {
             $input['_APP_DB_HOST'] = 'mongodb';
             $input['_APP_DB_PORT'] = 27017;
@@ -475,16 +504,38 @@ class Install extends Action
         return $input;
     }
 
-    public function hasExistingConfig(): bool
+    /**
+     * Explains why the install cannot go ahead when the chosen database's volume exists but
+     * the .env holding its passwords does not: the database only accepts the passwords it
+     * was created with, which nothing else records. Null when there is no such conflict.
+     */
+    public function findDatabaseVolumeConflict(string $database): ?string
     {
-        $isLocalInstall = $this->isLocalInstall();
-        $this->applyLocalPaths($isLocalInstall, true);
-
-        if ($this->readExistingCompose() !== '') {
-            return true;
+        // The local installer shares the development stack's Compose project and volumes.
+        if ($this->isLocalInstall() || file_exists($this->path . '/' . $this->getEnvFileName())) {
+            return null;
         }
 
-        return file_exists($this->path . '/' . $this->getEnvFileName());
+        // Compose prefixes volumes with the project, named after the install directory unless COMPOSE_PROJECT_NAME is set.
+        $project = System::getEnv('COMPOSE_PROJECT_NAME', '') ?: \basename($this->path);
+        $volume = $project . '_appwrite-' . $database;
+        $stdout = '';
+        $stderr = '';
+        $inspect = (new Command('docker'))
+            ->argument('volume')
+            ->argument('inspect')
+            ->argument($volume);
+
+        if (Console::execute($inspect, '', $stdout, $stderr) !== 0) {
+            return null;
+        }
+
+        $compose = $this->getComposeFileName();
+        $env = $this->getEnvFileName();
+
+        return 'Found the database volume "' . $volume . '" from an earlier install, but not the ' . $env . ' that holds its passwords.'
+            . ' Its database only accepts the passwords it was created with.'
+            . ' Restore the earlier ' . $compose . ' and ' . $env . ' to keep that data, or remove the volume with "docker volume rm ' . $volume . '" to start fresh.';
     }
 
     private function updateProgress(?callable $progress, string $step, string $status, array $messages = [], array $details = [], ?string $messageOverride = null): void
@@ -666,6 +717,8 @@ class Install extends Action
             'database' => $database,
             'hostPath' => $this->hostPath,
             'topology' => $this->topology,
+            // Reviews are optional: the review service is added only once its secret is set.
+            'reviews' => ($input['_APP_REVIEWS_SECRET'] ?? '') !== '',
         ]);
 
         $templateForEnv->setParam('vars', $input);
@@ -961,31 +1014,27 @@ class Install extends Action
 
         if ($isLocalInstall) {
             $composePath = $this->hostPath !== '' ? $this->hostPath : $this->path;
-            $command = [
-                'docker',
-                'compose',
-                '--env-file',
-                $composePath . '/' . $this->getEnvFileName(),
-                '-f',
-                $composePath . '/' . $this->getComposeFileName(),
-                '--project-name',
-                'appwrite',
-                '--project-directory',
-                $composePath,
-                'exec',
-                'appwrite',
-                'migrate',
-            ];
+            $command = (new Command('docker'))
+                ->argument('compose')
+                ->option('--env-file', $composePath . '/' . $this->getEnvFileName())
+                ->option('-f', $composePath . '/' . $this->getComposeFileName())
+                ->option('--project-name', 'appwrite')
+                ->option('--project-directory', $composePath)
+                ->argument('exec')
+                // migrate needs no terminal, and older Compose v2 refuses one it cannot allocate
+                ->flag('-T')
+                ->argument('appwrite')
+                ->argument('migrate');
         } else {
-            $command = ['docker', 'exec', 'appwrite', 'migrate'];
+            $command = (new Command('docker'))->argument('exec')->argument('appwrite')->argument('migrate');
         }
-        $commandLine = implode(' ', array_map(escapeshellarg(...), $command));
 
-        $output = [];
-        \exec($commandLine . ' 2>&1', $output, $exit);
+        $stdout = '';
+        $stderr = '';
+        $exit = Console::execute($command, '', $stdout, $stderr);
 
         if ($exit !== 0) {
-            $message = trim(implode("\n", $output));
+            $message = trim($stdout . "\n" . $stderr);
             $this->updateProgress(
                 $progress,
                 InstallerServer::STEP_MIGRATION,
@@ -1020,6 +1069,17 @@ class Install extends Action
             $account = [];
         }
 
+        // nproc counts the processing units this process may use, which a container can
+        // limit. The report is best effort: a host without nproc reports no count.
+        $stdout = '';
+        $stderr = '';
+        $cpus = @Console::execute(new Command('nproc'), '', $stdout, $stderr) === 0 ? ((int) \trim($stdout) ?: null) : null;
+        try {
+            $ram = System::getMemoryTotal() ?: null;
+        } catch (\Throwable) {
+            $ram = null;
+        }
+
         return new Report(
             action: $isUpgrade ? Report::ACTION_UPGRADE : Report::ACTION_INSTALL,
             source: $source,
@@ -1034,14 +1094,19 @@ class Install extends Action
             ip: ($hostIp !== $domain) ? $hostIp : null,
             os: php_uname('s') . ' ' . php_uname('r'),
             arch: php_uname('m'),
-            cpus: ((int) trim((string) \shell_exec('nproc'))) ?: null,
-            ram: ((int) round(((float) trim((string) \shell_exec('grep MemTotal /proc/meminfo | awk \'{print $2}\''))) / 1024)) ?: null,
+            cpus: $cpus,
+            ram: $ram,
         );
     }
 
     private function track(?Report $report): void
     {
         if ($report === null || !$report->sendable()) {
+            return;
+        }
+
+        // https://donottrack.sh
+        if (!\in_array(System::getEnv('DO_NOT_TRACK', ''), ['', '0', 'false'], true)) {
             return;
         }
 
@@ -1060,6 +1125,14 @@ class Install extends Action
                         'X-Appwrite-Project' => self::PROJECT,
                     ],
                 ));
+        } catch (\Throwable) {
+            // tracking shouldn't block installation
+        }
+
+        try {
+            (new Analytics(self::ANALYTICS_PROJECT, self::ANALYTICS_PROPERTY))
+                ->setUserAgent($report->userAgent())
+                ->createEvent($report->event());
         } catch (\Throwable) {
             // tracking shouldn't block installation
         }
@@ -1151,26 +1224,23 @@ class Install extends Action
      */
     private function connectInstallerToAppwriteNetwork(): void
     {
-        $network = escapeshellarg('appwrite');
-
         // Resolve our own container ID — works regardless of how the
         // container was started (--name, random name, etc.).
         $containerId = trim((string) @file_get_contents('/etc/hostname'));
         if ($containerId === '') {
             $containerId = InstallerServer::DEFAULT_CONTAINER;
         }
-        $container = escapeshellarg($containerId);
+        $connect = (new Command('docker'))->argument('network')->argument('connect')->argument('appwrite')->argument($containerId);
 
         $outputStr = '';
         for ($i = 0; $i < 10; $i++) {
-            $output = [];
-            @exec("docker network connect {$network} {$container} 2>&1", $output, $exitCode);
-
-            if ($exitCode === 0) {
+            $stdout = '';
+            $stderr = '';
+            if (Console::execute($connect, '', $stdout, $stderr) === 0) {
                 return;
             }
 
-            $outputStr = implode(' ', $output);
+            $outputStr = trim($stdout . ' ' . $stderr);
             if (str_contains($outputStr, 'already exists')) {
                 return;
             }
@@ -1313,7 +1383,7 @@ class Install extends Action
 
     protected function runDockerCompose(array $input, bool $isLocalInstall, bool $useExistingConfig, bool $isCLI, ?callable $progress = null, bool $isUpgrade = false): void
     {
-        $env = '';
+        $env = [];
         if (!$useExistingConfig) {
             foreach ($input as $key => $value) {
                 if ($value === null || $value === '') {
@@ -1322,7 +1392,7 @@ class Install extends Action
                 if (!preg_match(self::PATTERN_ENV_VAR_NAME, $key)) {
                     throw new \Exception("Invalid environment variable name: $key");
                 }
-                $env .= $key . '=' . \escapeshellarg((string) $value) . ' ';
+                $env[] = $key . '=' . $value;
             }
         }
 
@@ -1355,27 +1425,17 @@ class Install extends Action
         $command[] = '--project-directory';
         $command[] = $composePath;
 
-        $validateCommand = $command;
-        $validateCommand[] = 'config';
-        $validateCommand[] = '--quiet';
-        \exec($env . implode(' ', array_map(escapeshellarg(...), $validateCommand)) . ' 2>&1', $validateOutput, $validateExit);
-        if ($validateExit !== 0) {
-            $message = trim(implode("\n", $validateOutput));
+        $stdout = '';
+        $stderr = '';
+        if (Console::execute($this->compose($env, [...$command, 'config', '--quiet']), '', $stdout, $stderr) !== 0) {
+            $message = trim($stdout . "\n" . $stderr);
             throw new \RuntimeException('Invalid Docker Compose file', 0, $message !== '' ? new \RuntimeException($message) : null);
         }
 
-        $servicesCommand = $command;
-        $servicesCommand[] = 'config';
-        $servicesCommand[] = '--services';
-
-        $command[] = 'up';
-        $command[] = '-d';
-        $command[] = '--remove-orphans';
-        $command[] = '--renew-anon-volumes';
-        $commandLine = $env . implode(' ', array_map(escapeshellarg(...), $command));
+        $up = $this->compose($env, [...$command, 'up', '-d', '--remove-orphans', '--renew-anon-volumes']);
 
         if ($progress) {
-            $totalServices = $this->countComposeServices($env . implode(' ', array_map(escapeshellarg(...), $servicesCommand)));
+            $totalServices = $this->countComposeServices($this->compose($env, [...$command, 'config', '--services']));
             if ($totalServices > 0) {
                 $verb = $isUpgrade ? 'Restarting' : 'Starting';
                 try {
@@ -1388,46 +1448,65 @@ class Install extends Action
                 } catch (\Throwable) {
                 }
             }
-            $result = $this->execWithContainerProgress($commandLine, $totalServices, $progress, $isUpgrade);
-            $output = $result['output'];
+            $result = $this->execWithContainerProgress($up, $totalServices, $progress, $isUpgrade);
+            $message = trim(implode("\n", $result['output']));
             $exit = $result['exit'];
         } else {
-            \exec($commandLine . ' 2>&1', $output, $exit);
+            $exit = Console::execute($up, '', $stdout, $stderr);
+            $message = trim($stdout . "\n" . $stderr);
         }
 
         if ($exit !== 0) {
-            $message = trim(implode("\n", $output));
             $previous = $message !== '' ? new \RuntimeException($message) : null;
             throw new \RuntimeException('Failed to start containers', 0, $previous);
         }
-        if ($isLocalInstall && $isCLI && !empty($output)) {
-            Console::log(implode("\n", $output));
+        if ($isLocalInstall && $isCLI && $message !== '') {
+            Console::log($message);
         }
+    }
+
+    /**
+     * docker compose run through env, so its variables reach it as arguments
+     * rather than as a shell assignment in front of it.
+     *
+     * @param list<string> $env KEY=value pairs
+     * @param list<string> $argv
+     */
+    private function compose(array $env, array $argv): Command
+    {
+        $command = new Command('env');
+        foreach ([...$env, ...$argv] as $argument) {
+            $command->argument($argument);
+        }
+
+        return $command;
     }
 
     /**
      * Services in the merged compose configuration, overrides included.
      */
-    private function countComposeServices(string $commandLine): int
+    private function countComposeServices(Command $command): int
     {
-        \exec($commandLine . ' 2> /dev/null', $services, $exit);
-        if ($exit !== 0) {
+        $stdout = '';
+        $stderr = '';
+        if (Console::execute($command, '', $stdout, $stderr) !== 0) {
             return 0;
         }
 
-        return count(array_filter($services, fn (string $service): bool => trim($service) !== ''));
+        return count(array_filter(explode("\n", $stdout), fn (string $service): bool => trim($service) !== ''));
     }
 
-    private function execWithContainerProgress(string $commandLine, int $totalServices, callable $progress, bool $isUpgrade): array
+    private function execWithContainerProgress(Command $command, int $totalServices, callable $progress, bool $isUpgrade): array
     {
         $verb = $isUpgrade ? 'Restarting' : 'Starting';
         $message = "$verb Docker containers...";
         $started = 0;
         $output = [];
 
+        // argv, with stderr joining stdout: the progress lines arrive on either
         $process = proc_open(
-            $commandLine . ' 2>&1',
-            [1 => ['pipe', 'w']],
+            $command->toArray(),
+            [1 => ['pipe', 'w'], 2 => ['redirect', 1]],
             $pipes
         );
 
@@ -1607,20 +1686,17 @@ class Install extends Action
             return null;
         }
 
-        $command = \implode(' ', \array_map(\escapeshellarg(...), [
-            'docker',
-            'inspect',
-            '--format',
-            '{{ json .Mounts }}',
-            $containerId,
-        ]));
-        $output = [];
-        @\exec($command . ' 2>/dev/null', $output, $exitCode);
-        if ($exitCode !== 0 || empty($output)) {
+        $inspect = (new Command('docker'))
+            ->argument('inspect')
+            ->option('--format', '{{ json .Mounts }}')
+            ->argument($containerId);
+        $stdout = '';
+        $stderr = '';
+        if (Console::execute($inspect, '', $stdout, $stderr) !== 0 || \trim($stdout) === '') {
             return null;
         }
 
-        $mounts = \json_decode(\implode("\n", $output), true);
+        $mounts = \json_decode($stdout, true);
         if (!\is_array($mounts)) {
             return null;
         }
@@ -1766,11 +1842,18 @@ class Install extends Action
     protected function generatePasswordValue(string $varName, Password $password): string
     {
         $value = $password->generate();
-        if (!\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
+        $urlSafe = \in_array($varName, [self::USAGE_PASSWORD_VAR, ...self::DATABASE_PASSWORD_VARS], true);
+        if (!$urlSafe && !\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
             return $value;
         }
 
-        return rtrim(strtr(base64_encode(hash('sha256', $value, true)), '+/', '-_'), '=');
+        // A leading "-" reads as a flag where a healthcheck passes the password as its own argument.
+        do {
+            $encoded = rtrim(strtr(base64_encode(hash('sha256', $value, true)), '+/', '-_'), '=');
+            $value = $password->generate();
+        } while (\str_starts_with($encoded, '-'));
+
+        return $encoded;
     }
 
     protected function getComposeFileName(): string

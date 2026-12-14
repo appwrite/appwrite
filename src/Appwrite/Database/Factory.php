@@ -2,6 +2,7 @@
 
 namespace Appwrite\Database;
 
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Database\Hook\UniqueId;
 use Utopia\Cache\Cache;
@@ -38,7 +39,6 @@ class Factory implements Provisioner
         $database = $this->newDatabase($this->adapter('console'));
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setDropUnknownAttributes(true)
             ->setNamespace($this->platformNamespace);
@@ -63,7 +63,6 @@ class Factory implements Provisioner
         );
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setDropUnknownAttributes(true);
 
@@ -87,7 +86,6 @@ class Factory implements Provisioner
 
         return $this->applyHooks(
             $this->newDatabase($this->adapter($dsn->getHost()))
-                ->setDatabase($this->database)
                 ->setSharedTables(false)
                 ->setTenant(null)
                 ->setNamespace('_' . $project->getSequence())
@@ -98,11 +96,20 @@ class Factory implements Provisioner
     {
         return $this->applyHooks(
             $this->newDatabase($this->adapter($hostname))
-                ->setDatabase($this->database)
                 ->setSharedTables(true)
                 ->setTenant(null)
                 ->setNamespace(System::getEnv('_APP_DATABASE_SHARED_NAMESPACE', ''))
         );
+    }
+
+    public function overlayLiveDedicatedDsn(
+        Document $databaseDocument,
+        Document $project,
+        int $timeout = 0,
+        int $maxQueryValues = 0,
+        bool $cache = true,
+    ): Document {
+        return $databaseDocument;
     }
 
     /**
@@ -124,12 +131,11 @@ class Factory implements Provisioner
         $database = $this->newDatabase($this->adapter($databaseDsn->getHost()));
 
         $database
-            ->setDatabase($this->database)
             ->setAuthorization($this->authorization)
             ->setCheckGrants(true);
 
         if ($database->getAdapter()->hasFeature(Schemaless::class)) {
-            $database->setSchemaless($databaseType === DOCUMENTSDB);
+            $database->setSchemaless($databaseType === DATABASE_TYPE_DOCUMENTSDB);
         }
 
         if ($preserveDates) {
@@ -144,8 +150,8 @@ class Factory implements Provisioner
 
         if ($databaseHost !== $projectDsn->getHost()) {
             $dbTypeSharedTables = match ($databaseType) {
-                DOCUMENTSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES', ''))),
-                VECTORSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_VECTORSDB_SHARED_TABLES', ''))),
+                DATABASE_TYPE_DOCUMENTSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_DOCUMENTSDB_SHARED_TABLES', ''))),
+                DATABASE_TYPE_VECTORSDB => \array_filter(\explode(',', System::getEnv('_APP_DATABASE_VECTORSDB_SHARED_TABLES', ''))),
                 default => [],
             };
 
@@ -194,14 +200,23 @@ class Factory implements Provisioner
         return new Database($adapter, $this->cache);
     }
 
+    /**
+     * A MongoDB pool keeps its data in the database its DSN names, every other pool in {@see self::$database}.
+     */
     protected function adapter(string $name): DatabasePool
     {
-        return (new DatabasePool($this->pools->get($name)))->setHostname($name);
+        $database = Config::getParam('mongodb-databases', [])[$name] ?? '';
+
+        return (new DatabasePool($this->pools->get($name)))
+            ->setHostname($name)
+            ->setDatabase($database !== '' ? $database : $this->database);
     }
 
     protected function configureDocumentTypes(Database $database): Database
     {
-        return $database->setDocumentType('users', User::class);
+        return $database
+            ->setDocumentType('users', User::class)
+            ->setDocumentType('projects', Project::class);
     }
 
     protected function destinationFor(DSN $dsn): ?Database

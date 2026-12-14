@@ -1,5 +1,4 @@
 import type { Models } from '@appwrite.io/console'
-import { useNavigate } from '@tanstack/react-router'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -12,8 +11,8 @@ import {
 } from '@/components/ui/context-menu'
 import {
   FileText,
-  RefreshCw,
   Globe,
+  Pencil,
   Copy,
   Link2,
   FileJson,
@@ -28,56 +27,51 @@ import {
   openInNewTab,
   openInNewWindow,
 } from '@/lib/utils/context-menu'
-import { getApexDomain } from '@/lib/utils/proxy-domains'
+import { canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import { domainUrl } from '@/lib/domains/url'
+import { useVisitUrl } from '@/hooks/use-visit-url'
+import { DomainMonitorContextMenuItem } from '@/components/pages/projects/$projectId/monitors/_components/DomainMonitor'
 
 interface ProxyRuleContextMenuProps {
   projectId: string
   rule: Models.ProxyRule
-  projectTeamId?: string
-  apexToOrgDomainId: Map<string, string>
   onViewLogs: (rule: Models.ProxyRule) => void
-  onRetry: (rule: Models.ProxyRule) => void
+  onUpdate?: (rule: Models.ProxyRule) => void
+  onRecords: (rule: Models.ProxyRule) => void
   onDelete: (rule: Models.ProxyRule) => void
+  /** Offers the domain's uptime monitor; function and site domains serve a page to check. */
+  uptime?: boolean
   children: React.ReactNode
 }
 
 export function ProxyRuleContextMenu({
   projectId,
   rule,
-  projectTeamId,
-  apexToOrgDomainId,
   onViewLogs,
-  onRetry,
+  onUpdate,
+  onRecords,
   onDelete,
+  uptime = false,
   children,
 }: ProxyRuleContextMenuProps) {
   const t = useT()
-  const navigate = useNavigate()
+  const visitUrl = useVisitUrl()
   const ruleUrl = domainUrl(rule.domain)
-  const apex = getApexDomain(rule.domain)
-  const orgDomainId = apex
-    ? apexToOrgDomainId.get(apex.toLowerCase())
-    : undefined
-  const canOpenDnsRecords = !!projectTeamId && !!orgDomainId
-  const canRetry = rule.status === 'created' || rule.status === 'unverified'
-
-  const handleOpenDnsRecords = () => {
-    if (!projectTeamId || !orgDomainId) return
-    navigate({
-      to: '/organizations/$orgId/domains/$domainId',
-      params: { orgId: projectTeamId, domainId: orgDomainId },
-    })
-  }
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-56">
-        {rule.status !== 'verified' && (
+        <ContextMenuItem
+          onSelect={() => openDialogAfterOverlayCloses(() => onRecords(rule))}
+        >
+          <ContextMenuIcon icon={Globe} />
+          {t('DNS Records')}
+        </ContextMenuItem>
+        {canViewRuleLogs(rule) && (
           <ContextMenuItem
             onSelect={() =>
               openDialogAfterOverlayCloses(() => onViewLogs(rule))
@@ -87,21 +81,17 @@ export function ProxyRuleContextMenu({
             {t('View logs')}
           </ContextMenuItem>
         )}
-        {canRetry && (
+        {onUpdate && (
           <ContextMenuItem
-            onSelect={() => openDialogAfterOverlayCloses(() => onRetry(rule))}
+            onSelect={() => openDialogAfterOverlayCloses(() => onUpdate(rule))}
           >
-            <ContextMenuIcon icon={RefreshCw} />
-            {t('Retry')}
+            <ContextMenuIcon icon={Pencil} />
+            {t('Update')}
           </ContextMenuItem>
         )}
-        <ContextMenuItem
-          onSelect={handleOpenDnsRecords}
-          disabled={!canOpenDnsRecords}
-        >
-          <ContextMenuIcon icon={Globe} />
-          {t('DNS Records')}
-        </ContextMenuItem>
+        {uptime && (
+          <DomainMonitorContextMenuItem projectId={projectId} rule={rule} />
+        )}
         <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger>
@@ -136,11 +126,13 @@ export function ProxyRuleContextMenu({
           </ContextMenuSubContent>
         </ContextMenuSub>
         <ContextMenuSeparator />
-        <ContextMenuItem onSelect={() => openInNewTab(ruleUrl)}>
+        <ContextMenuItem onSelect={() => openInNewTab(visitUrl(rule.domain))}>
           <ContextMenuIcon icon={ExternalLink} />
           {t('Open in new tab')}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => openInNewWindow(ruleUrl)}>
+        <ContextMenuItem
+          onSelect={() => openInNewWindow(visitUrl(rule.domain))}
+        >
           <ContextMenuIcon icon={Square} />
           {t('Open in new window')}
         </ContextMenuItem>
