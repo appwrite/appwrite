@@ -14,13 +14,13 @@ faqs:
   - question: "What is adaptive video streaming?"
     answer: "Adaptive video streaming, also called adaptive bitrate streaming, encodes one video into several renditions at different resolutions and bitrates, splits each into short segments, and lists them in a manifest. The player measures the viewer's connection and picks the best rendition it can sustain, switching between segments as bandwidth changes. HLS and DASH are the two common formats."
   - question: "Why not just serve an MP4 file with a video tag?"
-    answer: "A raw MP4 has one resolution and one bitrate. Every viewer downloads the same file whether they are on fiber or a weak mobile network, so slow connections stall, small screens waste data, and fast connections cannot get a sharper version. It works for short clips, but anything longer or watched on mobile is better served as an adaptive stream."
+    answer: "A typical MP4 served directly to a video player offers a single playback quality without adaptive bitrate switching. Every viewer downloads the same file whether they are on fiber or a weak mobile network, so slow connections stall, small screens waste data, and fast connections cannot get a sharper version. It works for short clips, but anything longer or watched on mobile is better served as an adaptive stream."
   - question: "What is the difference between HLS, DASH, and CMAF?"
     answer: "HLS is Apple's streaming format and plays natively in Safari, iOS, and tvOS. DASH is an international standard played by dash.js, Shaka Player, ExoPlayer, and most smart TVs. CMAF is a common segment format that lets one set of fMP4 segments be served with both an HLS and a DASH manifest. Appwrite Videos supports all three and uses CMAF by default."
   - question: "How does Appwrite Videos turn an MP4 into an adaptive stream?"
-    answer: "You create a video from a file already in an Appwrite Storage bucket, then create renditions from encoding profiles such as 360p, 720p, and 1080p. Appwrite encodes them in the background, splits them into segments of up to 4 seconds, and serves a master manifest URL that any HLS or DASH player can load. See the [Videos docs](/docs/products/videos)."
+    answer: "You create a video from a file already in an Appwrite Storage bucket, then create renditions from encoding profiles such as 360p, 720p, and 1080p. Appwrite encodes them in the background, splits them into segments of up to 4 seconds, and serves master manifests that compatible HLS and DASH players can load. See the [Videos docs](/docs/products/videos)."
   - question: "Do I need my own video player to use Appwrite Videos?"
-    answer: "No. Every video comes with a hosted player you embed with an iframe, with adaptive quality, captions, picture in picture, and keyboard shortcuts. If you prefer your own player, the same master manifest works with hls.js, Shaka Player, Video.js, AVPlayer, ExoPlayer, and Flutter and React Native players."
+    answer: "No. Every video comes with a hosted player you embed with an iframe, with adaptive quality, captions, picture in picture, and keyboard shortcuts. If you prefer your own player, use the appropriate HLS or DASH master manifest with compatible players such as hls.js, Shaka Player, Video.js, AVPlayer, ExoPlayer, and Flutter and React Native video players."
   - question: "How can I compare MP4 playback and adaptive streaming myself?"
     answer: "Open a video in the Appwrite Console, throttle your browser's network to a slow mobile profile in developer tools, and play it twice: once with Stream format set to Source, the original file, and once on HLS or CMAF. The inspector shows time to first frame, rebuffering, and which renditions the player picked."
   - question: "Can the source MP4 stay private while the stream is public?"
@@ -33,7 +33,7 @@ Most video on the web still starts the same way: upload an MP4, point a `<video>
 
 # Why serving raw MP4 files has limitations
 
-An MP4 is a container with one encoded video track at one resolution and one bitrate. When a browser plays it directly, it uses [HTTP range requests](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests) to download that one file progressively. That is called **progressive download**, and it has hard limits:
+A typical MP4 delivered through progressive download contains a video encoded at a fixed resolution and a target bitrate, without an adaptive ladder of alternative qualities. When a browser plays it directly, it uses [HTTP range requests](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests) to download that one file progressively. That is called **progressive download**, and it has hard limits:
 
 | Limitation | What the viewer experiences |
 |-----------|-----------------------------|
@@ -42,7 +42,7 @@ An MP4 is a container with one encoded video track at one resolution and one bit
 | **Slow start on large files** | If the encoder wrote the file's index (the `moov` atom) at the end, the browser must fetch it before the first frame |
 | **Wasted bandwidth** | A phone in a small player still downloads full-resolution frames, and buffered data is wasted when viewers leave early |
 | **Weak mobile performance** | Mobile networks change speed constantly, which a single fixed bitrate cannot follow |
-| **No built-in captions or thumbnails** | Captions, scrubbing previews, and multiple audio tracks need extra work around the file |
+| **Captions and scrubbing previews** | Support for embedded captions and audio tracks varies by player, while scrubbing previews require additional implementation |
 
 For a five-second loop on a landing page, none of this matters. For a course lesson, a product demo, a recorded talk, or user uploads, it becomes buffering, abandoned sessions, and a bandwidth bill for video nobody watched.
 
@@ -77,9 +77,9 @@ The difference between adaptive streaming and a direct MP4 is who decides the qu
 | **Qualities available** | One | A ladder of renditions, such as 360p to 1080p |
 | **Reaction to a slower connection** | Pauses to buffer | Steps down to a lower rendition |
 | **Reaction to a faster connection** | Nothing, quality is fixed | Steps up to a sharper rendition |
-| **Data downloaded** | Whatever the browser buffers of the full file | Only the segments actually played, plus a short buffer |
+| **Data downloaded** | Whatever the browser buffers of the full file | Segments requested for playback and buffering, at the selected rendition's bitrate |
 | **Small screens** | Full resolution regardless of player size | Players can cap quality at the player size |
-| **Captions and audio tracks** | Handled outside the file | Listed in the manifest |
+| **Captions and audio tracks** | Embedded or externally provided, depending on player support | Alternative tracks can be declared in the manifest |
 | **Formats** | MP4 | HLS, DASH, CMAF |
 
 With an MP4, quality is decided once, by whoever exported the file. With adaptive streaming, the player decides it continuously, for each viewer, every few seconds.
@@ -88,15 +88,15 @@ With an MP4, quality is decided once, by whoever exported the file. With adaptiv
 
 ## For end users
 
-- **Faster start**: The player fetches a small manifest and one short segment, not a large file, so picture appears quickly.
-- **Fewer stalls**: When the connection slows, the player drops a rung instead of stopping.
-- **Better quality when possible**: On a fast connection, viewers get your sharpest rendition automatically.
-- **Less data on mobile**: Viewers who stop after a minute only downloaded about a minute, and small players do not pull 4K frames.
-- **Captions and scrubbing previews**: Caption tracks and timeline thumbnails come from the manifest, so they work in standard players.
+- **Faster startup**: Players can begin with a lower-bitrate rendition and short media segments, reducing initial loading time.
+- **Fewer stalls**: When the connection slows, the player can switch to a lower-bitrate rendition to reduce buffering.
+- **Better quality when possible**: Players can switch to higher-quality renditions as network and device conditions allow.
+- **Less data on mobile**: Lower-bitrate renditions and size-aware quality selection can reduce unnecessary data usage.
+- **Captions and scrubbing previews**: Players can discover caption tracks through manifests and display timeline previews using thumbnail resources.
 
 ## For developers
 
-- **One URL for every device**: A master manifest URL works on the web, iOS, Android, smart TVs, Flutter, and React Native.
+- **Cross-platform playback**: Deliver video across web, iOS, Android, smart TVs, Flutter, and React Native using compatible HLS and DASH players.
 - **Predictable delivery costs**: Bytes follow what viewers watch, not the size of your source files.
 - **Control over quality**: You pick the ladder, from a 360p rung for weak networks to 1080p or 4K for large screens.
 - **Observability**: Streaming players expose bitrate, buffer, and rendition switches, so you can measure playback instead of guessing.
@@ -105,6 +105,8 @@ With an MP4, quality is decided once, by whoever exported the file. With adaptiv
 # A real side-by-side playback comparison
 
 Claims about streaming are easy to make, so test them yourself. The Appwrite player can play the **same video** both ways: its **Stream format** setting switches between HLS, DASH, CMAF, and **Source**, the original file in Storage. That gives you a fair side-by-side comparison on one video, one player, and one network.
+
+Make sure the original Storage file is readable, at least two renditions are ready, and automatic quality selection is enabled. Disable the browser cache during testing to keep both runs comparable.
 
 1. Create a video in [Appwrite Videos](/docs/products/videos/quick-start) from an MP4 of a few minutes, and encode a ladder such as 360p, 720p, and 1080p.
 2. Open your browser's developer tools and [throttle the network](https://developer.chrome.com/docs/devtools/network/reference#throttle) to a slow mobile profile.
@@ -117,16 +119,16 @@ What to look for in each run:
 | What to check | Source (raw MP4) | Adaptive stream (HLS or CMAF) |
 |---------------|------------------|-------------------------------|
 | **First request** | The source file, at full bitrate | A master manifest, then a media playlist and one short segment |
-| **On a throttled connection** | One fixed quality, so stalls once the buffer runs dry | Starts on a low rung and keeps playing |
-| **After removing the throttle** | Same quality as before | Climbs the ladder to 720p or 1080p |
+| **On a throttled connection** | May stall once the buffer runs dry | Can switch to a lower rendition to reduce buffering |
+| **After removing the throttle** | Same quality as before | Can switch to a higher-quality rendition |
 | **Network tab** | Large ranged requests against one file | Many small segment requests of up to 4 seconds |
 | **Inspector metrics** | Not applicable | Time to first frame, rebuffering, average bitrate, quality switches, dropped frames |
 
-The [Appwrite Videos product page](/products/videos) walks through the same comparison: the stream needs a 1.4 KB master manifest, a 0.6 KB media playlist, a 0.9 KB init segment, and a 180 KB first segment to paint a frame, while progressive download is still pulling a 48 MB source file. Appwrite Videos is designed for a first frame in under 100 ms, and the inspector lets you check that on a real session.
+The [Appwrite Videos product page](/products/videos) illustrates how a small master manifest and short media segments can reduce startup time. Appwrite Videos is designed for a first frame in under 100 ms, although actual performance depends on network and device conditions. The playback [inspector](/docs/products/videos/inspector) lets you measure performance in your own session.
 
 # How Appwrite Videos solves these problems
 
-Building adaptive streaming yourself means running encoders, packaging HLS and DASH, hosting manifests and segments on a CDN, generating captions and thumbnails, and wiring access control. Appwrite Videos does all of it inside the same project as your [Auth](/docs/products/auth), [Databases](/docs/products/databases), [Storage](/docs/products/storage), and [Functions](/docs/products/functions).
+Building adaptive streaming yourself means running encoders, packaging HLS and DASH, hosting manifests and segments on a CDN, handling subtitle tracks, generating thumbnails, and implementing access control. Appwrite Videos does all of it inside the same project as your [Auth](/docs/products/auth), [Databases](/docs/products/databases), [Storage](/docs/products/storage), and [Functions](/docs/products/functions).
 
 | Raw MP4 problem | How Appwrite Videos handles it |
 |-----------------|--------------------------------|
@@ -204,7 +206,7 @@ Adaptive streaming is not required for every video. A plain MP4 is fine for:
 - Small clips mostly watched on fast desktop connections.
 - Files people download to keep, rather than watch in a page.
 
-For anything longer than a short loop, anything watched on mobile networks, or anything you need to protect, measure, or caption, an adaptive stream is the better default.
+For longer videos, audiences on varying network connections, or applications that benefit from multiple playback qualities, adaptive streaming is often the better default.
 
 # Start streaming beyond MP4
 
