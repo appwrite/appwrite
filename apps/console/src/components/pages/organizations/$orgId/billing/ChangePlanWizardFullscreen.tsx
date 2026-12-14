@@ -1217,7 +1217,6 @@ export function ChangePlanWizardFullscreen() {
         organizationId: orgId,
         billingPlan: selectedPlan,
         paymentMethodId,
-        billingAddressId: undefined,
         couponId: selectedCoupon?.code ?? selectedCoupon?.$id,
         invites: [],
         budget: billingBudget,
@@ -1299,7 +1298,10 @@ export function ChangePlanWizardFullscreen() {
         selectedPlan,
       )
 
-      measureOpenAiAdsSubscriptionCreated(orgId)
+      measureOpenAiAdsSubscriptionCreated(orgId, {
+        id: selectedPlan,
+        price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+      })
 
       setSetupProgress((prev) => (prev ? { ...prev, phase: 'complete' } : prev))
 
@@ -1674,7 +1676,10 @@ export function ChangePlanWizardFullscreen() {
         selectedPlan,
       )
       if (!selectedPlanIsFree) {
-        measureOpenAiAdsSubscriptionCreated(createdOrgId)
+        measureOpenAiAdsSubscriptionCreated(createdOrgId, {
+          id: selectedPlan,
+          price: resolveBillingPlanRecord(selectedPlan, selectablePlans)?.price,
+        })
       }
       // Warm the org overview cache before leaving /upgrade so the destination
       // loader is a cache hit and the progress UI is not replaced by a remount

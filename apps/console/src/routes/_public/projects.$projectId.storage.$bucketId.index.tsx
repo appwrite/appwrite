@@ -29,15 +29,9 @@ const bucketFilesSearchSchema = listSearchSchema.extend({
 export const Route = createFileRoute(
   '/_public/projects/$projectId/storage/$bucketId/',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
-      },
-    ],
-  }),
   validateSearch: bucketFilesSearchSchema,
-  loader: async ({ params, context, search: routeSearch }) => {
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, context, deps: routeSearch }) => {
     if (typeof window === 'undefined') return
 
     const { projectId, bucketId } = params
@@ -93,6 +87,13 @@ export const Route = createFileRoute(
     ])
     return { bucket }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.bucket?.name ?? 'Bucket', 'Storage'),
+      },
+    ],
+  }),
   component: BucketFilesPage,
 })
 

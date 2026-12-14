@@ -2,7 +2,7 @@ name: CI
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ !endsWith(github.ref, '.x') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
@@ -35,7 +35,7 @@ permissions:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     outputs:
       server: ${{ steps.changes.outputs.server }}
       extension: ${{ steps.changes.outputs.extension }}
@@ -72,7 +72,20 @@ jobs:
       contents: read
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@a345acffa64b0eaede81a3d9aae6141214d9c8fc" # v2.6.0
     with:
-      runs-on: ubuntu-24.04
+      runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-dependencies/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+
+  rust-dependencies:
+    name: Checks / Rust dependencies
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
 
   security:
     name: Checks / Image
@@ -266,15 +279,20 @@ jobs:
 
   workflows:
     name: Checks / Workflows
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-workflows/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install zizmor
-        run: pipx install zizmor==1.30.1
+        run: pip install --quiet zizmor==1.30.1
 
       - name: Audit workflows
         env:
@@ -285,7 +303,7 @@ jobs:
     name: Checks / Rules
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-rules/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       security-events: write
@@ -298,8 +316,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+
       - name: Install Semgrep
-        run: pipx install semgrep==1.179.0
+        run: pip install --quiet semgrep==1.179.0
 
       - name: Validate rule fixtures
         run: semgrep test .semgrep
@@ -617,13 +640,13 @@ jobs:
 
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. On gcrunner
-      # its store is shared through the runner registry: pushes to main write it, every other job
+      # its store is shared through a GCS bucket: pushes to main write it, every other job
       # reads it. Line tables instead of full debug info keep the entries small.
       - name: Set up kache
         id: kache
         uses: $/.github/actions/kache
         with:
-          registry: ${{ env.GCRUNNER_REGISTRY }}
+          bucket: ${{ env.GCRUNNER_REGISTRY && 'appwrite-gha-runners-kache' || '' }}
           repository: kache-extension
 
       - name: Set up cargo-nextest
@@ -1225,11 +1248,23 @@ jobs:
     if: needs.changes.outputs.extension == 'true' && needs.changes.outputs.gcrunner == 'true'
     runs-on: gcrunner=${{ github.run_id }}/runner=build
     timeout-minutes: 45
+    env:
+      CACHE: ${{ github.event_name == 'pull_request' && format('rust-buildcache-{0}', github.event.pull_request.number) || 'rust-buildcache' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates Dockerfile.rust; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Expose the runner registry to workflow expressions
         run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
@@ -1244,8 +1279,11 @@ jobs:
           file: Dockerfile.rust
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
-          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
 
   # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
   # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
@@ -2350,6 +2388,7 @@ jobs:
       - dependencies
       - security
       - checks
+      - rust-dependencies
       - locale
       - workflows
       - static-rules
@@ -2370,7 +2409,7 @@ jobs:
       - e2e_security
       - e2e_service
       - e2e_grouped
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}-gate/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     steps:
       - name: Check results
         env:

@@ -71,7 +71,7 @@ function useConsoleResourceLink(mode: ConsoleLinkMode) {
       openConsoleInNewTab(buildConsoleUrl(normalized))
       return
     }
-    void navigate({ to: normalized as never }).catch(() => {
+    void navigate({ to: normalized }).catch(() => {
       if (typeof window !== 'undefined') window.location.assign(normalized)
     })
   }
@@ -149,7 +149,7 @@ function isDateFieldKey(key: string): boolean {
  * Returns null when the value is not a recognizable date.
  */
 function parseConsoleDateValue(
-  value: string | number | boolean | null | undefined,
+  value: Date | string | number | boolean | null | undefined,
   options?: { keyHint?: string },
 ): Date | null {
   if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
@@ -882,7 +882,7 @@ function ConsoleResourceListView({
               className="h-8 shrink-0 text-[12px]"
               asChild
             >
-              <Link to={listHref as never}>
+              <Link to={listHref}>
                 <ExternalLink className="me-1.5 h-3.5 w-3.5" />
                 {t('View all')}
               </Link>
@@ -1008,7 +1008,7 @@ function ConsoleResourceListView({
                 </a>
               ) : (
                 <Link
-                  to={listHref as never}
+                  to={listHref}
                   className="text-foreground underline-offset-2 hover:underline"
                 >
                   {t('View all')}

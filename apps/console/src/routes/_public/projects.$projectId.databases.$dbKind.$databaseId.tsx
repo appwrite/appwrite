@@ -154,7 +154,7 @@ export const Route = createFileRoute(
       /* Restriction is best-effort; page still loads if status is unknown. */
     }
     throwRedirectIfDedicatedDatabaseProvisioning(status, location.pathname, {
-      to: '/projects/$projectId/databases/$dbKind/$databaseId/',
+      to: '/projects/$projectId/databases/$dbKind/$databaseId',
       params: { projectId, dbKind, databaseId },
     })
   },
@@ -226,11 +226,10 @@ function DatabaseKindLayout() {
     ])
   }, [activeMigration, databaseId, projectId, queryClient])
 
-  useRedirectIfDedicatedDatabaseProvisioning(
-    status,
-    '/projects/$projectId/databases/$dbKind/$databaseId/',
-    { projectId, dbKind, databaseId },
-  )
+  useRedirectIfDedicatedDatabaseProvisioning(status, {
+    to: '/projects/$projectId/databases/$dbKind/$databaseId',
+    params: { projectId, dbKind, databaseId },
+  })
 
   if (
     isDatabaseRouteKind(dbKind) &&
