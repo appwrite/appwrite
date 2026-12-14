@@ -1749,8 +1749,7 @@ jobs:
       MODE: ${{ matrix.mode }}
       DOCUMENTSDB: ${{ matrix.service.documentsdb }}
       EMBEDDING: ${{ matrix.service.embedding }}
-      FUNCTIONAL: ${{ matrix.service.functional }}
-      PROCESSES: ${{ matrix.service.processes }}
+      ENTRY: ${{ toJSON(matrix.service) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1863,31 +1862,35 @@ jobs:
           _TESTS_OAUTH2_GITHUB_CLIENT_ID: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_ID }}
           _TESTS_OAUTH2_GITHUB_CLIENT_SECRET: ${{ secrets.TESTS_OAUTH2_GITHUB_CLIENT_SECRET }}
         run: |
-          SERVICE_PATH="/usr/src/code/tests/e2e/Services/$SERVICE"
-
-          FUNCTIONAL_FLAG=""
-          if [ "$FUNCTIONAL" = "true" ]; then
-            FUNCTIONAL_FLAG="--functional"
+          mapfile -t suites < <(jq -r '(.suites // [.])[] | [.name, (.functional | tostring), (.processes // "" | tostring)] | @tsv' <<< "$ENTRY")
+          failed=""
+          for row in "${suites[@]}"; do
+            IFS=$'\t' read -r suite functional processes <<< "$row"
+            FUNCTIONAL_FLAG=""
+            if [ "$functional" = "true" ]; then
+              FUNCTIONAL_FLAG="--functional"
+            fi
+            echo "::group::$suite"
+            docker compose exec -T \
+              -e CI \
+              -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
+              -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
+              appwrite vendor/bin/paratest --processes "${processes:-$(nproc)}" $FUNCTIONAL_FLAG "/usr/src/code/tests/e2e/Services/$suite" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$suite/junit.xml" \
+              || failed="$failed $suite"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::E2E suites failed:$failed"
+            exit 1
           fi
-
-          PARATEST_PROCESSES="$PROCESSES"
-          if [ -z "$PARATEST_PROCESSES" ]; then
-            PARATEST_PROCESSES="$(nproc)"
-          fi
-
-          docker compose exec -T \
-            -e CI \
-            -e _APP_E2E_RESPONSE_FORMAT="$API_RESPONSE_FORMAT" \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_ID \
-            -e _TESTS_OAUTH2_GITHUB_CLIENT_SECRET \
-            appwrite vendor/bin/paratest --processes "$PARATEST_PROCESSES" $FUNCTIONAL_FLAG "$SERVICE_PATH" --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache --exclude-group responseCacheOutage --log-junit "tests/e2e/Services/$SERVICE/junit.xml"
 
       - name: Upload the JUnit report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: junit-e2e-${{ matrix.database }}-${{ matrix.mode }}-${{ matrix.service.name }}
-          path: tests/e2e/Services/${{ matrix.service.name }}/junit.xml
+          path: tests/e2e/Services/*/junit.xml
           retention-days: 14
           if-no-files-found: ignore
 

@@ -1,22 +1,45 @@
 {
   "services": [
     {
-      "name": "Account",
+      "name": "Identity",
       "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Avatars",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Console",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
+      "suites": [
+        {
+          "name": "Account",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Users",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Tokens",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Avatars",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Locale",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Health",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Console",
+          "functional": true,
+          "processes": null
+        }
+      ]
     },
     {
       "name": "Databases",
@@ -39,47 +62,119 @@
       "processes": null
     },
     {
-      "name": "FunctionsSchedule",
+      "name": "Schedules",
       "runner": "e2e",
-      "functional": true,
-      "processes": null
+      "suites": [
+        {
+          "name": "FunctionsSchedule",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "VCSGitHub",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "VCSEntire",
+          "functional": false,
+          "processes": null
+        },
+        {
+          "name": "VCSOrigin",
+          "functional": false,
+          "processes": null
+        }
+      ]
     },
     {
-      "name": "GraphQL",
+      "name": "Events",
       "runner": "e2e",
-      "functional": false,
-      "processes": null
+      "suites": [
+        {
+          "name": "Messaging",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Notifications",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Webhooks",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "ProjectWebhooks",
+          "functional": false,
+          "processes": null
+        },
+        {
+          "name": "Storage",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "GraphQL",
+          "functional": false,
+          "processes": null
+        }
+      ]
     },
     {
-      "name": "Health",
+      "name": "Platform",
       "runner": "e2e",
-      "functional": true,
-      "processes": null
+      "suites": [
+        {
+          "name": "Project",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Organization",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Presences",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Usage",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Advisor",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Reviews",
+          "functional": false,
+          "processes": null
+        }
+      ]
     },
     {
-      "name": "Advisor",
+      "name": "Documents",
       "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Reviews",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null
-    },
-    {
-      "name": "Alerts",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null,
-      "documentsdb": true
-    },
-    {
-      "name": "Locale",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
+      "documentsdb": true,
+      "suites": [
+        {
+          "name": "Alerts",
+          "functional": true,
+          "processes": null
+        },
+        {
+          "name": "Migrations",
+          "functional": true,
+          "processes": 1
+        }
+      ]
     },
     {
       "name": "Projects",
@@ -108,31 +203,7 @@
       "processes": null
     },
     {
-      "name": "Storage",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Tokens",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
       "name": "Teams",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Usage",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Users",
       "runner": "e2e",
       "functional": true,
       "processes": null
@@ -144,76 +215,9 @@
       "processes": null
     },
     {
-      "name": "ProjectWebhooks",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null
-    },
-    {
-      "name": "Webhooks",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "VCSGitHub",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "VCSEntire",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null
-    },
-    {
-      "name": "VCSOrigin",
-      "runner": "e2e",
-      "functional": false,
-      "processes": null
-    },
-    {
       "name": "VCSGitea",
       "runner": "e2e",
       "functional": false,
-      "processes": null
-    },
-    {
-      "name": "Messaging",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Notifications",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Migrations",
-      "runner": "e2e",
-      "functional": true,
-      "processes": 1,
-      "documentsdb": true
-    },
-    {
-      "name": "Project",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Organization",
-      "runner": "e2e",
-      "functional": true,
-      "processes": null
-    },
-    {
-      "name": "Presences",
-      "runner": "e2e",
-      "functional": true,
       "processes": null
     },
     {
@@ -232,7 +236,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "",
-      "services": ["Account", "Realtime", "Videos"]
+      "services": ["Identity", "Realtime", "Videos"]
     },
     {
       "label": "Screenshots",
@@ -252,7 +256,7 @@
       "storage_antivirus": "enabled",
       "compose_profiles": "antivirus",
       "wait": "clamav",
-      "services": ["Storage"]
+      "services": ["Events"]
     },
     {
       "label": "S3 Storage",
@@ -263,7 +267,7 @@
       "compose_profiles": "s3",
       "wait": "executor",
       "storage_device": "s3",
-      "services": ["Functions", "Project", "Storage", "Videos"]
+      "services": ["Functions", "Platform", "Events", "Videos"]
     },
     {
       "label": "Response Cache",
@@ -276,7 +280,7 @@
       "storage_cache_percent": "50",
       "worker_per_core": "1",
       "services": [
-        "Storage"
+        "Events"
       ]
     },
     {
@@ -287,7 +291,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "",
-      "services": ["Usage"]
+      "services": ["Platform"]
     },
     {
       "label": "Queue Retry",
@@ -297,7 +301,7 @@
       "storage_antivirus": "disabled",
       "compose_profiles": "",
       "wait": "executor",
-      "services": ["Functions", "Storage", "Webhooks"]
+      "services": ["Functions", "Events"]
     }
   ]
 }
