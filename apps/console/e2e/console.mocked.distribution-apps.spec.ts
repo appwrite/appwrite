@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import {
   appsFixtures,
@@ -159,6 +159,43 @@ test.describe('Distribution apps', () => {
     releaseSecondPage()
     await expect(page.getByText('App 13')).toBeVisible()
     await expect(page.getByText('App 01')).toHaveCount(0)
+  })
+
+  test('shows an error instead of an empty list when a page fails', async ({
+    page,
+  }) => {
+    await mockDistributionApi(page, { seed: { apps: manyApps(15) } })
+    const list = (url: URL) => url.pathname === '/v1/distribution/apps'
+    const refuseList = () =>
+      page.route(list, async (route: Route) => {
+        if (route.request().method() !== 'GET') return route.fallback()
+        await route.fulfill({
+          status: 500,
+          headers: {
+            'access-control-allow-origin':
+              route.request().headers()['origin'] ?? '*',
+            'access-control-allow-credentials': 'true',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: 'The distribution service is unavailable.',
+            code: 500,
+            type: 'general_unknown',
+            version: '2.0.0',
+          }),
+        })
+      })
+
+    await page.goto(distributionPath(), { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('App 01')).toBeVisible({ timeout: 30_000 })
+    await refuseList()
+    await page.getByRole('button', { name: /next/i }).click()
+    await expect(page.getByText('Failed to load apps')).toBeVisible()
+    await expect(page.getByText('No apps found')).toHaveCount(0)
+
+    await page.unroute(list)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('App 13')).toBeVisible()
   })
 
   test('rejects a cursor for an app that no longer exists', async ({
