@@ -1199,7 +1199,7 @@ return [
         'locations' => [],
     ],
     [
-        'symbol' => 'ZMW',
+        'symbol' => 'ZK',
         'name' => 'Zambian Kwacha',
         'symbolNative' => 'K',
         'decimalDigits' => 2,
