@@ -179,7 +179,7 @@ export function IndexesSpreadsheet({
         ? limitFromSearch!
         : getLimit(url, COLUMNS_INDEXES_DEFAULT_PAGE_SIZE)
     return { page, limit }
-  }, [location.pathname, location.search, search?.page, search?.limit])
+  }, [location, search?.page, search?.limit])
   const indexesPage = indexesListParams.page
   const indexesLimit = indexesListParams.limit
   const indexesPageIndexed = Math.max(0, indexesPage - 1)
