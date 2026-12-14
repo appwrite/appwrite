@@ -1209,8 +1209,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Then the CLI will ask:': 'その後、CLI が次を尋ねます:',
   'which SDKs to install (e.g. TypeScript, Go).':
     'インストールする SDK (例: TypeScript、Go)。',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'それらを使用する AI ツール (Cursor、Claude など)。',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'それらを使用する AI ツール (Claude、Grok Build など)。',
   'project (this repo) or global.':
     'プロジェクト (このリポジトリ) またはグローバル。',
   'prefer symlink so skills stay up to date.':
@@ -1262,16 +1262,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Select branch': 'ブランチを選択',
   'Activate deployment after build': 'ビルド後にデプロイを有効化',
   'Deployment docs': 'デプロイドキュメント',
-  'Only .tar.gz files are allowed.': '.tar.gz ファイルのみ許可されています。',
+  'Only .tar and .tar.gz files are allowed.':
+    '.tar と .tar.gz ファイルのみ許可されています。',
   'Deployment created successfully': 'デプロイを作成しました',
-  'Please select a .tar.gz file.': '.tar.gz ファイルを選択してください。',
+  'Please select a .tar or .tar.gz file.':
+    '.tar または .tar.gz ファイルを選択してください。',
   'Create manual deployment': '手動デプロイの作成',
-  'Upload a .tar.gz archive of your code. Maximum file size is':
-    'コードの .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
-  'Upload a .tar.gz archive of your code.':
-    'コードの .tar.gz アーカイブをアップロードしてください。',
-  'Drop a .tar.gz file here or click to browse':
-    '.tar.gz ファイルをここにドロップするか、クリックして参照',
+  'Upload a .tar or .tar.gz archive of your code. Maximum file size is':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。最大ファイルサイズ:',
+  'Upload a .tar or .tar.gz archive of your code.':
+    'コードの .tar または .tar.gz アーカイブをアップロードしてください。',
+  'Drop a .tar or .tar.gz file here or click to browse':
+    '.tar または .tar.gz ファイルをここにドロップするか、クリックして参照',
   'Uploading…': 'アップロード中…',
   'Control how long inactive deployments are kept before they are automatically deleted. Active deployments are always retained.':
     '非アクティブなデプロイが自動削除されるまでの保持期間を制御します。アクティブなデプロイは常に保持されます。',
@@ -1452,8 +1454,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Show details': '詳細を表示',
   'Hide details': '詳細を非表示',
   'Next: install MCP in your editor': '次へ: エディターに MCP をインストール',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'Cursor、Claude Code、Codex、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'Claude Code、Codex、Grok Build、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
   'What you get': 'できること',
   'Why connect': '接続する理由',
   'Without MCP': 'MCP なし',
@@ -1520,6 +1522,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'apply に必要です。シークレットを Git にコミットしないでください。',
   'Name after TF_VAR_ must match the variable (usually lowercase). .env files are not loaded.':
     'TF_VAR_ の後ろの名前は変数と一致させる必要があります (通常は小文字)。.env ファイルは読み込まれません。',
+  // Terraform provider promo under the header's Connect button
+  'Manage Appwrite with Terraform':
+    'Terraform で Appwrite を管理',
+  'You can now use our Terraform provider to manage this project as code. Define databases, storage, functions, and sites in .tf files.':
+    'Terraform プロバイダーで、このプロジェクトをコードとして管理できるようになりました。データベース、ストレージ、Functions、サイトを .tf ファイルで定義できます。',
+  'Set up Terraform':
+    'Terraform をセットアップ',
+  'Read docs':
+    'ドキュメントを読む',
   'Terraform loads terraform.tfvars next to your .tf files automatically. Gitignore *.tfvars.':
     'Terraform は .tf ファイルの隣の terraform.tfvars を自動で読み込みます。*.tfvars を .gitignore に追加してください。',
   'Pass your API key with TF_VAR_appwrite_api_key or the terraform.tfvars example. Never commit secrets to Git.':
@@ -2577,8 +2588,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Add project users to deliver to every matching channel target on their account (email, SMS, or push), alongside any topics you selected.':
     '選択したトピックに加えて、プロジェクトユーザーを追加し、アカウント上の一致するすべてのチャンネルターゲット (メール、SMS、プッシュ) に配信します。',
   'Add subscriber': 'サブスクライバーの追加',
-  'Add subscriber functionality coming soon':
-    'サブスクライバー追加機能は近日公開予定です',
   'Add subscribers': 'サブスクライバーの追加',
   'Add subscribers to this topic': 'このトピックにサブスクライバーを追加',
   'Add subscribers to this topic to start sending messages':
@@ -2859,8 +2868,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Service Account JSON': 'Service Account JSON',
   'Service account JSON must be valid JSON':
     'サービスアカウント JSON は有効な JSON である必要があります',
-  'Settings tab coming soon': '設定タブは近日公開予定です',
-  'Settings update functionality coming soon': '設定更新機能は近日公開予定です',
   Sound: 'サウンド',
   'Subscriber ID': 'サブスクライバー ID',
   'Subscriber actions': 'サブスクライバーアクション',
@@ -4348,6 +4355,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'カスタムモニター',
   'Create a monitor for this site': 'このサイトのモニターを作成',
   'Create a monitor for this function': 'この関数のモニターを作成',
+  'Monitor uptime': '稼働状況を監視',
+  'Verify the domain to monitor its uptime.':
+    '稼働状況を監視するにはドメインを検証してください。',
   'Add a domain to check its uptime.':
     '稼働状況を確認するにはドメインを追加してください。',
   Uptime: '稼働状況',
@@ -4996,15 +5006,97 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Events per session': 'セッションあたりのイベント数',
   'No events with an appVersion prop in this range':
     'この期間に appVersion プロパティを持つイベントはありません',
-  'App versions in the order each was first seen in the retained data':
-    '保持されているデータで初めて確認された順に並べたアプリのバージョン',
-  'Compare with the version first seen before it':
-    'その前に初めて確認されたバージョンと比較',
-  'No version was first seen before it in the retained data':
-    '保持されているデータには、これより前に初めて確認されたバージョンはありません',
   'Order unknown: some versions have no first-seen date':
     '順序不明: 初回確認日のないバージョンがあります',
-  'Unclear which version came before: several were first seen in the same second':
-    '直前のバージョンを特定できません: 複数のバージョンが同じ秒に初めて確認されました',
-  'No matching data in this range': 'この期間に該当するデータはありません',
+  'Newest first. Red cells are worse than the release before.':
+    '新しい順です。赤いセルは直前のリリースより悪化しています。',
+  'Version adoption': 'バージョンの普及',
+  'share of daily active users': '1 日ごとのアクティブユーザーに占める割合',
+  'share of daily active users since {date}':
+    '{date} 以降の 1 日ごとのアクティブユーザーに占める割合',
+  'share of hourly active users': '1 時間ごとのアクティブユーザーに占める割合',
+  'Older versions': '以前のバージョン',
+  'No active users': 'アクティブユーザーはいません',
+  Stage: 'ステージ',
+  Adopted: '普及済み',
+  'Rolling out': '展開中',
+  Superseded: '置き換え済み',
+  'Low adoption': '普及率が低い',
+  'Show only this version': 'このバージョンのみ表示',
+  '{shown} of {total} releases': '{total} 件中 {shown} 件のリリース',
+  'Show this version in Overview': 'このバージョンを概要で表示',
+  '{version} reached {share} of active users in {duration}.':
+    '{version} は {duration} でアクティブユーザーの {share} に到達しました。',
+  '{version} is on {share} of active users.':
+    '{version} はアクティブユーザーの {share} が使用しています。',
+  '{metric} went from {before} to {after} compared with {version}.':
+    '{metric} は {version} と比べて {before} から {after} に変化しました。',
+  '{count} hours': '{count} 時間',
+  '{count} days': '{count} 日',
+  '{count} releases': '{count} 件のリリース',
+  'Release {version}': 'リリース {version}',
+  'Show releases': 'リリースを表示',
+  'Hide releases': 'リリースを非表示',
+  // Project activation bar (project header)
+  'Project activation': 'プロジェクトの有効化',
+  'Project created': 'プロジェクト作成:',
+  'Hide for 24 hours': '24時間非表示',
+  'First request received.': '最初のリクエストを受信しました。',
+  'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
+  'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
+  'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
+  '{amount} in credits added to your organization.':
+    '{amount} のクレジットが組織に追加されました。',
+  'Your project is live.': 'プロジェクトが稼働しています。',
+  'Waiting for your first request.': '最初のリクエストを待っています。',
+  'Connect with an SDK': 'SDK で接続',
+  'Connect with MCP': 'MCP で接続',
+  'Copy MCP prompt': 'MCP 用プロンプトをコピー',
+  'Your agent is connected to Appwrite MCP. Paste this prompt into it to build your first app.': 'エージェントは Appwrite MCP に接続済みです。このプロンプトを貼り付けて、最初のアプリを作成しましょう。',
+  // Monitors: Uptime
+  'How reliable your endpoints were: uptime against your target, the downtime it still allows, and how fast incidents were resolved.':
+    'エンドポイントの信頼性: 目標に対する稼働率、残りの許容ダウンタイム、インシデントが解決されるまでの速さ。',
+  'See how reliable your endpoints are': 'エンドポイントの信頼性を確認しましょう',
+  'Add an HTTP, DNS, TCP or SMTP check. Its uptime, incidents and error budget show up here as soon as it runs.':
+    'HTTP、DNS、TCP、SMTP のチェックを追加してください。実行が始まると、稼働率、インシデント、エラーバジェットがここに表示されます。',
+  'Create endpoint check': 'エンドポイントチェックを作成',
+  "Couldn't load uptime": '稼働状況を読み込めませんでした',
+  "We couldn't fetch the alert history. Check your connection and try again.":
+    'アラート履歴を取得できませんでした。接続を確認して、もう一度お試しください。',
+  'All endpoints are up': 'すべてのエンドポイントが稼働中です',
+  '{name} is down': '{name} がダウンしています',
+  '{count} of {total} endpoints are down':
+    '{total} 件中 {count} 件のエンドポイントがダウンしています',
+  'Waiting for the first checks': '最初のチェックを待っています',
+  'All endpoint checks are paused':
+    'すべてのエンドポイントチェックが一時停止中です',
+  '1 endpoint': '1 件のエンドポイント',
+  '{count} endpoints': '{count} 件のエンドポイント',
+  '{count} paused': '{count} 件一時停止中',
+  'Uptime target': '稼働率の目標',
+  'Meets {target} target': '目標 {target} を達成',
+  'Below {target} target': '目標 {target} を下回っています',
+  'Error budget': 'エラーバジェット',
+  '{target} target': '目標 {target}',
+  '{duration} left': '残り {duration}',
+  '{duration} over': '{duration} 超過',
+  '{used} of {allowed} allowed downtime used':
+    '許容ダウンタイム {allowed} のうち {used} を使用',
+  'No checks ran in this period': 'この期間にチェックは実行されていません',
+  Incidents: 'インシデント',
+  Downtime: 'ダウンタイム',
+  'Mean time to recover': '平均復旧時間',
+  'Longest incident': '最長のインシデント',
+  'Last incident': '直近のインシデント',
+  'Uptime of each endpoint check over the selected period. Select one to see its alerts.':
+    '選択した期間における各エンドポイントチェックの稼働率です。選択するとアラートを表示します。',
+  'Certificate expires in {count} days': '証明書の有効期限まであと {count} 日',
+  'An endpoint counts as down from the check that fired its alert until the check that resolved it. Time before a check was created is not counted, and paused checks are left out of the totals.':
+    'エンドポイントは、アラートを発生させたチェックから、それを解決したチェックまでの間ダウンとみなされます。チェック作成前の時間は含まれず、一時停止中のチェックは合計から除外されます。',
+  Up: '稼働中',
+  Degraded: '低下',
+  Outage: '障害',
+  'Down for': 'ダウン時間',
+  'Endpoints affected': '影響を受けたエンドポイント',
 }

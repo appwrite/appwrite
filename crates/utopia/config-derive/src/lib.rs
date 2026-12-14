@@ -1,4 +1,5 @@
 //! `#[derive(Config)]` for `utopia-config`, which re-exports it and documents the attributes.
+#![forbid(unsafe_code)]
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;

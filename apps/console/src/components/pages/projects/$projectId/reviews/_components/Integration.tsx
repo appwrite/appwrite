@@ -20,7 +20,7 @@ import {
   CLAUDE_OFFICIAL_MARKETPLACE_REPO,
   CLAUDE_PLUGIN_OFFICIAL,
   CODEX_PLUGIN_ID,
-  CURSOR_PLUGIN_PAGE_URL,
+  GROK_BUILD_PLUGIN_PAGE_URL,
 } from '@/lib/seo/agent-setup'
 
 const HEAD_CLASS =
@@ -28,7 +28,7 @@ const HEAD_CLASS =
 
 const SKILLS_DOCS_HREF = '/docs/tooling/ai/skills'
 
-type ToolId = 'claude-code' | 'codex' | 'cursor' | 'others'
+type ToolId = 'claude-code' | 'codex' | 'grok-build' | 'others'
 
 type Tool = {
   id: ToolId
@@ -59,12 +59,14 @@ claude plugin install ${CLAUDE_PLUGIN_OFFICIAL}`,
       ),
     },
     {
-      id: 'cursor',
-      name: 'Cursor',
-      iconPath: '/icons/cursor-ai.svg',
-      code: CURSOR_PLUGIN_PAGE_URL,
-      note: t('Install the Appwrite plugin from the Cursor Marketplace.'),
-      installUrl: CURSOR_PLUGIN_PAGE_URL,
+      id: 'grok-build',
+      name: 'Grok Build',
+      iconPath: '/icons/grok-build.svg',
+      code: GROK_BUILD_PLUGIN_PAGE_URL,
+      note: t(
+        'Open the Appwrite plugin in the Marketplace and choose Add to Grok Build.',
+      ),
+      installUrl: GROK_BUILD_PLUGIN_PAGE_URL,
     },
     {
       id: 'others',
@@ -223,7 +225,7 @@ export function Integration({ projectId }: { projectId: string }) {
                         target="_blank"
                         rel="noreferrer"
                       >
-                        {t('Open Cursor Marketplace')}
+                        {t('Open Marketplace')}
                       </a>
                     </Button>
                   ) : null}

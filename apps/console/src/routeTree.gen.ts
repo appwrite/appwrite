@@ -15,13 +15,13 @@ import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as PublicRouteImport } from './routes/_public'
 import { Route as AlternativeToDotmdRouteImport } from './routes/alternative-to[.]md'
 import { Route as AuthDotmdRouteImport } from './routes/auth[.]md'
+import { Route as BeepRouteImport } from './routes/beep'
 import { Route as BlogDotmdRouteImport } from './routes/blog[.]md'
 import { Route as ChangelogDotmdRouteImport } from './routes/changelog[.]md'
 import { Route as DiscordRouteImport } from './routes/discord'
 import { Route as DocsRouteImport } from './routes/docs'
 import { Route as DocsDotmdRouteImport } from './routes/docs[.]md'
 import { Route as ForAgentsDotmdRouteImport } from './routes/for-agents[.]md'
-import { Route as GeneratorRouteImport } from './routes/generator'
 import { Route as IndexDotmdRouteImport } from './routes/index[.]md'
 import { Route as IntegrationsDotmdRouteImport } from './routes/integrations[.]md'
 import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
@@ -69,11 +69,10 @@ import { Route as MarketingTermsRouteImport } from './routes/_marketing/terms'
 import { Route as MarketingZeroRouteImport } from './routes/_marketing/zero'
 import { Route as ProtectedExampleProtectedRouteRouteImport } from './routes/_protected/example-protected-route'
 import { Route as PublicAccountRouteImport } from './routes/_public/account'
+import { Route as PublicAdminRouteImport } from './routes/_public/admin'
 import { Route as PublicAgentRouteImport } from './routes/_public/agent'
 import { Route as PublicAppRouteImport } from './routes/_public/app'
 import { Route as PublicAssistantRouteImport } from './routes/_public/assistant'
-import { Route as PublicBlocksRouteImport } from './routes/_public/blocks'
-import { Route as PublicCacheRouteImport } from './routes/_public/cache'
 import { Route as PublicCompsRouteImport } from './routes/_public/comps'
 import { Route as PublicInitRouteImport } from './routes/_public/init'
 import { Route as PublicOnboardingRouteImport } from './routes/_public/onboarding'
@@ -88,8 +87,6 @@ import { Route as DocsSplatRouteImport } from './routes/docs/$'
 import { Route as DocsQuickStartsRouteImport } from './routes/docs/quick-starts'
 import { Route as DocsTutorialsRouteImport } from './routes/docs/tutorials'
 import { Route as DomainsContinueRouteImport } from './routes/domains.continue'
-import { Route as GeneratorIndexRouteImport } from './routes/generator/index'
-import { Route as GeneratorGenerationIdRouteImport } from './routes/generator/$generationId'
 import { Route as ILinkIdRouteImport } from './routes/i.$linkId'
 import { Route as IconsSpriteDotsvgRouteImport } from './routes/icons.sprite[.]svg'
 import { Route as LlmsFullTxtRouteImport } from './routes/llms-full.txt'
@@ -101,8 +98,6 @@ import { Route as ApiBirdSendersRouteImport } from './routes/_api/bird/senders'
 import { Route as ApiBlogRssDotxmlRouteImport } from './routes/_api/blog/rss[.]xml'
 import { Route as ApiChangelogRssDotxmlRouteImport } from './routes/_api/changelog/rss[.]xml'
 import { Route as ApiDebugIpRouteImport } from './routes/_api/debug.ip'
-import { Route as ApiGeneratorCoverRouteImport } from './routes/_api/generator/cover'
-import { Route as ApiGeneratorDiagramRouteImport } from './routes/_api/generator/diagram'
 import { Route as ApiOgCoverDotjpgRouteImport } from './routes/_api/og/cover[.]jpg'
 import { Route as ApiOgImageDotpngRouteImport } from './routes/_api/og/image[.]png'
 import { Route as ApiOgInitDotpngRouteImport } from './routes/_api/og/init[.]png'
@@ -137,6 +132,16 @@ import { Route as PublicAccountPaymentMethodsRouteImport } from './routes/_publi
 import { Route as PublicAccountPaymentsRouteImport } from './routes/_public/account.payments'
 import { Route as PublicAccountSecurityRouteImport } from './routes/_public/account.security'
 import { Route as PublicAccountSessionsRouteImport } from './routes/_public/account.sessions'
+import { Route as PublicAdminIndexRouteImport } from './routes/_public/admin.index'
+import { Route as PublicAdminBlocksRouteImport } from './routes/_public/admin.blocks'
+import { Route as PublicAdminCacheRouteImport } from './routes/_public/admin.cache'
+import { Route as PublicAdminCreditsRouteImport } from './routes/_public/admin.credits'
+import { Route as PublicAdminExplorerRouteImport } from './routes/_public/admin.explorer'
+import { Route as PublicAdminInvoicesRouteImport } from './routes/_public/admin.invoices'
+import { Route as PublicAdminLinksRouteImport } from './routes/_public/admin.links'
+import { Route as PublicAdminPaymentsRouteImport } from './routes/_public/admin.payments'
+import { Route as PublicAdminStaffRouteImport } from './routes/_public/admin.staff'
+import { Route as PublicAdminThreatsRouteImport } from './routes/_public/admin.threats'
 import { Route as PublicAgentIndexRouteImport } from './routes/_public/agent.index'
 import { Route as PublicAgentAgentIdRouteImport } from './routes/_public/agent.$agentId'
 import { Route as PublicAgentAutomationsRouteImport } from './routes/_public/agent.automations'
@@ -168,10 +173,7 @@ import { Route as PublicMarketplaceAppIdRouteImport } from './routes/_public/mar
 import { Route as PublicOrganizationsOrgIdRouteImport } from './routes/_public/organizations.$orgId'
 import { Route as PublicProjectsProjectIdRouteImport } from './routes/_public/projects.$projectId'
 import { Route as DocsPartnersIndexRouteImport } from './routes/docs/partners.index'
-import { Route as GeneratorDiagramsIndexRouteImport } from './routes/generator/diagrams/index'
-import { Route as GeneratorDiagramsGenerationIdRouteImport } from './routes/generator/diagrams/$generationId'
 import { Route as ApiBirdApiKeysApiKeyIdRouteImport } from './routes/_api/bird/api-keys.$apiKeyId'
-import { Route as ApiGeneratorCoverEncodeRouteImport } from './routes/_api/generator/cover.encode'
 import { Route as ApiInitTicketIdOgDotpngRouteImport } from './routes/_api/init/$ticketId/og[.]png'
 import { Route as ApiInitCalendarEventSlugRouteImport } from './routes/_api/init/calendar/$eventSlug'
 import { Route as ApiInitTicketEventSlugRouteImport } from './routes/_api/init/ticket/$eventSlug'
@@ -186,6 +188,9 @@ import { Route as MarketingBlogCategoriesCategoryRouteImport } from './routes/_m
 import { Route as MarketingBlogPostSlugRouteImport } from './routes/_marketing/blog.post.$slug'
 import { Route as MarketingChangelogEntryEntryRouteImport } from './routes/_marketing/changelog.entry.$entry'
 import { Route as MarketingThreadsAuthorsAuthorIdRouteImport } from './routes/_marketing/threads.authors.$authorId'
+import { Route as PublicAdminOrganizationsOrganizationIdRouteImport } from './routes/_public/admin.organizations.$organizationId'
+import { Route as PublicAdminProjectsProjectIdRouteImport } from './routes/_public/admin.projects.$projectId'
+import { Route as PublicAdminUsersUserIdRouteImport } from './routes/_public/admin.users.$userId'
 import { Route as PublicAgentAutomationsIndexRouteImport } from './routes/_public/agent.automations.index'
 import { Route as PublicAgentAutomationsAutomationIdRouteImport } from './routes/_public/agent.automations.$automationId'
 import { Route as PublicAgentAutomationsCreateRouteImport } from './routes/_public/agent.automations.create'
@@ -224,6 +229,7 @@ import { Route as PublicProjectsProjectIdOverviewRouteImport } from './routes/_p
 import { Route as PublicProjectsProjectIdPlaygroundRouteImport } from './routes/_public/projects.$projectId.playground'
 import { Route as PublicProjectsProjectIdRealtimeRouteImport } from './routes/_public/projects.$projectId.realtime'
 import { Route as PublicProjectsProjectIdReviewsRouteImport } from './routes/_public/projects.$projectId.reviews'
+import { Route as PublicProjectsProjectIdSandboxesRouteImport } from './routes/_public/projects.$projectId.sandboxes'
 import { Route as PublicProjectsProjectIdSettingsRouteImport } from './routes/_public/projects.$projectId.settings'
 import { Route as PublicProjectsProjectIdStorageRouteImport } from './routes/_public/projects.$projectId.storage'
 import { Route as PublicProjectsProjectIdStoresRouteImport } from './routes/_public/projects.$projectId.stores'
@@ -278,6 +284,7 @@ import { Route as PublicProjectsProjectIdMessagingIndexRouteImport } from './rou
 import { Route as PublicProjectsProjectIdMessagingMessageIdRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId'
 import { Route as PublicProjectsProjectIdMonitorsIndexRouteImport } from './routes/_public/projects.$projectId.monitors.index'
 import { Route as PublicProjectsProjectIdMonitorsAlertsRouteImport } from './routes/_public/projects.$projectId.monitors.alerts'
+import { Route as PublicProjectsProjectIdMonitorsUptimeRouteImport } from './routes/_public/projects.$projectId.monitors.uptime'
 import { Route as PublicProjectsProjectIdMonitorsMonitorIdRouteImport } from './routes/_public/projects.$projectId.monitors_.$monitorId'
 import { Route as PublicProjectsProjectIdRealtimeIndexRouteImport } from './routes/_public/projects.$projectId.realtime.index'
 import { Route as PublicProjectsProjectIdRealtimeChannelsRouteImport } from './routes/_public/projects.$projectId.realtime.channels'
@@ -289,6 +296,8 @@ import { Route as PublicProjectsProjectIdReviewsIntegrationRouteImport } from '.
 import { Route as PublicProjectsProjectIdReviewsLearningsRouteImport } from './routes/_public/projects.$projectId.reviews.learnings'
 import { Route as PublicProjectsProjectIdReviewsPerformanceRouteImport } from './routes/_public/projects.$projectId.reviews.performance'
 import { Route as PublicProjectsProjectIdReviewsRepositoriesRouteImport } from './routes/_public/projects.$projectId.reviews.repositories'
+import { Route as PublicProjectsProjectIdSandboxesIndexRouteImport } from './routes/_public/projects.$projectId.sandboxes.index'
+import { Route as PublicProjectsProjectIdSandboxesSandboxIdRouteImport } from './routes/_public/projects.$projectId.sandboxes.$sandboxId'
 import { Route as PublicProjectsProjectIdSettingsIndexRouteImport } from './routes/_public/projects.$projectId.settings.index'
 import { Route as PublicProjectsProjectIdSettingsDomainsRouteImport } from './routes/_public/projects.$projectId.settings.domains'
 import { Route as PublicProjectsProjectIdSettingsFirewallRouteImport } from './routes/_public/projects.$projectId.settings.firewall'
@@ -333,6 +342,7 @@ import { Route as PublicOrganizationsOrgIdDomainsDomainIdIndexRouteImport } from
 import { Route as PublicOrganizationsOrgIdDomainsDomainIdSettingsRouteImport } from './routes/_public/organizations.$orgId.domains.$domainId.settings'
 import { Route as PublicOrganizationsOrgIdMarketplaceAppIdIndexRouteImport } from './routes/_public/organizations.$orgId.marketplace.$appId.index'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.index'
+import { Route as PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.releases'
 import { Route as PublicProjectsProjectIdAnalyticsPropertyIdSettingsRouteImport } from './routes/_public/projects.$projectId.analytics.$propertyId.settings'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerAppsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.apps'
 import { Route as PublicProjectsProjectIdAuthOauth2ServerSettingsRouteImport } from './routes/_public/projects.$projectId.auth.oauth2-server.settings'
@@ -572,6 +582,11 @@ const AuthDotmdRoute = AuthDotmdRouteImport.update({
   path: '/auth.md',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BeepRoute = BeepRouteImport.update({
+  id: '/beep',
+  path: '/beep',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BlogDotmdRoute = BlogDotmdRouteImport.update({
   id: '/blog.md',
   path: '/blog.md',
@@ -600,11 +615,6 @@ const DocsDotmdRoute = DocsDotmdRouteImport.update({
 const ForAgentsDotmdRoute = ForAgentsDotmdRouteImport.update({
   id: '/for-agents.md',
   path: '/for-agents.md',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GeneratorRoute = GeneratorRouteImport.update({
-  id: '/generator',
-  path: '/generator',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexDotmdRoute = IndexDotmdRouteImport.update({
@@ -844,6 +854,11 @@ const PublicAccountRoute = PublicAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => PublicRoute,
 } as any)
+const PublicAdminRoute = PublicAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => PublicRoute,
+} as any)
 const PublicAgentRoute = PublicAgentRouteImport.update({
   id: '/agent',
   path: '/agent',
@@ -857,16 +872,6 @@ const PublicAppRoute = PublicAppRouteImport.update({
 const PublicAssistantRoute = PublicAssistantRouteImport.update({
   id: '/assistant',
   path: '/assistant',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicBlocksRoute = PublicBlocksRouteImport.update({
-  id: '/blocks',
-  path: '/blocks',
-  getParentRoute: () => PublicRoute,
-} as any)
-const PublicCacheRoute = PublicCacheRouteImport.update({
-  id: '/cache',
-  path: '/cache',
   getParentRoute: () => PublicRoute,
 } as any)
 const PublicCompsRoute = PublicCompsRouteImport.update({
@@ -939,16 +944,6 @@ const DomainsContinueRoute = DomainsContinueRouteImport.update({
   path: '/domains/continue',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GeneratorIndexRoute = GeneratorIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => GeneratorRoute,
-} as any)
-const GeneratorGenerationIdRoute = GeneratorGenerationIdRouteImport.update({
-  id: '/$generationId',
-  path: '/$generationId',
-  getParentRoute: () => GeneratorRoute,
-} as any)
 const ILinkIdRoute = ILinkIdRouteImport.update({
   id: '/i/$linkId',
   path: '/i/$linkId',
@@ -1002,16 +997,6 @@ const ApiChangelogRssDotxmlRoute = ApiChangelogRssDotxmlRouteImport.update({
 const ApiDebugIpRoute = ApiDebugIpRouteImport.update({
   id: '/_api/debug/ip',
   path: '/debug/ip',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiGeneratorCoverRoute = ApiGeneratorCoverRouteImport.update({
-  id: '/_api/generator/cover',
-  path: '/generator/cover',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiGeneratorDiagramRoute = ApiGeneratorDiagramRouteImport.update({
-  id: '/_api/generator/diagram',
-  path: '/generator/diagram',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOgCoverDotjpgRoute = ApiOgCoverDotjpgRouteImport.update({
@@ -1195,6 +1180,56 @@ const PublicAccountSessionsRoute = PublicAccountSessionsRouteImport.update({
   path: '/sessions',
   getParentRoute: () => PublicAccountRoute,
 } as any)
+const PublicAdminIndexRoute = PublicAdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminBlocksRoute = PublicAdminBlocksRouteImport.update({
+  id: '/blocks',
+  path: '/blocks',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminCacheRoute = PublicAdminCacheRouteImport.update({
+  id: '/cache',
+  path: '/cache',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminCreditsRoute = PublicAdminCreditsRouteImport.update({
+  id: '/credits',
+  path: '/credits',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminExplorerRoute = PublicAdminExplorerRouteImport.update({
+  id: '/explorer',
+  path: '/explorer',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminInvoicesRoute = PublicAdminInvoicesRouteImport.update({
+  id: '/invoices',
+  path: '/invoices',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminLinksRoute = PublicAdminLinksRouteImport.update({
+  id: '/links',
+  path: '/links',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminPaymentsRoute = PublicAdminPaymentsRouteImport.update({
+  id: '/payments',
+  path: '/payments',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminStaffRoute = PublicAdminStaffRouteImport.update({
+  id: '/staff',
+  path: '/staff',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
+const PublicAdminThreatsRoute = PublicAdminThreatsRouteImport.update({
+  id: '/threats',
+  path: '/threats',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
 const PublicAgentIndexRoute = PublicAgentIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -1368,26 +1403,10 @@ const DocsPartnersIndexRoute = DocsPartnersIndexRouteImport.update({
   path: '/partners/',
   getParentRoute: () => DocsRoute,
 } as any)
-const GeneratorDiagramsIndexRoute = GeneratorDiagramsIndexRouteImport.update({
-  id: '/diagrams/',
-  path: '/diagrams/',
-  getParentRoute: () => GeneratorRoute,
-} as any)
-const GeneratorDiagramsGenerationIdRoute =
-  GeneratorDiagramsGenerationIdRouteImport.update({
-    id: '/diagrams/$generationId',
-    path: '/diagrams/$generationId',
-    getParentRoute: () => GeneratorRoute,
-  } as any)
 const ApiBirdApiKeysApiKeyIdRoute = ApiBirdApiKeysApiKeyIdRouteImport.update({
   id: '/$apiKeyId',
   path: '/$apiKeyId',
   getParentRoute: () => ApiBirdApiKeysRoute,
-} as any)
-const ApiGeneratorCoverEncodeRoute = ApiGeneratorCoverEncodeRouteImport.update({
-  id: '/encode',
-  path: '/encode',
-  getParentRoute: () => ApiGeneratorCoverRoute,
 } as any)
 const ApiInitTicketIdOgDotpngRoute = ApiInitTicketIdOgDotpngRouteImport.update({
   id: '/_api/init/$ticketId/og.png',
@@ -1467,6 +1486,23 @@ const MarketingThreadsAuthorsAuthorIdRoute =
     path: '/threads/authors/$authorId',
     getParentRoute: () => MarketingRoute,
   } as any)
+const PublicAdminOrganizationsOrganizationIdRoute =
+  PublicAdminOrganizationsOrganizationIdRouteImport.update({
+    id: '/organizations/$organizationId',
+    path: '/organizations/$organizationId',
+    getParentRoute: () => PublicAdminRoute,
+  } as any)
+const PublicAdminProjectsProjectIdRoute =
+  PublicAdminProjectsProjectIdRouteImport.update({
+    id: '/projects/$projectId',
+    path: '/projects/$projectId',
+    getParentRoute: () => PublicAdminRoute,
+  } as any)
+const PublicAdminUsersUserIdRoute = PublicAdminUsersUserIdRouteImport.update({
+  id: '/users/$userId',
+  path: '/users/$userId',
+  getParentRoute: () => PublicAdminRoute,
+} as any)
 const PublicAgentAutomationsIndexRoute =
   PublicAgentAutomationsIndexRouteImport.update({
     id: '/',
@@ -1692,6 +1728,12 @@ const PublicProjectsProjectIdReviewsRoute =
   PublicProjectsProjectIdReviewsRouteImport.update({
     id: '/reviews',
     path: '/reviews',
+    getParentRoute: () => PublicProjectsProjectIdRoute,
+  } as any)
+const PublicProjectsProjectIdSandboxesRoute =
+  PublicProjectsProjectIdSandboxesRouteImport.update({
+    id: '/sandboxes',
+    path: '/sandboxes',
     getParentRoute: () => PublicProjectsProjectIdRoute,
   } as any)
 const PublicProjectsProjectIdSettingsRoute =
@@ -2018,6 +2060,12 @@ const PublicProjectsProjectIdMonitorsAlertsRoute =
     path: '/alerts',
     getParentRoute: () => PublicProjectsProjectIdMonitorsRoute,
   } as any)
+const PublicProjectsProjectIdMonitorsUptimeRoute =
+  PublicProjectsProjectIdMonitorsUptimeRouteImport.update({
+    id: '/uptime',
+    path: '/uptime',
+    getParentRoute: () => PublicProjectsProjectIdMonitorsRoute,
+  } as any)
 const PublicProjectsProjectIdMonitorsMonitorIdRoute =
   PublicProjectsProjectIdMonitorsMonitorIdRouteImport.update({
     id: '/monitors_/$monitorId',
@@ -2083,6 +2131,18 @@ const PublicProjectsProjectIdReviewsRepositoriesRoute =
     id: '/repositories',
     path: '/repositories',
     getParentRoute: () => PublicProjectsProjectIdReviewsRoute,
+  } as any)
+const PublicProjectsProjectIdSandboxesIndexRoute =
+  PublicProjectsProjectIdSandboxesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => PublicProjectsProjectIdSandboxesRoute,
+  } as any)
+const PublicProjectsProjectIdSandboxesSandboxIdRoute =
+  PublicProjectsProjectIdSandboxesSandboxIdRouteImport.update({
+    id: '/$sandboxId',
+    path: '/$sandboxId',
+    getParentRoute: () => PublicProjectsProjectIdSandboxesRoute,
   } as any)
 const PublicProjectsProjectIdSettingsIndexRoute =
   PublicProjectsProjectIdSettingsIndexRouteImport.update({
@@ -2346,6 +2406,12 @@ const PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute =
   PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport.update({
     id: '/',
     path: '/',
+    getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
+  } as any)
+const PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute =
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport.update({
+    id: '/releases',
+    path: '/releases',
     getParentRoute: () => PublicProjectsProjectIdAnalyticsPropertyIdRoute,
   } as any)
 const PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute =
@@ -3859,13 +3925,13 @@ export interface FileRoutesByFullPath {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
   '/docs': typeof DocsRouteWithChildren
   '/docs.md': typeof DocsDotmdRoute
   '/for-agents.md': typeof ForAgentsDotmdRoute
-  '/generator': typeof GeneratorRouteWithChildren
   '/index.md': typeof IndexDotmdRoute
   '/integrations.md': typeof IntegrationsDotmdRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
@@ -3912,11 +3978,10 @@ export interface FileRoutesByFullPath {
   '/zero': typeof MarketingZeroRoute
   '/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/account': typeof PublicAccountRouteWithChildren
+  '/admin': typeof PublicAdminRouteWithChildren
   '/agent': typeof PublicAgentRouteWithChildren
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
-  '/blocks': typeof PublicBlocksRoute
-  '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -3930,22 +3995,18 @@ export interface FileRoutesByFullPath {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
   '/llms/txt': typeof LlmsTxtRoute
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/docs/': typeof DocsIndexRoute
-  '/generator/': typeof GeneratorIndexRoute
   '/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/bird/domains': typeof ApiBirdDomainsRoute
   '/bird/senders': typeof ApiBirdSendersRoute
   '/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/debug/ip': typeof ApiDebugIpRoute
-  '/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/og/image.png': typeof ApiOgImageDotpngRoute
   '/og/init.png': typeof ApiOgInitDotpngRoute
@@ -3975,6 +4036,15 @@ export interface FileRoutesByFullPath {
   '/account/payments': typeof PublicAccountPaymentsRoute
   '/account/security': typeof PublicAccountSecurityRoute
   '/account/sessions': typeof PublicAccountSessionsRoute
+  '/admin/blocks': typeof PublicAdminBlocksRoute
+  '/admin/cache': typeof PublicAdminCacheRoute
+  '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
+  '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
+  '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
+  '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/agent/settings': typeof PublicAgentSettingsRouteWithChildren
@@ -4003,18 +4073,16 @@ export interface FileRoutesByFullPath {
   '/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
   '/organizations/$orgId': typeof PublicOrganizationsOrgIdRouteWithChildren
   '/projects/$projectId': typeof PublicProjectsProjectIdRouteWithChildren
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/blog/': typeof MarketingBlogIndexRoute
   '/changelog/': typeof MarketingChangelogIndexRoute
   '/integrations/': typeof MarketingIntegrationsIndexRoute
   '/threads/': typeof MarketingThreadsIndexRoute
   '/account/': typeof PublicAccountIndexRoute
+  '/admin/': typeof PublicAdminIndexRoute
   '/agent/': typeof PublicAgentIndexRoute
   '/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
-  '/generator/diagrams/': typeof GeneratorDiagramsIndexRoute
   '/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -4029,6 +4097,9 @@ export interface FileRoutesByFullPath {
   '/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -4063,6 +4134,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/playground': typeof PublicProjectsProjectIdPlaygroundRoute
   '/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   '/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  '/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   '/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsRouteWithChildren
   '/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageRouteWithChildren
   '/projects/$projectId/stores': typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -4111,6 +4183,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/projects/$projectId/monitors/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren
   '/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
@@ -4120,6 +4193,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/projects/$projectId/settings/domains': typeof PublicProjectsProjectIdSettingsDomainsRouteWithChildren
   '/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
@@ -4149,6 +4223,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/projects/$projectId/reviews/': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/projects/$projectId/sandboxes/': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/projects/$projectId/settings/': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/projects/$projectId/sites/': typeof PublicProjectsProjectIdSitesIndexRoute
   '/projects/$projectId/storage/': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -4170,6 +4245,7 @@ export interface FileRoutesByFullPath {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -4393,6 +4469,7 @@ export interface FileRoutesByTo {
   '/': typeof MarketingIndexRoute
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
@@ -4445,8 +4522,6 @@ export interface FileRoutesByTo {
   '/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/app': typeof PublicAppRoute
   '/assistant': typeof PublicAssistantRoute
-  '/blocks': typeof PublicBlocksRoute
-  '/cache': typeof PublicCacheRoute
   '/comps': typeof PublicCompsRoute
   '/init': typeof PublicInitRoute
   '/onboarding': typeof PublicOnboardingRoute
@@ -4460,22 +4535,18 @@ export interface FileRoutesByTo {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
   '/llms/txt': typeof LlmsTxtRoute
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/docs': typeof DocsIndexRoute
-  '/generator': typeof GeneratorIndexRoute
   '/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/bird/domains': typeof ApiBirdDomainsRoute
   '/bird/senders': typeof ApiBirdSendersRoute
   '/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/debug/ip': typeof ApiDebugIpRoute
-  '/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/og/image.png': typeof ApiOgImageDotpngRoute
   '/og/init.png': typeof ApiOgInitDotpngRoute
@@ -4505,6 +4576,15 @@ export interface FileRoutesByTo {
   '/account/payments': typeof PublicAccountPaymentsRoute
   '/account/security': typeof PublicAccountSecurityRoute
   '/account/sessions': typeof PublicAccountSessionsRoute
+  '/admin/blocks': typeof PublicAdminBlocksRoute
+  '/admin/cache': typeof PublicAdminCacheRoute
+  '/admin/credits': typeof PublicAdminCreditsRoute
+  '/admin/explorer': typeof PublicAdminExplorerRoute
+  '/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/admin/links': typeof PublicAdminLinksRoute
+  '/admin/payments': typeof PublicAdminPaymentsRoute
+  '/admin/staff': typeof PublicAdminStaffRoute
+  '/admin/threats': typeof PublicAdminThreatsRoute
   '/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/auth/preview': typeof PublicAuthPreviewRoute
   '/debug/authorize-contributor-preview': typeof PublicDebugAuthorizeContributorPreviewRoute
@@ -4529,18 +4609,16 @@ export interface FileRoutesByTo {
   '/git/authorize-contributor': typeof PublicGitAuthorizeContributorRoute
   '/impersonate/$userId': typeof PublicImpersonateUserIdRoute
   '/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/blog': typeof MarketingBlogIndexRoute
   '/changelog': typeof MarketingChangelogIndexRoute
   '/integrations': typeof MarketingIntegrationsIndexRoute
   '/threads': typeof MarketingThreadsIndexRoute
   '/account': typeof PublicAccountIndexRoute
+  '/admin': typeof PublicAdminIndexRoute
   '/agent': typeof PublicAgentIndexRoute
   '/impersonate': typeof PublicImpersonateIndexRoute
   '/docs/partners': typeof DocsPartnersIndexRoute
-  '/generator/diagrams': typeof GeneratorDiagramsIndexRoute
   '/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -4555,6 +4633,9 @@ export interface FileRoutesByTo {
   '/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -4612,6 +4693,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/editor': typeof PublicProjectsProjectIdFunctionsEditorRoute
   '/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
   '/projects/$projectId/realtime/messages': typeof PublicProjectsProjectIdRealtimeMessagesRoute
@@ -4620,6 +4702,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
   '/projects/$projectId/settings/smtp': typeof PublicProjectsProjectIdSettingsSmtpRoute
@@ -4643,6 +4726,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/monitors': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/projects/$projectId/sites': typeof PublicProjectsProjectIdSitesIndexRoute
   '/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -4664,6 +4748,7 @@ export interface FileRoutesByTo {
   '/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -4873,13 +4958,13 @@ export interface FileRoutesById {
   '/_public': typeof PublicRouteWithChildren
   '/alternative-to.md': typeof AlternativeToDotmdRoute
   '/auth.md': typeof AuthDotmdRoute
+  '/beep': typeof BeepRoute
   '/blog.md': typeof BlogDotmdRoute
   '/changelog.md': typeof ChangelogDotmdRoute
   '/discord': typeof DiscordRoute
   '/docs': typeof DocsRouteWithChildren
   '/docs.md': typeof DocsDotmdRoute
   '/for-agents.md': typeof ForAgentsDotmdRoute
-  '/generator': typeof GeneratorRouteWithChildren
   '/index.md': typeof IndexDotmdRoute
   '/integrations.md': typeof IntegrationsDotmdRoute
   '/llms-full.txt': typeof LlmsFullDottxtRoute
@@ -4926,11 +5011,10 @@ export interface FileRoutesById {
   '/_marketing/zero': typeof MarketingZeroRoute
   '/_protected/example-protected-route': typeof ProtectedExampleProtectedRouteRoute
   '/_public/account': typeof PublicAccountRouteWithChildren
+  '/_public/admin': typeof PublicAdminRouteWithChildren
   '/_public/agent': typeof PublicAgentRouteWithChildren
   '/_public/app': typeof PublicAppRoute
   '/_public/assistant': typeof PublicAssistantRoute
-  '/_public/blocks': typeof PublicBlocksRoute
-  '/_public/cache': typeof PublicCacheRoute
   '/_public/comps': typeof PublicCompsRoute
   '/_public/init': typeof PublicInitRoute
   '/_public/onboarding': typeof PublicOnboardingRoute
@@ -4944,7 +5028,6 @@ export interface FileRoutesById {
   '/docs/quick-starts': typeof DocsQuickStartsRoute
   '/docs/tutorials': typeof DocsTutorialsRoute
   '/domains/continue': typeof DomainsContinueRoute
-  '/generator/$generationId': typeof GeneratorGenerationIdRoute
   '/i/$linkId': typeof ILinkIdRoute
   '/icons/sprite.svg': typeof IconsSpriteDotsvgRoute
   '/llms-full/txt': typeof LlmsFullTxtRoute
@@ -4952,15 +5035,12 @@ export interface FileRoutesById {
   '/player/$videoId': typeof PlayerVideoIdRoute
   '/_marketing/': typeof MarketingIndexRoute
   '/docs/': typeof DocsIndexRoute
-  '/generator/': typeof GeneratorIndexRoute
   '/_api/bird/api-keys': typeof ApiBirdApiKeysRouteWithChildren
   '/_api/bird/domains': typeof ApiBirdDomainsRoute
   '/_api/bird/senders': typeof ApiBirdSendersRoute
   '/_api/blog/rss.xml': typeof ApiBlogRssDotxmlRoute
   '/_api/changelog/rss.xml': typeof ApiChangelogRssDotxmlRoute
   '/_api/debug/ip': typeof ApiDebugIpRoute
-  '/_api/generator/cover': typeof ApiGeneratorCoverRouteWithChildren
-  '/_api/generator/diagram': typeof ApiGeneratorDiagramRoute
   '/_api/og/cover.jpg': typeof ApiOgCoverDotjpgRoute
   '/_api/og/image.png': typeof ApiOgImageDotpngRoute
   '/_api/og/init.png': typeof ApiOgInitDotpngRoute
@@ -4990,6 +5070,15 @@ export interface FileRoutesById {
   '/_public/account/payments': typeof PublicAccountPaymentsRoute
   '/_public/account/security': typeof PublicAccountSecurityRoute
   '/_public/account/sessions': typeof PublicAccountSessionsRoute
+  '/_public/admin/blocks': typeof PublicAdminBlocksRoute
+  '/_public/admin/cache': typeof PublicAdminCacheRoute
+  '/_public/admin/credits': typeof PublicAdminCreditsRoute
+  '/_public/admin/explorer': typeof PublicAdminExplorerRoute
+  '/_public/admin/invoices': typeof PublicAdminInvoicesRoute
+  '/_public/admin/links': typeof PublicAdminLinksRoute
+  '/_public/admin/payments': typeof PublicAdminPaymentsRoute
+  '/_public/admin/staff': typeof PublicAdminStaffRoute
+  '/_public/admin/threats': typeof PublicAdminThreatsRoute
   '/_public/agent/$agentId': typeof PublicAgentAgentIdRoute
   '/_public/agent/automations': typeof PublicAgentAutomationsRouteWithChildren
   '/_public/agent/settings': typeof PublicAgentSettingsRouteWithChildren
@@ -5018,18 +5107,16 @@ export interface FileRoutesById {
   '/_public/marketplace/$appId': typeof PublicMarketplaceAppIdRoute
   '/_public/organizations/$orgId': typeof PublicOrganizationsOrgIdRouteWithChildren
   '/_public/projects/$projectId': typeof PublicProjectsProjectIdRouteWithChildren
-  '/generator/diagrams/$generationId': typeof GeneratorDiagramsGenerationIdRoute
   '/_marketing/blog/': typeof MarketingBlogIndexRoute
   '/_marketing/changelog/': typeof MarketingChangelogIndexRoute
   '/_marketing/integrations/': typeof MarketingIntegrationsIndexRoute
   '/_marketing/threads/': typeof MarketingThreadsIndexRoute
   '/_public/account/': typeof PublicAccountIndexRoute
+  '/_public/admin/': typeof PublicAdminIndexRoute
   '/_public/agent/': typeof PublicAgentIndexRoute
   '/_public/impersonate/': typeof PublicImpersonateIndexRoute
   '/docs/partners/': typeof DocsPartnersIndexRoute
-  '/generator/diagrams/': typeof GeneratorDiagramsIndexRoute
   '/_api/bird/api-keys/$apiKeyId': typeof ApiBirdApiKeysApiKeyIdRoute
-  '/_api/generator/cover/encode': typeof ApiGeneratorCoverEncodeRoute
   '/_api/init/$ticketId/og.png': typeof ApiInitTicketIdOgDotpngRoute
   '/_api/init/calendar/$eventSlug': typeof ApiInitCalendarEventSlugRoute
   '/_api/init/ticket/$eventSlug': typeof ApiInitTicketEventSlugRoute
@@ -5044,6 +5131,9 @@ export interface FileRoutesById {
   '/_marketing/blog/post/$slug': typeof MarketingBlogPostSlugRoute
   '/_marketing/changelog/entry/$entry': typeof MarketingChangelogEntryEntryRoute
   '/_marketing/threads/authors/$authorId': typeof MarketingThreadsAuthorsAuthorIdRoute
+  '/_public/admin/organizations/$organizationId': typeof PublicAdminOrganizationsOrganizationIdRoute
+  '/_public/admin/projects/$projectId': typeof PublicAdminProjectsProjectIdRoute
+  '/_public/admin/users/$userId': typeof PublicAdminUsersUserIdRoute
   '/_public/agent/automations/$automationId': typeof PublicAgentAutomationsAutomationIdRoute
   '/_public/agent/automations/create': typeof PublicAgentAutomationsCreateRoute
   '/_public/agent/settings/mcp': typeof PublicAgentSettingsMcpRoute
@@ -5078,6 +5168,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/playground': typeof PublicProjectsProjectIdPlaygroundRoute
   '/_public/projects/$projectId/realtime': typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   '/_public/projects/$projectId/reviews': typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  '/_public/projects/$projectId/sandboxes': typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   '/_public/projects/$projectId/settings': typeof PublicProjectsProjectIdSettingsRouteWithChildren
   '/_public/projects/$projectId/storage': typeof PublicProjectsProjectIdStorageRouteWithChildren
   '/_public/projects/$projectId/stores': typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -5126,6 +5217,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/templates': typeof PublicProjectsProjectIdFunctionsTemplatesRoute
   '/_public/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdRouteWithChildren
   '/_public/projects/$projectId/monitors/alerts': typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  '/_public/projects/$projectId/monitors/uptime': typeof PublicProjectsProjectIdMonitorsUptimeRoute
   '/_public/projects/$projectId/monitors_/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdRouteWithChildren
   '/_public/projects/$projectId/realtime/channels': typeof PublicProjectsProjectIdRealtimeChannelsRoute
   '/_public/projects/$projectId/realtime/debugger': typeof PublicProjectsProjectIdRealtimeDebuggerRoute
@@ -5135,6 +5227,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/reviews/learnings': typeof PublicProjectsProjectIdReviewsLearningsRoute
   '/_public/projects/$projectId/reviews/performance': typeof PublicProjectsProjectIdReviewsPerformanceRoute
   '/_public/projects/$projectId/reviews/repositories': typeof PublicProjectsProjectIdReviewsRepositoriesRoute
+  '/_public/projects/$projectId/sandboxes/$sandboxId': typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
   '/_public/projects/$projectId/settings/domains': typeof PublicProjectsProjectIdSettingsDomainsRouteWithChildren
   '/_public/projects/$projectId/settings/firewall': typeof PublicProjectsProjectIdSettingsFirewallRoute
   '/_public/projects/$projectId/settings/identity-servers': typeof PublicProjectsProjectIdSettingsIdentityServersRouteWithChildren
@@ -5164,6 +5257,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/monitors/': typeof PublicProjectsProjectIdMonitorsIndexRoute
   '/_public/projects/$projectId/realtime/': typeof PublicProjectsProjectIdRealtimeIndexRoute
   '/_public/projects/$projectId/reviews/': typeof PublicProjectsProjectIdReviewsIndexRoute
+  '/_public/projects/$projectId/sandboxes/': typeof PublicProjectsProjectIdSandboxesIndexRoute
   '/_public/projects/$projectId/settings/': typeof PublicProjectsProjectIdSettingsIndexRoute
   '/_public/projects/$projectId/sites/': typeof PublicProjectsProjectIdSitesIndexRoute
   '/_public/projects/$projectId/storage/': typeof PublicProjectsProjectIdStorageIndexRoute
@@ -5185,6 +5279,7 @@ export interface FileRoutesById {
   '/_public/organizations/$orgId/apps/$appId/settings': typeof PublicOrganizationsOrgIdAppsAppIdSettingsRoute
   '/_public/organizations/$orgId/apps/$appId/support': typeof PublicOrganizationsOrgIdAppsAppIdSupportRoute
   '/_public/organizations/$orgId/domains/$domainId/settings': typeof PublicOrganizationsOrgIdDomainsDomainIdSettingsRoute
+  '/_public/projects/$projectId/analytics/$propertyId/releases': typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   '/_public/projects/$projectId/analytics/$propertyId/settings': typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   '/_public/projects/$projectId/auth/oauth2-server/apps': typeof PublicProjectsProjectIdAuthOauth2ServerAppsRoute
   '/_public/projects/$projectId/auth/oauth2-server/settings': typeof PublicProjectsProjectIdAuthOauth2ServerSettingsRoute
@@ -5410,13 +5505,13 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
     | '/docs'
     | '/docs.md'
     | '/for-agents.md'
-    | '/generator'
     | '/index.md'
     | '/integrations.md'
     | '/llms-full.txt'
@@ -5463,11 +5558,10 @@ export interface FileRouteTypes {
     | '/zero'
     | '/example-protected-route'
     | '/account'
+    | '/admin'
     | '/agent'
     | '/app'
     | '/assistant'
-    | '/blocks'
-    | '/cache'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -5481,22 +5575,18 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
     | '/llms/txt'
     | '/player/$videoId'
     | '/docs/'
-    | '/generator/'
     | '/bird/api-keys'
     | '/bird/domains'
     | '/bird/senders'
     | '/blog/rss.xml'
     | '/changelog/rss.xml'
     | '/debug/ip'
-    | '/generator/cover'
-    | '/generator/diagram'
     | '/og/cover.jpg'
     | '/og/image.png'
     | '/og/init.png'
@@ -5526,6 +5616,15 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/security'
     | '/account/sessions'
+    | '/admin/blocks'
+    | '/admin/cache'
+    | '/admin/credits'
+    | '/admin/explorer'
+    | '/admin/invoices'
+    | '/admin/links'
+    | '/admin/payments'
+    | '/admin/staff'
+    | '/admin/threats'
     | '/agent/$agentId'
     | '/agent/automations'
     | '/agent/settings'
@@ -5554,18 +5653,16 @@ export interface FileRouteTypes {
     | '/marketplace/$appId'
     | '/organizations/$orgId'
     | '/projects/$projectId'
-    | '/generator/diagrams/$generationId'
     | '/blog/'
     | '/changelog/'
     | '/integrations/'
     | '/threads/'
     | '/account/'
+    | '/admin/'
     | '/agent/'
     | '/impersonate/'
     | '/docs/partners/'
-    | '/generator/diagrams/'
     | '/bird/api-keys/$apiKeyId'
-    | '/generator/cover/encode'
     | '/init/$ticketId/og.png'
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
@@ -5580,6 +5677,9 @@ export interface FileRouteTypes {
     | '/blog/post/$slug'
     | '/changelog/entry/$entry'
     | '/threads/authors/$authorId'
+    | '/admin/organizations/$organizationId'
+    | '/admin/projects/$projectId'
+    | '/admin/users/$userId'
     | '/agent/automations/$automationId'
     | '/agent/automations/create'
     | '/agent/settings/mcp'
@@ -5614,6 +5714,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/playground'
     | '/projects/$projectId/realtime'
     | '/projects/$projectId/reviews'
+    | '/projects/$projectId/sandboxes'
     | '/projects/$projectId/settings'
     | '/projects/$projectId/storage'
     | '/projects/$projectId/stores'
@@ -5662,6 +5763,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/templates'
     | '/projects/$projectId/messaging/$messageId'
     | '/projects/$projectId/monitors/alerts'
+    | '/projects/$projectId/monitors/uptime'
     | '/projects/$projectId/monitors/$monitorId'
     | '/projects/$projectId/realtime/channels'
     | '/projects/$projectId/realtime/debugger'
@@ -5671,6 +5773,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/reviews/learnings'
     | '/projects/$projectId/reviews/performance'
     | '/projects/$projectId/reviews/repositories'
+    | '/projects/$projectId/sandboxes/$sandboxId'
     | '/projects/$projectId/settings/domains'
     | '/projects/$projectId/settings/firewall'
     | '/projects/$projectId/settings/identity-servers'
@@ -5700,6 +5803,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/monitors/'
     | '/projects/$projectId/realtime/'
     | '/projects/$projectId/reviews/'
+    | '/projects/$projectId/sandboxes/'
     | '/projects/$projectId/settings/'
     | '/projects/$projectId/sites/'
     | '/projects/$projectId/storage/'
@@ -5721,6 +5825,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -5944,6 +6049,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
@@ -5996,8 +6102,6 @@ export interface FileRouteTypes {
     | '/example-protected-route'
     | '/app'
     | '/assistant'
-    | '/blocks'
-    | '/cache'
     | '/comps'
     | '/init'
     | '/onboarding'
@@ -6011,22 +6115,18 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
     | '/llms/txt'
     | '/player/$videoId'
     | '/docs'
-    | '/generator'
     | '/bird/api-keys'
     | '/bird/domains'
     | '/bird/senders'
     | '/blog/rss.xml'
     | '/changelog/rss.xml'
     | '/debug/ip'
-    | '/generator/cover'
-    | '/generator/diagram'
     | '/og/cover.jpg'
     | '/og/image.png'
     | '/og/init.png'
@@ -6056,6 +6156,15 @@ export interface FileRouteTypes {
     | '/account/payments'
     | '/account/security'
     | '/account/sessions'
+    | '/admin/blocks'
+    | '/admin/cache'
+    | '/admin/credits'
+    | '/admin/explorer'
+    | '/admin/invoices'
+    | '/admin/links'
+    | '/admin/payments'
+    | '/admin/staff'
+    | '/admin/threats'
     | '/agent/$agentId'
     | '/auth/preview'
     | '/debug/authorize-contributor-preview'
@@ -6080,18 +6189,16 @@ export interface FileRouteTypes {
     | '/git/authorize-contributor'
     | '/impersonate/$userId'
     | '/marketplace/$appId'
-    | '/generator/diagrams/$generationId'
     | '/blog'
     | '/changelog'
     | '/integrations'
     | '/threads'
     | '/account'
+    | '/admin'
     | '/agent'
     | '/impersonate'
     | '/docs/partners'
-    | '/generator/diagrams'
     | '/bird/api-keys/$apiKeyId'
-    | '/generator/cover/encode'
     | '/init/$ticketId/og.png'
     | '/init/calendar/$eventSlug'
     | '/init/ticket/$eventSlug'
@@ -6106,6 +6213,9 @@ export interface FileRouteTypes {
     | '/blog/post/$slug'
     | '/changelog/entry/$entry'
     | '/threads/authors/$authorId'
+    | '/admin/organizations/$organizationId'
+    | '/admin/projects/$projectId'
+    | '/admin/users/$userId'
     | '/agent/automations/$automationId'
     | '/agent/automations/create'
     | '/agent/settings/mcp'
@@ -6163,6 +6273,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/editor'
     | '/projects/$projectId/functions/templates'
     | '/projects/$projectId/monitors/alerts'
+    | '/projects/$projectId/monitors/uptime'
     | '/projects/$projectId/realtime/channels'
     | '/projects/$projectId/realtime/debugger'
     | '/projects/$projectId/realtime/messages'
@@ -6171,6 +6282,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/reviews/learnings'
     | '/projects/$projectId/reviews/performance'
     | '/projects/$projectId/reviews/repositories'
+    | '/projects/$projectId/sandboxes/$sandboxId'
     | '/projects/$projectId/settings/firewall'
     | '/projects/$projectId/settings/identity-servers'
     | '/projects/$projectId/settings/smtp'
@@ -6194,6 +6306,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/monitors'
     | '/projects/$projectId/realtime'
     | '/projects/$projectId/reviews'
+    | '/projects/$projectId/sandboxes'
     | '/projects/$projectId/settings'
     | '/projects/$projectId/sites'
     | '/projects/$projectId/storage'
@@ -6215,6 +6328,7 @@ export interface FileRouteTypes {
     | '/organizations/$orgId/apps/$appId/settings'
     | '/organizations/$orgId/apps/$appId/support'
     | '/organizations/$orgId/domains/$domainId/settings'
+    | '/projects/$projectId/analytics/$propertyId/releases'
     | '/projects/$projectId/analytics/$propertyId/settings'
     | '/projects/$projectId/auth/oauth2-server/apps'
     | '/projects/$projectId/auth/oauth2-server/settings'
@@ -6423,13 +6537,13 @@ export interface FileRouteTypes {
     | '/_public'
     | '/alternative-to.md'
     | '/auth.md'
+    | '/beep'
     | '/blog.md'
     | '/changelog.md'
     | '/discord'
     | '/docs'
     | '/docs.md'
     | '/for-agents.md'
-    | '/generator'
     | '/index.md'
     | '/integrations.md'
     | '/llms-full.txt'
@@ -6476,11 +6590,10 @@ export interface FileRouteTypes {
     | '/_marketing/zero'
     | '/_protected/example-protected-route'
     | '/_public/account'
+    | '/_public/admin'
     | '/_public/agent'
     | '/_public/app'
     | '/_public/assistant'
-    | '/_public/blocks'
-    | '/_public/cache'
     | '/_public/comps'
     | '/_public/init'
     | '/_public/onboarding'
@@ -6494,7 +6607,6 @@ export interface FileRouteTypes {
     | '/docs/quick-starts'
     | '/docs/tutorials'
     | '/domains/continue'
-    | '/generator/$generationId'
     | '/i/$linkId'
     | '/icons/sprite.svg'
     | '/llms-full/txt'
@@ -6502,15 +6614,12 @@ export interface FileRouteTypes {
     | '/player/$videoId'
     | '/_marketing/'
     | '/docs/'
-    | '/generator/'
     | '/_api/bird/api-keys'
     | '/_api/bird/domains'
     | '/_api/bird/senders'
     | '/_api/blog/rss.xml'
     | '/_api/changelog/rss.xml'
     | '/_api/debug/ip'
-    | '/_api/generator/cover'
-    | '/_api/generator/diagram'
     | '/_api/og/cover.jpg'
     | '/_api/og/image.png'
     | '/_api/og/init.png'
@@ -6540,6 +6649,15 @@ export interface FileRouteTypes {
     | '/_public/account/payments'
     | '/_public/account/security'
     | '/_public/account/sessions'
+    | '/_public/admin/blocks'
+    | '/_public/admin/cache'
+    | '/_public/admin/credits'
+    | '/_public/admin/explorer'
+    | '/_public/admin/invoices'
+    | '/_public/admin/links'
+    | '/_public/admin/payments'
+    | '/_public/admin/staff'
+    | '/_public/admin/threats'
     | '/_public/agent/$agentId'
     | '/_public/agent/automations'
     | '/_public/agent/settings'
@@ -6568,18 +6686,16 @@ export interface FileRouteTypes {
     | '/_public/marketplace/$appId'
     | '/_public/organizations/$orgId'
     | '/_public/projects/$projectId'
-    | '/generator/diagrams/$generationId'
     | '/_marketing/blog/'
     | '/_marketing/changelog/'
     | '/_marketing/integrations/'
     | '/_marketing/threads/'
     | '/_public/account/'
+    | '/_public/admin/'
     | '/_public/agent/'
     | '/_public/impersonate/'
     | '/docs/partners/'
-    | '/generator/diagrams/'
     | '/_api/bird/api-keys/$apiKeyId'
-    | '/_api/generator/cover/encode'
     | '/_api/init/$ticketId/og.png'
     | '/_api/init/calendar/$eventSlug'
     | '/_api/init/ticket/$eventSlug'
@@ -6594,6 +6710,9 @@ export interface FileRouteTypes {
     | '/_marketing/blog/post/$slug'
     | '/_marketing/changelog/entry/$entry'
     | '/_marketing/threads/authors/$authorId'
+    | '/_public/admin/organizations/$organizationId'
+    | '/_public/admin/projects/$projectId'
+    | '/_public/admin/users/$userId'
     | '/_public/agent/automations/$automationId'
     | '/_public/agent/automations/create'
     | '/_public/agent/settings/mcp'
@@ -6628,6 +6747,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/playground'
     | '/_public/projects/$projectId/realtime'
     | '/_public/projects/$projectId/reviews'
+    | '/_public/projects/$projectId/sandboxes'
     | '/_public/projects/$projectId/settings'
     | '/_public/projects/$projectId/storage'
     | '/_public/projects/$projectId/stores'
@@ -6676,6 +6796,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/templates'
     | '/_public/projects/$projectId/messaging/$messageId'
     | '/_public/projects/$projectId/monitors/alerts'
+    | '/_public/projects/$projectId/monitors/uptime'
     | '/_public/projects/$projectId/monitors_/$monitorId'
     | '/_public/projects/$projectId/realtime/channels'
     | '/_public/projects/$projectId/realtime/debugger'
@@ -6685,6 +6806,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/reviews/learnings'
     | '/_public/projects/$projectId/reviews/performance'
     | '/_public/projects/$projectId/reviews/repositories'
+    | '/_public/projects/$projectId/sandboxes/$sandboxId'
     | '/_public/projects/$projectId/settings/domains'
     | '/_public/projects/$projectId/settings/firewall'
     | '/_public/projects/$projectId/settings/identity-servers'
@@ -6714,6 +6836,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/monitors/'
     | '/_public/projects/$projectId/realtime/'
     | '/_public/projects/$projectId/reviews/'
+    | '/_public/projects/$projectId/sandboxes/'
     | '/_public/projects/$projectId/settings/'
     | '/_public/projects/$projectId/sites/'
     | '/_public/projects/$projectId/storage/'
@@ -6735,6 +6858,7 @@ export interface FileRouteTypes {
     | '/_public/organizations/$orgId/apps/$appId/settings'
     | '/_public/organizations/$orgId/apps/$appId/support'
     | '/_public/organizations/$orgId/domains/$domainId/settings'
+    | '/_public/projects/$projectId/analytics/$propertyId/releases'
     | '/_public/projects/$projectId/analytics/$propertyId/settings'
     | '/_public/projects/$projectId/auth/oauth2-server/apps'
     | '/_public/projects/$projectId/auth/oauth2-server/settings'
@@ -6962,13 +7086,13 @@ export interface RootRouteChildren {
   PublicRoute: typeof PublicRouteWithChildren
   AlternativeToDotmdRoute: typeof AlternativeToDotmdRoute
   AuthDotmdRoute: typeof AuthDotmdRoute
+  BeepRoute: typeof BeepRoute
   BlogDotmdRoute: typeof BlogDotmdRoute
   ChangelogDotmdRoute: typeof ChangelogDotmdRoute
   DiscordRoute: typeof DiscordRoute
   DocsRoute: typeof DocsRouteWithChildren
   DocsDotmdRoute: typeof DocsDotmdRoute
   ForAgentsDotmdRoute: typeof ForAgentsDotmdRoute
-  GeneratorRoute: typeof GeneratorRouteWithChildren
   IndexDotmdRoute: typeof IndexDotmdRoute
   IntegrationsDotmdRoute: typeof IntegrationsDotmdRoute
   LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
@@ -7000,8 +7124,6 @@ export interface RootRouteChildren {
   ApiBlogRssDotxmlRoute: typeof ApiBlogRssDotxmlRoute
   ApiChangelogRssDotxmlRoute: typeof ApiChangelogRssDotxmlRoute
   ApiDebugIpRoute: typeof ApiDebugIpRoute
-  ApiGeneratorCoverRoute: typeof ApiGeneratorCoverRouteWithChildren
-  ApiGeneratorDiagramRoute: typeof ApiGeneratorDiagramRoute
   ApiOgCoverDotjpgRoute: typeof ApiOgCoverDotjpgRoute
   ApiOgImageDotpngRoute: typeof ApiOgImageDotpngRoute
   ApiOgInitDotpngRoute: typeof ApiOgInitDotpngRoute
@@ -7061,6 +7183,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthDotmdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/beep': {
+      id: '/beep'
+      path: '/beep'
+      fullPath: '/beep'
+      preLoaderRoute: typeof BeepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/blog.md': {
       id: '/blog.md'
       path: '/blog.md'
@@ -7101,13 +7230,6 @@ declare module '@tanstack/react-router' {
       path: '/for-agents.md'
       fullPath: '/for-agents.md'
       preLoaderRoute: typeof ForAgentsDotmdRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/generator': {
-      id: '/generator'
-      path: '/generator'
-      fullPath: '/generator'
-      preLoaderRoute: typeof GeneratorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/index.md': {
@@ -7439,6 +7561,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAccountRouteImport
       parentRoute: typeof PublicRoute
     }
+    '/_public/admin': {
+      id: '/_public/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof PublicAdminRouteImport
+      parentRoute: typeof PublicRoute
+    }
     '/_public/agent': {
       id: '/_public/agent'
       path: '/agent'
@@ -7458,20 +7587,6 @@ declare module '@tanstack/react-router' {
       path: '/assistant'
       fullPath: '/assistant'
       preLoaderRoute: typeof PublicAssistantRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/blocks': {
-      id: '/_public/blocks'
-      path: '/blocks'
-      fullPath: '/blocks'
-      preLoaderRoute: typeof PublicBlocksRouteImport
-      parentRoute: typeof PublicRoute
-    }
-    '/_public/cache': {
-      id: '/_public/cache'
-      path: '/cache'
-      fullPath: '/cache'
-      preLoaderRoute: typeof PublicCacheRouteImport
       parentRoute: typeof PublicRoute
     }
     '/_public/comps': {
@@ -7572,20 +7687,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DomainsContinueRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/generator/': {
-      id: '/generator/'
-      path: '/'
-      fullPath: '/generator/'
-      preLoaderRoute: typeof GeneratorIndexRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
-    '/generator/$generationId': {
-      id: '/generator/$generationId'
-      path: '/$generationId'
-      fullPath: '/generator/$generationId'
-      preLoaderRoute: typeof GeneratorGenerationIdRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
     '/i/$linkId': {
       id: '/i/$linkId'
       path: '/i/$linkId'
@@ -7661,20 +7762,6 @@ declare module '@tanstack/react-router' {
       path: '/debug/ip'
       fullPath: '/debug/ip'
       preLoaderRoute: typeof ApiDebugIpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_api/generator/cover': {
-      id: '/_api/generator/cover'
-      path: '/generator/cover'
-      fullPath: '/generator/cover'
-      preLoaderRoute: typeof ApiGeneratorCoverRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_api/generator/diagram': {
-      id: '/_api/generator/diagram'
-      path: '/generator/diagram'
-      fullPath: '/generator/diagram'
-      preLoaderRoute: typeof ApiGeneratorDiagramRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_api/og/cover.jpg': {
@@ -7915,6 +8002,76 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicAccountSessionsRouteImport
       parentRoute: typeof PublicAccountRoute
     }
+    '/_public/admin/': {
+      id: '/_public/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof PublicAdminIndexRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/blocks': {
+      id: '/_public/admin/blocks'
+      path: '/blocks'
+      fullPath: '/admin/blocks'
+      preLoaderRoute: typeof PublicAdminBlocksRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/cache': {
+      id: '/_public/admin/cache'
+      path: '/cache'
+      fullPath: '/admin/cache'
+      preLoaderRoute: typeof PublicAdminCacheRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/credits': {
+      id: '/_public/admin/credits'
+      path: '/credits'
+      fullPath: '/admin/credits'
+      preLoaderRoute: typeof PublicAdminCreditsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/explorer': {
+      id: '/_public/admin/explorer'
+      path: '/explorer'
+      fullPath: '/admin/explorer'
+      preLoaderRoute: typeof PublicAdminExplorerRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/invoices': {
+      id: '/_public/admin/invoices'
+      path: '/invoices'
+      fullPath: '/admin/invoices'
+      preLoaderRoute: typeof PublicAdminInvoicesRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/links': {
+      id: '/_public/admin/links'
+      path: '/links'
+      fullPath: '/admin/links'
+      preLoaderRoute: typeof PublicAdminLinksRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/payments': {
+      id: '/_public/admin/payments'
+      path: '/payments'
+      fullPath: '/admin/payments'
+      preLoaderRoute: typeof PublicAdminPaymentsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/staff': {
+      id: '/_public/admin/staff'
+      path: '/staff'
+      fullPath: '/admin/staff'
+      preLoaderRoute: typeof PublicAdminStaffRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/threats': {
+      id: '/_public/admin/threats'
+      path: '/threats'
+      fullPath: '/admin/threats'
+      preLoaderRoute: typeof PublicAdminThreatsRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
     '/_public/agent/': {
       id: '/_public/agent/'
       path: '/'
@@ -8132,33 +8289,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsPartnersIndexRouteImport
       parentRoute: typeof DocsRoute
     }
-    '/generator/diagrams/': {
-      id: '/generator/diagrams/'
-      path: '/diagrams'
-      fullPath: '/generator/diagrams/'
-      preLoaderRoute: typeof GeneratorDiagramsIndexRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
-    '/generator/diagrams/$generationId': {
-      id: '/generator/diagrams/$generationId'
-      path: '/diagrams/$generationId'
-      fullPath: '/generator/diagrams/$generationId'
-      preLoaderRoute: typeof GeneratorDiagramsGenerationIdRouteImport
-      parentRoute: typeof GeneratorRoute
-    }
     '/_api/bird/api-keys/$apiKeyId': {
       id: '/_api/bird/api-keys/$apiKeyId'
       path: '/$apiKeyId'
       fullPath: '/bird/api-keys/$apiKeyId'
       preLoaderRoute: typeof ApiBirdApiKeysApiKeyIdRouteImport
       parentRoute: typeof ApiBirdApiKeysRoute
-    }
-    '/_api/generator/cover/encode': {
-      id: '/_api/generator/cover/encode'
-      path: '/encode'
-      fullPath: '/generator/cover/encode'
-      preLoaderRoute: typeof ApiGeneratorCoverEncodeRouteImport
-      parentRoute: typeof ApiGeneratorCoverRoute
     }
     '/_api/init/$ticketId/og.png': {
       id: '/_api/init/$ticketId/og.png'
@@ -8257,6 +8393,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/threads/authors/$authorId'
       preLoaderRoute: typeof MarketingThreadsAuthorsAuthorIdRouteImport
       parentRoute: typeof MarketingRoute
+    }
+    '/_public/admin/organizations/$organizationId': {
+      id: '/_public/admin/organizations/$organizationId'
+      path: '/organizations/$organizationId'
+      fullPath: '/admin/organizations/$organizationId'
+      preLoaderRoute: typeof PublicAdminOrganizationsOrganizationIdRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/projects/$projectId': {
+      id: '/_public/admin/projects/$projectId'
+      path: '/projects/$projectId'
+      fullPath: '/admin/projects/$projectId'
+      preLoaderRoute: typeof PublicAdminProjectsProjectIdRouteImport
+      parentRoute: typeof PublicAdminRoute
+    }
+    '/_public/admin/users/$userId': {
+      id: '/_public/admin/users/$userId'
+      path: '/users/$userId'
+      fullPath: '/admin/users/$userId'
+      preLoaderRoute: typeof PublicAdminUsersUserIdRouteImport
+      parentRoute: typeof PublicAdminRoute
     }
     '/_public/agent/automations/': {
       id: '/_public/agent/automations/'
@@ -8522,6 +8679,13 @@ declare module '@tanstack/react-router' {
       path: '/reviews'
       fullPath: '/projects/$projectId/reviews'
       preLoaderRoute: typeof PublicProjectsProjectIdReviewsRouteImport
+      parentRoute: typeof PublicProjectsProjectIdRoute
+    }
+    '/_public/projects/$projectId/sandboxes': {
+      id: '/_public/projects/$projectId/sandboxes'
+      path: '/sandboxes'
+      fullPath: '/projects/$projectId/sandboxes'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesRouteImport
       parentRoute: typeof PublicProjectsProjectIdRoute
     }
     '/_public/projects/$projectId/settings': {
@@ -8902,6 +9066,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdMonitorsAlertsRouteImport
       parentRoute: typeof PublicProjectsProjectIdMonitorsRoute
     }
+    '/_public/projects/$projectId/monitors/uptime': {
+      id: '/_public/projects/$projectId/monitors/uptime'
+      path: '/uptime'
+      fullPath: '/projects/$projectId/monitors/uptime'
+      preLoaderRoute: typeof PublicProjectsProjectIdMonitorsUptimeRouteImport
+      parentRoute: typeof PublicProjectsProjectIdMonitorsRoute
+    }
     '/_public/projects/$projectId/monitors_/$monitorId': {
       id: '/_public/projects/$projectId/monitors_/$monitorId'
       path: '/monitors/$monitorId'
@@ -8978,6 +9149,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/$projectId/reviews/repositories'
       preLoaderRoute: typeof PublicProjectsProjectIdReviewsRepositoriesRouteImport
       parentRoute: typeof PublicProjectsProjectIdReviewsRoute
+    }
+    '/_public/projects/$projectId/sandboxes/': {
+      id: '/_public/projects/$projectId/sandboxes/'
+      path: '/'
+      fullPath: '/projects/$projectId/sandboxes/'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdSandboxesRoute
+    }
+    '/_public/projects/$projectId/sandboxes/$sandboxId': {
+      id: '/_public/projects/$projectId/sandboxes/$sandboxId'
+      path: '/$sandboxId'
+      fullPath: '/projects/$projectId/sandboxes/$sandboxId'
+      preLoaderRoute: typeof PublicProjectsProjectIdSandboxesSandboxIdRouteImport
+      parentRoute: typeof PublicProjectsProjectIdSandboxesRoute
     }
     '/_public/projects/$projectId/settings/': {
       id: '/_public/projects/$projectId/settings/'
@@ -9285,6 +9470,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/projects/$projectId/analytics/$propertyId/'
       preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
+    }
+    '/_public/projects/$projectId/analytics/$propertyId/releases': {
+      id: '/_public/projects/$projectId/analytics/$propertyId/releases'
+      path: '/releases'
+      fullPath: '/projects/$projectId/analytics/$propertyId/releases'
+      preLoaderRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRouteImport
       parentRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdRoute
     }
     '/_public/projects/$projectId/analytics/$propertyId/settings': {
@@ -10940,6 +11132,43 @@ const PublicAccountRouteWithChildren = PublicAccountRoute._addFileChildren(
   PublicAccountRouteChildren,
 )
 
+interface PublicAdminRouteChildren {
+  PublicAdminBlocksRoute: typeof PublicAdminBlocksRoute
+  PublicAdminCacheRoute: typeof PublicAdminCacheRoute
+  PublicAdminCreditsRoute: typeof PublicAdminCreditsRoute
+  PublicAdminExplorerRoute: typeof PublicAdminExplorerRoute
+  PublicAdminInvoicesRoute: typeof PublicAdminInvoicesRoute
+  PublicAdminLinksRoute: typeof PublicAdminLinksRoute
+  PublicAdminPaymentsRoute: typeof PublicAdminPaymentsRoute
+  PublicAdminStaffRoute: typeof PublicAdminStaffRoute
+  PublicAdminThreatsRoute: typeof PublicAdminThreatsRoute
+  PublicAdminIndexRoute: typeof PublicAdminIndexRoute
+  PublicAdminOrganizationsOrganizationIdRoute: typeof PublicAdminOrganizationsOrganizationIdRoute
+  PublicAdminProjectsProjectIdRoute: typeof PublicAdminProjectsProjectIdRoute
+  PublicAdminUsersUserIdRoute: typeof PublicAdminUsersUserIdRoute
+}
+
+const PublicAdminRouteChildren: PublicAdminRouteChildren = {
+  PublicAdminBlocksRoute: PublicAdminBlocksRoute,
+  PublicAdminCacheRoute: PublicAdminCacheRoute,
+  PublicAdminCreditsRoute: PublicAdminCreditsRoute,
+  PublicAdminExplorerRoute: PublicAdminExplorerRoute,
+  PublicAdminInvoicesRoute: PublicAdminInvoicesRoute,
+  PublicAdminLinksRoute: PublicAdminLinksRoute,
+  PublicAdminPaymentsRoute: PublicAdminPaymentsRoute,
+  PublicAdminStaffRoute: PublicAdminStaffRoute,
+  PublicAdminThreatsRoute: PublicAdminThreatsRoute,
+  PublicAdminIndexRoute: PublicAdminIndexRoute,
+  PublicAdminOrganizationsOrganizationIdRoute:
+    PublicAdminOrganizationsOrganizationIdRoute,
+  PublicAdminProjectsProjectIdRoute: PublicAdminProjectsProjectIdRoute,
+  PublicAdminUsersUserIdRoute: PublicAdminUsersUserIdRoute,
+}
+
+const PublicAdminRouteWithChildren = PublicAdminRoute._addFileChildren(
+  PublicAdminRouteChildren,
+)
+
 interface PublicAgentAutomationsRouteChildren {
   PublicAgentAutomationsAutomationIdRoute: typeof PublicAgentAutomationsAutomationIdRoute
   PublicAgentAutomationsCreateRoute: typeof PublicAgentAutomationsCreateRoute
@@ -11263,6 +11492,7 @@ const PublicOrganizationsOrgIdRouteWithChildren =
   )
 
 interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
+  PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute
   PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute
   PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute
   PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute: typeof PublicProjectsProjectIdAnalyticsPropertyIdUsersUserIdRoute
@@ -11270,6 +11500,8 @@ interface PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren {
 
 const PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren: PublicProjectsProjectIdAnalyticsPropertyIdRouteChildren =
   {
+    PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute:
+      PublicProjectsProjectIdAnalyticsPropertyIdReleasesRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute:
       PublicProjectsProjectIdAnalyticsPropertyIdSettingsRoute,
     PublicProjectsProjectIdAnalyticsPropertyIdIndexRoute:
@@ -12229,6 +12461,7 @@ const PublicProjectsProjectIdMessagingRouteWithChildren =
 
 interface PublicProjectsProjectIdMonitorsRouteChildren {
   PublicProjectsProjectIdMonitorsAlertsRoute: typeof PublicProjectsProjectIdMonitorsAlertsRoute
+  PublicProjectsProjectIdMonitorsUptimeRoute: typeof PublicProjectsProjectIdMonitorsUptimeRoute
   PublicProjectsProjectIdMonitorsIndexRoute: typeof PublicProjectsProjectIdMonitorsIndexRoute
 }
 
@@ -12236,6 +12469,8 @@ const PublicProjectsProjectIdMonitorsRouteChildren: PublicProjectsProjectIdMonit
   {
     PublicProjectsProjectIdMonitorsAlertsRoute:
       PublicProjectsProjectIdMonitorsAlertsRoute,
+    PublicProjectsProjectIdMonitorsUptimeRoute:
+      PublicProjectsProjectIdMonitorsUptimeRoute,
     PublicProjectsProjectIdMonitorsIndexRoute:
       PublicProjectsProjectIdMonitorsIndexRoute,
   }
@@ -12297,6 +12532,24 @@ const PublicProjectsProjectIdReviewsRouteChildren: PublicProjectsProjectIdReview
 const PublicProjectsProjectIdReviewsRouteWithChildren =
   PublicProjectsProjectIdReviewsRoute._addFileChildren(
     PublicProjectsProjectIdReviewsRouteChildren,
+  )
+
+interface PublicProjectsProjectIdSandboxesRouteChildren {
+  PublicProjectsProjectIdSandboxesSandboxIdRoute: typeof PublicProjectsProjectIdSandboxesSandboxIdRoute
+  PublicProjectsProjectIdSandboxesIndexRoute: typeof PublicProjectsProjectIdSandboxesIndexRoute
+}
+
+const PublicProjectsProjectIdSandboxesRouteChildren: PublicProjectsProjectIdSandboxesRouteChildren =
+  {
+    PublicProjectsProjectIdSandboxesSandboxIdRoute:
+      PublicProjectsProjectIdSandboxesSandboxIdRoute,
+    PublicProjectsProjectIdSandboxesIndexRoute:
+      PublicProjectsProjectIdSandboxesIndexRoute,
+  }
+
+const PublicProjectsProjectIdSandboxesRouteWithChildren =
+  PublicProjectsProjectIdSandboxesRoute._addFileChildren(
+    PublicProjectsProjectIdSandboxesRouteChildren,
   )
 
 interface PublicProjectsProjectIdSettingsDomainsRouteChildren {
@@ -12770,6 +13023,7 @@ interface PublicProjectsProjectIdRouteChildren {
   PublicProjectsProjectIdPlaygroundRoute: typeof PublicProjectsProjectIdPlaygroundRoute
   PublicProjectsProjectIdRealtimeRoute: typeof PublicProjectsProjectIdRealtimeRouteWithChildren
   PublicProjectsProjectIdReviewsRoute: typeof PublicProjectsProjectIdReviewsRouteWithChildren
+  PublicProjectsProjectIdSandboxesRoute: typeof PublicProjectsProjectIdSandboxesRouteWithChildren
   PublicProjectsProjectIdSettingsRoute: typeof PublicProjectsProjectIdSettingsRouteWithChildren
   PublicProjectsProjectIdStorageRoute: typeof PublicProjectsProjectIdStorageRouteWithChildren
   PublicProjectsProjectIdStoresRoute: typeof PublicProjectsProjectIdStoresRouteWithChildren
@@ -12817,6 +13071,8 @@ const PublicProjectsProjectIdRouteChildren: PublicProjectsProjectIdRouteChildren
       PublicProjectsProjectIdRealtimeRouteWithChildren,
     PublicProjectsProjectIdReviewsRoute:
       PublicProjectsProjectIdReviewsRouteWithChildren,
+    PublicProjectsProjectIdSandboxesRoute:
+      PublicProjectsProjectIdSandboxesRouteWithChildren,
     PublicProjectsProjectIdSettingsRoute:
       PublicProjectsProjectIdSettingsRouteWithChildren,
     PublicProjectsProjectIdStorageRoute:
@@ -12847,11 +13103,10 @@ const PublicProjectsProjectIdRouteWithChildren =
 
 interface PublicRouteChildren {
   PublicAccountRoute: typeof PublicAccountRouteWithChildren
+  PublicAdminRoute: typeof PublicAdminRouteWithChildren
   PublicAgentRoute: typeof PublicAgentRouteWithChildren
   PublicAppRoute: typeof PublicAppRoute
   PublicAssistantRoute: typeof PublicAssistantRoute
-  PublicBlocksRoute: typeof PublicBlocksRoute
-  PublicCacheRoute: typeof PublicCacheRoute
   PublicCompsRoute: typeof PublicCompsRoute
   PublicInitRoute: typeof PublicInitRoute
   PublicOnboardingRoute: typeof PublicOnboardingRoute
@@ -12888,11 +13143,10 @@ interface PublicRouteChildren {
 
 const PublicRouteChildren: PublicRouteChildren = {
   PublicAccountRoute: PublicAccountRouteWithChildren,
+  PublicAdminRoute: PublicAdminRouteWithChildren,
   PublicAgentRoute: PublicAgentRouteWithChildren,
   PublicAppRoute: PublicAppRoute,
   PublicAssistantRoute: PublicAssistantRoute,
-  PublicBlocksRoute: PublicBlocksRoute,
-  PublicCacheRoute: PublicCacheRoute,
   PublicCompsRoute: PublicCompsRoute,
   PublicInitRoute: PublicInitRoute,
   PublicOnboardingRoute: PublicOnboardingRoute,
@@ -12955,24 +13209,6 @@ const DocsRouteChildren: DocsRouteChildren = {
 
 const DocsRouteWithChildren = DocsRoute._addFileChildren(DocsRouteChildren)
 
-interface GeneratorRouteChildren {
-  GeneratorGenerationIdRoute: typeof GeneratorGenerationIdRoute
-  GeneratorIndexRoute: typeof GeneratorIndexRoute
-  GeneratorDiagramsGenerationIdRoute: typeof GeneratorDiagramsGenerationIdRoute
-  GeneratorDiagramsIndexRoute: typeof GeneratorDiagramsIndexRoute
-}
-
-const GeneratorRouteChildren: GeneratorRouteChildren = {
-  GeneratorGenerationIdRoute: GeneratorGenerationIdRoute,
-  GeneratorIndexRoute: GeneratorIndexRoute,
-  GeneratorDiagramsGenerationIdRoute: GeneratorDiagramsGenerationIdRoute,
-  GeneratorDiagramsIndexRoute: GeneratorDiagramsIndexRoute,
-}
-
-const GeneratorRouteWithChildren = GeneratorRoute._addFileChildren(
-  GeneratorRouteChildren,
-)
-
 interface ApiBirdApiKeysRouteChildren {
   ApiBirdApiKeysApiKeyIdRoute: typeof ApiBirdApiKeysApiKeyIdRoute
 }
@@ -12984,17 +13220,6 @@ const ApiBirdApiKeysRouteChildren: ApiBirdApiKeysRouteChildren = {
 const ApiBirdApiKeysRouteWithChildren = ApiBirdApiKeysRoute._addFileChildren(
   ApiBirdApiKeysRouteChildren,
 )
-
-interface ApiGeneratorCoverRouteChildren {
-  ApiGeneratorCoverEncodeRoute: typeof ApiGeneratorCoverEncodeRoute
-}
-
-const ApiGeneratorCoverRouteChildren: ApiGeneratorCoverRouteChildren = {
-  ApiGeneratorCoverEncodeRoute: ApiGeneratorCoverEncodeRoute,
-}
-
-const ApiGeneratorCoverRouteWithChildren =
-  ApiGeneratorCoverRoute._addFileChildren(ApiGeneratorCoverRouteChildren)
 
 interface ApiResendApiKeysRouteChildren {
   ApiResendApiKeysApiKeyIdRoute: typeof ApiResendApiKeysApiKeyIdRoute
@@ -13014,13 +13239,13 @@ const rootRouteChildren: RootRouteChildren = {
   PublicRoute: PublicRouteWithChildren,
   AlternativeToDotmdRoute: AlternativeToDotmdRoute,
   AuthDotmdRoute: AuthDotmdRoute,
+  BeepRoute: BeepRoute,
   BlogDotmdRoute: BlogDotmdRoute,
   ChangelogDotmdRoute: ChangelogDotmdRoute,
   DiscordRoute: DiscordRoute,
   DocsRoute: DocsRouteWithChildren,
   DocsDotmdRoute: DocsDotmdRoute,
   ForAgentsDotmdRoute: ForAgentsDotmdRoute,
-  GeneratorRoute: GeneratorRouteWithChildren,
   IndexDotmdRoute: IndexDotmdRoute,
   IntegrationsDotmdRoute: IntegrationsDotmdRoute,
   LlmsFullDottxtRoute: LlmsFullDottxtRoute,
@@ -13052,8 +13277,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBlogRssDotxmlRoute: ApiBlogRssDotxmlRoute,
   ApiChangelogRssDotxmlRoute: ApiChangelogRssDotxmlRoute,
   ApiDebugIpRoute: ApiDebugIpRoute,
-  ApiGeneratorCoverRoute: ApiGeneratorCoverRouteWithChildren,
-  ApiGeneratorDiagramRoute: ApiGeneratorDiagramRoute,
   ApiOgCoverDotjpgRoute: ApiOgCoverDotjpgRoute,
   ApiOgImageDotpngRoute: ApiOgImageDotpngRoute,
   ApiOgInitDotpngRoute: ApiOgInitDotpngRoute,
