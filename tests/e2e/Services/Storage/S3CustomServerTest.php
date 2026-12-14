@@ -410,12 +410,12 @@ final class S3CustomServerTest extends Scope
     #[Group('s3')]
     public function testUploadPartInheritedLimit(): void
     {
-        // A bucket set to 0 inherits the server's per-file limit instead of taking writes of any size
+        // A bucket set to 0 inherits the plan's per-file limit, or the server's without a plan, instead of taking writes of any size
         $bucketId = $this->setupBucket(['maximumFileSize' => 0]);
         $key = 'limits/' . Id::unique() . '.bin';
         $uploadId = $this->createMultipartUpload($bucketId, $key);
         $part = \str_repeat('a', self::PART_SIZE);
-        $parts = \intdiv((int) System::getEnv('_APP_STORAGE_LIMIT', '0'), self::PART_SIZE);
+        $parts = \intdiv($this->inheritedFileSizeLimit(), self::PART_SIZE);
 
         try {
             /**
@@ -864,6 +864,21 @@ final class S3CustomServerTest extends Scope
     /**
      * @param array<string, mixed> $attributes
      */
+    /**
+     * The per-file limit a bucket set to 0 inherits: the REST default for a new bucket, which is
+     * the plan's limit or the server's without a plan, capped by the server's.
+     */
+    private function inheritedFileSizeLimit(): int
+    {
+        $bucket = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $this->setupBucket(), \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(200, $bucket['headers']['status-code'], \json_encode($bucket['body']));
+
+        return \min((int) $bucket['body']['maximumFileSize'], (int) System::getEnv('_APP_STORAGE_LIMIT', '0'));
+    }
+
     private function setupBucket(array $attributes = []): string
     {
         $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', \array_merge([
