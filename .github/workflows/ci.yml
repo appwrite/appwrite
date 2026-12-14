@@ -48,10 +48,11 @@ jobs:
       services: ${{ steps.matrix.outputs.services }}
       groups: ${{ steps.matrix.outputs.groups }}
       databases: >-
-        ${{ (github.event_name == 'workflow_dispatch' || steps.filter.outputs.database == 'true')
-        && '["MariaDB","PostgreSQL","MongoDB"]' || '["PostgreSQL"]' }}
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x'))
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["MariaDB"]' }}
       modes: >-
-        ${{ (github.event_name == 'workflow_dispatch' || steps.filter.outputs.database == 'true')
+        ${{ (github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.filter.outputs.database == 'true')
         && '["dedicated","shared"]' || '["dedicated"]' }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
