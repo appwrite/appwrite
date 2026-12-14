@@ -109,7 +109,6 @@ import {
   type OrganizationSetupPhase,
   type OrganizationSetupProgressState,
 } from './change-plan/OrganizationSetupProgress'
-import { Textarea } from '@/components/ui/textarea'
 import { confirmPayment } from '@/lib/utils/stripe'
 import {
   isOrganizationWriteResult,
