@@ -389,7 +389,10 @@ async fn only_the_hook_s_own_reads_select_a_relationship_column() {
 }
 
 /// The steps (`crate::macros::step!`) and the Spy's reads `find` takes.
-async fn work(spy: &Arc<Spy>, find: impl std::future::Future<Output = crate::error::Result<Vec<Document>>>) -> (u64, usize) {
+async fn work(
+    spy: &Arc<Spy>,
+    find: impl std::future::Future<Output = crate::error::Result<Vec<Document>>>,
+) -> (u64, usize) {
     let reads = || spy.finds.load(Ordering::SeqCst) + spy.document_reads.load(Ordering::SeqCst);
     crate::macros::steps();
     let before = reads();
