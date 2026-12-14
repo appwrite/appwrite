@@ -48,6 +48,10 @@ import type {
   PendingDowngradeDeletions,
 } from './change-plan/DowngradeValidation'
 import { DowngradeImpactSummary } from './change-plan/DowngradeImpactSummary'
+import {
+  DowngradeFeedback,
+  type DowngradeFeedbackDraft,
+} from './change-plan/DowngradeFeedback'
 import { ConfirmPlanChange } from './change-plan/ConfirmPlanChange'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { DowngradeAddonWarning } from './change-plan/DowngradeAddonWarning'
