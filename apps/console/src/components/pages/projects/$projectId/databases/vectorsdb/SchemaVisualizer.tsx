@@ -1034,27 +1034,27 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     }
   }
 
-  const handleOpenInCursor = async () => {
+  const handleOpenInGrokBuild = async () => {
     if (!databaseSchema) {
       toast.error(t('Schema not loaded yet'))
       return
     }
     try {
-      const { getCursorDeepLink, formatSchemaAsJSON } =
+      const { getGrokBuildDeepLink, formatSchemaAsJSON } =
         await import('@/lib/utils/database-schema-export')
-      const deepLink = getCursorDeepLink(databaseSchema)
+      const deepLink = getGrokBuildDeepLink(databaseSchema)
       // Also copy to clipboard as fallback
       const json = formatSchemaAsJSON(databaseSchema)
       await navigator.clipboard.writeText(json)
       // Try to open app protocol link, fallback to clipboard message
       try {
         window.location.href = deepLink
-        toast.success(t('Opening Cursor with schema context...'))
+        toast.success(t('Opening Grok Build with schema context...'))
       } catch {
-        toast.success(t('Schema copied to clipboard. Paste it in Cursor.'))
+        toast.success(t('Schema copied to clipboard. Paste it in Grok Build.'))
       }
     } catch {
-      toast.error(t('Failed to open Cursor'))
+      toast.error(t('Failed to open Grok Build'))
     }
   }
 
@@ -1391,13 +1391,13 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
               />
               Claude
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleOpenInCursor}>
+            <DropdownMenuItem onClick={handleOpenInGrokBuild}>
               <img
-                src="/icons/cursor-ai.svg"
-                alt="Cursor"
+                src="/icons/grok-build.svg"
+                alt="Grok Build"
                 className={`h-4 w-4 me-2 ${PUBLIC_ICON_MUTED_CLASSES}`}
               />
-              Cursor
+              Grok Build
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleOpenInLovable}>
               <img

@@ -1,19 +1,18 @@
 import { createFileRoute, useNavigate, useParams } from '@tanstack/react-router'
-import { useEffect } from 'react'
-import { CreateDatabaseWizardView } from '@/components/pages/projects/$projectId/databases/create/CreateDatabaseWizardView'
+import { lazy, Suspense, useEffect } from 'react'
 import { isCloudDedicatedDatabasesEnabled } from '@/lib/database-routes'
 import {
   createDatabaseWizardSearchSchema,
   parseCreateDatabaseWizardInitialDbType,
 } from '@/lib/databases/create-database-wizard-search'
-import {
-  databaseSpecificationsQueryOptions,
-  enabledDatabaseSpecificationsSources,
-  organizationPlanQueryOptions,
-  projectQueryOptions,
-} from '@/lib/react-query/hooks'
 import { projectSupportsDedicatedDatabaseCompute } from '@/lib/databases/dedicated-database-regions'
 import { pageTitle } from '@/lib/utils/page-title'
+
+const CreateDatabaseWizardView = lazy(() =>
+  import(
+    '@/components/pages/projects/$projectId/databases/create/CreateDatabaseWizardView'
+  ).then((m) => ({ default: m.CreateDatabaseWizardView })),
+)
 
 export const Route = createFileRoute(
   '/_public/projects/$projectId/databases/create',
@@ -27,6 +26,19 @@ export const Route = createFileRoute(
     const { projectId } = params
     const { queryClient } = context
     if (!projectId) return
+
+    const [
+      { projectQueryOptions },
+      { organizationPlanQueryOptions },
+      {
+        databaseSpecificationsQueryOptions,
+        enabledDatabaseSpecificationsSources,
+      },
+    ] = await Promise.all([
+      import('@/lib/react-query/hooks/projects'),
+      import('@/lib/react-query/hooks/organizations'),
+      import('@/lib/react-query/hooks/databases'),
+    ])
 
     const projectData = await queryClient.ensureQueryData(
       projectQueryOptions(projectId),
@@ -77,5 +89,9 @@ function CreateDatabaseWizardPage() {
     return null
   }
 
-  return <CreateDatabaseWizardView initialDbType={initialDbType} />
+  return (
+    <Suspense fallback={null}>
+      <CreateDatabaseWizardView initialDbType={initialDbType} />
+    </Suspense>
+  )
 }

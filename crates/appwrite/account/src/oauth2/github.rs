@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use serde_json::{Map, Value as Json};
 
-use super::{Exception, GET, OAuth2, Outcome, POST, Provider, empty, field, query, text, urlencode};
+use super::{Exception, GET, OAuth2, Outcome, POST, Provider, empty, field, is_true, query, text, urlencode};
 
 pub(crate) struct Github {
     base: OAuth2,
@@ -179,7 +179,7 @@ impl Provider for Github {
     }
 
     async fn is_email_verified(&mut self, access_token: &str) -> Outcome<bool> {
-        Ok(!empty(self.user(access_token).await?.get("verified")))
+        Ok(is_true(self.user(access_token).await?.get("verified")))
     }
 
     async fn user_name(&mut self, access_token: &str) -> Outcome<String> {

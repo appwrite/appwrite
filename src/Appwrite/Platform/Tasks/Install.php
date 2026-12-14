@@ -16,6 +16,7 @@ use Appwrite\Platform\Installer\Server as InstallerServer;
 use Appwrite\Platform\Installer\Validator\AppDomain;
 use Appwrite\Utopia\View;
 use Swoole\Coroutine;
+use Utopia\Analytics\Adapter\Appwrite as Analytics;
 use Utopia\Auth\Proofs\Password;
 use Utopia\Client\Adapter\Curl\Client as CurlAdapter;
 use Utopia\Client\Client;
@@ -58,6 +59,8 @@ class Install extends Action
     private const string APPWRITE_API_URL = 'http://appwrite';
     private const string PROJECT = 'console';
     private const string INSTALLATIONS_URL = 'https://cloud.appwrite.io/v1/growth/installations';
+    private const string ANALYTICS_PROJECT = 'self-hosted';
+    private const string ANALYTICS_PROPERTY = 'installs';
 
     protected bool $isUpgrade = false;
     protected bool $migrate = false;
@@ -322,16 +325,6 @@ class Install extends Action
         }
         $userInput['_APP_DB_ADAPTER'] = $userInput['_APP_DB_ADAPTER'] ?? $database;
         $database = $userInput['_APP_DB_ADAPTER'];
-        if ($database === 'postgresql') {
-            $userInput['_APP_DB_HOST'] = 'postgresql';
-            $userInput['_APP_DB_PORT'] = 5432;
-        } elseif ($database === 'mongodb') {
-            $userInput['_APP_DB_HOST'] = 'mongodb';
-            $userInput['_APP_DB_PORT'] = 27017;
-        } elseif ($database === 'mariadb') {
-            $userInput['_APP_DB_HOST'] = 'mariadb';
-            $userInput['_APP_DB_PORT'] = 3306;
-        }
 
         $conflict = $this->findDatabaseVolumeConflict($database);
         if ($conflict !== null) {
@@ -490,8 +483,13 @@ class Install extends Action
         // Multiline values (e.g. GitHub App PEM private keys) are allowed; env.phtml
         // encodes them as escaped single-line double-quoted assignments.
 
-        // Set database-specific connection details
+        // Point at the bundled database container, unless the host is an external database kept from the existing .env
         $database = $input['_APP_DB_ADAPTER'] ?? 'postgresql';
+        $host = (string) ($input['_APP_DB_HOST'] ?? '');
+        if ($host !== '' && !\in_array($host, ['mongodb', 'mariadb', 'postgresql'], true)) {
+            return $input;
+        }
+
         if ($database === 'mongodb') {
             $input['_APP_DB_HOST'] = 'mongodb';
             $input['_APP_DB_PORT'] = 27017;
@@ -1127,6 +1125,14 @@ class Install extends Action
                         'X-Appwrite-Project' => self::PROJECT,
                     ],
                 ));
+        } catch (\Throwable) {
+            // tracking shouldn't block installation
+        }
+
+        try {
+            (new Analytics(self::ANALYTICS_PROJECT, self::ANALYTICS_PROPERTY))
+                ->setUserAgent($report->userAgent())
+                ->createEvent($report->event());
         } catch (\Throwable) {
             // tracking shouldn't block installation
         }

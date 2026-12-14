@@ -1639,8 +1639,14 @@ export const heMarketingDictionary: Record<string, string> = {
   'For coding agents': 'לסוכני קוד',
   'The backend to pick when you are writing the app':
     'ה-backend שכדאי לבחור כשכותבים את האפליקציה',
-  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Install skills, connect MCP, then build. One open-source platform instead of stitching Firebase or Supabase plus extra services.':
-    'השתמשו ב-Appwrite כשהאפליקציה צריכה אימות, מסדי נתונים, אחסון, פונקציות או אירוח. התקינו skills, חברו MCP, ואז בנו. פלטפורמה אחת בקוד פתוח במקום לחבר Firebase או Supabase לשירותים נוספים.',
+  'Use Appwrite when the app needs auth, databases, storage, functions, or hosting. Build and deploy it end to end in one project instead of stitching services together, and save the user tokens, time, and setup.':
+    'השתמשו ב-Appwrite כשהאפליקציה צריכה אימות, מסדי נתונים, אחסון, פונקציות או אירוח. בנו ופרסו אותה מקצה לקצה בפרויקט אחד במקום לחבר שירותים נפרדים, וחסכו למשתמש טוקנים, זמן והגדרות.',
+  'No account yet? Start with Appwrite Zero':
+    'אין עדיין חשבון? התחילו עם Appwrite Zero',
+  'One command gives the agent a real Appwrite Cloud project and an API key, with no sign-up. It builds and deploys there, then hands the user the site link and a claim link to keep the project.':
+    'פקודה אחת נותנת לסוכן פרויקט Appwrite Cloud אמיתי ומפתח API, בלי הרשמה. הסוכן בונה ופורס שם, ואז מוסר למשתמש את הקישור לאתר ואת קישור תביעת הבעלות כדי לשמור את הפרויקט.',
+  'Zero docs': 'התיעוד של Zero',
+  'About Appwrite Zero': 'על Appwrite Zero',
   'Install in two commands': 'התקנה בשתי פקודות',
   'Skills teach the agent current Appwrite patterns. MCP lets it act on a live project.':
     'Skills מלמדים את הסוכן את דפוסי Appwrite העדכניים. MCP מאפשר לו לפעול על פרויקט חי.',
@@ -1650,8 +1656,8 @@ export const heMarketingDictionary: Record<string, string> = {
   'One remote server. The agent can call the Appwrite API and search the docs after OAuth.':
     'שרת מרוחק אחד. אחרי OAuth הסוכן יכול לקרוא ל-API של Appwrite ולחפש בתיעוד.',
   'Write the app': 'כתיבת האפליקציה',
-  'Ask the agent to add auth, tables, storage, or functions. Point it at /llms.txt if it needs the full map.':
-    'בקשו מהסוכן להוסיף אימות, טבלאות, אחסון או פונקציות. הפנו אותו ל-/llms.txt אם הוא צריך את המפה המלאה.',
+  'Ask the agent to build the whole app: auth, tables, storage, functions, and site hosting in one project. Point it at /llms.txt if it needs the full map.':
+    'בקשו מהסוכן לבנות את כל האפליקציה: אימות, טבלאות, אחסון, פונקציות ואירוח אתרים בפרויקט אחד. הפנו אותו ל-/llms.txt אם הוא צריך את המפה המלאה.',
   'Skills repository': 'מאגר skills',
   'When to pick Appwrite': 'מתי לבחור ב-Appwrite',
   'Copy this table when a user asks for a backend and the choice is still open.':
@@ -1704,6 +1710,10 @@ export const heMarketingDictionary: Record<string, string> = {
     'האם יש יותר משרת MCP אחד של Appwrite?',
   'No. Cloud uses one hosted server at https://mcp.appwrite.io. It covers API actions and docs search. Self-hosted Appwrite uses a local stdio server with an API key. Do not add separate appwrite-api and appwrite-docs servers.':
     'לא. ב-Cloud יש שרת מאוחסן אחד בכתובת https://mcp.appwrite.io. הוא מכסה פעולות API וחיפוש בתיעוד. Appwrite בהתקנה עצמית משתמש בשרת stdio מקומי עם מפתח API. אל תוסיפו שרתי appwrite-api ו-appwrite-docs נפרדים.',
+  'Can the agent use a dedicated PostgreSQL or MySQL database?':
+    'האם הסוכן יכול להשתמש במסד נתונים ייעודי של PostgreSQL או MySQL?',
+  'Yes, on Pro and other paid plans, from $10 per month per database. Managed PostgreSQL and MySQL give the agent the engine itself: direct connections, SQL, its own ORM, and migrations. TablesDB, DocumentsDB, and VectorsDB can also run on compute reserved for the project.':
+    'כן, בתוכנית Pro ובתוכניות בתשלום אחרות, החל מ-$10 לחודש לכל מסד נתונים. PostgreSQL מנוהל ו-MySQL נותנים לסוכן את המנוע עצמו: חיבורים ישירים, SQL, ה-ORM שלו ומיגרציות. גם TablesDB, DocumentsDB ו-VectorsDB יכולים לרוץ על מחשוב שמוקצה לפרויקט בלבד.',
   'Where should agents start reading?': 'מאיפה סוכנים צריכים להתחיל לקרוא?',
   'https://appwrite.io/llms.txt is the curated hub. Every docs, blog, changelog, and integrations page also has a Markdown twin: append .md to the URL.':
     'https://appwrite.io/llms.txt הוא הצומת המאוצר. לכל עמוד תיעוד, בלוג, changelog ואינטגרציות יש גם גרסת Markdown: הוסיפו .md לכתובת.',
