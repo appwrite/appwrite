@@ -39,6 +39,6 @@ final class OriginTest extends TestCase
     #[DataProvider('origins')]
     public function testNormalize(string $rpId, string $origin, ?string $expected): void
     {
-        $this->assertSame($expected, (new Origin($rpId))->normalize($origin));
+        $this->assertSame($expected, new Origin($rpId)->normalize($origin));
     }
 }

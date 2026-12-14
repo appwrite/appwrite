@@ -132,7 +132,7 @@ class Create extends Action
 
         $destination = '';
         if ($hasSource) {
-            $destination = $deviceForSites->getPath($deploymentId . '.' . \pathinfo('code.tar.gz', PATHINFO_EXTENSION));
+            $destination = $deviceForSites->getPath($deploymentId . '.' . \pathinfo($path, PATHINFO_EXTENSION));
             $deviceForSites->copy($path, $destination);
         }
 

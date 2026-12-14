@@ -40,3 +40,6 @@ utopia-database = { workspace = true, default-features = false, features = ["eng
 [package.metadata.utopia]
 category = "security"
 php-sync = "a78e83c8c4e5b520c3bf14ade78b0ef69cac44e2"
+
+[lints]
+workspace = true

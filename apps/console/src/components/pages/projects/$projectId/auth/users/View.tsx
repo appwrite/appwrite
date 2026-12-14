@@ -33,6 +33,7 @@ import {
   Check,
   ShieldAlert,
   Network,
+  QrCode,
 } from 'lucide-react'
 import type { Models } from '@appwrite.io/console'
 import { AuthenticatorType, MessagingProviderType } from '@appwrite.io/console'
@@ -3225,6 +3226,7 @@ function SessionsTab({
       twitch: 'Twitch',
       spotify: 'Spotify',
       ldap: 'LDAP',
+      qr: 'QR code',
     }
     return nameMap[provider.toLowerCase()] || provider
   }
@@ -3362,6 +3364,8 @@ function SessionsTab({
                                 />
                               ) : session.provider === 'ldap' ? (
                                 <Network className="h-3 w-3 text-muted-foreground/60" />
+                              ) : session.provider === 'qr' ? (
+                                <QrCode className="h-3 w-3 text-muted-foreground/60" />
                               ) : (
                                 <Key className="h-3 w-3 text-muted-foreground/60" />
                               )}

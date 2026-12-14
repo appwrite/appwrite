@@ -65,12 +65,16 @@ import {
   type UsageFiltersContextValue,
 } from '../usage/usage-filters-context'
 
+import {
+  type ResourceUsageCategory,
+  resourceUsageCategories,
+} from './resource-usage-categories'
+export { resourceUsageCategories, type ResourceUsageCategory }
+
 // Requests and Bandwidth share the network filter columns; the resource
 // itself is pinned, so its own columns are not offered again.
 const NETWORK_CATEGORY = 'requests'
 const PINNED_ATTRIBUTES = new Set(['resourceId', 'resourceType'])
-
-export type ResourceUsageCategory = 'compute' | 'requests' | 'bandwidth'
 
 const CATEGORIES: Record<
   ResourceUsageCategory,
@@ -79,15 +83,6 @@ const CATEGORIES: Record<
   compute: { label: 'Compute', icon: Cpu },
   requests: { label: 'Requests', icon: Activity },
   bandwidth: { label: 'Bandwidth', icon: ArrowUpDown },
-}
-
-/** Usage categories of a resource, its main one first: compute for a function, requests for a site. */
-export function resourceUsageCategories(
-  resourceType: 'function' | 'site',
-): ResourceUsageCategory[] {
-  return resourceType === 'function'
-    ? ['compute', 'requests', 'bandwidth']
-    : ['requests', 'bandwidth', 'compute']
 }
 
 type ResourceUsageProps = {

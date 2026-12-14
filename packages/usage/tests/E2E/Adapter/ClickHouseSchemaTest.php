@@ -447,6 +447,70 @@ class ClickHouseSchemaTest extends ClickHouseTestCase
         }
     }
 
+    /**
+     * Production nyc3 and fra1 carry both names: the defined
+     * `index-resourceType`, already built, and the old `index-resource`
+     * beside it. Dropping the old one must not rebuild the defined one over
+     * the whole table (about 18 billion rows in fra1).
+     */
+    public function testMigrateDropsADuplicateWithoutRebuildingTheLiveDefinedIndex(): void
+    {
+        $adapter = $this->migrationAdapter('utopia_usage_schema_index_both');
+        $database = $this->databaseName($adapter);
+        $tables = [
+            $this->resolveTableName($adapter, 'getGaugesTableName') => 'set(0)',
+            $this->resolveTableName($adapter, 'getEventsTableName') => 'bloom_filter',
+        ];
+        $dailyMv = "`{$database}`.`{$this->resolveTableName($adapter, 'getTableName')}_events_daily_mv`";
+
+        $this->queryRaw($adapter, "DROP TABLE IF EXISTS {$dailyMv}");
+        foreach ($tables as $table => $type) {
+            $this->queryRaw($adapter, "DROP TABLE IF EXISTS `{$database}`.`{$table}`");
+        }
+
+        $usage = new Usage($adapter);
+        $usage->migrate();
+
+        foreach ($tables as $table => $type) {
+            $this->queryRaw($adapter, "ALTER TABLE `{$database}`.`{$table}` ADD INDEX `index-resource` (`resourceType`) TYPE {$type} GRANULARITY 1");
+            $this->assertArrayHasKey('index-resourceType', $this->skipIndexes($adapter, $table));
+            $this->assertArrayHasKey('index-resource', $this->skipIndexes($adapter, $table));
+        }
+
+        $usage->migrate();
+
+        foreach ($tables as $table => $type) {
+            $indexes = $this->skipIndexes($adapter, $table);
+            $this->assertArrayNotHasKey('index-resource', $indexes, "{$table}: the duplicate must be dropped");
+            $this->assertSame(['expression' => 'resourceType', 'type' => $type], $indexes['index-resourceType'], "{$table}: the defined index must stay");
+            $this->assertStringNotContainsString('MATERIALIZE INDEX', $this->mutationCommands($adapter, $table), "{$table}: a live defined index must not be rebuilt over the whole table");
+        }
+    }
+
+    /**
+     * A defined index the table lacks is added for the parts written from now
+     * on; older parts gain it when they merge. Building it over every existing
+     * part is a separate, deliberate step.
+     */
+    public function testMigrateAddsAMissingIndexWithoutBuildingItOverExistingParts(): void
+    {
+        $adapter = $this->migrationAdapter('utopia_usage_schema_index_missing');
+        $table = $this->resolveTableName($adapter, 'getGaugesTableName');
+        $gaugesTable = "`{$this->databaseName($adapter)}`.`{$table}`";
+
+        $this->queryRaw($adapter, "DROP TABLE IF EXISTS {$gaugesTable}");
+
+        $usage = new Usage($adapter);
+        $usage->migrate();
+        $this->queryRaw($adapter, "ALTER TABLE {$gaugesTable} DROP INDEX `index-resourceId`");
+        $this->assertArrayNotHasKey('index-resourceId', $this->skipIndexes($adapter, $table));
+
+        $usage->migrate();
+
+        $this->assertSame(['expression' => 'resourceId', 'type' => 'bloom_filter'], $this->skipIndexes($adapter, $table)['index-resourceId']);
+        $this->assertStringNotContainsString('MATERIALIZE INDEX', $this->mutationCommands($adapter, $table));
+    }
+
     public function testMigrateCreatesNewTablesWithTheRetention(): void
     {
         $adapter = new ClickHouseAdapter(

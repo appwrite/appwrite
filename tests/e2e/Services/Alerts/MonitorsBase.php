@@ -242,6 +242,13 @@ trait MonitorsBase
         $this->assertTrue($raised['body']['critical']);
         $this->assertSame('critical', $this->getMonitor($raised['body']['$id'])['body']['severity']);
 
+        // 2.8.0 clients get the current shape, with no `critical` flag.
+        $current = \array_merge($this->headers(), ['x-appwrite-response-format' => '2.8.0']);
+        $response = $this->client->call(Client::METHOD_GET, '/monitors/' . $raised['body']['$id'], $current);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('critical', $response['body']['severity']);
+        $this->assertArrayNotHasKey('critical', $response['body']);
+
         /**
          * Test for FAILURE
          */
