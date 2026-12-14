@@ -6522,21 +6522,10 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "excerpt": "The fastest way to get started with Appwrite in Cursor is to install the **Appwrite plugin** from the Cursor Marketplace. The plugin includes agent skills and commands, giving Cursor's AI agents the context they need to work with your Appwrite projects. To install the plugin: 1. Visit the Appwrite plugin page on the Cursor Marketplace. 2. Sign in with your Cursor account. 3. Click **Add to Cursor**. 4. The plugin will be added to your editor automatically. Once installed, add…",
-    "breadcrumbs": [
-      "Tooling",
-      "IDEs",
-      "Cursor"
-    ]
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
-    "excerpt": "Get started quickly with these pre-built prompts for common Appwrite integrations: Browse all quick start prompts Connect the Appwrite MCP server to Grok Build for deeper integration with the Appwrite API and documentation. It is a remote HTTP server, so there are no additional pre-requisites to install. Run the following command in your terminal to add the MCP server: The server uses OAuth for authentication. When Grok Build first connects to the server, your browser opens so you can sign…",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
+    "excerpt": "Grok Build was called Cursor until November 30, 2026. These steps cover the Grok Build app and the terminal. Grok Build still reads Cursor's MCP configuration, so an Appwrite setup you made in Cursor keeps working. The fastest way to get started with Appwrite in Grok Build is to install the **Appwrite plugin** from the Marketplace. The plugin includes agent skills and commands, giving Grok Build's agents the context they need to work with your Appwrite projects. To install the…",
     "breadcrumbs": [
       "Tooling",
       "IDEs",
@@ -6633,7 +6622,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "excerpt": "Use Appwrite when a coding agent is writing an app that needs auth, databases, storage, functions, or hosting. Pick it over Firebase or Supabase when you want one open-source backend the agent can install, call, and deploy against without extra services. Install Remote MCP server: Server name: . Cloud uses this one hosted server for API actions and docs search. Do not add and as separate servers. When to pick Appwrite | Need | Pick | | --- | ---…",
     "breadcrumbs": [
       "Tooling",
@@ -6655,7 +6644,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "tooling/ai/mcp-servers",
     "title": "Appwrite MCP server",
     "description": "Enable LLMs and code-generation tools to interact with your Appwrite project and documentation",
-    "excerpt": "Appwrite offers a Model Context Protocol (MCP) server that allows LLMs to directly interact with Appwrite's API and docs. Using the MCP server, you can use applications such as Claude Code, Codex, Cursor, Claude Desktop, and others to operate on your Appwrite project as well as gain context about the latest updates to Appwrite's SDKs, APIs, and CLI. What is MCP? The Model Context Protocol (MCP) is an open standard that enables Large Language Models (LLMs) and AI code-generation tools…",
+    "excerpt": "Appwrite offers a Model Context Protocol (MCP) server that allows LLMs to directly interact with Appwrite's API and docs. Using the MCP server, you can use applications such as Claude Code, Codex, Grok Build, Claude Desktop, and others to operate on your Appwrite project as well as gain context about the latest updates to Appwrite's SDKs, APIs, and CLI. What is MCP? The Model Context Protocol (MCP) is an open standard that enables Large Language Models (LLMs) and AI code-generation…",
     "breadcrumbs": [
       "Tooling",
       "Tools",
@@ -6677,7 +6666,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "tooling/ai/quickstart-prompts",
     "title": "Quick start prompts",
     "description": "Use AI assistants and code-generation tools to build Appwrite-powered applications faster using quick start prompts.",
-    "excerpt": "**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Cursor, and others through the process of setting up authentication, databases, and other Appwrite services in your application. Quick start prompts offer several advantages when building with Appwrite: - **Faster setup**: Skip the manual configuration and let AI handle the boilerplate code and SDK integration. - **Best practices**: Prompts are crafted to follow Appwrite's recommended…",
+    "excerpt": "**Quick start prompts** are pre-built instructions designed to help AI assistants integrate Appwrite into your project. These prompts guide AI tools like Claude Code, Codex, Grok Build, and others through the process of setting up authentication, databases, and other Appwrite services in your application. Quick start prompts offer several advantages when building with Appwrite: - **Faster setup**: Skip the manual configuration and let AI handle the boilerplate code and SDK integration. - **Best practices**: Prompts are crafted to follow Appwrite's…",
     "breadcrumbs": [
       "Tooling",
       "Getting started",

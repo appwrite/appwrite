@@ -855,7 +855,10 @@ impl Store {
     /// `increaseDocumentAttribute(...)`: changes nothing and returns false
     /// when the stored value already crosses a bound (8.3.6); exact for
     /// integers beyond PHP's range.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn increase(
         &mut self,
         ctx: &Ctx,

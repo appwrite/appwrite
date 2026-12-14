@@ -244,6 +244,37 @@ abstract class Base extends TestCase
         $this->assertFalse(self::$cache->load('empty-string', 60, 'empty-string'));
     }
 
+    #[DataProvider('emptyStrings')]
+    public function testEmptyStringIsRefusedWithCompareAndSwap(string $data): void
+    {
+        if (! self::$cache->supportsVersioning()) {
+            $this->markTestSkipped('This adapter cannot perform conditional fills.');
+        }
+
+        $key = 'empty-string-swap';
+        self::$cache->purge($key);
+
+        $this->assertFalse(self::$cache->compareAndSwap($key, $data, self::$cache->loadVersioned($key)['version']));
+        $this->assertFalse(self::$cache->load($key, 60));
+    }
+
+    #[DataProvider('emptyStrings')]
+    public function testEmptyStringFieldIsStoredInABatch(string $data): void
+    {
+        $key = 'empty-string-batch';
+        self::$cache->purge($key);
+
+        if (self::$cache->saveMany($key, ['documents' => []]) === false) {
+            $this->markTestSkipped('This adapter does not store fields.');
+        }
+
+        self::$cache->saveMany($key, ['total' => $data]);
+
+        $this->assertSame(['documents' => [], 'total' => $data], self::$cache->loadMany($key, 60, ['documents', 'total']));
+
+        self::$cache->purge($key);
+    }
+
     public function testPing(): void
     {
         $this->assertEquals(true, self::$cache->ping());

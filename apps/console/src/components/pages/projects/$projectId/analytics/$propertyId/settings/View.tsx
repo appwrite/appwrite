@@ -2,6 +2,7 @@ import type { Models } from '@appwrite.io/console'
 import { ServiceHeader } from '@/components/pages/projects/$projectId/shared/ServiceHeader'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
+import { propertyType } from '@/lib/analytics-wizard/property-types'
 import {
   useAnalyticsProperty,
   useOrganizationScopes,
@@ -23,6 +24,8 @@ interface ViewProps {
   onBack?: () => void
   /** The property from the route loader, so the first paint has it. */
   initialProperty?: Models.AnalyticsProperty
+  /** The filters from `?query=`, kept for the other tabs. */
+  filterQuery?: string
 }
 
 /**
@@ -35,15 +38,19 @@ export function View({
   propertyId,
   onBack,
   initialProperty,
+  filterQuery,
 }: ViewProps) {
   const t = useT()
-  const tabs = usePropertyTabs(projectId, propertyId)
 
   const { property: propertyFromHook, isLoading } = useAnalyticsProperty(
     projectId,
     propertyId,
   )
   const property = propertyFromHook ?? initialProperty
+  const tabs = usePropertyTabs(projectId, propertyId, {
+    type: property ? propertyType(property) : undefined,
+    query: filterQuery,
+  })
 
   const { project } = useProject(projectId)
   const { features } = useConsoleProfile()

@@ -2652,8 +2652,8 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/tooling/ai/agents/codex',
           },
           {
-            label: 'Cursor',
-            href: '/docs/tooling/ai/agents/cursor',
+            label: 'Grok Build',
+            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'VS Code',
@@ -2670,10 +2670,6 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Google Antigravity',
             href: '/docs/tooling/ai/agents/antigravity',
-          },
-          {
-            label: 'Grok Build',
-            href: '/docs/tooling/ai/agents/grok-build',
           },
           {
             label: 'Pi',

@@ -96,8 +96,8 @@ Hosted MCP for API and docs, for external coding agents and tools.
 {% cards_item href="/docs/tooling/ai/skills" title="Agent skills" %}
 Installable Appwrite knowledge packs for coding agents across SDKs.
 {% /cards_item %}
-{% cards_item href="/docs/tooling/ai/agents/cursor" title="IDE agents" %}
-Connect Cursor, Claude Code, Codex, and other IDEs to Appwrite MCP.
+{% cards_item href="/docs/tooling/ai/agents/grok-build" title="IDE agents" %}
+Connect Claude Code, Codex, Grok Build, and other IDEs to Appwrite MCP.
 {% /cards_item %}
 {% cards_item href="/docs/tooling/ai/arena" title="Appwrite Arena" %}
 Open-source benchmark of how well models understand Appwrite.

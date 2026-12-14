@@ -29,3 +29,6 @@ utopia-async.workspace = true
 [package.metadata.utopia]
 category = "observability"
 php-sync = "eacd96a27146a10aeefe92480af9e93f1a030fcf"
+
+[lints]
+workspace = true

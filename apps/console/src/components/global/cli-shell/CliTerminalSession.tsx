@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
+import '@xterm/xterm/css/xterm.css'
 import type { Terminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import type { SearchAddon } from '@xterm/addon-search'

@@ -435,6 +435,34 @@ trait TeamsBaseClient
         $this->assertEquals(400, $response['headers']['status-code']);
     }
 
+    public function testCreateTeamMembershipLocale(): void
+    {
+        $teamData = $this->createTeamHelper();
+        $teamUid = $teamData['teamUid'];
+        $teamName = $teamData['teamName'];
+        $email = uniqid() . 'friend@localhost.test';
+        $name = 'Friend User';
+
+        $response = $this->client->call(Client::METHOD_POST, '/teams/' . $teamUid . '/memberships', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-locale' => 'zh-cn',
+        ], $this->getHeaders()), [
+            'email' => $email,
+            'name' => $name,
+            'roles' => ['developer'],
+            'url' => 'http://localhost:5000/join-us#title'
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $lastEmail = $this->getLastEmailByAddress($email);
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
+        $this->assertEquals('邀请您加入 ' . $this->getProject()['name'] . ' 的 ' . $teamName . ' 团队', $lastEmail['subject']);
+        $this->assertStringContainsString($name . '，您好：', $lastEmail['html']);
+        $this->assertStringContainsString('谢谢，', $lastEmail['html']);
+    }
+
     public function testNonOwnerMemberCannotInviteAndLeavesNoAccountBehind(): void
     {
         $teamData = $this->createTeamHelper();

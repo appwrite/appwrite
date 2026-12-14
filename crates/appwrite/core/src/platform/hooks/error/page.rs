@@ -41,9 +41,24 @@ fn minify_text(text: &str) -> String {
     trimmed_start.trim_end_matches(|c: char| c.is_whitespace() && c != ' ').to_owned()
 }
 
+/// A call to action the page links to (`Exception::addCTA($label, $url)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cta {
+    pub label: String,
+    pub url: String,
+}
+
 /// The page for an error of `kind` (`type`), status `code` and `message`,
-/// for a project named `project_name`.
-pub(super) fn render(project_name: &str, message: &str, kind: &str, code: u16, development: bool, url: &str) -> String {
+/// for a project named `project_name`, with the error's `ctas` as buttons.
+pub(super) fn render(
+    project_name: &str,
+    message: &str,
+    kind: &str,
+    code: u16,
+    development: bool,
+    url: &str,
+    ctas: &[Cta],
+) -> String {
     let message = escape(message);
     let kind = escape(kind);
     let (label, label_class, message, simple) = match kind.as_str() {
@@ -112,8 +127,19 @@ pub(super) fn render(project_name: &str, message: &str, kind: &str, code: u16, d
         html.push_str("</span> </div> ");
     }
     html.push_str("<div class=\"center\" style=\"margin-top: 20px;\"> ");
+    // The first button is bordered, the rest plain; the trace button is bordered only alone.
+    for (index, cta) in ctas.iter().enumerate() {
+        html.push_str("<a href=\"");
+        html.push_str(&escape(&cta.url));
+        html.push_str("\"> <button class=\"");
+        html.push_str(if index == 0 { "bordered-button" } else { "button" });
+        html.push_str("\"> ");
+        html.push_str(&minify_text(&escape(&cta.label)));
+        html.push_str(" </button> </a> ");
+    }
     if development {
-        html.push_str("<button class=\"bordered-button\" onclick=\"openTraceView()\">View error trace</button> </div> </div> <div id=\"views-trace\" style=\"display: none;\" class=\"error-trace\"> <button class=\"back-button\" onclick=\"openErrorView()\"> Back </button> <div class=\"trace-grid-header\">Error trace</div> </div> </div> ");
+        html.push_str(if ctas.is_empty() { "<button class=\"bordered-button\"" } else { "<button class=\"button\"" });
+        html.push_str(" onclick=\"openTraceView()\">View error trace</button> </div> </div> <div id=\"views-trace\" style=\"display: none;\" class=\"error-trace\"> <button class=\"back-button\" onclick=\"openErrorView()\"> Back </button> <div class=\"trace-grid-header\">Error trace</div> </div> </div> ");
     } else {
         html.push_str("</div> </div> </div> ");
     }
@@ -125,11 +151,32 @@ pub(super) fn render(project_name: &str, message: &str, kind: &str, code: u16, d
 mod tests {
     #[test]
     fn renders_like_the_php_view() {
-        let html =
-            super::render("Demo", "This provider is disabled.", "project_provider_disabled", 412, false, "http://x");
+        let html = super::render(
+            "Demo",
+            "This provider is disabled.",
+            "project_provider_disabled",
+            412,
+            false,
+            "http://x",
+            &[],
+        );
         assert!(html.starts_with("<!DOCTYPE html><html lang=\"en\"><head> "));
         assert!(html.contains("<title>Demo - Error</title>"));
         assert!(html.contains("<span class=\"\">Error 412</span></div> <h1>This provider is disabled.</h1> <div class=\"center\"> <span class='type'>project_provider_disabled</span> </div> <div class=\"center\" style=\"margin-top: 20px;\"> </div> </div> </div> <script>"));
         assert!(html.ends_with("</script></body></html>"));
+    }
+
+    /// `general.php`'s router refuses a domain no rule serves with a call to action, as
+    /// `error.phtml` renders it (`Utopia\Http\View::render()`, minified).
+    #[test]
+    fn renders_calls_to_action_like_the_php_view() {
+        let cta = super::Cta {
+            label: "Start with this domain".to_owned(),
+            url: "https://cloud.appwrite.io/console".to_owned(),
+        };
+        let html = super::render("Demo", "x", "rule_not_found", 404, false, "http://x", std::slice::from_ref(&cta));
+        assert!(html.contains("<div class=\"center\" style=\"margin-top: 20px;\"> <a href=\"https://cloud.appwrite.io/console\"> <button class=\"bordered-button\"> Start with this domain </button> </a> </div> </div> </div> <script>"));
+        let html = super::render("Demo", "x", "rule_not_found", 404, true, "http://x", &[cta]);
+        assert!(html.contains("<button class=\"bordered-button\"> Start with this domain </button> </a> <button class=\"button\" onclick=\"openTraceView()\">View error trace</button> </div> </div> <div id=\"views-trace\""));
     }
 }

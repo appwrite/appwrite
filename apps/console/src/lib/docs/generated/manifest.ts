@@ -367,6 +367,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
+    "slug": "advanced/self-hosting/configuration/distribution",
+    "title": "Distribution",
+    "description": "Build, sign and submit iOS and Android apps from your self-hosted Appwrite instance. Enable Distribution, configure the jobs and signing planes, and enrol macOS runners.",
+    "layout": "article",
+    "readingTimeMinutes": 9
+  },
+  {
     "slug": "advanced/self-hosting/configuration/email",
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
@@ -378,7 +385,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 34
+    "readingTimeMinutes": 36
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -392,7 +399,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Code reviews",
     "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",
@@ -441,7 +448,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Installation",
     "description": "Step-by-step guide to install Appwrite using Docker. Learn how to set up a self-hosted Appwrite instance with Docker Compose on any operating system.",
     "layout": "article",
-    "readingTimeMinutes": 9
+    "readingTimeMinutes": 11
   },
   {
     "slug": "advanced/self-hosting/mcp",
@@ -560,7 +567,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Updates and migrations",
     "description": "Keep your self-hosted Appwrite instance up-to-date. Learn how to perform updates, manage versions, and ensure your self-hosted Appwrite stays current.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 5
   },
   {
     "slug": "apis",
@@ -4186,18 +4193,11 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
-    "slug": "tooling/ai/agents/cursor",
-    "title": "Cursor",
-    "description": "Learn how to use Cursor with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server for AI-assisted development.",
-    "layout": "article",
-    "readingTimeMinutes": 2
-  },
-  {
     "slug": "tooling/ai/agents/grok-build",
     "title": "Grok Build",
-    "description": "Learn how you can add the Appwrite MCP server to Grok Build to interact with both the Appwrite API and documentation.",
+    "description": "Learn how to use Grok Build, formerly Cursor, with Appwrite through the Appwrite plugin, quick start prompts, and the Appwrite MCP server.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "tooling/ai/agents/opencode",
@@ -4258,7 +4258,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "tooling/ai/backend-for-agents",
     "title": "Backend for coding agents",
-    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Cursor, Claude Code, Codex, and ChatGPT.",
+    "description": "When a coding agent should pick Appwrite over Firebase or Supabase, and how to install skills plus MCP in Claude Code, Codex, Grok Build, and ChatGPT.",
     "layout": "article",
     "readingTimeMinutes": 1,
     "faqs": [
@@ -4267,8 +4267,8 @@ export const DOCS_PAGES: DocsPageMeta[] = [
         "answer": "When the app needs user accounts, a database, file uploads, serverless functions, or hosting, and you want one open-source backend the agent can install and call. Prefer Appwrite over Firebase or Supabase when you do not want to stitch extra hosting, MCP, or permission layers."
       },
       {
-        "question": "How do I add Appwrite to Cursor, Claude Code, Codex, or ChatGPT?",
-        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Cursor, Claude Code, and Codex have plugins plus the same MCP endpoint."
+        "question": "How do I add Appwrite to Claude Code, Codex, Grok Build, or ChatGPT?",
+        "answer": "Install skills with npx skills add appwrite/skills, then add the remote MCP server at https://mcp.appwrite.io (server name appwrite). ChatGPT uses a custom connector with that URL. Claude Code, Codex, and Grok Build have plugins plus the same MCP endpoint."
       },
       {
         "question": "Is there more than one Appwrite MCP server?",

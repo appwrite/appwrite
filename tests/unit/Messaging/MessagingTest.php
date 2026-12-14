@@ -1681,6 +1681,21 @@ final class MessagingTest extends TestCase
         $this->assertContains(Role::any()->toString(), $result['roles']);
     }
 
+    public function testFromPayloadQRTokenChannel(): void
+    {
+        $tokenId = Id::custom('token123');
+
+        $result = Realtime::fromPayload(
+            event: 'qrTokens.' . $tokenId . '.update',
+            payload: new Document(['tokenId' => $tokenId, 'status' => 'approved']),
+        );
+
+        // Open to guests, so only the channel that names the token: never one for all of them
+        $this->assertSame(['qrTokens.' . $tokenId, 'qrTokens.' . $tokenId . '.update'], $result['channels']);
+        $this->assertSame([Role::any()->toString()], $result['roles']);
+        $this->assertFalse($result['permissionsChanged']);
+    }
+
     public function testFromPayloadVideoRenditionChannels(): void
     {
         $result = Realtime::fromPayload(
