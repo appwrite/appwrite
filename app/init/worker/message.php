@@ -51,7 +51,7 @@ return function (Container $container): void {
         $authorization
     ), ['register', 'pools', 'cache', 'authorization']);
 
-    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(), ['databaseFactory']);
+    $container->set('dbForPlatform', fn (DatabaseFactory $databaseFactory) => $databaseFactory->platform(metadata: ['scope' => 'worker']), ['databaseFactory']);
 
     $container->set('projectContext', function (Message $message): ProjectContext {
         $payload = $message->getPayload();
@@ -88,6 +88,7 @@ return function (Container $container): void {
         : $databaseFactory->project(
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+            metadata: ['scope' => 'worker'],
         ), ['databaseFactory', 'project', 'dbForPlatform']);
 
     $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
@@ -103,7 +104,8 @@ return function (Container $container): void {
 
             return $databaseFactory->project(
                 $project,
-                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER
+                APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker'],
             );
         };
     }, ['databaseFactory', 'dbForPlatform']);
@@ -122,6 +124,7 @@ return function (Container $container): void {
                 $databaseConfig,
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_WORKER,
+                metadata: ['scope' => 'worker'],
             );
         };
     }, ['databaseFactory', 'project']);

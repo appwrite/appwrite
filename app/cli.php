@@ -72,7 +72,7 @@ $container->set('authorization', function () {
     return $authorization;
 }, []);
 
-$container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) {
+$container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) use ($taskName) {
     $sleep = 3;
     $maxAttempts = 5;
     $attempts = 0;
@@ -84,6 +84,7 @@ $container->set('dbForPlatform', function (DatabaseFactory $databaseFactory) {
             $dbForPlatform = $databaseFactory->platform(metadata: [
                 'host' => \gethostname(),
                 'project' => 'console',
+                'scope' => "task.$taskName",
             ]);
 
             // Ensure tables exist
@@ -115,7 +116,7 @@ $container->set(
 );
 
 $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform) {
-    return function (Document $project) use ($databaseFactory, $dbForPlatform): Database {
+    return function (Document $project) use ($databaseFactory, $dbForPlatform, $taskName): Database {
         if ($project->isEmpty() || $project->getId() === 'console') {
             return $dbForPlatform;
         }
@@ -124,7 +125,7 @@ $container->set('getProjectDB', function (DatabaseFactory $databaseFactory, Data
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_TASK,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId()]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => "task.$taskName"]
         );
     };
 }, ['databaseFactory', 'dbForPlatform']);
