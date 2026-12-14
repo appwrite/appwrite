@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { toast } from 'sonner'
@@ -14,7 +14,6 @@ import {
   getDedicatedDatabaseCreatePricing,
 } from '@/lib/database-create-pricing'
 import type { DatabaseRouteKind } from '@/lib/database-routes'
-import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
 import { dedicatedDatabaseSourceFromRouteKind } from '@/lib/databases/dedicated-database-source'
 import {
   MIN_PITR_RETENTION_DAYS,
@@ -68,23 +67,14 @@ export function DatabasePitrCard({
   const maxRetentionDays =
     organizationPlan?.dedicatedDatabases?.maxPitrRetentionDays ?? null
 
-  const pricing = useMemo(
-    () =>
-      getDedicatedDatabaseCreatePricing(
-        organizationPlan,
-        specificationsData?.pricing ?? null,
-      ),
-    [organizationPlan, specificationsData?.pricing],
+  const specification = specificationsData?.specifications.find(
+    (spec) => spec.slug === database.specification,
   )
-
-  const basePriceUsd = useMemo(() => {
-    const specs = mapDedicatedDatabaseSpecifications(
-      specificationsData?.specifications,
-    )
-    return (
-      specs.find((spec) => spec.id === database.specification)?.priceUsd ?? 0
-    )
-  }, [database.specification, specificationsData?.specifications])
+  const pricing = getDedicatedDatabaseCreatePricing(
+    organizationPlan,
+    specification,
+  )
+  const basePriceUsd = specification?.price ?? 0
 
   const pitrCost = calculateDedicatedDatabaseMonthlyCost({
     basePriceUsd,

@@ -78,7 +78,12 @@ mock.module('@/lib/appwrite/sdk', () => ({
   },
 }))
 
-function specification(slug: string, name: string, price: number) {
+function specification(
+  slug: string,
+  name: string,
+  price: number,
+  pitrRate = 0.2,
+) {
   return {
     slug,
     name,
@@ -86,7 +91,7 @@ function specification(slug: string, name: string, price: number) {
     storageOverageRate: 0.25,
     bandwidthOverageRate: 0,
     replicaRate: 0.5,
-    pitrRate: 0.2,
+    pitrRate,
     cpu: 2000,
     memory: 4096,
     maxConnections: 200,
@@ -117,10 +122,9 @@ mock.module(hooksPath, () => ({
     data: {
       specifications: [
         specification('s-1vcpu-1gb', 'Starter', 10),
-        specification('s-2vcpu-4gb', 'Standard Plus', 40),
+        specification('s-2vcpu-4gb', 'Standard Plus', 40, 0.25),
         specification('s-4vcpu-8gb', 'Pro', 80),
       ],
-      pricing: { replicaRate: 0.5, pitrRate: 0.2 },
     },
     isSuccess: true,
   }),
@@ -220,7 +224,7 @@ describe('DatabasePitrCard', () => {
     const view = renderCard()
 
     fireEvent.click(view.getByRole('switch'))
-    expect(view.getByText(/\$8\.00/)).toBeTruthy()
+    expect(view.getByText(/\$10\.00/)).toBeTruthy()
     type('pitr-retention', '14')
     fireEvent.click(view.getByText('Update'))
 
