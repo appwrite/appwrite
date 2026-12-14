@@ -131,6 +131,7 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Add a billing address': '請求先住所を追加',
   'Billing address saved': '請求先住所を保存しました',
   'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',
+  'Enter a GSTIN to buy for a business.': '事業者として購入するには GSTIN を入力してください。',
   GSTIN: 'GSTIN',
   'Invoices use the billing address of the primary card.':
     '請求書にはメインカードの請求先住所が使われます。',

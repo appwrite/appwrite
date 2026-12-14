@@ -209,6 +209,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Add a billing address': 'הוספת כתובת חיוב',
   'Billing address saved': 'כתובת החיוב נשמרה',
   'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
+  'Enter a GSTIN to buy for a business.': 'הזינו GSTIN כדי לרכוש כעסק.',
   GSTIN: 'GSTIN',
   'Invoices use the billing address of the primary card.':
     'החשבוניות משתמשות בכתובת החיוב של הכרטיס הראשי.',

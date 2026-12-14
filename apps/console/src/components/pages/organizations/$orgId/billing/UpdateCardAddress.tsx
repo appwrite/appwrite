@@ -32,9 +32,10 @@ import { cn } from '@/lib/utils'
 
 /**
  * Stripe's Address Element in billing mode, saved onto a card. `save` resolves
- * false when Stripe's own validation stops it.
+ * false when Stripe's own validation stops it. `defaultCountry` preselects the
+ * element's country and stands in for it until the element reports one.
  */
-export function useCardAddressForm() {
+export function useCardAddressForm(defaultCountry = '') {
   const { theme } = useTheme()
   // State, not a ref: a dialog portal attaches the node after this effect first runs.
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
@@ -66,7 +67,12 @@ export function useCardAddressForm() {
       const elements = stripe.elements({
         appearance: getStripeAppearanceFromTheme(theme),
       })
-      element = elements.create('address', { mode: 'billing' })
+      element = elements.create('address', {
+        mode: 'billing',
+        defaultValues: defaultCountry
+          ? { address: { country: defaultCountry } }
+          : undefined,
+      })
       element.on('change', (event) => setValue(event.value))
       element.mount(container)
       elementsRef.current = elements
@@ -80,7 +86,7 @@ export function useCardAddressForm() {
       elementsRef.current = null
       addressElementRef.current = null
     }
-  }, [theme, container])
+  }, [theme, container, defaultCountry])
 
   const save = async (paymentMethodId: string) => {
     if (!elementsRef.current || !addressElementRef.current) return false
@@ -103,7 +109,7 @@ export function useCardAddressForm() {
     setContainer,
     loading,
     unavailable,
-    country: value?.address.country ?? '',
+    country: value?.address.country || defaultCountry,
     // Cloud rejects longer postal codes, and the Address Element has no limit.
     postalCodeTooLong: (value?.address.postal_code.length ?? 0) > 10,
     save,

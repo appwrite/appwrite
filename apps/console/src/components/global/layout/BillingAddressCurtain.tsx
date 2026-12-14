@@ -96,7 +96,8 @@ function BillingAddressForm({
 }) {
   const t = useT()
   const queryClient = useQueryClient()
-  const form = useCardAddressForm()
+  // Only Indian cards reach this; Stripe would preselect the locale's country.
+  const form = useCardAddressForm('IN')
   const updateTaxId = useUpdateOrganizationTaxId()
   const [business, setBusiness] = useState(false)
   const [taxId, setTaxId] = useState('')
@@ -107,7 +108,7 @@ function BillingAddressForm({
   const ready =
     !form.loading &&
     !form.postalCodeTooLong &&
-    (!businessTaxId || GSTIN_PATTERN.test(businessTaxId))
+    (!(gstin && business) || GSTIN_PATTERN.test(businessTaxId))
 
   // Without Stripe nothing can be saved, so never lock the organization behind it.
   if (form.unavailable) return null

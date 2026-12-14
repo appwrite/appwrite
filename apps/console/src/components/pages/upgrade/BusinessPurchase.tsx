@@ -28,7 +28,7 @@ export function BusinessPurchase({
 }) {
   const t = useT()
   const inputRef = useRef<HTMLInputElement>(null)
-  const invalid = gstin && !!taxId.trim() && !GSTIN_PATTERN.test(taxId.trim())
+  const invalid = gstin && !GSTIN_PATTERN.test(taxId.trim())
 
   return (
     <div className="space-y-3">
@@ -70,7 +70,9 @@ export function BusinessPurchase({
           />
           {invalid ? (
             <p className="text-[12px] text-destructive">
-              {t('Enter a valid 15-character GSTIN.')}
+              {!taxId.trim()
+                ? t('Enter a GSTIN to buy for a business.')
+                : t('Enter a valid 15-character GSTIN.')}
             </p>
           ) : null}
         </div>

@@ -241,6 +241,29 @@ test('the card owner adds the address and the curtain goes away', async ({
   expect(state.taxIds).toEqual([])
 })
 
+test('the business switch shows for an Indian card before any edit', async ({
+  page,
+}) => {
+  await mockApis(page, initialState())
+  await page.goto(`/organizations/${ORG_ID}`)
+  await expect(curtain(page)).toBeVisible({ timeout: 30_000 })
+  await expect(
+    page.getByRole('switch', { name: 'Buying for a business' }),
+  ).toBeVisible()
+
+  await page.evaluate(
+    (value) => {
+      ;(
+        window as unknown as { __emitAddress: (value: unknown) => void }
+      ).__emitAddress(value)
+    },
+    { ...ADDRESS, address: { ...ADDRESS.address, country: 'US' } },
+  )
+  await expect(
+    page.getByRole('switch', { name: 'Buying for a business' }),
+  ).toBeHidden()
+})
+
 test('an Indian business needs a valid GSTIN, then saves it', async ({
   page,
 }) => {
@@ -248,18 +271,18 @@ test('an Indian business needs a valid GSTIN, then saves it', async ({
   await mockApis(page, state)
   await page.goto(`/organizations/${ORG_ID}`)
   await expect(curtain(page)).toBeVisible({ timeout: 30_000 })
-  await page.evaluate((value) => {
-    ;(
-      window as unknown as { __emitAddress: (value: unknown) => void }
-    ).__emitAddress(value)
-  }, ADDRESS)
 
   await page.getByRole('switch', { name: 'Buying for a business' }).click()
+  await expect(
+    page.getByText('Enter a GSTIN to buy for a business.'),
+  ).toBeVisible()
+  const save = curtain(page).getByRole('button', { name: 'Save' })
+  await expect(save).toBeDisabled()
+
   await page.locator('#tax-id').fill('29abcde1234')
   await expect(
     page.getByText('Enter a valid 15-character GSTIN.'),
   ).toBeVisible()
-  const save = curtain(page).getByRole('button', { name: 'Save' })
   await expect(save).toBeDisabled()
 
   await page.locator('#tax-id').fill('29abcde1234f1z5')
