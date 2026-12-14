@@ -584,6 +584,7 @@ final class DeletesTest extends TestCase
             deviceForSites: $device,
             deviceForBuilds: $device,
             deviceForVideos: $device,
+            deviceForDistribution: $device,
             telemetry: new NoTelemetry(),
             mqtt: $this->mqtt(),
             certificates: $this->createStub(Certificates::class),
