@@ -403,6 +403,22 @@ mod tests {
     }
 
     #[test]
+    fn resolves_latest_runtimes_on_both_architectures() {
+        for arch in [Arch::X86, Arch::Arm64] {
+            let reg = RuntimeRegistry::for_arch(Some(arch), &[]);
+            for (key, image) in [
+                ("java-27", "openruntimes/java:v5-27"),
+                ("kotlin-2.5", "openruntimes/kotlin:v5-2.5"),
+                ("dotnet-11", "openruntimes/dotnet:v5-11"),
+                ("flutter-3.47", "openruntimes/flutter:v5-3.47"),
+            ] {
+                let runtime = reg.get("v5", key).unwrap_or_else(|| panic!("{key} missing on {arch:?}"));
+                assert_eq!(runtime.image, image);
+            }
+        }
+    }
+
+    #[test]
     fn start_command_escapes_custom_commands_like_php() {
         assert_eq!(start_command("", "bash helpers/server.sh"), "bash helpers/server.sh");
         assert_eq!(start_command("bash helpers/server.sh", "bash helpers/server.sh"), "bash helpers/server.sh");
