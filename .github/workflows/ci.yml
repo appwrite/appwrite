@@ -720,8 +720,6 @@ jobs:
             status=$?
             /opt/kache/kache stats || true
             /opt/kache/kache daemon stop || true
-            # kache drops an upload the remote rejects and says so only in the daemon log, which
-            # leaves with the container: show its warnings, and flag failed uploads on the run.
             if [ -f "$KACHE_RUNTIME_DIR/daemon.log" ]; then
               sed "s/$(printf "\033")\[[0-9;]*m//g" "$KACHE_RUNTIME_DIR/daemon.log" > /tmp/kache-daemon.log
               failed=$(grep -c "upload worker: .* failed" /tmp/kache-daemon.log || true)
