@@ -17,6 +17,22 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "appwrite-videos-vs-mux",
+    "href": "/blog/post/appwrite-videos-vs-mux",
+    "title": "Appwrite Videos vs Mux: key differences",
+    "description": "Appwrite Videos vs Mux: compare HLS, DASH, and CMAF streaming, encoding control, players, captions, permissions, and pricing for your app.",
+    "date": "2026-12-11",
+    "lastUpdated": "2026-12-11",
+    "timeToRead": 9,
+    "author": "aishwari",
+    "category": "comparisons",
+    "featured": false,
+    "unlisted": false,
+    "metaTitle": "Appwrite Videos vs Mux: video streaming compared",
+    "cover": "/images/blog/appwrite-videos-vs-mux/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "appwrite-2-8-self-hosted",
     "href": "/blog/post/appwrite-2-8-self-hosted",
     "title": "Appwrite 2.8 is now available for self-hosting",
