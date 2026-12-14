@@ -31,16 +31,32 @@ export interface IndexFormData {
   columns: IndexColumnEntry[]
 }
 
+export type TableIndex = {
+  key: string
+  type: string
+  columns: string[]
+  orders: (string | null)[]
+  lengths: (number | null)[]
+  status: string
+  isSuggestion?: boolean
+}
+
+export function indexOrder(
+  order: string | null | undefined,
+): IndexColumnEntry['order'] {
+  return order === 'ASC' || order === 'DESC' ? order : null
+}
+
 interface IndexDrawerProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSubmit: (data: IndexFormData) => Promise<void>
-  index?: unknown // Existing index for edit mode
+  index?: TableIndex | null // Existing index for edit mode
   availableColumns?: Array<{
     key: string
     type: string
     required?: boolean
-    array?: boolean
+    array?: boolean | null
   }>
   existingIndexes?: Array<{ key: string }>
   isLoading?: boolean
@@ -141,7 +157,7 @@ export function IndexDrawer({
         (col: string, idx: number) => ({
           column: col,
           order:
-            (index.orders && index.orders[idx]) ||
+            indexOrder(index.orders[idx]) ||
             (formData.type === 'spatial' ? null : 'ASC'),
           length: (index.lengths && index.lengths[idx]) || null,
         }),
@@ -276,7 +292,7 @@ export function IndexDrawer({
       await onSubmit(submitData)
       handleOpenChange(false)
       // Don't show toast for suggestions - parent handles it
-      if (!(index as unknown)?.isSuggestion) {
+      if (!index?.isSuggestion) {
         toast.success(
           isEditMode
             ? t('Index updated successfully')

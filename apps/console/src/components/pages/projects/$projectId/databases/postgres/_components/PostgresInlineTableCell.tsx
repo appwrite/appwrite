@@ -106,6 +106,8 @@ export function PostgresInlineTableCell({
       event?.stopPropagation()
       event?.preventDefault()
       if (!editable) return
+      const value = valueToPostgresEditString(displayValue, meta)
+      if (Array.isArray(value)) return
       onCancelDrawerOpen?.()
       setValidationError(null)
       const started =
@@ -116,7 +118,7 @@ export function PostgresInlineTableCell({
           commit: () => commitLocalEditRef.current(),
         }) ?? true
       if (!started) return
-      setDraft(valueToPostgresEditString(displayValue, meta))
+      setDraft(value)
       setIsEditing(true)
     },
     [

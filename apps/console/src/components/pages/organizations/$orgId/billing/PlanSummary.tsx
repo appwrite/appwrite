@@ -577,14 +577,13 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                       pageSize={pageLimit}
                       onPageChange={(page) => {
                         navigate({
-                          search: (prev: unknown) =>
-                            ({
-                              ...(typeof prev === 'object' && prev !== null
-                                ? (prev as Record<string, unknown>)
-                                : {}),
-                              page,
-                              limit: pageLimit,
-                            }) as never,
+                          from: '/organizations/$orgId/settings/billing',
+                          search: (prev) => ({
+                            ...prev,
+                            createOrg: prev.createOrg?.toString(),
+                            page,
+                            limit: pageLimit,
+                          }),
                         })
                       }}
                       onPageSizeChange={() => {}}

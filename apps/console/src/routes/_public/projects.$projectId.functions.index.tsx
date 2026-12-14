@@ -18,7 +18,8 @@ export const Route = createFileRoute('/_public/projects/$projectId/functions/')(
   {
     head: () => ({ meta: [{ title: pageTitle('Functions') }] }),
     validateSearch: listSearchSchema,
-    loader: async ({ params, context, search: routeSearch }) => {
+    loaderDeps: ({ search }) => search,
+    loader: async ({ params, context, deps: routeSearch }) => {
       if (typeof window === 'undefined') return
 
       const { projectId } = params

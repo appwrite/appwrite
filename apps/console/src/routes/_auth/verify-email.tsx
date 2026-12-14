@@ -23,6 +23,7 @@ import { resolvePostAuthOrganizationId } from '@/lib/ensure-personal-org'
 import {
   ensureConsoleAccountQueryData,
   refreshConsoleAccountAfterAuth,
+  syncConsoleAccountAfterMutation,
 } from '@/lib/react-query/hooks/auth'
 import { CONSOLE_ENTRY_PATH } from '@/lib/root-guest-redirect'
 import {
@@ -296,6 +297,30 @@ function VerifyEmailPage() {
     resendMutation.mutate()
   }
 
+  // A mistyped address leaves no way to receive the link, so the account can
+  // move to another one here; the new address gets its own link at once.
+  const changeEmailMutation = useMutation({
+    mutationFn: async (params: { email: string; password: string }) => {
+      return await sdk.forConsole.account.updateEmail(params)
+    },
+    onSuccess: (updatedAccount, { email }) => {
+      syncConsoleAccountAfterMutation(queryClient, {
+        apiResult: updatedAccount,
+        patch: { email },
+      })
+      toast.success(t('Email has been updated'))
+      cooldown.clear()
+      sendVerification()
+    },
+    onError: (error: unknown) => {
+      const message =
+        error instanceof AppwriteException
+          ? error.message
+          : t('Failed to update email')
+      toast.error(message)
+    },
+  })
+
   // A remount gives this component a new observer that reports an in-flight
   // send as idle, so the button reads pending state from the mutation cache.
   const isResending = useIsMutating({ mutationKey: RESEND_MUTATION_KEY }) > 0
@@ -340,6 +365,11 @@ function VerifyEmailPage() {
     >
       <VerifyEmail
         onResend={sendVerification}
+        onChangeEmail={
+          hasConsoleImpersonationSessionTarget()
+            ? undefined
+            : changeEmailMutation.mutateAsync
+        }
         isResendLoading={isResending}
         resendCooldown={cooldown.secondsLeft}
         redirect={search.redirect}

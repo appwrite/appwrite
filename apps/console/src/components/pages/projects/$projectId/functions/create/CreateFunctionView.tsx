@@ -583,19 +583,12 @@ export function CreateFunctionView() {
 
   const hasInstallations = installations.length > 0
 
-  const handleSelectRepository = (repo: {
-    id: string
-    organization?: string
-    name?: string
-    url?: string
-    pushedAt?: string
-  }) => {
+  const handleSelectRepository = (repo: Models.ProviderRepository) => {
     updateFormData({
       installationId: selectedInstallationId,
       providerRepositoryId: repo.id,
       repositoryOwner: repo.organization,
       repositoryName: repo.name,
-      repositoryUrl: repo.url,
       functionName: repo.name || '',
     })
     const repositoryParam = encodeURIComponent(
@@ -743,15 +736,7 @@ export function CreateFunctionView() {
                     )}
                   >
                     {repositories.map(
-                      (repo: {
-                        id: string
-                        name?: string
-                        organization?: string
-                        url?: string
-                        pushedAt?: string
-                        private?: boolean
-                        runtime?: string
-                      }) => (
+                      (repo) => (
                         <div
                           key={repo.id}
                           className="flex w-full items-center gap-3 px-4 py-3.5 hover:bg-accent/50 transition-colors"
