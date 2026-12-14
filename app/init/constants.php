@@ -244,6 +244,7 @@ const TOKEN_TYPE_VERIFICATION_OTP = 10;
 const TOKEN_TYPE_RECOVERY_OTP = 11;
 const TOKEN_TYPE_PASSKEY = 12;
 const TOKEN_TYPE_QR = 13;
+const TOKEN_TYPE_EMAIL_CHANGE = 14;
 
 /**
  * Type of the challenge a QR token is stored as until it is decided.
@@ -421,6 +422,8 @@ const MAIL_TEMPLATE_ALERT = 'alert';
 const MAIL_TEMPLATE_CERTIFICATE_FAILED = 'certificate-failed';
 const MAIL_TEMPLATE_DATA_EXPORT = 'data-export';
 const MAIL_TEMPLATE_DOMAIN_VERIFIED = 'domain-verified';
+const MAIL_TEMPLATE_EMAIL_CHANGE = 'email-change';
+const MAIL_TEMPLATE_EMAIL_CHANGED = 'email-changed';
 const MAIL_TEMPLATE_INVITATION = 'invitation';
 const MAIL_TEMPLATE_MAGIC_URL = 'magic-url';
 const MAIL_TEMPLATE_MFA_CHALLENGE = 'mfa-challenge';
