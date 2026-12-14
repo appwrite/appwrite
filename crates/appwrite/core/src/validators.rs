@@ -5,7 +5,7 @@ pub mod hash;
 
 use std::collections::HashSet;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 use utopia_database::validator::key::Key;
 use utopia_database::validator::uid::Uid;
 use utopia_validators::object::Validator;
@@ -62,6 +62,12 @@ pub fn roles() -> utopia_validators::object::ArrayList<Role> {
 /// `UID` validator (36 chars).
 pub fn uid() -> Uid {
     Uid::new(MAX_UID)
+}
+
+/// `new UID($dbForProject->getMaxUidLength())`: the modules that size ids by the project's adapter
+/// (Functions, Sites, Messaging) rather than the fixed 36 of [`uid`].
+pub fn uid_for(db: &utopia_database::Database) -> Uid {
+    Uid::new(db.max_uid_length())
 }
 
 /// `KeywordId($keyword)`: the keyword or a valid UID.
@@ -324,14 +330,6 @@ pub fn load_dictionary(path: &std::path::Path) -> HashSet<String> {
             tracing::warn!(path = %path.display(), error = %e, "password dictionary unavailable");
             HashSet::new()
         }
-    }
-}
-
-/// `Assoc` helper re-export for prefs.
-pub fn object_or_list(value: &Value) -> Map<String, Value> {
-    match value {
-        Value::Object(m) => m.clone(),
-        _ => Map::new(),
     }
 }
 

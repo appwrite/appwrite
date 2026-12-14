@@ -64,6 +64,8 @@ jobs:
       matrix:
         image:
           - appwrite
+          - api
+          - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails
@@ -75,7 +77,8 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     env:
-      # The Rust workers publish as appwrite/appwrite:<tag>-<worker>, latest included.
+      # The Rust API and workers publish as appwrite/appwrite:<tag>-<image> (<tag>-api,
+      # <tag>-worker-functions, ...), latest included.
       FLAVOR: ${{ matrix.image != 'appwrite' && format('suffix=-{0},onlatest=true', matrix.image) || '' }}
 
     steps:
@@ -108,7 +111,8 @@ jobs:
       uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
       with:
         context: .
-        file: ${{ matrix.image == 'appwrite' && 'Dockerfile' || format('apps/{0}/Dockerfile', matrix.image) }}
+        # The Rust API is Dockerfile.rust (the image CI's Rust E2E jobs run); each app its own.
+        file: ${{ matrix.image == 'appwrite' && 'Dockerfile' || matrix.image == 'api' && 'Dockerfile.rust' || format('apps/{0}/Dockerfile', matrix.image) }}
         platforms: linux/${{ matrix.platform.arch }}
         target: production
         # The extension reports the release too, as appwrite/utopia-extension:<version> does.
@@ -146,6 +150,8 @@ jobs:
       matrix:
         image:
           - appwrite
+          - api
+          - task-stats-resources
           - worker-executions
           - worker-functions
           - worker-mails

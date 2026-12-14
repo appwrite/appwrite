@@ -22,6 +22,7 @@ import {
   getSupportAnalyticsEvent,
 } from '@/lib/support'
 import { toast } from 'sonner'
+import { trackEvent } from '@/lib/analytics'
 import { GrowthError } from '@/lib/growth'
 import {
   Activity,
@@ -174,16 +175,10 @@ export function SupportWizardFullscreen() {
           projectId && projectId !== NO_PROJECT_VALUE ? projectId : undefined,
         attachment: attachment ?? undefined,
       })
-      const eventName = getSupportAnalyticsEvent()
-      if (typeof window !== 'undefined' && (window as unknown).track) {
-        ;(window as unknown).track(eventName, {})
-      }
+      trackEvent(getSupportAnalyticsEvent())
       setSubmitted(true)
     } catch (err) {
-      const eventName = getSupportAnalyticsEvent()
-      if (typeof window !== 'undefined' && (window as unknown).track) {
-        ;(window as unknown).track(eventName, { error: String(err) })
-      }
+      trackEvent(getSupportAnalyticsEvent(), { error: String(err) })
       const errMessage = err instanceof Error ? err.message : String(err)
       if (errMessage.includes('Attachment must be')) {
         setSubmitError({ kind: 'attachment', message: errMessage })

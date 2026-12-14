@@ -38,5 +38,35 @@
         "route": "*",
         "condition": "raced",
         "reason": "writes sent at once (callConcurrently) are all dry-run from the state before any of them, so the dry run of a write that lost the race answers as the winner, whose own dry run matched"
+    },
+    {
+        "route": "POST /v1/databases/:databaseId/collections/:collectionId/documents",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "PATCH /v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "DELETE /v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "POST /v1/tablesdb/:databaseId/tables/:tableId/rows",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "PATCH /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
+    },
+    {
+        "route": "DELETE /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        "condition": "never-requested",
+        "reason": "the dry-run job runs the Users and Account suites, which write no documents; crates/appwrite/databases/tests/shadow.rs dry-runs these writes"
     }
 ]

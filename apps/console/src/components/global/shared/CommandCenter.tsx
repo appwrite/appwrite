@@ -242,7 +242,6 @@ const RESOURCE_SEARCH_SPECS: ResourceSearchSpec[] = [
     icon: VIDEOS_PRODUCT_ICON,
     availableScopes: ['project'],
     available: (access, features) =>
-      Boolean(features.videos) &&
       canSeeProjectNavItem(access, features, 'videos'),
   },
   {
@@ -323,7 +322,7 @@ function navigateToHref(
 ) {
   // Use TanStack Router's navigate when possible to keep history nice. We pass
   // raw paths; hash-only changes still trigger `hashchange` for our scroll hook.
-  navigate({ to: href as never, replace: false }).catch(() => {
+  navigate({ to: href, replace: false }).catch(() => {
     if (typeof window !== 'undefined') window.location.assign(href)
   })
 }
@@ -433,7 +432,7 @@ export function CommandCenter({
       }
 
       if (!slug) {
-        navigate({ to: '/docs/' })
+        navigate({ to: '/docs' })
         return
       }
       const route = docsHrefToRoute(`/docs/${slug}`)
@@ -845,7 +844,7 @@ export function CommandCenter({
       kinds.add('topic')
       kinds.add('provider')
     }
-    if (features.videos && canSeeProjectNavItem(access, features, 'videos')) {
+    if (canSeeProjectNavItem(access, features, 'videos')) {
       kinds.add('video')
     }
     kinds.add('user')

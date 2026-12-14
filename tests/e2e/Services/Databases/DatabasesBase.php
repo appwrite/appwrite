@@ -1200,10 +1200,12 @@ trait DatabasesBase
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
             'description' => 'Invoices and refunds',
+            'enabled' => false,
         ]);
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -1211,6 +1213,7 @@ trait DatabasesBase
 
         $this->assertEquals(200, $database['headers']['status-code']);
         $this->assertSame('Invoices and refunds', $database['body']['description']);
+        $this->assertFalse($database['body']['enabled']);
 
         $database = $this->client->call(Client::METHOD_PUT, $this->getDatabaseUrl($databaseId), $headers, [
             'name' => 'Orders',
@@ -7451,7 +7454,7 @@ trait DatabasesBase
             $postIds[$title] = $post['body']['$id'];
         }
 
-        $page = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
+        $list = fn (string $cursor): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $postsId), array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
@@ -7459,15 +7462,32 @@ trait DatabasesBase
                 Query::join($authorsId, 'author', [Query::on('authorId', '$id')])->toString(),
                 Query::select(['authorId'])->toString(),
                 Query::orderAsc('title')->toString(),
-                Query::cursorAfter(new Document(['$id' => $postIds['Post 2']]))->toString(),
+                Query::cursorAfter(new Document(['$id' => $cursor]))->toString(),
             ],
         ]);
 
-        $this->assertSame(200, $page['headers']['status-code'], 'a cursor the caller cannot read, or a select without the order attribute, must not break the next page');
+        $page = $list($postIds['Post 1']);
+        $this->assertSame(200, $page['headers']['status-code'], 'a select without the order attribute must not break the next page');
         $this->assertSame(
-            [$postIds['Post 3'], $postIds['Post 4']],
+            $this->getSide() === 'client'
+                ? [$postIds['Post 3'], $postIds['Post 4']]
+                : [$postIds['Post 2'], $postIds['Post 3'], $postIds['Post 4']],
             \array_column($page['body'][$this->getRecordResource()], '$id'),
         );
+
+        $page = $list($postIds['Post 2']);
+        if ($this->getSide() === 'client') {
+            // The cursor's order values come from the document it names: paging from one the caller cannot
+            // read would reveal that it exists and where it sorts, so it is answered as not found.
+            $this->assertSame(400, $page['headers']['status-code'], 'a cursor the caller cannot read is not found');
+            $this->assertSame('general_cursor_not_found', $page['body']['type']);
+        } else {
+            $this->assertSame(200, $page['headers']['status-code'], 'API keys and the console page past any document');
+            $this->assertSame(
+                [$postIds['Post 3'], $postIds['Post 4']],
+                \array_column($page['body'][$this->getRecordResource()], '$id'),
+            );
+        }
     }
 
     public function testListDocumentsRejectsOrderByRelationshipWithoutColumn(): void

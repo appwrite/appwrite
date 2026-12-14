@@ -86,9 +86,7 @@ services:
     depends_on:
       - redis
       - ${_APP_DB_HOST:-postgresql}
-      - appwrite-geo
       - appwrite-autogravity
-      - appwrite-exiftool
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_ALLOWED_INTERNAL_ADDRESSES
@@ -188,7 +186,6 @@ services:
       - _APP_STORAGE_LIMIT
       - _APP_STORAGE_PREVIEW_LIMIT
       - _APP_AUTOGRAVITY_HOST
-      - _APP_EXIFTOOL_HOST
       - _APP_STORAGE_ANTIVIRUS
       - _APP_STORAGE_ANTIVIRUS_HOST
       - _APP_STORAGE_ANTIVIRUS_PORT
@@ -288,8 +285,6 @@ services:
       - _APP_TRUSTED_HEADERS
       - _APP_TRUSTED_PROXIES
       - _APP_MIGRATION_HOST
-      - _APP_GEO_SECRET
-      - _APP_GEO_ENDPOINT
       - _APP_PWNED_PASSWORDS_DSN
       - _APP_LIMIT_DATABASE_BATCH
       - _APP_DOCUMENTSDB
@@ -2038,13 +2033,6 @@ services:
     networks:
       - appwrite
 
-  appwrite-exiftool:
-    container_name: appwrite-exiftool
-    image: ghcr.io/appwrite/exiftool:0.1.1
-    restart: unless-stopped
-    networks:
-      - appwrite
-
   clickhouse:
     image: clickhouse/clickhouse-server:26.4.3-alpine
     restart: unless-stopped
@@ -2072,26 +2060,6 @@ services:
       timeout: 5s
       retries: 20
       start_period: 30s
-
-  appwrite-geo:
-    container_name: appwrite-geo
-    logging:
-      driver: json-file
-      options:
-        max-file: "5"
-        max-size: 10m
-    image: appwrite/geo:0.3.2
-    restart: unless-stopped
-    networks:
-      - appwrite
-    environment:
-      - GEO_SECRET=$_APP_GEO_SECRET
-    healthcheck:
-      test: 'php -r "exit(json_decode(file_get_contents(''http://localhost/v1/health''))->status === ''ok'' ? 0 : 1);"'
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
 
   openruntimes-executor:
     container_name: exc1

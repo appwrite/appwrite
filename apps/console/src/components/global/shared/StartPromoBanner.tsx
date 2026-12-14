@@ -17,9 +17,11 @@ import { resolveStartPromoBannerContent } from '@/lib/console-banners/start-prom
 import { useStartPromoBannerAudience } from '@/lib/console-banners/use-start-promo-banner-audience'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { useIsMarketingPage } from '@/hooks/use-is-marketing-page'
+import { useMarketingIdleReady } from '@/hooks/use-marketing-idle-ready'
 import { useVisitorCountryCode } from '@/hooks/use-visitor-country'
-import { useDismissConsoleBanner } from '@/lib/react-query/hooks'
-import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
+import { useLazyDismissConsoleBanner } from '@/lib/console-banners/use-dismiss-console-banner'
+import { isConsoleBannerDismissed } from '@/lib/console-banners/dismissed-prefs'
 
 const START_PROMO_IMAGE_MASK_STYLE = {
   WebkitMaskImage:
@@ -30,7 +32,7 @@ const START_PROMO_IMAGE_MASK_STYLE = {
   maskComposite: 'intersect',
 } as const
 
-const BLOG_POST_PATH = '/blog/post/introducing-appwrite-cloud-start-plan'
+const BLOG_POST_SLUG = 'introducing-appwrite-cloud-start-plan'
 
 /** After a completed entrance, remounts show the banner without animating. */
 let startPromoBannerSkipEntrance = false
@@ -45,9 +47,11 @@ export function StartPromoBanner() {
   const { account, isAuthenticated } = useAuth()
   const { isScreenshotModeActive } = useScreenshotMode()
   const { isPreviewEnabled } = useDebugConsoleBannerPreviews()
-  const dismissBanner = useDismissConsoleBanner()
-  const audience = useStartPromoBannerAudience()
-  const countryCode = useVisitorCountryCode()
+  const dismissBanner = useLazyDismissConsoleBanner()
+  const isMarketing = useIsMarketingPage()
+  const localeReady = useMarketingIdleReady(!isMarketing)
+  const audience = useStartPromoBannerAudience({ enabled: localeReady })
+  const countryCode = useVisitorCountryCode({ enabled: localeReady })
   const promoContent = resolveStartPromoBannerContent(countryCode)
   // Launch and expansion countries run on separate schedules and dismissals.
   const bannerId = promoContent?.bannerId ?? START_PROMO_BANNER_ID
@@ -70,7 +74,8 @@ export function StartPromoBanner() {
   const dismissedFromPrefs = useMemo(
     () =>
       isConsoleBannerDismissed(
-        account?.prefs as UserPrefs | undefined,
+        (account as { prefs?: Record<string, unknown> } | null | undefined)
+          ?.prefs,
         bannerId,
       ),
     [account?.prefs, bannerId],
@@ -186,7 +191,8 @@ export function StartPromoBanner() {
           )}
         >
           <Link
-            to={BLOG_POST_PATH}
+            to="/blog/post/$slug"
+            params={{ slug: BLOG_POST_SLUG }}
             {...analyticsAttrs(banner.event!)}
             aria-label={`${headline}. ${subline} ${ctaLabel}`}
             className="group relative z-0 flex w-full cursor-pointer items-center justify-between gap-3 py-3 ps-4 pe-12 transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-28 sm:justify-center sm:gap-7 sm:px-9 sm:pe-12"

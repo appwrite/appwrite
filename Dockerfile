@@ -12,7 +12,7 @@ RUN composer install --ignore-platform-reqs --optimize-autoloader \
     --no-plugins --no-scripts --prefer-dist \
     `if [ "$TESTING" != "true" ]; then echo "--no-dev"; fi`
 
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS ffmpeg
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS ffmpeg
 
 # The FFmpeg line packages/video is written against (docs/design.md).
 # Alpine's apk ffmpeg is an older line.
@@ -48,7 +48,7 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS extension-toolchain
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS extension-toolchain
 
 WORKDIR /usr/local/src
 
@@ -80,7 +80,7 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-FROM appwrite/base:2.6.4@sha256:9628baf8eaabcdea7e2eb3fb1525d7980722525480ab50d07aa889d5d031e898 AS base
+FROM appwrite/base:2.7.0@sha256:685a9da582db451e64934a6850dd5e29a00062c3c658920166674ade92a3b06c AS base
 
 LABEL maintainer="team@appwrite.io"
 
@@ -196,7 +196,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-functions && \
     chmod +x /usr/local/bin/worker-maintenance && \
     chmod +x /usr/local/bin/worker-messaging && \
     chmod +x /usr/local/bin/worker-notifications && \
@@ -224,7 +223,7 @@ EXPOSE 80
 
 CMD [ "php", "app/http.php" ]
 
-FROM appwrite/base:2.6.4-xdebug@sha256:d81fa585cccf5589f25696de29b65f21e5e342e5672ed616c1e801ac1e9b7875 AS xdebug
+FROM appwrite/base:2.7.0-xdebug@sha256:4afa822287c61cbc2d20d4f7566013b957ac96f0b9a1a0d91f0147a4e3677e0b AS xdebug
 
 FROM base AS development
 

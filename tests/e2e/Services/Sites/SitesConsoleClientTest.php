@@ -152,6 +152,42 @@ final class SitesConsoleClientTest extends Scope
         $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/$screenshotId/preview?project=console");
         $this->assertEquals(404, $file['headers']['status-code']);
 
+        // A build that is not activated is captured too, but the site keeps showing its active deployment
+        $previewId = $this->setupDeployment($siteId, [
+            'code' => $this->packageSite('static-themed'),
+            'activate' => '0',
+        ]);
+
+        $preview = null;
+        $this->assertEventually(function () use ($siteId, $previewId, &$preview) {
+            $preview = $this->getDeployment($siteId, $previewId);
+            $this->assertEquals(200, $preview['headers']['status-code']);
+            $this->assertNotEmpty($preview['body']['screenshotLight']);
+            $this->assertNotEmpty($preview['body']['screenshotDark']);
+        });
+        $this->assertNotNull($preview);
+        $this->assertNotEquals($deployment['body']['screenshotLight'], $preview['body']['screenshotLight']);
+
+        $response = $this->deleteDeployment($siteId, $previewId);
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $headers = array_merge($this->getHeaders(), [
+            'x-appwrite-mode' => 'default' // NOT ADMIN!
+        ]);
+        $this->assertEventually(function () use ($preview, $headers) {
+            $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/{$preview['body']['screenshotLight']}/view?project=console", $headers);
+            $this->assertEquals(404, $file['headers']['status-code']);
+        });
+
+        $site = $this->getSite($siteId);
+        $this->assertEquals(200, $site['headers']['status-code']);
+        $this->assertEquals($deploymentId, $site['body']['deploymentId']);
+        $this->assertEquals($deployment['body']['screenshotLight'], $site['body']['deploymentScreenshotLight']);
+        $this->assertEquals($deployment['body']['screenshotDark'], $site['body']['deploymentScreenshotDark']);
+
+        $file = $this->client->call(Client::METHOD_GET, "/storage/buckets/screenshots/files/{$site['body']['deploymentScreenshotLight']}/view?project=console", $headers);
+        $this->assertEquals(200, $file['headers']['status-code']);
+
         $this->cleanupSite($siteId);
     }
 

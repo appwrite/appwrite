@@ -2,6 +2,7 @@ import {
   defaultShouldDehydrateQuery,
   dehydrate,
   hydrate,
+  type Query,
   type QueryClient,
 } from '@tanstack/react-query'
 import type { AnyRouter } from '@tanstack/react-router'
@@ -31,13 +32,10 @@ export function isClientOwnedQueryKey(queryKey: unknown): boolean {
   return false
 }
 
-export function shouldDehydrateRouterQuery(query: {
-  queryKey: unknown
-  state: { status: string }
-}): boolean {
+export function shouldDehydrateRouterQuery(query: Query): boolean {
   if (isClientOwnedQueryKey(query.queryKey)) return false
   if (query.state.status !== 'success') return false
-  return defaultShouldDehydrateQuery(query as never)
+  return defaultShouldDehydrateQuery(query)
 }
 
 export function shouldHydrateRouterQuery(
@@ -91,7 +89,7 @@ export function setupQueryClientRouterIntegration(
 
       const ogDehydrated = await ogDehydrate?.()
       const dehydratedQueryClient = dehydrate(queryClient, {
-        shouldDehydrateQuery: (query) => shouldDehydrateRouterQuery(query),
+        shouldDehydrateQuery: shouldDehydrateRouterQuery,
       })
 
       return {

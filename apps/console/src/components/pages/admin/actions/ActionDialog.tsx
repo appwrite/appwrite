@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -79,8 +80,9 @@ export function ActionDialog({
         {children ? (
           <>
             <div className="border-t border-border" />
+            {/* Scrolls on a short screen, so the footer stays in view. */}
             <form
-              className="space-y-4 px-6 py-4"
+              className="max-h-[calc(100dvh-16rem)] space-y-4 overflow-y-auto px-6 py-4"
               onSubmit={(event) => {
                 event.preventDefault()
                 if (!disabled && !pending) onConfirm()
@@ -178,6 +180,36 @@ export function OptionSelect<T extends string>({
         ))}
       </SelectContent>
     </Select>
+  )
+}
+
+/** Cloud's limit on an audit reason (`APP_LIMIT_AUDIT_REASON_LENGTH`). */
+const REASON_MAX_LENGTH = 256
+
+/**
+ * Why the action is taken, kept on its audit log. One line: Cloud refuses
+ * line breaks, and an empty reason where it requires one.
+ */
+export function ReasonField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Field label="Reason" htmlFor={id} hint="For the audit log: a ticket link or a short note.">
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        maxLength={REASON_MAX_LENGTH}
+        className="h-9 text-[13px]"
+        autoComplete="off"
+      />
+    </Field>
   )
 }
 

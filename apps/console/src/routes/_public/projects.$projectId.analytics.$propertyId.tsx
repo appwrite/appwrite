@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import {
   analyticsPropertyQueryOptions,
   fetchProject,
@@ -20,13 +20,6 @@ import {
 export const Route = createFileRoute(
   '/_public/projects/$projectId/analytics/$propertyId',
 )({
-  head: ({ loaderData }) => ({
-    meta: [
-      {
-        title: pageTitle(loaderData?.property?.name ?? 'Property', 'Analytics'),
-      },
-    ],
-  }),
   validateSearch: listSearchSchema,
   // Layout data depends on path params only, not the filters.
   loaderDeps: () => ({}),
@@ -49,5 +42,12 @@ export const Route = createFileRoute(
       .catch(() => undefined)
     return { property }
   },
+  head: ({ loaderData }) => ({
+    meta: [
+      {
+        title: pageTitle(loaderData?.property?.name ?? 'Property', 'Analytics'),
+      },
+    ],
+  }),
   component: Outlet,
 })

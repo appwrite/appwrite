@@ -33,6 +33,7 @@ import {
   Check,
   ShieldAlert,
   Network,
+  QrCode,
 } from 'lucide-react'
 import type { Models } from '@appwrite.io/console'
 import { AuthenticatorType, MessagingProviderType } from '@appwrite.io/console'
@@ -595,7 +596,10 @@ export function View() {
 interface OverviewTabProps {
   user: Models.User
   mfaFactors:
-    | { totp: boolean; authenticators: Array<{ type: string; $id?: string }> }
+    | {
+        totp: boolean
+        authenticators: Array<{ type: AuthenticatorType; $id?: string }>
+      }
     | undefined
   projectId: string
   userId: string
@@ -1687,7 +1691,10 @@ function UpdateMFASection({
 }: {
   user: Models.User
   mfaFactors:
-    | { totp: boolean; authenticators: Array<{ type: string; $id?: string }> }
+    | {
+        totp: boolean
+        authenticators: Array<{ type: AuthenticatorType; $id?: string }>
+      }
     | undefined
   projectId: string
   userId: string
@@ -1698,7 +1705,7 @@ function UpdateMFASection({
   const deleteAuthenticator = useDeleteUserMFAAuthenticator(projectId, userId)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [authenticatorToDelete, setAuthenticatorToDelete] = useState<{
-    type: string
+    type: AuthenticatorType
     $id?: string
   } | null>(null)
 
@@ -1725,7 +1732,7 @@ function UpdateMFASection({
   }
 
   const handleDeleteAuthenticator = (authenticator: {
-    type: string
+    type: AuthenticatorType
     $id?: string
   }) => {
     setAuthenticatorToDelete(authenticator)
@@ -1748,7 +1755,7 @@ function UpdateMFASection({
   }
 
   const authenticators = mfaFactors?.authenticators || []
-  const hasTOTP = authenticators.some(
+  const totp = authenticators.find(
     (auth) => auth.type === AuthenticatorType.Totp,
   )
 
@@ -1807,7 +1814,7 @@ function UpdateMFASection({
                     <h4 className="text-[14px] font-semibold text-foreground">
                       {t('Authenticator app')}
                     </h4>
-                    {hasTOTP && (
+                    {totp && (
                       <Badge
                         variant="success"
                         className="text-[10px] shrink-0 gap-1"
@@ -1818,26 +1825,20 @@ function UpdateMFASection({
                     )}
                   </div>
                   <p className="text-[13px] text-muted-foreground">
-                    {hasTOTP
+                    {totp
                       ? t(
                           'User has connected an authenticator app for two-factor authentication.',
                         )
                       : t('No authenticator app has been connected yet.')}
                   </p>
                 </div>
-                {hasTOTP && authenticators.length > 0 && (
+                {totp && (
                   <div className="flex gap-2">
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-9 text-[13px]"
-                      onClick={() =>
-                        handleDeleteAuthenticator(
-                          authenticators.find(
-                            (a) => a.type === AuthenticatorType.Totp,
-                          ),
-                        )
-                      }
+                      onClick={() => handleDeleteAuthenticator(totp)}
                       disabled={deleteAuthenticator.isPending}
                     >
                       {t('Delete')}
@@ -1846,7 +1847,7 @@ function UpdateMFASection({
                 )}
               </div>
 
-              {hasTOTP && authenticators.length > 0 && (
+              {totp && (
                 <div className="rounded-lg border border-border">
                   <Table>
                     <TableHeader>
@@ -2948,7 +2949,7 @@ function CreateTargetDialog({
   userId: string
 }) {
   const t = useT()
-  const [providerType, setProviderType] = useState<string>(
+  const [providerType, setProviderType] = useState<MessagingProviderType>(
     MessagingProviderType.Push,
   )
   const [identifier, setIdentifier] = useState('')
@@ -2972,7 +2973,7 @@ function CreateTargetDialog({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
 
-    const targetData: unknown = {
+    const targetData: Parameters<typeof createTarget.mutate>[0] = {
       providerType,
       identifier,
     }
@@ -3019,7 +3020,15 @@ function CreateTargetDialog({
               <Label htmlFor="provider-type" className="text-[12px]">
                 {t('Provider Type')} <span className="text-destructive">*</span>
               </Label>
-              <Select value={providerType} onValueChange={setProviderType}>
+              <Select
+                value={providerType}
+                onValueChange={(value) => {
+                  const type = Object.values(MessagingProviderType).find(
+                    (type) => type === value,
+                  )
+                  if (type) setProviderType(type)
+                }}
+              >
                 <SelectTrigger id="provider-type" className="h-9 text-[13px]">
                   <SelectValue />
                 </SelectTrigger>
@@ -3225,6 +3234,7 @@ function SessionsTab({
       twitch: 'Twitch',
       spotify: 'Spotify',
       ldap: 'LDAP',
+      qr: 'QR code',
     }
     return nameMap[provider.toLowerCase()] || provider
   }
@@ -3362,6 +3372,8 @@ function SessionsTab({
                                 />
                               ) : session.provider === 'ldap' ? (
                                 <Network className="h-3 w-3 text-muted-foreground/60" />
+                              ) : session.provider === 'qr' ? (
+                                <QrCode className="h-3 w-3 text-muted-foreground/60" />
                               ) : (
                                 <Key className="h-3 w-3 text-muted-foreground/60" />
                               )}

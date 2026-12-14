@@ -56,6 +56,10 @@ function installMocks() {
     ...actualRouter,
     useNavigate: () => () => {},
     useParams: () => ({ projectId: 'project1', functionId: 'function1' }),
+    useLocation: (opts?: { select?: (location: { pathname: string }) => unknown }) => {
+      const location = { pathname: '/project1/functions/function1/domains' }
+      return opts?.select ? opts.select(location) : location
+    },
   }))
 
   mock.module(consoleProfilePath, () => ({

@@ -24,13 +24,19 @@ import { RuntimeIcon } from '@/components/global/shared/RuntimeIcon'
 import { FileArchive, Upload, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ID } from '@appwrite.io/console'
+import { ID, Runtime } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   useProject,
   useProjectRuntimes,
   useFunctionSpecifications,
+  useFunctionFrameworks,
 } from '@/lib/react-query/hooks'
+import {
+  FrameworkSelect,
+  NO_FRAMEWORK,
+  nextFrameworkDefault,
+} from './_components/FrameworkSelect'
 import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import {
   getFirstEnabledSpecification,
@@ -42,6 +48,7 @@ import { useFunctionWizard } from './WizardContext'
 import { FunctionDomainCard } from './_components/FunctionDomainCard'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import type { FunctionWizardVariable } from './RepositoryConfigView'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { validateVariables } from '@/lib/variables'
 import { cn } from '@/lib/utils'
@@ -67,6 +74,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
   const [functionName, setFunctionName] = useState('')
   const [functionId, setFunctionId] = useState<string | undefined>()
   const [runtime, setRuntime] = useState(runtimeFromSearch || '')
+  const [framework, setFramework] = useState(NO_FRAMEWORK)
   const [entrypoint, setEntrypoint] = useState('')
   const [commands, setCommands] = useState('')
   const [domain, setDomain] = useState('')
@@ -120,7 +128,39 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
     projectId,
     SpecificationType.Builds,
   )
-  const runtimes = runtimesData?.runtimes ?? []
+  const { frameworks } = useFunctionFrameworks(projectId)
+  const selectedFramework = frameworks.find((f) => f.key === framework)
+  const allRuntimes = runtimesData?.runtimes ?? []
+  const runtimes = selectedFramework
+    ? allRuntimes.filter((r) =>
+        selectedFramework.runtimes.includes(r.$id || r.key),
+      )
+    : allRuntimes
+
+  const chooseFramework = (key: string) => {
+    setFramework(key)
+    const chosen = frameworks.find((f) => f.key === key)
+    setEntrypoint(
+      nextFrameworkDefault(
+        entrypoint,
+        selectedFramework?.entrypoint,
+        chosen?.entrypoint,
+      ),
+    )
+    setCommands(
+      nextFrameworkDefault(
+        commands,
+        selectedFramework?.installCommand,
+        chosen?.installCommand,
+      ),
+    )
+    if (chosen && !chosen.runtimes.includes(runtime)) {
+      const allowed = allRuntimes.find((r) =>
+        chosen.runtimes.includes(r.$id || r.key),
+      )
+      setRuntime(allowed ? allowed.$id || allowed.key : '')
+    }
+  }
   const specifications = useMemo(
     () => specificationsData?.specifications ?? [],
     [specificationsData],
@@ -146,7 +186,8 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
 
   const handleDeploy = async () => {
     if (!projectId) return
-    if (!functionName || !runtime) {
+    const selectedRuntime = Object.values(Runtime).find((id) => id === runtime)
+    if (!functionName || !selectedRuntime) {
       toast.error(t('Please fill in function name and runtime'))
       return
     }
@@ -180,12 +221,13 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
       await projectSdk.functions.create({
         functionId: finalFunctionId,
         name: functionName.trim(),
-        runtime: runtime as unknown,
+        runtime: selectedRuntime,
         execute: isPublic ? ['any'] : [],
         enabled: true,
         entrypoint: entrypoint.trim() || undefined,
         commands: commands.trim() || undefined,
         buildSpecification: specification || undefined,
+        framework: selectedFramework?.key,
       })
       created = true
 
@@ -228,7 +270,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
         search: { functionId: finalFunctionId, deploymentId: deployment.$id },
       })
     } catch (err: unknown) {
-      toast.error(err?.message || t('Failed to create function'))
+      toast.error(getErrorMessage(err, t('Failed to create function')))
       // The function exists by now. Leaving the owner on this form would make
       // the next attempt create a second one, so open the function instead.
       if (created) {
@@ -324,6 +366,11 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               placeholder={t('Auto-generated')}
             />
           </div>
+          <FrameworkSelect
+            frameworks={frameworks}
+            value={framework}
+            onChange={chooseFramework}
+          />
           <div className="space-y-2">
             <Label className="text-[13px]">{t('Runtime')}</Label>
             <Select value={runtime} onValueChange={setRuntime}>

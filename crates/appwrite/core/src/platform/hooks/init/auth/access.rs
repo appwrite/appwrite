@@ -2,10 +2,13 @@
 //! `api` group's auth hook: the project's, the user's and the user's teams'
 //! `accessedAt`).
 
+use std::sync::Arc;
+
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, Query};
 
-use crate::database::{Databases, filters};
+use crate::database::{Databases, Project, filters};
+use crate::platform::State;
 use crate::platform::context::{Context, Mode};
 
 /// Updates project and user `accessedAt` (once per 24h), without the
@@ -22,29 +25,8 @@ pub(super) async fn track_access(context: &mut Context) {
     let now = Timestamp::now();
     let threshold = now.add_seconds(-86_400);
     let state = context.state.clone();
-    if !dry_run && !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
-        let project = context.project.clone();
-        let state = state.clone();
-        utopia_async::spawn(async move {
-            let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
-            let key = format!("lock:platform:projects:{}:accessedAt", project.id);
-            let state2 = state.clone();
-            let _ = state
-                .lock
-                .try_with_key(&key, async move {
-                    let mut updates = Document::default();
-                    updates.put("accessedAt", now.into());
-                    let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
-                    let updated = db
-                        .skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates))
-                        .await;
-                    match updated {
-                        Ok(_) => state2.projects.forget(&project.id),
-                        Err(e) => tracing::warn!(error = %e, "project access update failed"),
-                    }
-                })
-                .await;
-        });
+    if !dry_run {
+        stamp_project(&state, &context.project, now);
     }
     let Some(user) = &context.user else { return };
     if context.target_user.is_some() || user.accessed_at.map(|a| a >= threshold).unwrap_or(false) {
@@ -118,4 +100,35 @@ async fn stamp_teams(db: &Database, team_ids: Vec<String>, now: Timestamp, thres
     if let Err(e) = db.update_documents("teams", updates, queries, utopia_database::database::BATCH_SIZE, None).await {
         tracing::warn!(kind = ?e.kind(), "team access update failed");
     }
+}
+
+/// Updates `project`'s `accessedAt` to `now` in the background when it is older than a day, once
+/// across the processes (the `lock:platform:projects:<id>:accessedAt` lock), without its
+/// sub-queries; the console's is never stamped. Not in shadow mode.
+pub(in crate::platform) fn stamp_project(state: &Arc<State>, project: &Arc<Project>, now: Timestamp) {
+    if state.is_shadow() || project.is_console() || project.accessed_at.is_some_and(|a| a >= now.add_seconds(-86_400)) {
+        return;
+    }
+    let project = project.clone();
+    let state = state.clone();
+    utopia_async::spawn(async move {
+        let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
+        let key = format!("lock:platform:projects:{}:accessedAt", project.id);
+        let state2 = state.clone();
+        let _ = state
+            .lock
+            .try_with_key(&key, async move {
+                let mut updates = Document::default();
+                updates.put("accessedAt", now.into());
+                let skipped = filters::names(filters::PROJECTS_SUBQUERIES);
+                let updated = db
+                    .skip_filters(Some(skipped.as_slice()), db.update_document("projects", &project.id, updates))
+                    .await;
+                match updated {
+                    Ok(_) => state2.projects.forget(&project.id),
+                    Err(e) => tracing::warn!(error = %e, "project access update failed"),
+                }
+            })
+            .await;
+    });
 }
