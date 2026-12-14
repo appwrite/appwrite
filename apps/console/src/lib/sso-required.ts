@@ -1,4 +1,4 @@
-import { AppwriteException } from '@appwrite.io/console'
+import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 
 /**
  * An organization that requires single sign-on refuses a member's requests until
@@ -6,7 +6,7 @@ import { AppwriteException } from '@appwrite.io/console'
  * them to the SSO sign-in, which brings them back to the page they were on.
  */
 export function isSSORequiredError(error: unknown): boolean {
-  return error instanceof AppwriteException && error.type === 'sso_required'
+  return isAppwriteExceptionType(error, 'sso_required')
 }
 
 /** `/sso` for an organization that refused, returning to `returnPath` after. */

@@ -332,7 +332,7 @@ export async function fetchProjectUsageEventBreakdown(
 }
 
 /** listEvents accepts at most this many metrics in one request. */
-const USAGE_EVENTS_METRICS_PER_REQUEST = 10
+export const USAGE_EVENTS_METRICS_PER_REQUEST = 10
 
 /**
  * One total per metric over the window: listEvents with no interval and no
@@ -641,6 +641,11 @@ function advanceIntervalCursor(date: Date, interval: UsageChartInterval): Date {
 
 export interface FetchUsageOverviewOptions {
   includeBreakdown?: boolean
+  /**
+   * Fetch the chart series. Set false to fetch only the top-N breakdown, so a
+   * slow breakdown (e.g. by path over a large window) never holds the chart.
+   */
+  includeChart?: boolean
   queries?: string[]
   /** Scope event/gauge metrics to a single resource (e.g. database id). */
   resourceId?: string
@@ -1169,6 +1174,7 @@ export async function fetchProjectUsageMetricsOverview(
   }
 
   const includeBreakdown = options?.includeBreakdown !== false
+  const includeChart = options?.includeChart !== false
   const queries = options?.queries
   const resourceId = options?.resourceId
   const resourceType = options?.resourceType
@@ -1181,16 +1187,23 @@ export async function fetchProjectUsageMetricsOverview(
   )
 
   const [chartSeriesByMetric, breakdownByMetric] = await Promise.all([
-    fetchUsageMetricsChartSeriesByMetric(
-      projectId,
-      metrics,
-      dateRange,
-      interval,
-      queries,
-      logRetentionHours,
-      resourceId,
-      resourceType,
-    ),
+    includeChart
+      ? fetchUsageMetricsChartSeriesByMetric(
+          projectId,
+          metrics,
+          dateRange,
+          interval,
+          queries,
+          logRetentionHours,
+          resourceId,
+          resourceType,
+        )
+      : Promise.resolve(
+          new Map<
+            string,
+            Pick<UsageMetricSeriesResult, 'chartPoints' | 'previousChartPoints'>
+          >(),
+        ),
     includeBreakdown && dimensions.length > 0
       ? fetchUsageMetricsBreakdownByMetric(
           projectId,
@@ -1577,26 +1590,23 @@ export async function fetchProjectUsageChartOverview(
     }
   }
 
-  const currentGroups = await listUsageEventGroupsForMetrics(
-    projectId,
-    metrics,
-    {
+  // Both windows at once: a far region would otherwise cost two round trips.
+  const [currentGroups, previousGroups] = await Promise.all([
+    listUsageEventGroupsForMetrics(projectId, metrics, {
       interval: resolvedInterval,
       startAt: from.toISOString(),
       endAt: to.toISOString(),
       queries,
-    },
-  )
-
-  const previousGroups =
+    }),
     comparisonMode === 'prior_window'
-      ? await listUsageEventGroupsForMetrics(projectId, metrics, {
+      ? listUsageEventGroupsForMetrics(projectId, metrics, {
           interval: resolvedInterval,
           startAt: previousFrom.toISOString(),
           endAt: previousTo.toISOString(),
           queries,
         })
-      : []
+      : Promise.resolve([]),
+  ])
 
   const chartPoints = fillChartPointsGaps(
     mergeValuesByTime(currentGroups),

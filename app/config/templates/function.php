@@ -7,7 +7,7 @@ $templateRuntimes = Config::getParam('template-runtimes');
 // The templates' SDKs need Node 18.17+ (node-appwrite 29) and Python 3.9+ (appwrite 23)
 $templateRuntimes['NODE'] = \array_diff($templateRuntimes['NODE'], ['node-14.5', 'node-16.0']);
 $templateRuntimes['PYTHON'] = \array_diff($templateRuntimes['PYTHON'], ['python-3.8']);
-// node-appwrite 32, used by the alert templates, needs Node 20+
+// node-appwrite 32 (alert templates) and mongodb 7 (query-mongo-atlas) need Node 20+
 $nodeRuntimes20 = \array_filter($templateRuntimes['NODE'], fn (string $runtime) => \version_compare(\explode('-', $runtime)[1], '20', '>='));
 $allowList = \array_map('trim', \explode(',', System::getEnv('_APP_FUNCTIONS_RUNTIMES', '')));
 
@@ -87,12 +87,13 @@ return [
             ...getRuntimes($templateRuntimes['BUN'], 'bun install', 'src/main.ts', 'bun/starter', $allowList),
             ...getRuntimes($templateRuntimes['RUBY'], 'bundle install', 'lib/main.rb', 'ruby/starter', $allowList),
             ...getRuntimes($templateRuntimes['RUST'], '', 'main.rs', 'rust/starter', $allowList),
+            ...getRuntimes($templateRuntimes['DOTNET'], '', 'src/Index.cs', 'dotnet/starter', $allowList),
         ],
         'instructions' => 'For documentation and instructions check out the <a target="_blank" rel="noopener noreferrer" class="link" href="https://github.com/appwrite/templates">templates repository</a>.',
         'vcsProvider' => 'github',
         'providerRepositoryId' => 'templates',
         'providerOwner' => 'appwrite',
-        'providerVersion' => '1.2.0',
+        'providerVersion' => '1.6.2',
         'variables' => [],
         'scopes' => ['users.read']
     ],
@@ -265,7 +266,7 @@ return [
         'useCases' => [FunctionUseCases::DATABASES],
         'runtimes' => [
             ...getRuntimes(
-                $templateRuntimes['NODE'],
+                $nodeRuntimes20,
                 'npm install',
                 'src/main.js',
                 'node/query-mongo-atlas',

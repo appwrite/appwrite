@@ -21,6 +21,7 @@ import { isZeroAccount } from '@/lib/zero/session'
 /** Read the params from the URL directly so long secrets are not altered by router/search parsing. */
 function getMagicUrlParamsFromUrl(): {
   userId: string
+  tokenId: string
   secret: string
   redirect: string | null
 } | null {
@@ -29,7 +30,9 @@ function getMagicUrlParamsFromUrl(): {
   const userId = params.get('userId')
   const secret = params.get('secret')
   if (userId && secret) {
-    return { userId, secret, redirect: params.get('redirect') }
+    // Links sent before tokens were redeemed by ID carry no tokenId; the server accepts the user ID.
+    const tokenId = params.get('tokenId') ?? userId
+    return { userId, tokenId, secret, redirect: params.get('redirect') }
   }
   return null
 }
@@ -57,9 +60,9 @@ function MagicUrlPage() {
   }, [navigate, params])
 
   const { mutate: confirmSession } = useMutation({
-    mutationFn: async (params: { userId: string; secret: string }) => {
+    mutationFn: async (params: { tokenId: string; secret: string }) => {
       await sdk.forConsole.account.createSession({
-        userId: params.userId,
+        tokenId: params.tokenId,
         secret: params.secret,
       })
     },

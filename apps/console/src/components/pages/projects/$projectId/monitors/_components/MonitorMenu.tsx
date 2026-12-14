@@ -55,7 +55,7 @@ export function MonitorMenu({
   const { features } = useConsoleProfile()
   const { project } = useProject(projectId)
   const { access } = useOrganizationScopes(project?.teamId)
-  const allowed = Boolean(features.alerts) && canWriteMonitors(access, features)
+  const allowed = canWriteMonitors(access, features)
   const [menuOpen, setMenuOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [initial, setInitial] = useState<Partial<RuleForm>>()

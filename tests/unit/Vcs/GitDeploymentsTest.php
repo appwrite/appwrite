@@ -128,6 +128,7 @@ final class GitDeploymentsTest extends TestCase
         $comment = '';
         $git = $this->createStub(Git::class);
         $git->method('getName')->willReturn('entire');
+        $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_INSTALLATION]);
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('supportsCommentImages')->willReturn(false);
@@ -223,6 +224,7 @@ final class GitDeploymentsTest extends TestCase
         $comment = '';
         $git = $this->createStub(Git::class);
         $git->method('getName')->willReturn('entire');
+        $git->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_INSTALLATION]);
         $git->method('getOwnerName')->willReturn('owner');
         $git->method('getRepositoryName')->willReturn('repository');
         $git->method('supportsCommentImages')->willReturn(false);
