@@ -2,7 +2,7 @@
 layout: post
 title: "Appwrite Videos vs Mux: key differences"
 metaTitle: "Appwrite Videos vs Mux: video streaming compared"
-description: "Compare Appwrite Videos and Mux across streaming formats, encoding, playback, captions, permissions, and pricing for your app.."
+description: "Compare Appwrite Videos and Mux across streaming formats, encoding, playback, captions, permissions, and pricing for your app."
 date: 2026-12-11
 cover: /images/blog/appwrite-videos-vs-mux/cover.avif
 timeToRead: 9
@@ -12,17 +12,17 @@ featured: false
 unlisted: false
 faqs:
   - question: "Is Appwrite Videos a good alternative to Mux?"
-    answer: "Yes, for on-demand video in apps. Appwrite Videos turns video and audio files in Appwrite Storage into adaptive HLS, DASH, and CMAF streams, with encoding profiles, subtitles, scrubbing thumbnails, a built-in player, and a playback inspector. It runs in the same project as your auth, databases, functions, and hosting, so you don't need a separate video vendor or webhooks to keep users and videos in sync."
+    answer: "Yes, for on-demand video in apps. Appwrite Videos turns video and audio files in Appwrite Storage into adaptive HLS, DASH, and CMAF streams, with encoding profiles, subtitles, scrubbing thumbnails, a built-in player, and a playback inspector. It runs in the same project as your auth, databases, functions, and hosting, without needing to integrate a separate video service with your backend."
   - question: "What is the main difference between Appwrite Videos and Mux?"
     answer: "Mux is a standalone, proprietary video API, so your users, permissions, and data live in a separate backend. Appwrite Videos is video streaming built into Appwrite, an open-source backend platform, so videos share the same users, permissions, Storage, Databases, and Functions as the rest of your app."
   - question: "Does Appwrite Videos support DASH as well as HLS?"
-    answer: "Yes. Appwrite Videos packages each rendition as HLS with MPEG-TS segments, DASH with fMP4 segments, or CMAF, which encodes fMP4 once and exposes both an HLS and a DASH master manifest. Mux streams over HLS and also offers MP4 static renditions."
+    answer: "Yes. Appwrite Videos packages each rendition as HLS with MPEG-TS segments, DASH with fMP4 segments, or CMAF, which encodes fMP4 once and exposes both an HLS and a DASH master manifest. Mux streams over HLS, including CMAF-based delivery, plus static MP4 renditions."
   - question: "Can I control the encoding ladder in Appwrite Videos?"
     answer: "Yes. You define encoding profiles with your own resolution, video bitrate, audio bitrate, and codec, or start from the presets. On Mux, you choose a video quality level (basic, plus, or premium) and a maximum resolution, and Mux builds the ladder for you."
   - question: "Does Appwrite Videos support live streaming or DRM?"
     answer: "Not today. Appwrite Videos is built for on-demand video and audio from files in Storage. If your product needs live streaming with RTMP or SRT ingest, or DRM with Widevine, FairPlay, and PlayReady, Mux covers those features."
   - question: "Which players work with Appwrite Videos?"
-    answer: "You can embed the built-in Appwrite player with an iframe from the Console, or use your own player. The same master manifest works with hls.js, Shaka Player, and Video.js on the web, AVPlayer on Apple platforms, ExoPlayer on Android, and the common Flutter and React Native video players."
+    answer: "You can embed the built-in Appwrite player with an iframe from the Console, or use your own player. Appwrite Videos supports standard HLS and DASH players, including hls.js, Shaka Player, Video.js, AVPlayer, ExoPlayer, and compatible Flutter and React Native players. Use the master manifest corresponding to the player's supported streaming format."
   - question: "How do I move from Mux to Appwrite Videos?"
     answer: "Upload your source files to an Appwrite Storage bucket, create your encoding profiles once, then create a video and its renditions for each file. Set read permissions on each video, swap your Mux playback URLs for Appwrite master manifest URLs, and store video IDs next to your app data in Appwrite Databases."
 ---
@@ -36,19 +36,19 @@ For most apps that need on-demand video, such as courses, product demos, user up
 | Feature | Appwrite Videos | Mux |
 | --- | --- | --- |
 | What it is | Video streaming built into an open-source backend | Standalone video API |
-| Streaming formats | HLS, DASH, and CMAF | HLS, plus MP4 static renditions |
+| Streaming formats | HLS, DASH, and CMAF | HLS, including CMAF-based delivery, plus static MP4 renditions |
 | Encoding ladder | Profiles you define (resolution, bitrates, codec) | Quality level (basic, plus, premium) and max resolution |
 | Source file | Stays untouched in your Storage bucket | Ingested by Mux |
 | Built-in player | Yes, embed with an iframe | Yes |
 | Third-party players | hls.js, Shaka, Video.js, AVPlayer, ExoPlayer, and more | Any HLS player |
 | Subtitles | Upload WebVTT or SubRip, or extract embedded tracks | Upload, plus auto-generated captions |
 | Scrubbing thumbnails | Yes | Yes |
-| Playback quality insights | Inspector with a live experience score | Mux Data |
+| Playback quality insights | Session-level playback inspector with a live experience score | Mux Data |
 | Access control | Per-video permissions for users, teams, and roles | Signed URLs and playback restrictions |
 | Live streaming | Not available | Yes (RTMP and SRT) |
 | DRM | Not available | Yes, as a paid add-on |
 | Auth, database, functions, hosting | Included in the same project | Not included |
-| Open source | Yes | Player and upload SDKs only |
+| Open source | Yes | Proprietary hosted video infrastructure, with open-source players, SDKs, and other tools |
 
 # What is Appwrite Videos?
 
@@ -61,7 +61,7 @@ Appwrite Videos includes:
 - **Subtitles** uploaded as WebVTT or SubRip, or extracted from the source
 - **Scrubbing thumbnails** with sprite sheets and a WebVTT index
 - **A built-in player** you can embed with an iframe
-- **An inspector** that scores playback quality for each session
+- **An inspector** that measures the current playback session's experience score and performance metrics
 - **Per-video permissions**, separate from the source file's permissions
 
 Because it is part of Appwrite, every video shares the same project as [Auth](/docs/products/auth), [Databases](/docs/products/databases), [Functions](/docs/products/functions), [Realtime](/docs/apis/realtime), and [Sites](/docs/products/sites).
@@ -74,7 +74,7 @@ Because it is part of Appwrite, every video shares the same project as [Auth](/d
 
 Teams usually compare Appwrite Videos vs Mux when video is one important part of an app, not the entire product. In that case, Appwrite Videos has clear advantages:
 
-- **One backend instead of two.** Users, files, data, and videos live in one project, with no webhooks to sync a video vendor with your backend.
+- **One backend instead of two.** Users, files, data, and videos live in one project, without needing to integrate a separate video service with your backend.
 - **More streaming formats.** HLS, DASH, and CMAF from one source, so you can support more players and devices.
 - **Full control of the encoding ladder.** Define exactly which resolutions and bitrates you serve.
 - **Your source stays yours.** The original file remains in your Storage bucket, under your permissions.
@@ -87,10 +87,10 @@ Streaming format decides which players and devices can play your videos without 
 
 | Output | Appwrite Videos | Mux |
 | --- | --- | --- |
-| [HLS](https://developer.apple.com/streaming/) (MPEG-TS) | Yes, for Safari, iOS, tvOS, and hls.js | Yes |
-| [DASH](https://dashif.org/) (fMP4) | Yes, for dash.js, Shaka Player, ExoPlayer, and smart TVs | No |
-| CMAF (fMP4, HLS and DASH manifests) | Yes | No |
-| MP4 downloads | Keep the source file in Storage | Yes, as static renditions |
+| [HLS](https://developer.apple.com/streaming/) (MPEG-TS) | Yes | Yes |
+| [DASH](https://dashif.org/) (fMP4) | Yes | No documented native DASH playback |
+| CMAF (fMP4) | HLS and DASH manifests | HLS playback |
+| MP4 downloads | Original source file in Storage | Static MP4 renditions |
 
 With Appwrite, each output has its own master manifest. See [outputs](/docs/products/videos/outputs) for the URLs players load.
 
@@ -102,9 +102,9 @@ With Appwrite, each output has its own master manifest. See [outputs](/docs/prod
 
 | Encoding control | Appwrite Videos | Mux |
 | --- | --- | --- |
-| Choose exact resolutions | Yes | Max resolution only |
+| Choose exact encoding resolutions | Yes | Maximum encoding resolution, with minimum and maximum playback resolution controls |
 | Choose exact bitrates | Yes | No |
-| Reuse settings across videos | Profiles, created once per project | Quality level per asset |
+| Reuse settings across videos | Profiles created once per project | Account-level default quality or per-asset settings |
 | Encoding progress | Status and progress on every rendition | Asset status |
 | Faster encoding for 4K | Dedicated GPU encoding on Enterprise | Managed by Mux |
 
@@ -115,9 +115,9 @@ Renditions encode in the background on every Appwrite plan and report their prog
 Both platforms give you a built-in player and support third-party players.
 
 - **Appwrite player**: Copy an iframe from the Console and embed it on any page. Set a start time, choose captions, or lock a rendition. See the [player docs](/docs/products/videos/player).
-- **Your own player**: The same master manifest works with hls.js, Shaka Player, and Video.js on the web, AVPlayer on Apple platforms, ExoPlayer on Android, and the common Flutter and React Native players. See [play a video](/docs/products/videos/play).
+- **Your own player**: Appwrite Videos supports standard HLS and DASH players, including hls.js, Shaka Player, Video.js, AVPlayer, ExoPlayer, and compatible Flutter and React Native players. Use the master manifest corresponding to the player's supported streaming format. See [play a video](/docs/products/videos/play).
 
-Appwrite builds manifests from metadata held in memory and serves segments from 120+ CDN locations, and its stream is designed for a first frame in under 100 ms. The [inspector](/docs/products/videos/inspector) shows time to first frame, rebuffering, bitrate, and dropped frames for any session, right in the Console.
+Appwrite builds manifests from metadata held in memory and serves segments from 120+ CDN locations, and its stream is designed for a first frame in under 100 ms. The [inspector](/docs/products/videos/inspector) shows time to first frame, rebuffering, bitrate, and dropped frames for the current playback session.
 
 Mux offers Mux Data for playback analytics, which is a strong choice if you already measure many different players with it.
 
@@ -150,6 +150,8 @@ This is one of the biggest differences.
 
 The source file can stay private while its stream is public, because playback checks the video's permissions, not the file's. For courses, member content, and team-only recordings, this removes a whole layer of custom code.
 
+For private playback, requests must carry the viewer's Appwrite session or JWT. On the web, a custom domain that shares your application's domain can help avoid third-party cookie restrictions.
+
 # Appwrite Videos vs Mux: building video into your app
 
 With Mux, a typical app runs two systems: Mux for video, and a separate backend for users and data, connected by webhooks.
@@ -159,17 +161,16 @@ With Appwrite, video is one more product in the same project:
 | Appwrite product | What it does for video |
 | --- | --- |
 | [Auth](/docs/products/auth) | Signs in viewers and creators with the same users and teams |
-| [Storage](/docs/products/storage) | Keeps sources, subtitles, and thumbnails in your buckets |
+| [Storage](/docs/products/storage) | Stores source video and audio files, along with subtitle files |
 | [Functions](/docs/products/videos/videos#automate-with-functions) | Creates videos and renditions automatically on every upload |
-| [Realtime](/docs/apis/realtime) | Shows encoding progress in every open client |
 | [Databases](/docs/products/databases) | Stores video IDs, titles, and metadata next to your data |
 | [Sites](/docs/products/sites) | Hosts the pages your videos play on |
 
-A typical integration takes four calls per video, from a server SDK:
+A typical integration involves four steps:
 
 1. **Upload the source** with `storage.createFile()`
 2. **Create the video** with `videos.create()`, setting who can watch
-3. **Encode** with `videos.createRendition()`, once per profile
+3. **Encode** with `videos.createRendition()`, once per profile and selected output, and wait for a rendition to become ready.
 4. **Play** the master manifest URL in any player
 
 Follow the [Videos quick start](/docs/products/videos/quick-start) to try it end to end.
@@ -179,13 +180,13 @@ Follow the [Videos quick start](/docs/products/videos/quick-start) to try it end
 **Mux** charges per minute of video. According to the [Mux pricing page](https://www.mux.com/pricing):
 
 - The free plan includes 100,000 delivery minutes per month, up to 10 stored videos, and on-demand video only
-- Storage starts at $0.0024 per minute, and delivery starts at $0.0008 per minute after the free minutes
-- Credit plans start at $20 per month for $100 in credit
+- Video input starts free at the Basic quality level. Storage starts at $0.0024 per minute of video stored per month, and delivery starts at $0.0008 per minute after the free monthly allowance. Pricing varies by resolution and quality level.
+- Pay-as-you-go includes $20 in monthly usage credit, while prepaid plans start at $20 per month for $100 in credit.
 - DRM costs $100 per month plus $0.003 per play, and custom domains cost $100 per month
 
 **Appwrite Videos** encodes renditions on every Appwrite plan, starting with the Free plan. Your videos come with the rest of the backend in the same plan: auth, databases, storage, functions, messaging, and hosting. See [Appwrite pricing](/pricing) for current plan limits.
 
-The practical difference: with Mux you pay for a video vendor, then pay separately for the backend that runs your app. With Appwrite, video and backend come from one platform and one account.
+With Mux, video infrastructure and application backend services are managed separately. With Appwrite, video streaming and backend services are available within the same platform and account.
 
 # When to choose Appwrite Videos
 
@@ -193,7 +194,7 @@ Choose Appwrite Videos when:
 
 - Video is **one part of your app**, such as courses, demos, user uploads, or recorded events
 - You want videos to share **users, teams, and permissions** with the rest of your app
-- You need **DASH or CMAF** as well as HLS
+- You need **native DASH support** alongside HLS
 - You want **full control of your encoding ladder**
 - You want the **source file to stay in your own storage**
 - You prefer an **open-source backend** you can audit and self-host
