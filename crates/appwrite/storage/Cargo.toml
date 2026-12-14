@@ -18,8 +18,6 @@ hex.workspace = true
 http.workspace = true
 libc.workspace = true
 php-std.workspace = true
-rkyv.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tracing.workspace = true
@@ -30,7 +28,6 @@ utopia-dsn.workspace = true
 utopia-http.workspace = true
 utopia-storage = { workspace = true, features = ["s3"] }
 utopia-system.workspace = true
-utopia-telemetry.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
@@ -39,3 +36,6 @@ tower.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
+
+[lints]
+workspace = true

@@ -32,6 +32,14 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Days a cycle chart spans when the organization has no cycle start. */
 const FALLBACK_DAYS = 30
 
+/**
+ * Columns a narrow pane drops. These tables sit inside the scrolling pane,
+ * so they must not scroll sideways: a sideways scroller there catches
+ * trackpad swipes that start slightly diagonal.
+ */
+const MEDIUM = 'hidden @2xl/admin:table-cell'
+const WIDE = 'hidden @3xl/admin:table-cell'
+
 /** Limits the Overview lists: the ones closest to being reached. */
 const SUMMARY_LIMITS = 4
 
@@ -200,17 +208,19 @@ export function Usage({
     {
       key: 'compute',
       header: 'Compute',
+      className: WIDE,
       cell: (row) =>
         formatUsage(mbSecondsToGbHours(row.executionsMBSeconds + row.buildsMBSeconds), 'gbHours'),
     },
     {
       key: 'database',
       header: 'Reads / writes',
+      className: WIDE,
       cell: (row) =>
         `${formatUsage(row.databasesReads, 'count')} / ${formatUsage(row.databasesWrites, 'count')}`,
     },
-    { key: 'storage', header: 'Storage', cell: (row) => formatUsage(row.storage, 'bytes') },
-    { key: 'users', header: 'Users', cell: (row) => formatUsage(row.users, 'count') },
+    { key: 'storage', header: 'Storage', className: MEDIUM, cell: (row) => formatUsage(row.storage, 'bytes') },
+    { key: 'users', header: 'Users', className: MEDIUM, cell: (row) => formatUsage(row.users, 'count') },
   ]
 
   const [periodPaging, setPeriodPaging] = useAdminPaging(['usage-periods', organizationId])
@@ -227,10 +237,10 @@ export function Usage({
     },
     { key: 'plan', header: 'Plan', cell: (a) => <PlanBadge plan={a.plan} /> },
     { key: 'amount', header: 'Amount', cell: (a) => <Money amount={a.amount} /> },
-    { key: 'executions', header: 'Executions', cell: (a) => formatUsage(a.usageExecutions, 'count') },
+    { key: 'executions', header: 'Executions', className: MEDIUM, cell: (a) => formatUsage(a.usageExecutions, 'count') },
     { key: 'bandwidth', header: 'Bandwidth', cell: (a) => formatUsage(a.usageBandwidth, 'bytes') },
-    { key: 'storage', header: 'Storage', cell: (a) => formatUsage(a.usageStorage, 'bytes') },
-    { key: 'users', header: 'Users', cell: (a) => formatUsage(a.usageUsers, 'count') },
+    { key: 'storage', header: 'Storage', className: MEDIUM, cell: (a) => formatUsage(a.usageStorage, 'bytes') },
+    { key: 'users', header: 'Users', className: WIDE, cell: (a) => formatUsage(a.usageUsers, 'count') },
   ]
 
   const unreadable = !actor && !actorPending

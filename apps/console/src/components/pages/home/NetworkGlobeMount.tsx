@@ -52,15 +52,24 @@ function NetworkGlobeLegend({ className }: { className?: string }) {
 }
 
 /**
- * Stable globe frame that never swaps placeholders. The WebGL canvas lazy-loads
- * only when the network section approaches the viewport (via IntersectionObserver),
- * avoiding ~555 KiB of Three.js / globe JS on initial page load.
+ * Stable globe frame that never swaps placeholders. The ~555 KiB of Three.js /
+ * globe JS stays off the initial page load, but is fetched a few screens
+ * ahead, and the globe is built (a long main-thread task) about a screen and a
+ * half ahead, in idle time, so it is already turning when the reader arrives.
+ * If they get there first, it fades in rather than popping.
  */
 export function NetworkGlobeMount({ className }: { className?: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   const [shouldMountGlobe, setShouldMountGlobe] = useState(false)
   const [isReady, setIsReady] = useState(false)
+  const { hasBeenVisible: isApproaching } = useIntersectionVisible(
+    containerRef,
+    { rootMargin: '3000px 0px', once: true },
+  )
+  const { isVisible: isNear } = useIntersectionVisible(containerRef, {
+    rootMargin: '1400px 0px',
+  })
   const { isVisible } = useIntersectionVisible(containerRef, {
     rootMargin: '600px 0px',
   })
@@ -70,11 +79,22 @@ export function NetworkGlobeMount({ className }: { className?: string }) {
   }, [])
 
   useEffect(() => {
-    if (!mounted || shouldMountGlobe || !isVisible) return
-
+    if (!mounted || !isApproaching) return
     void loadNetworkGlobe()
-    setShouldMountGlobe(true)
-  }, [isVisible, mounted, shouldMountGlobe])
+  }, [isApproaching, mounted])
+
+  useEffect(() => {
+    if (!mounted || shouldMountGlobe || !isNear) return
+
+    if (typeof window.requestIdleCallback !== 'function') {
+      setShouldMountGlobe(true)
+      return
+    }
+    const idle = window.requestIdleCallback(() => setShouldMountGlobe(true), {
+      timeout: 500,
+    })
+    return () => window.cancelIdleCallback(idle)
+  }, [isNear, mounted, shouldMountGlobe])
 
   // Paint the first frame even while off-screen; after that pause when far away.
   const globeActive = isVisible || !isReady

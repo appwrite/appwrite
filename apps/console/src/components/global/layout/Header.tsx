@@ -10,17 +10,17 @@ import {
   MessageSquare,
   ChevronDown,
   LogOut,
-  User,
   Menu,
   Copy,
   Check,
   BotMessageSquare,
   Shield,
+  ShieldCheck,
+  ShieldOff,
   Plus,
   Database,
   Users,
   Folder,
-  FolderOpen,
   Zap,
   Globe,
   Building2,
@@ -81,7 +81,6 @@ import {
   canCreateSite,
   canWriteTopics,
   canWriteRules,
-  canShowOrgDomainsTab,
   canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
 import { useAnalytics } from '@/hooks/use-analytics'
@@ -733,11 +732,6 @@ export function ConsoleHeader({
       headerAccount?.$createdAt,
   )
 
-  // Account status (active if account exists)
-  const accountStatus = headerAccount
-    ? headerCopy.accountMenu.active
-    : headerCopy.accountMenu.inactive
-
   // Check if 2FA is enabled
   // Appwrite account object may have mfa or twoFactorAuthenticatorEnabled property
   const is2FAEnabled =
@@ -745,6 +739,63 @@ export function ConsoleHeader({
     headerAccount?.twoFactorAuthenticatorEnabled === true
 
   const isPasswordPwned = headerAccount?.passwordPwned === true
+  const twoFactorLabel = is2FAEnabled
+    ? headerCopy.accountMenu.twoFactorEnabled
+    : headerCopy.accountMenu.twoFactorDisabled
+  // Icons sit in spans: menu items turn off pointer events on SVGs, which
+  // would keep their tooltips from opening.
+  const accountIdentity = (
+    <div className="flex w-full items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
+          <span className="truncate">{displayName}</span>
+          {isPasswordPwned && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  role="img"
+                  aria-label={headerCopy.accountMenu.passwordBreached}
+                  className="inline-flex shrink-0"
+                >
+                  <TriangleAlert className="h-3.5 w-3.5 text-red-500" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p className="text-xs">
+                  {headerCopy.accountMenu.passwordBreached}
+                </p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </p>
+        {userEmail && (
+          <p className="truncate text-[12px] text-muted-foreground">
+            {userEmail}
+          </p>
+        )}
+      </div>
+      {features.accountMfa && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span
+              role="img"
+              aria-label={twoFactorLabel}
+              className="inline-flex shrink-0"
+            >
+              {is2FAEnabled ? (
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <ShieldOff className="h-4 w-4 text-muted-foreground" />
+              )}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p className="text-xs">{twoFactorLabel}</p>
+          </TooltipContent>
+        </Tooltip>
+      )}
+    </div>
+  )
 
   const hasSidebar = !isOrgOverview
   const showBackToOrganization =
@@ -829,9 +880,6 @@ export function ConsoleHeader({
     })
   }, [inUpgradeExperiment, upgradeVariant, track])
   const showChangelogBadge = useChangelogNavBadge((account as Models.User | undefined)?.$id)
-  const showOrgDomainsLink = Boolean(
-    orgId && canShowOrgDomainsTab(access, features),
-  )
   // Cloud: in-app `/home` (signed-in `/` is the console). Self-hosted: appwrite.io.
   const accountMenuMarketingLocal = features.marketing && !preLaunch
   const docsHref = getMarketingPageUrl('/docs', accountMenuMarketingLocal)
@@ -844,10 +892,7 @@ export function ConsoleHeader({
     accountMenuMarketingLocal,
   )
   // The account menu links elsewhere: drop the entry for the page you are on.
-  const accountMenuLinks = getAccountMenuLinks({
-    pathname: location.pathname,
-    showMarketingNav,
-  })
+  const accountMenuLinks = getAccountMenuLinks(location.pathname)
   const { isScreenshotModeActive } = useScreenshotMode()
   const showExperiments =
     !isScreenshotModeActive &&
@@ -2002,45 +2047,29 @@ export function ConsoleHeader({
                   align="end"
                   className="w-64 border-border bg-popover p-1"
                 >
-                  <div className="px-3 py-3 text-start">
-                    <p className="flex items-center gap-1.5 text-[13px] font-medium text-foreground">
-                      <span className="truncate">{displayName}</span>
-                      {isPasswordPwned && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <TriangleAlert
-                              aria-label={
-                                headerCopy.accountMenu.passwordBreached
-                              }
-                              className="h-3.5 w-3.5 shrink-0 text-red-500"
-                            />
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="text-xs">
-                              {headerCopy.accountMenu.passwordBreached}
-                            </p>
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </p>
-                    {userEmail && (
-                      <p className="text-[12px] text-muted-foreground">
-                        {userEmail}
-                      </p>
-                    )}
-                  </div>
+                  {/* Name and email open the account page. */}
+                  {preLaunch ? (
+                    <div className="px-3 py-3 text-start">
+                      {accountIdentity}
+                    </div>
+                  ) : (
+                    <DropdownMenuItem
+                      asChild
+                      className="flex-col items-stretch gap-0 px-3 py-2.5 text-start hover:bg-accent"
+                    >
+                      <Link
+                        to="/account"
+                        {...analyticsAttrs('account-menu-account')}
+                      >
+                        {accountIdentity}
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
 
                   <DropdownMenuSeparator className="my-1 bg-border" />
 
                   {preLaunch ? null : (
                     <>
-                      <DropdownMenuItem asChild>
-                        <Link to="/account" className={ACCOUNT_MENU_ITEM_CLASS}>
-                          <User className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.account}</span>
-                        </Link>
-                      </DropdownMenuItem>
-
                       <DropdownMenuItem asChild>
                         <Link
                           {...(orgId
@@ -2050,24 +2079,12 @@ export function ConsoleHeader({
                               }
                             : { to: '/' })}
                           className={ACCOUNT_MENU_ITEM_CLASS}
+                          {...analyticsAttrs('header-console')}
                         >
-                          <FolderOpen className="h-4 w-4" />
-                          <span>{headerCopy.accountMenu.projects}</span>
+                          <LayoutDashboard className="h-4 w-4" />
+                          <span>{headerCopy.accountMenu.goToConsole}</span>
                         </Link>
                       </DropdownMenuItem>
-
-                      {showOrgDomainsLink && orgId ? (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            to="/organizations/$orgId/domains"
-                            params={{ orgId }}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                          >
-                            <Globe className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.domains}</span>
-                          </Link>
-                        </DropdownMenuItem>
-                      ) : null}
 
                       <DropdownMenuSeparator className="my-1 bg-border" />
                     </>
@@ -2086,54 +2103,6 @@ export function ConsoleHeader({
                         </p>
                       </div>
                     )}
-
-                    {/* Account status: activity and 2FA in one list */}
-                    <div>
-                      <p className="text-[11px] text-muted-foreground mb-1.5">
-                        {headerCopy.accountMenu.accountStatus}
-                      </p>
-                      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                        <li className="flex items-center gap-2">
-                          <span className="flex h-3.5 w-3.5 items-center justify-center">
-                            <span
-                              className={cn(
-                                'h-2 w-2 rounded-full',
-                                headerAccount
-                                  ? 'bg-emerald-500'
-                                  : 'bg-muted-foreground',
-                              )}
-                            />
-                          </span>
-                          <p className="text-[14px] text-foreground">
-                            {accountStatus}
-                          </p>
-                        </li>
-                        {features.accountMfa && (
-                          <li className="flex items-center gap-2">
-                            <Shield
-                              className={cn(
-                                'h-3.5 w-3.5',
-                                is2FAEnabled
-                                  ? 'text-emerald-500'
-                                  : 'text-muted-foreground',
-                              )}
-                            />
-                            <p
-                              className={cn(
-                                'text-[14px]',
-                                is2FAEnabled
-                                  ? 'text-foreground'
-                                  : 'text-muted-foreground',
-                              )}
-                            >
-                              {is2FAEnabled
-                                ? headerCopy.accountMenu.twoFactorEnabled
-                                : headerCopy.accountMenu.twoFactorDisabled}
-                            </p>
-                          </li>
-                        )}
-                      </ul>
-                    </div>
 
                     {/* Account ID */}
                     {accountId && (
@@ -2223,24 +2192,6 @@ export function ConsoleHeader({
                               <span>{headerCopy.accountMenu.home}</span>
                             </Link>
                           )}
-                        </DropdownMenuItem>
-                      )}
-
-                      {accountMenuLinks.includes('console') && (
-                        <DropdownMenuItem asChild>
-                          <Link
-                            {...(orgId
-                              ? {
-                                  to: '/organizations/$orgId',
-                                  params: { orgId },
-                                }
-                              : { to: '/' })}
-                            className={ACCOUNT_MENU_ITEM_CLASS}
-                            {...analyticsAttrs('header-console')}
-                          >
-                            <LayoutDashboard className="h-4 w-4" />
-                            <span>{headerCopy.accountMenu.console}</span>
-                          </Link>
                         </DropdownMenuItem>
                       )}
 

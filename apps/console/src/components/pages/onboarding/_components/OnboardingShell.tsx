@@ -46,6 +46,8 @@ type OnboardingShellProps = {
   busy?: boolean
   /** Shown above the title row while simulating from the debug menu. */
   notice?: ReactNode
+  /** Credits still pending, across from the logo. */
+  credits?: ReactNode
 }
 
 function StepProgress({ step }: { step: OnboardingStepId }) {
@@ -99,6 +101,7 @@ export function OnboardingShell({
   onSkip,
   busy = false,
   notice,
+  credits,
 }: OnboardingShellProps) {
   const t = useT()
   const stepNumber = getOnboardingStepIndex(step) + 1
@@ -129,6 +132,7 @@ export function OnboardingShell({
           )}
         >
           <AppwriteLogo className="h-5 w-auto shrink-0" />
+          {credits}
         </div>
         <div className={cn(ONBOARDING_COLUMN_CLASS, 'pt-6 sm:pt-10')}>
           {notice}

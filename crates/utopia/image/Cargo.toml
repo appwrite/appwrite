@@ -42,3 +42,6 @@ serde_json.workspace = true
 [package.metadata.utopia]
 category = "utilities"
 php-sync = "00c1817a3dc2e54e687b958178837cf4ad06a552"
+
+[lints]
+workspace = true

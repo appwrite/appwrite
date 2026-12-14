@@ -25,6 +25,7 @@ import {
 import { ROWS_DEFAULT_PAGE_SIZE } from './constants'
 import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
+import { USAGE_EVENTS_METRICS_PER_REQUEST } from '@/lib/usage/usage-events-common'
 
 export const ADMIN_PAGE_SIZE = ROWS_DEFAULT_PAGE_SIZE
 const SEARCH_LIMIT = 6
@@ -417,15 +418,22 @@ export function adminProjectUsageQueryOptions(args: {
         limit: USAGE_API_MAX_LIMIT,
       }
       const usage = sdk.forProjectAs(projectId, region, actorId!).usage
+      // The API takes a few metrics per request: ask in batches.
+      const batches: string[][] = []
+      for (let index = 0; index < metrics.length; index += USAGE_EVENTS_METRICS_PER_REQUEST) {
+        batches.push(metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST))
+      }
       const [events, levels] = await Promise.all([
-        usage.listEvents({ metrics: [...metrics], ...window }),
+        Promise.all(batches.map((batch) => usage.listEvents({ metrics: batch, ...window }))),
         usage
           .listGauges({ metrics: [...gauges], ...window })
           .then(scaleGaugeList)
           .catch(() => null),
       ])
       return {
-        events: new Map(events.metrics.map((m) => [m.metric, m.points])),
+        events: new Map(
+          events.flatMap((list) => list.metrics).map((m) => [m.metric, m.points]),
+        ),
         gauges: new Map((levels?.metrics ?? []).map((m) => [m.metric, m.points])),
         from: window.startAt,
         to: window.endAt,

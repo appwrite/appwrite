@@ -313,7 +313,7 @@ export function ResourceUnblockAction({ search, target, onClose }: ActionProps) 
           Nothing matching is blocked in this project.
         </p>
       ) : (
-        <div className="max-h-64 space-y-1 overflow-y-auto">
+        <div className="max-h-64 space-y-1 overflow-y-auto overscroll-auto">
           {list.map((block) => (
             <label
               key={block.$id}
