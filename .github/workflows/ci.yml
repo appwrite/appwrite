@@ -677,11 +677,13 @@ jobs:
             --env REDIS_URL=redis://crates-redis:6379 --env TASK \
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
             --volume "$KACHE_BIN:/opt/kache:ro" --volume "$KACHE_CONFIG_DIR:/opt/kache-config:ro" \
-            --volume "$HOME/.kache-work:/work" --env KACHE_CACHE_DIR=/work/kache --env-file "$KACHE_ENV_FILE" \
+            --volume "$HOME/.kache-work:/work" --env KACHE_CACHE_DIR=/work/kache --env KACHE_RUNTIME_DIR=/work/kache-run \
+            --env-file "$KACHE_ENV_FILE" \
             --volume "$NEXTEST:/usr/local/bin/cargo-nextest:ro" \
             --env CARGO_INCREMENTAL=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
             --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
+            mkdir -m 700 -p "$KACHE_RUNTIME_DIR" &&
             /opt/kache/kache doctor || true
             case "$TASK" in
             checks)
@@ -718,6 +720,18 @@ jobs:
             status=$?
             /opt/kache/kache stats || true
             /opt/kache/kache daemon stop || true
+            # kache drops an upload the remote rejects and says so only in the daemon log, which
+            # leaves with the container: show its warnings, and flag failed uploads on the run.
+            if [ -f "$KACHE_RUNTIME_DIR/daemon.log" ]; then
+              sed "s/$(printf "\033")\[[0-9;]*m//g" "$KACHE_RUNTIME_DIR/daemon.log" > /tmp/kache-daemon.log
+              failed=$(grep -c "upload worker: .* failed" /tmp/kache-daemon.log || true)
+              echo "::group::kache daemon warnings ($failed failed uploads)"
+              grep -E " (WARN|ERROR) " /tmp/kache-daemon.log | tail -n 60
+              echo "::endgroup::"
+              if [ "$failed" -gt 0 ]; then
+                echo "::warning title=kache::$failed uploads to the shared cache failed; the kache daemon warnings group names why"
+              fi
+            fi
             exit $status'
 
   # The parity corpora and package tests on the extension Build compiled into the image: with the
