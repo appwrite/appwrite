@@ -1,6 +1,9 @@
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useT } from '@/lib/i18n/translate'
+
+const SCORES = [1, 2, 3, 4, 5]
 
 /** Below this, or a single word, the comment is too vague to act on. */
 const MIN_DETAIL_LENGTH = 10
