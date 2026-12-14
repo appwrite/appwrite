@@ -239,7 +239,7 @@ return function (Container $context): void {
     $context->set('dbForPlatform', fn (DatabaseFactory $databaseFactory, Request $request) => $databaseFactory->platform(
         APP_DATABASE_TIMEOUT_MILLISECONDS_API,
         APP_DATABASE_QUERY_MAX_VALUES,
-        ['host' => \gethostname(), 'project' => 'console', 'scope' => "api.{$request->getMethod()}.{$request->getURI()}"]
+        ['host' => \gethostname(), 'project' => 'console', 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
     ), ['databaseFactory', 'request']);
 
     $context->set('getProjectDB', function (DatabaseFactory $databaseFactory, Database $dbForPlatform, Request $request) {
@@ -258,7 +258,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => "api.{$request->getMethod()}.{$request->getURI()}"]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
         };
     }, ['databaseFactory', 'dbForPlatform', 'request']);
@@ -837,7 +837,7 @@ return function (Container $context): void {
             $project,
             APP_DATABASE_TIMEOUT_MILLISECONDS_API,
             APP_DATABASE_QUERY_MAX_VALUES,
-            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => "api.{$request->getMethod()}.{$request->getURI()}"]
+            ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
         );
 
         $queueForEventsClone = new Event($publisher);
@@ -1183,7 +1183,7 @@ return function (Container $context): void {
                 $project,
                 APP_DATABASE_TIMEOUT_MILLISECONDS_API,
                 APP_DATABASE_QUERY_MAX_VALUES,
-                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => "api.{$request->getMethod()}.{$request->getURI()}"]
+                ['host' => \gethostname(), 'project' => $project->getId(), 'scope' => 'api.' . $request->getMethod() . '.' . (\parse_url($request->getURI(), PHP_URL_PATH) ?: '')]
             );
 
             $timeout = \intval($request->getHeaderLine('x-appwrite-timeout'));
