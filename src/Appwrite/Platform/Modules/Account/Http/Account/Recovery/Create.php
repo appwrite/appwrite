@@ -176,9 +176,7 @@ class Create extends Action
             $authorization->skip(fn () => $dbForProject->deleteDocument('tokens', $recovery->getId()));
         }
 
-        $url = Template::parseURL($url);
-        $url['query'] = Template::mergeQuery(((isset($url['query'])) ? $url['query'] : ''), ['userId' => $userId, 'secret' => $secret, 'expire' => $expire]);
-        $url = Template::unParseURL($url);
+        $url = Template::mergeURL($url, ['userId' => $userId, 'secret' => $secret, 'expire' => $expire]);
 
         $projectName = $project->isEmpty()
             ? 'Console'

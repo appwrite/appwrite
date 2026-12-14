@@ -1,7 +1,7 @@
 ---
 layout: integration
 title: Host an MCP server on Appwrite Functions
-description: Deploy your own MCP server on Appwrite Functions and connect it to Claude Code, Cursor, and other AI clients
+description: Deploy your own MCP server on Appwrite Functions and connect it to Claude Code, Grok Build, and other AI clients
 date: 2026-11-06
 featured: false
 isPartner: true
@@ -16,7 +16,7 @@ platform:
     - 'Cloud'
 ---
 
-The [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) is an open standard for giving AI applications new capabilities. An MCP server exposes tools, and clients such as Claude Code, Cursor, and Claude Desktop discover and call them while they work.
+The [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) is an open standard for giving AI applications new capabilities. An MCP server exposes tools, and clients such as Claude Code, Grok Build, and Claude Desktop discover and call them while they work.
 
 # How does the integration work?
 
@@ -60,7 +60,7 @@ Copy the function's domain from the **Domains** tab. In Claude Code, add the ser
 claude mcp add --transport http my-mcp https://<FUNCTION_DOMAIN>
 ```
 
-In Cursor or Claude Desktop, add the URL to your MCP configuration. With bearer authentication, pass the token in `headers`:
+In Grok Build or Claude Desktop, add the URL to your MCP configuration. With bearer authentication, pass the token in `headers`:
 
 ```json
 {

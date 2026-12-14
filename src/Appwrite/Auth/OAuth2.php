@@ -116,6 +116,14 @@ abstract class OAuth2
     abstract public function isEmailVerified(string $accessToken): bool;
 
     /**
+     * Whether a provider's boolean claim is true, sent as a boolean or, as some providers do, the string "true"
+     */
+    protected function isTrue(mixed $claim): bool
+    {
+        return $claim === true || (\is_string($claim) && \strtolower($claim) === 'true');
+    }
+
+    /**
      * @param string $accessToken
      *
      * @return string

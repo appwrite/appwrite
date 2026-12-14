@@ -972,7 +972,10 @@ fn relationship_indexes(
 
 /// The relationship indexes a rename of its keys renames, as
 /// `(collection, from key, to key)` (`relationshipIndexRenames()`).
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+)]
 fn relationship_index_renames(
     kind: RelationshipType,
     side: RelationshipSide,

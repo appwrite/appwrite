@@ -1,7 +1,7 @@
 import { Link, getRouteApi } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { isTopLevel, moduleSplat, type Index, type Navigation } from '@/lib/docs'
+import { isTopLevel, moduleSplat, times, type Index, type Navigation } from '@/lib/docs'
 import { StatusBadge } from './Status'
 
 const root = getRouteApi('__root__')
@@ -109,6 +109,14 @@ export function LibraryMenu({ nav, onNavigate }: { nav: Navigation; onNavigate?:
             </span>
           </span>
         </Link>
+        {nav.library.bench ? (
+          <Link to="/$lib/benchmarks" params={{ lib: slug }} className={row}>
+            <span className="truncate">Benchmarks</span>
+            <span className="ml-auto font-mono text-[10px] whitespace-nowrap text-muted-foreground tabular-nums" title={`${times(nav.library.bench.speedup)} PHP's speed: the geometric mean of ${nav.library.bench.benchmarks} benchmarks`}>
+              {times(nav.library.bench.speedup)} vs PHP
+            </span>
+          </Link>
+        ) : null}
         {body}
       </div>
     </nav>
@@ -131,6 +139,9 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
         <Link to="/libraries" activeOptions={{ includeSearch: false }} className={row}>
           Libraries
+        </Link>
+        <Link to="/benchmarks" className={row}>
+          Benchmarks
         </Link>
         <Link to="/map" className={row}>
           Map

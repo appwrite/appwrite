@@ -5,8 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { Ghost } from 'lucide-react'
-
+import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
@@ -25,14 +24,8 @@ import {
   withUserPhotoVersion,
 } from '@/lib/user-photo'
 import { cn } from '@/lib/utils'
-
-type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
-
-interface InitialsAvatarProps {
-  name?: string
-  size?: AvatarSize
-  className?: string
-}
+import { InitialsAvatar, type AvatarSize } from './InitialsAvatar'
+export { InitialsAvatar }
 
 interface PhotoAvatarProps {
   /**
@@ -112,55 +105,6 @@ const sizePixels: Record<AvatarSize, number> = {
 }
 
 const loadedPhotoSrcs = new Set<string>()
-
-function getInitials(name?: string): string {
-  if (!name) return '?'
-
-  // Remove special characters, emojis, and keep only letters and spaces
-  const cleaned = name.replace(/[^\p{L}\s]/gu, '').trim()
-
-  if (!cleaned) return '?'
-
-  const parts = cleaned.split(/\s+/).filter((part) => part.length > 0)
-
-  if (parts.length === 0) return '?'
-
-  if (parts.length === 1) {
-    // Get first letter from the single part
-    const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-    return firstLetter ? firstLetter.toUpperCase() : '?'
-  }
-
-  // Get first letter from first and last parts
-  const firstLetter = parts[0].match(/\p{L}/u)?.[0]
-  const lastLetter = parts[parts.length - 1].match(/\p{L}/u)?.[0]
-
-  if (!firstLetter || !lastLetter) return '?'
-
-  return (firstLetter + lastLetter).toUpperCase()
-}
-
-export function InitialsAvatar({
-  name,
-  size = 'md',
-  className,
-}: InitialsAvatarProps) {
-  const trimmedName = name?.trim() || ''
-  const initials = getInitials(trimmedName)
-  const isAnonymous = trimmedName.length === 0
-
-  return (
-    <div
-      className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-200 font-medium leading-none text-zinc-600 dark:bg-accent dark:text-muted-foreground',
-        sizeClasses[size],
-        className,
-      )}
-    >
-      {isAnonymous ? <Ghost className="h-4 w-4" /> : initials}
-    </div>
-  )
-}
 
 /**
  * Profile photo via `avatars.getPhoto({ userId })`.
@@ -354,7 +298,11 @@ export function TeamAvatar({
       width: pixels,
       height: pixels,
     })
-    return withTeamPhotoVersion(url, version)
+    // A project's team photo needs `teams.read`, which the console session has only in admin mode
+    return withTeamPhotoVersion(
+      trimmedProjectId ? withAdminMode(url) : url,
+      version,
+    )
   }, [teamId, trimmedProjectId, pixels, version])
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
