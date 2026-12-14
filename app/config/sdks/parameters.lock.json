@@ -85,6 +85,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -128,6 +132,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -224,6 +235,10 @@
             "identifier",
             "bundleId",
             "environment"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -1105,6 +1120,10 @@
             "bundleId",
             "environment"
         ],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -1149,6 +1168,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -1241,6 +1267,10 @@
             "identifier",
             "bundleId",
             "environment"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -2490,7 +2520,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2591,6 +2622,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -2637,7 +2672,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -6003,6 +6039,10 @@
             "phone"
         ],
         "account.createPhoneVerification": [],
+        "account.createQRToken": [
+            "url",
+            "phrase"
+        ],
         "account.createRecovery": [
             "email",
             "url"
@@ -6043,6 +6083,13 @@
             "passkeyId"
         ],
         "account.getPrefs": [],
+        "account.getQRToken": [
+            "tokenId"
+        ],
+        "account.getQRTokenStatus": [
+            "tokenId",
+            "secret"
+        ],
         "account.getSession": [
             "sessionId"
         ],
@@ -6133,6 +6180,10 @@
         ],
         "account.updatePrefs": [
             "prefs"
+        ],
+        "account.updateQRTokenStatus": [
+            "tokenId",
+            "status"
         ],
         "account.updateRecovery": [
             "userId",
@@ -7368,7 +7419,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -7466,6 +7518,10 @@
             "queries",
             "total"
         ],
+        "functions.listFrameworks": [
+            "queries",
+            "total"
+        ],
         "functions.listRuntimes": [
             "total"
         ],
@@ -7505,7 +7561,8 @@
             "description",
             "providerComments",
             "providerDeployments",
-            "providerStatuses"
+            "providerStatuses",
+            "framework"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",

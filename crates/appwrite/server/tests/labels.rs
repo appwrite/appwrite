@@ -23,6 +23,12 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("POST", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
+    ("PATCH", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("DELETE", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("POST", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
+    ("PATCH", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+    ("DELETE", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
 ];
 
 fn root() -> PathBuf {

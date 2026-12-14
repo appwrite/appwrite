@@ -59,7 +59,7 @@ function getChangelogEntryOgImage(
 export function getChangelogEntryMetaTags(
   entry: ChangelogEntry,
   options?: ChangelogSeoOptions,
-) {
+): Record<string, string>[] {
   const siteOrigin = getSeoSiteOrigin(options?.siteOrigin)
   const title = pageTitle(entry.title)
   const description = getChangelogEntryDescription(entry)

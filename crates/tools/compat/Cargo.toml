@@ -55,3 +55,6 @@ utopia-validators = { workspace = true, features = ["object"] }
 http.workspace = true
 utopia-query.workspace = true
 utopia-mongo.workspace = true
+
+[lints]
+workspace = true
