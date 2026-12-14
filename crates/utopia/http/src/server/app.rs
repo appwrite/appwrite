@@ -30,8 +30,7 @@ impl Service<Request> for App {
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        let app = self.clone();
-        Box::pin(async move { Ok(app.respond(request).await) })
+        Box::pin(self.clone().respond(request))
     }
 }
 
@@ -39,7 +38,7 @@ impl App {
     /// Runs the request in its own task and answers as soon as the head is
     /// sent: chunks written with [`Response::chunk`] reach the client as
     /// they are written.
-    async fn respond(self, request: Request) -> http::Response<Body> {
+    async fn respond(self, request: Request) -> Result<http::Response<Body>, Infallible> {
         let http = self.0;
         let (head_tx, head_rx) = utopia_async::sync::oneshot::channel();
         utopia_async::spawn(async move {
@@ -55,7 +54,7 @@ impl App {
             }
             response.finish();
         });
-        match head_rx.await {
+        Ok(match head_rx.await {
             Ok(response) => response,
             Err(_) => {
                 let mut failed = Response::new();
@@ -63,6 +62,6 @@ impl App {
                 failed.force_status();
                 failed.into_http()
             }
-        }
+        })
     }
 }

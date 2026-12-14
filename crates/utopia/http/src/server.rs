@@ -115,7 +115,7 @@ where
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                async move { Ok::<_, Infallible>(detached(app, req, remote, options, in_flight, buffered).await) }
+                detached(app, req, remote, options, in_flight, buffered)
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
@@ -156,14 +156,14 @@ async fn detached<A>(
     options: Arc<ServerOptions>,
     in_flight: Arc<AtomicUsize>,
     buffered: Arc<AtomicUsize>,
-) -> http::Response<Body>
+) -> Result<http::Response<Body>, Infallible>
 where
     A: Service<Request, Error = Infallible> + Send + 'static,
     A::Response: Into<http::Response<Body>>,
     A::Future: Send + 'static,
 {
     let cancel = options.cancel_on_disconnect;
-    let request = async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await };
+    let request = dispatch(app, req, remote, options, in_flight, buffered);
 
     // App already runs the handler in its own task. Wait for its response
     // on the connection, detaching the wait only if the connection leaves.
@@ -174,20 +174,20 @@ where
         let result = pending.request.as_mut().expect("just installed").await;
         pending.request = None;
         match result {
-            Ok(response) => return response,
+            Ok(response) => return Ok(response),
             Err(panic) => panic,
         }
     } else {
         let mut waited = Waited { task: utopia_async::spawn(request), cancel };
         match (&mut waited.task).await {
-            Ok(response) => return response,
+            Ok(response) => return Ok(response),
             Err(e) if e.is_panic() => e.into_panic(),
-            Err(_) => return closed(),
+            Err(_) => return Ok(closed()),
         }
     };
     let message = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
     tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
-    failed()
+    Ok(failed())
 }
 
 /// A pending dispatch can outlive its connection. Keep it pinned when
@@ -239,30 +239,30 @@ async fn dispatch<A>(
     mut app: A,
     req: hyper::Request<Incoming>,
     remote: SocketAddr,
-    options: &ServerOptions,
-    in_flight: &AtomicUsize,
-    buffered: &AtomicUsize,
+    options: Arc<ServerOptions>,
+    in_flight: Arc<AtomicUsize>,
+    buffered: Arc<AtomicUsize>,
 ) -> http::Response<Body>
 where
     A: Service<Request, Error = Infallible>,
     A::Response: Into<http::Response<Body>>,
 {
     let current = in_flight.fetch_add(1, Ordering::SeqCst);
-    let _guard = InFlight(in_flight);
+    let _guard = InFlight(&in_flight);
     let (parts, mut body) = req.into_parts();
     if current >= options.max_concurrency {
         // Read the body before answering, within bounds. Closing here makes
         // the client see a reset while it is still writing the upload, the
         // same failure a 413 used to cause in front of Traefik.
-        drain(&mut body, 0, options).await;
+        drain(&mut body, 0, &options).await;
         return busy();
     }
-    let mut held = Held { buffered, bytes: 0 };
-    let body = match collect_body(&mut body, options, &mut held).await {
+    let mut held = Held { buffered: &buffered, bytes: 0 };
+    let body = match collect_body(&mut body, &options, &mut held).await {
         Collected::Body(collected) => collected,
         Collected::TooLarge(read) => {
             drop(held);
-            drain(&mut body, read, options).await;
+            drain(&mut body, read, &options).await;
             // Read the body first. Closing early makes Traefik answer 502
             // instead of forwarding this 413, which is what Swoole returns.
             let mut r = Response::text_bytes(http::StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
@@ -272,7 +272,7 @@ where
         }
         Collected::Busy(read) => {
             drop(held);
-            drain(&mut body, read, options).await;
+            drain(&mut body, read, &options).await;
             return busy();
         }
         Collected::Failed => return closed(),
