@@ -5,6 +5,7 @@
  * If a deployment is not 'ready' or 'failed' after 30 minutes, it's marked as 'timeout'.
  */
 
+import type { Models } from '@appwrite.io/console'
 import {
   CheckCircle2,
   CircleDashed,
@@ -216,12 +217,15 @@ export function patchResourceAfterRedeploy<
   }
 }
 
-type LatestDeployment = {
-  live?: boolean
-  latestDeploymentId?: string | null
-  latestDeploymentStatus?: string
-  latestDeploymentCreatedAt?: string
-}
+type LatestDeployment = Partial<
+  Pick<
+    Models.Function | Models.Site,
+    | 'live'
+    | 'latestDeploymentId'
+    | 'latestDeploymentStatus'
+    | 'latestDeploymentCreatedAt'
+  >
+>
 
 function hasDeployment(value: unknown): value is LatestDeployment {
   return (
@@ -233,7 +237,6 @@ function hasDeployment(value: unknown): value is LatestDeployment {
     (!('latestDeploymentStatus' in value) ||
       typeof value.latestDeploymentStatus === 'string') &&
     (!('latestDeploymentId' in value) ||
-      value.latestDeploymentId == null ||
       typeof value.latestDeploymentId === 'string') &&
     (!('live' in value) || typeof value.live === 'boolean')
   )
@@ -248,7 +251,14 @@ export function keepNewerLatestDeployment<T extends LatestDeployment>(
   previous: T | undefined,
   incoming: T,
 ): T {
-  if (!previous || incoming.live) return incoming
+  // A build's creation time stays fixed while its status changes.
+  if (
+    !previous ||
+    incoming.live ||
+    previous.latestDeploymentId === incoming.latestDeploymentId
+  ) {
+    return incoming
+  }
 
   const newerCreatedAt = newerTimestamp(
     previous.latestDeploymentCreatedAt,
