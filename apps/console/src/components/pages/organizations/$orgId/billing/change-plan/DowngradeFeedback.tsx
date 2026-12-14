@@ -24,7 +24,10 @@ export function isVagueFeedback(message: string): boolean {
   const text = message.trim()
   if (text.length === 0) return false
   if (text.length < MIN_DETAIL_LENGTH) return true
-  // Segmenter, not spaces: Japanese and Chinese have none between words.
+  if (text.includes(' ')) return false
+  // Japanese and Chinese have no spaces between words. Without Segmenter,
+  // skip the nudge rather than flag them.
+  if (typeof Intl.Segmenter !== 'function') return false
   let words = 0
   for (const { isWordLike } of new Intl.Segmenter(undefined, {
     granularity: 'word',
