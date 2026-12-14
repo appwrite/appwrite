@@ -417,7 +417,6 @@ database:
   - 'crates/utopia/database*/**'
   - 'crates/utopia/{mongo,query}/**'
   - 'packages/{abuse,audit,database,migration,mongo,query}/**'
-  - 'composer.lock'
   - 'tests/compat/**'
   - 'bin/compat*'
 
