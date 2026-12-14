@@ -414,6 +414,9 @@ fn spawn(settings: Settings) -> Option<Profiler> {
         // Until the profiler is dropped (its `stop` sender with it).
         while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(interval) {
             let collected = sampler.and_then(Sampler::finish);
+            if let Err(std::sync::mpsc::TryRecvError::Disconnected) = stopped.try_recv() {
+                return;
+            }
             sampler = Sampler::start(rate);
             let samples = match collected {
                 Ok(unresolved) => unresolved.resolve(&mut symbols),
