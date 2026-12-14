@@ -29,19 +29,15 @@ macro_rules! route {
         resource: $resource:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "messaging",
-            sdk_method: $name,
+            name: $name,
+            sdk: $name,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { resource_type: Some($resource), ..$crate::Labels::NONE },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }

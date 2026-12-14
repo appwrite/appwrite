@@ -35,7 +35,6 @@ import {
   parseAppwritePushQos,
 } from '@/lib/messaging/appwrite-push'
 import { isCloudProfile } from '@/lib/console-profiles'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useProject } from '@/lib/react-query/hooks'
 import {
   parseQuickSetupReturn,
@@ -716,15 +715,9 @@ export function CreateProviderWizardView() {
   const [autoStartOneClick, setAutoStartOneClick] = useState(false)
   const oneClickRef = useRef<OneClickSetupHandle | null>(null)
 
-  const { features } = useConsoleProfile()
-  const providers = useMemo(
-    () => PROVIDERS.filter((p) => p.id !== 'appwrite' || features.appwritePush),
-    [features.appwritePush],
-  )
-
   const selected = useMemo(
-    () => providers.find((p) => p.id === selectedId) ?? null,
-    [providers, selectedId],
+    () => PROVIDERS.find((p) => p.id === selectedId) ?? null,
+    [selectedId],
   )
   const oneClickProvider = selected?.oneClick
     ? getAvailableSmtpQuickSetupProvider(selected.oneClick.provider)
@@ -741,9 +734,9 @@ export function CreateProviderWizardView() {
       sms: [],
       push: [],
     }
-    for (const p of providers) out[p.type].push(p)
+    for (const p of PROVIDERS) out[p.type].push(p)
     return out
-  }, [providers])
+  }, [])
 
   // Keep step / selected state consistent if state goes out of sync
   useEffect(() => {

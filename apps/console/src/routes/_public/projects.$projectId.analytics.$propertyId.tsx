@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { pageTitle } from '@/lib/utils/page-title'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import {
   analyticsPropertyQueryOptions,
   fetchProject,
@@ -9,7 +9,8 @@ import {
 /**
  * Property layout: the tabs are child routes, like Sites and Functions.
  *
- *   /analytics/$propertyId           Analytics (index): metrics
+ *   /analytics/$propertyId           Overview (index): metrics
+ *   /analytics/$propertyId/releases  Releases (apps): version adoption
  *   /analytics/$propertyId/settings  Settings: the property only
  *
  * This loader fetches what every tab needs (project, then property), so

@@ -197,15 +197,16 @@ function parse(line: string): Diagnostic | null {
 }
 
 function typecheck(): { output: string; diagnostics: Diagnostic[] } {
+  const tscBin = join(ROOT, 'node_modules/typescript-native/bin/tsc')
   const result = Bun.spawnSync(
-    ['bunx', 'tsc', '--noEmit', '--pretty', 'false', '--noErrorTruncation'],
+    ['bun', tscBin, '--noEmit', '--pretty', 'false', '--noErrorTruncation'],
     { cwd: ROOT, stdout: 'pipe', stderr: 'inherit' },
   )
   const output = result.stdout.toString()
   if (!EXIT_CODES.includes(result.exitCode ?? -1)) {
     console.error(output)
     throw new Error(
-      `tsc did not finish (exit ${result.exitCode}, signal ${result.signalCode ?? 'none'}), so its errors are incomplete`,
+      `tsc (TypeScript 7) did not finish (exit ${result.exitCode}, signal ${result.signalCode ?? 'none'}), so its errors are incomplete`,
     )
   }
   const diagnostics = output
@@ -214,7 +215,9 @@ function typecheck(): { output: string; diagnostics: Diagnostic[] } {
     .filter((diagnostic): diagnostic is Diagnostic => diagnostic !== null)
   if (result.exitCode !== 0 && diagnostics.length === 0) {
     console.error(output)
-    throw new Error(`tsc exited with ${result.exitCode} and reported no errors`)
+    throw new Error(
+      `tsc (TypeScript 7) exited with ${result.exitCode} and reported no errors`,
+    )
   }
   return { output, diagnostics }
 }
@@ -279,6 +282,24 @@ function against(baseline: Baseline): string[] {
   if (!ref) {
     throw new Error('--against needs a git ref')
   }
+  const baseScript = Bun.spawnSync(
+    ['git', 'show', `${ref}:./scripts/lint-types.ts`],
+    {
+      cwd: ROOT,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  )
+  if (
+    baseScript.exitCode === 0 &&
+    !baseScript.stdout.toString().includes('typescript-native')
+  ) {
+    console.log(
+      `Base ${ref} used TypeScript 5 tsc instead of TypeScript 7, skipping cross-checker baseline diff.`,
+    )
+    return []
+  }
+
   const result = Bun.spawnSync(
     ['git', 'show', `${ref}:./types-baseline.json`],
     {

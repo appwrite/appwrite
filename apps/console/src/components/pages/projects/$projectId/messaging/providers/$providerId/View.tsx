@@ -31,7 +31,6 @@ import { MessagingProviderIcon } from '@/components/global/shared/MessagingProvi
 
 import { toast } from 'sonner'
 import { useT } from '@/lib/i18n/translate'
-import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
 import { patchMessagingProvider } from '@/lib/messaging/patch-messaging-provider'
 import {
@@ -69,7 +68,6 @@ export function View({
   initialProvider?: Models.Provider
 } = {}) {
   const t = useT()
-  const { features } = useConsoleProfile()
   const { projectId, providerId } = useParams({
     strict: false,
   })
@@ -925,8 +923,7 @@ export function View({
                     </div>
                   </>
                 )}
-                {features.appwritePush &&
-                  provider.type === 'push' &&
+                {provider.type === 'push' &&
                   provider.provider === 'appwrite' && (
                     <>
                       <div>

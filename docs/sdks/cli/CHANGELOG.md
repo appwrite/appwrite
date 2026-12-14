@@ -1,5 +1,11 @@
 # Change Log
 
+## 29.0.0
+
+* Breaking: Replaced `--user-id` with `--token-id` on `account create-session` and `account update-recovery-otp`. Token creation returned the existing account's ID, revealing whether an email or phone was registered; tokens are now redeemed by their own `$id`
+* Migrate: pass the token's `$id` as `--token-id`; magic URL and OAuth2 redirects add a `tokenId` query parameter
+* Note: the server still accepts `userId`, so older SDK versions keep working
+
 ## 28.19.1
 
 * Fixed: `pull functions` and `pull sites` keep the directories they create inside the project

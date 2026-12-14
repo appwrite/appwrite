@@ -35,7 +35,7 @@ and passkeys, which stay PHP. 0.12.x is the last release with the hashes in PHP.
 
 ## System requirements
 
-Utopia Auth requires PHP 8.3 or later and the `utopia` extension. We recommend using the latest PHP version whenever possible.
+Utopia Auth requires PHP 8.5 or later and the `utopia` extension. We recommend using the latest PHP version whenever possible.
 
 ## Features
 

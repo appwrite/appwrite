@@ -125,11 +125,6 @@ export function getCodeLanguageLabel(lang: CodeBlockLanguage): string {
   return labels[lang] ?? lang
 }
 
-/** Docs and API reference pages use JSON heavily; preload to avoid plaintext flash. */
-if (typeof window !== 'undefined') {
-  void loadPrismLanguage('json')
-}
-
 export type CodeBlockVariant = 'default' | 'headless'
 
 export type CodeBlockSurface = 'default' | 'muted' | 'transparent'
