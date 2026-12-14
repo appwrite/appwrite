@@ -43,8 +43,6 @@ jobs:
       groups: ${{ steps.changes.outputs.groups }}
       databases: ${{ steps.changes.outputs.databases }}
       modes: ${{ steps.changes.outputs.modes }}
-      # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
-      # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout repository
