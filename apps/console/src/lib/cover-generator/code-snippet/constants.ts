@@ -1,7 +1,6 @@
 import { COVER_SCREENSHOT_FRAME_WIDTH } from '@/lib/cover-generator/cover-frame-width'
 import { clampCoverFrameWidthPercent } from '@/lib/cover-generator/cover-frame-width'
 import { getCoverCodeLineIndentPx } from '@/lib/cover-generator/code-share/svg-tokens'
-import type { CodeEditorLanguage } from '@/components/global/shared/CodeEditor'
 import type { CoverRenderData } from '@/lib/cover-generator/types'
 
 export const COVER_CODE_SNIPPET_DEFAULT_FRAME_WIDTH_PERCENT = 72
@@ -118,39 +117,6 @@ export function parseCoverCodeSnippetLanguage(
     return normalized
   }
   return DEFAULT_CODE_SNIPPET_LANGUAGE
-}
-
-/** Maps cover snippet languages to Monaco editor language ids. */
-export function mapCoverCodeSnippetLanguageToCodeEditorLanguage(
-  language: CoverCodeSnippetLanguage | string | null | undefined,
-): CodeEditorLanguage {
-  const parsed = parseCoverCodeSnippetLanguage(
-    typeof language === 'string' ? language : language ?? undefined,
-  )
-
-  const languageMap: Record<CoverCodeSnippetLanguage, CodeEditorLanguage> = {
-    javascript: 'javascript',
-    typescript: 'typescript',
-    python: 'python',
-    php: 'php',
-    ruby: 'ruby',
-    go: 'go',
-    java: 'java',
-    kotlin: 'kotlin',
-    swift: 'swift',
-    dart: 'dart',
-    csharp: 'csharp',
-    rust: 'rust',
-    bash: 'shell',
-    json: 'json',
-    yaml: 'yaml',
-    graphql: 'graphql',
-    css: 'css',
-    markup: 'html',
-    plaintext: 'plaintext',
-  }
-
-  return languageMap[parsed]
 }
 
 export function clampCoverCodeSnippetFontSize(value: number): number {

@@ -413,7 +413,7 @@ class DatabaseTest extends TestCase
     }
 
     /**
-     * The declarations in the array form 0.16.5 passed to utopia-php/database 7's createCollection(), which stored them as given.
+     * The declarations in the array form 0.16.5 passed to utopia-php/database 7's createCollection(), which stored them as given, then what later releases append (parentInternalId, 0.19.0).
      *
      * @return array<array<string, mixed>>
      */
@@ -422,6 +422,7 @@ class DatabaseTest extends TestCase
         return [
             ...Metric::getEventSchema(),
             ['$id' => 'type', 'type' => ColumnType::String->value, 'size' => 16, 'required' => false, 'signed' => true, 'array' => false, 'filters' => []],
+            ...\array_values(\array_filter(Metric::getGaugeSchema(), static fn (array $attribute): bool => $attribute['$id'] === 'parentInternalId')),
         ];
     }
 
@@ -433,6 +434,7 @@ class DatabaseTest extends TestCase
         return [
             ...Metric::getEventIndexes(),
             ['$id' => 'index-type', 'type' => IndexType::Key->value, 'attributes' => ['type']],
+            ...\array_values(\array_filter(Metric::getGaugeIndexes(), static fn (array $index): bool => $index['attributes'] === ['parentInternalId'])),
         ];
     }
 

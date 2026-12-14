@@ -10,8 +10,16 @@ function toSitemapLastmod(value: string | undefined): string | undefined {
 }
 
 function shouldSkipThreadsSitemap(): boolean {
+  if (process.env.SKIP_THREADS_SITEMAP === '1') return true
   const { endpoint } = getThreadsAppwriteConfig()
-  return endpoint.includes('appwrite.test')
+  const appwriteEndpoint =
+    process.env.VITE_APPWRITE_ENDPOINT ??
+    import.meta.env.VITE_APPWRITE_ENDPOINT ??
+    ''
+  return (
+    endpoint.includes('appwrite.test') ||
+    appwriteEndpoint.includes('appwrite.test')
+  )
 }
 
 export async function fetchThreadsSitemapEntries(): Promise<SitemapEntry[]> {

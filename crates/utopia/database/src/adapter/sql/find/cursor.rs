@@ -167,7 +167,10 @@ impl Sql {
 
     /// `getVectorCursorCondition()`: the rows after a vector cursor, by
     /// distance and then by the order attributes.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn vector_cursor_condition(
         &self,
         vector: &Expression,
@@ -235,7 +238,10 @@ impl Sql {
 
     /// `applyFindCursor()`: the rows after the cursor, in the order's
     /// direction.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_cursor(
         &self,
         builder: &mut SqlBuilder,
@@ -342,7 +348,10 @@ impl Sql {
 
     /// `applyFindPage()`: the order, limit and offset; after a union, the
     /// union read as one table (ordered by the columns its halves project).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn apply_find_page(
         &self,
         builder: &mut SqlBuilder,
@@ -510,7 +519,8 @@ impl Sql {
 
     /// Whether MariaDB and MySQL read a page without the primary key's order
     /// ([`Sql::ignore_primary_order`]): a bounded page of a shared table of
-    /// [`PRIMARY_ORDER_IGNORED`] whose order leads with `$sequence`.
+    /// [`PRIMARY_ORDER_IGNORED`] whose order leads with `$sequence` and that
+    /// has no full-text search among `queries`.
     ///
     /// That is the read the hint was written for (#16721), the `GET
     /// /v1/users` list: every tenant's users in one table, read a page at a
@@ -519,10 +529,13 @@ impl Sql {
     /// read runs PHP's statement: on a table that is mostly one tenant's,
     /// the hint turns a filter no index covers from a primary-key scan into
     /// a `(_tenant, _id)` walk with a lookup per row, about three times
-    /// slower, and a read without a bound gains nothing from it.
+    /// slower, and a read without a bound gains nothing from it. A search
+    /// (`MATCH ... AGAINST`) is read from the full-text index and sorted,
+    /// with or without the hint, so it runs PHP's statement too.
     pub(crate) fn ignores_primary_order(
         &self,
         collection: &str,
+        queries: &[Query],
         order_attributes: &[String],
         limit: Option<i64>,
     ) -> bool {
@@ -531,6 +544,7 @@ impl Sql {
             && collection == PRIMARY_ORDER_IGNORED
             && limit.is_some_and(|limit| limit < UNBOUNDED_LIMIT)
             && order_attributes.first().is_some_and(|a| a == document::SEQUENCE)
+            && !queries.iter().any(|query| searches_fulltext(query))
     }
 
     /// Keeps the page of `statement`, a read of `name` as `alias` that
@@ -552,7 +566,10 @@ impl Sql {
     /// `boundedPage()`: the main rows a left-joined read ordered by a
     /// unique main prefix can take its page from, or `None` when its rows
     /// are not bounded so.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) fn bounded_page(
         &self,
         collection: &Collection,
@@ -625,7 +642,10 @@ impl Sql {
 
     /// `joinFromBoundedPage()`: the read joins from a derived table of the
     /// main rows its page can come from.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     pub(crate) async fn join_from_bounded_page(
         &self,
         builder: &mut SqlBuilder,
@@ -797,4 +817,10 @@ mod tests {
         let list = utopia_query::Array::from_list(vec![Q::Int(1), Q::Str("x".into())]);
         assert_eq!(binding(Q::Array(list)), [Q::Str("[1,0]".into())]);
     }
+}
+
+/// Whether `query`, or a query nested in it, is a full-text search
+/// (`search` or `notSearch`).
+fn searches_fulltext(query: &utopia_query::Query) -> bool {
+    matches!(query.method(), Method::Search | Method::NotSearch) || query.nested().any(searches_fulltext)
 }

@@ -23,3 +23,6 @@ utopia-async.workspace = true
 
 [package.metadata.utopia]
 category = "data"
+
+[lints]
+workspace = true

@@ -42,6 +42,7 @@
 //! object (`getDescription()` after `isValid()`); Rust returns it.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 pub mod adapter;
 mod client;

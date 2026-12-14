@@ -76,6 +76,7 @@ pub fn frame() -> *const ExecuteData {
 pub fn on_stack(frame: *const ExecuteData) -> bool {
     // SAFETY: the engine's globals, and the pages of its current VM stack, linked by `prev`.
     let mut page = unsafe { (*executor_globals()).vm_stack };
+    // SAFETY: each page is null or a live page of the current VM stack, linked by `prev`.
     while let Some(found) = unsafe { page.as_ref() } {
         if (page as usize..found.end as usize).contains(&(frame as usize)) {
             return true;
@@ -247,6 +248,7 @@ fn declare_typed(class: &mut ClassEntry, property: &Property, ty: zend_type, fla
         undef
     });
     // An untyped property without a default holds `null`, as PHP declares it.
+    // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
     if ty.ptr.is_null() && ty.type_mask == 0 && unsafe { value.u1.type_info } == 0 {
         value.set_null();
     }
@@ -289,6 +291,7 @@ pub fn get(scope: &ClassEntry, this: &mut ZendObject, property: &Property) -> Op
     if let Some(slot) = own_slot(scope, this, property) {
         let value = slot.dereference();
         // `IS_UNDEF`: uninitialized, or unset, which the engine reports (or `__get` answers).
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         if unsafe { value.u1.type_info } != 0 {
             return Some(value.shallow_clone());
         }
@@ -345,8 +348,7 @@ const PROP_UNINIT: u32 = 1;
 pub fn initialize(scope: &ClassEntry, this: &mut ZendObject, property: &Property, value: Zval) {
     if let Some(slot) = own_slot(scope, this, property)
         // SAFETY: reading the type and the property flag of a live slot.
-        && unsafe { slot.u1.type_info } == 0
-        && unsafe { slot.u2.extra } & PROP_UNINIT != 0
+        && unsafe { slot.u1.type_info == 0 && slot.u2.extra & PROP_UNINIT != 0 }
     {
         // An undefined slot owns nothing.
         std::mem::forget(std::mem::replace(slot, value));
@@ -490,6 +492,7 @@ pub fn arg(ex: &mut ExecuteData, i: usize) -> Option<&'static mut Zval> {
     // SAFETY: the engine sets `num_args` for the call, and the argument slot lives as long
     // as the call frame, which outlives the method's use of it.
     let count = unsafe { ex.This.u2.num_args } as usize;
+    // SAFETY: `i` is below `num_args`, so it names one of the call's argument slots.
     if i < count { unsafe { ex.zend_call_arg(i) } } else { None }
 }
 
@@ -599,6 +602,7 @@ pub fn number_arg(ex: &ExecuteData, num: u32, arg: &mut Zval) -> Option<Zval> {
         if has_exception() {
             return None;
         }
+        // SAFETY: on success the engine set `dest` to the coerced number, live for the call.
         return unsafe { dest.cast::<Zval>().as_ref() }.map(Zval::shallow_clone);
     }
     if !has_exception() {
@@ -620,6 +624,7 @@ pub fn str_arg(ex: &ExecuteData, num: u32, arg: &mut Zval) -> Option<Vec<u8>> {
         if has_exception() {
             return None;
         }
+        // SAFETY: on success the engine set `dest` to the string, live for the call.
         return unsafe { dest.cast::<ZendStr>().as_ref() }.map(|s| s.as_bytes().to_vec());
     }
     if !has_exception() {
@@ -674,6 +679,7 @@ pub fn to_string(value: &Zval) -> Option<Vec<u8>> {
     // SAFETY: a live zval; the engine returns a string it adds a reference to, which the box
     // releases.
     let converted = unsafe { zval_get_string_func(&raw mut copy) };
+    // SAFETY: `converted` is the string the engine returned with a reference added, which the box takes over.
     let bytes = unsafe { ZBox::<ZendStr>::from_raw(converted.cast()) }.as_bytes().to_vec();
     if has_exception() { None } else { Some(bytes) }
 }
@@ -733,6 +739,7 @@ pub fn values_mut(ht: &mut ZendHashTable) -> impl Iterator<Item = &mut Zval> {
         // SAFETY: within the used slots of a table the caller holds alone; each slot is
         // handed out once.
         let value = unsafe { &mut *slot(ht, i) };
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         (unsafe { value.u1.type_info } != 0).then_some(value)
     })
 }
@@ -744,6 +751,7 @@ pub fn values(ht: &ZendHashTable) -> impl Iterator<Item = &Zval> {
         // SAFETY: within the used slots, which live as long as the table.
         let value = unsafe { &*slot(ht, i) };
         // `IS_UNDEF`: a hole.
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         (unsafe { value.u1.type_info } != 0).then_some(value)
     })
 }
@@ -757,9 +765,12 @@ pub fn map_values(list: &Zval, mut map: impl FnMut(&Zval) -> Option<Option<Zval>
     // replaced in place, each old value released as it is overwritten.
     let copy = unsafe { zend_array_dup(std::ptr::from_ref(array).cast_mut()) };
     let mut done = true;
+    // SAFETY: `copy` is the live table `zend_array_dup` just returned.
     let used = unsafe { (*copy).nNumUsed } as usize;
     for i in 0..used {
+        // SAFETY: `i` is within the used slots of a table nothing else holds.
         let value = unsafe { &mut *slot(&*copy, i) };
+        // SAFETY: the members of `u1` are integers over the same bytes, so reading `type_info` is defined.
         if unsafe { value.u1.type_info } == 0 {
             continue;
         }
@@ -773,6 +784,7 @@ pub fn map_values(list: &Zval, mut map: impl FnMut(&Zval) -> Option<Option<Zval>
         }
     }
     let mut zval = Zval::new();
+    // SAFETY: `copy` is the table `zend_array_dup` allocated, owned by nothing else, so the box takes it.
     zval.set_hashtable(unsafe { ZBox::from_raw(copy) });
     (zval, done)
 }
@@ -1615,6 +1627,7 @@ pub fn array_get<'a>(array: &'a Zval, key: &Key) -> Option<&'a Zval> {
             Key::Name(name) => zend_hash_str_find(std::ptr::from_ref(ht).cast(), name.as_ptr().cast(), name.len()),
         }
     };
+    // SAFETY: null, or a slot of the table, which lives as long as `array`.
     unsafe { found.cast::<Zval>().as_ref() }.map(Zval::dereference)
 }
 
