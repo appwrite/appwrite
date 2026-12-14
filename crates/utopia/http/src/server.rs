@@ -23,14 +23,18 @@ mod mode;
 mod server_options;
 mod settings;
 
+use std::any::TypeId;
 use std::convert::Infallible;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
+use futures_util::FutureExt;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
@@ -143,12 +147,8 @@ where
     Ok(())
 }
 
-/// [`dispatch`] as its own task: a client that leaves drops only the wait, so the request runs to
-/// its end, as a Swoole worker finishes a request whose client left. The task holds the
-/// request's place in `in_flight`, so it still counts towards `max_concurrency` and the graceful
-/// shutdown still waits for it. A handler that panics is answered with a 500 ([`failed`]).
-///
-/// With [`ServerOptions::cancel_on_disconnect`], dropping the wait cancels the task too.
+/// Keep dispatch (including its in-flight slot) alive when the client
+/// disconnects, unless cancellation was requested. A panic returns a 500.
 async fn detached<A>(
     app: A,
     req: hyper::Request<Incoming>,
@@ -163,18 +163,49 @@ where
     A::Future: Send + 'static,
 {
     let cancel = options.cancel_on_disconnect;
-    let task = utopia_async::spawn(async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await });
-    let mut waited = Waited { task, cancel };
-    match (&mut waited.task).await {
-        Ok(response) => response,
-        Err(e) if e.is_panic() => {
-            let panic = e.into_panic();
-            let message =
-                panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-            tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
-            failed()
+    let request = async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await };
+
+    // App already runs the handler in its own task. Wait for its response
+    // on the connection, detaching the wait only if the connection leaves.
+    // Other Tower services (including layers) need their own task from the
+    // start so their task-local state stays isolated across requests.
+    let panic = if TypeId::of::<A>() == TypeId::of::<App>() {
+        let mut pending = ContinueOnDrop { request: Some(Box::pin(AssertUnwindSafe(request).catch_unwind())), cancel };
+        let result = pending.request.as_mut().expect("just installed").await;
+        pending.request = None;
+        match result {
+            Ok(response) => return response,
+            Err(panic) => panic,
         }
-        Err(_) => closed(),
+    } else {
+        let mut waited = Waited { task: utopia_async::spawn(request), cancel };
+        match (&mut waited.task).await {
+            Ok(response) => return response,
+            Err(e) if e.is_panic() => e.into_panic(),
+            Err(_) => return closed(),
+        }
+    };
+    let message = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+    tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
+    failed()
+}
+
+/// A pending dispatch can outlive its connection. Keep it pinned when
+/// handing it off, including any body reservation and in-flight guard.
+struct ContinueOnDrop<F: Future + Send + 'static> {
+    request: Option<Pin<Box<F>>>,
+    cancel: bool,
+}
+
+impl<F: Future + Send + 'static> Drop for ContinueOnDrop<F> {
+    fn drop(&mut self) {
+        if !self.cancel
+            && let Some(request) = self.request.take()
+        {
+            utopia_async::spawn(async move {
+                let _ = request.await;
+            });
+        }
     }
 }
 
