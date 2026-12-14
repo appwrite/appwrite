@@ -60,6 +60,8 @@ Because the response body is not stored, a function that produces data for later
 
 This function does its work in steps, logs progress with `log()`, and saves its result to a row. It still returns a small JSON response, which sets the execution's `responseStatusCode`. A response status code of `500` or higher marks the execution as `failed`.
 
+The function writes with its [ephemeral API key](/docs/products/functions/develop#ephemeral-api-key), which has no scopes by default. Grant it the `rows.write` scope under your function's **Settings** > **Scopes**, and create the table and its `status` column before you run it.
+
 {% multicode %}
 ```server-nodejs
 import { Client, TablesDB } from 'node-appwrite';
