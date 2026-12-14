@@ -181,7 +181,7 @@ class ClickHouseHashedTopNTest extends ClickHouseTestCase
             'split' => [[0, 37, 21, 456], [71, 14, 3, 789], 'p_by_path'],
             // Whole hours: one query on the hourly key.
             'aligned' => [[0, 0, 0, 0], [70, 59, 59, 999], 'p_by_path'],
-            // Inside one hour: nothing to route, a single raw read.
+            // Inside one hour: nothing to route, so it groups on the path.
             'one_hour' => [[5, 3, 0, 0], [5, 41, 0, 0], null],
         ];
     }
@@ -203,11 +203,12 @@ class ClickHouseHashedTopNTest extends ClickHouseTestCase
         $this->assertSame($this->rawTopN([$this->metric], $start, $end, 6), $this->page($page));
 
         $query = str_replace('`', '', $this->queryText($queryId));
-        $this->assertStringContainsString('cityHash64(path)', $query);
-        $this->assertStringNotContainsString('GROUP BY metric', $query, 'one metric keeps metric out of the key');
         if ($projection === null) {
+            $this->assertStringNotContainsString('cityHash64', $query);
             $this->assertSame([], $this->projections($queryId));
         } else {
+            $this->assertStringContainsString('cityHash64(path)', $query);
+            $this->assertStringNotContainsString('GROUP BY metric', $query, 'one metric keeps metric out of the key');
             $this->assertContains($projection, $this->projections($queryId));
         }
     }
@@ -266,8 +267,10 @@ class ClickHouseHashedTopNTest extends ClickHouseTestCase
         $second = $this->topN([$this->metric], $start, $end, [Query::limit(5), Query::offset(5)], bin2hex(random_bytes(8)));
         $this->assertSame($this->rawTopN([$this->metric], $start, $end, 5, 5), $this->page($second));
 
-        $smallest = $this->topN([$this->metric], $start, $end, [Query::limit(4), Query::orderAsc('value')], bin2hex(random_bytes(8)));
+        $queryId = bin2hex(random_bytes(8));
+        $smallest = $this->topN([$this->metric], $start, $end, [Query::limit(4), Query::orderAsc('value')], $queryId);
         $this->assertSame($this->rawTopN([$this->metric], $start, $end, 4, 0, 'ASC'), $this->page($smallest));
+        $this->assertStringNotContainsString('cityHash64', $this->queryText($queryId), 'the rarest paths would walk every naming slice');
     }
 
     public function testSeveralMetricsShareOneRanking(): void
@@ -292,6 +295,11 @@ class ClickHouseHashedTopNTest extends ClickHouseTestCase
         $rows = $this->topN([$this->metric], $start, $end, [], $queryId);
 
         $this->assertCount(42, $rows);
+        $this->assertStringNotContainsString('cityHash64', $this->queryText($queryId));
+
+        // Past the cap the naming read's hash list would overflow a form field.
+        $queryId = bin2hex(random_bytes(8));
+        $this->topN([$this->metric], $start, $end, [Query::limit(5001)], $queryId);
         $this->assertStringNotContainsString('cityHash64', $this->queryText($queryId));
     }
 

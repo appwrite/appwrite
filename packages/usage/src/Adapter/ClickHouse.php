@@ -1164,6 +1164,9 @@ class ClickHouse extends SQL
     /** First, newest slice the naming reads take. */
     private const NAME_SLICE_MILLIS = 86_400_000;
 
+    /** Keeps the naming read's hash list under ClickHouse's 128 KiB form-field cap. */
+    private const HASHED_TOP_N_MAX_LIMIT = 5000;
+
     /**
      * Per-dim projection slate. Each entry declares an `ADD PROJECTION` on
      * the base events table. The ClickHouse optimizer transparently routes
@@ -3876,6 +3879,7 @@ class ClickHouse extends SQL
             || isset($parsed['aggregate'])
             || isset($parsed['cursor'])
             || !isset($parsed['limit'])
+            || $parsed['limit'] > self::HASHED_TOP_N_MAX_LIMIT
             || \count($dims) !== 1
             || !in_array($dims[0], self::HASHED_TOP_N_DIMS, true)
             || !$this->eventProjectionCovers($parsed)
@@ -3883,14 +3887,19 @@ class ClickHouse extends SQL
             return null;
         }
 
+        // An ascending page holds the rarest values, which the newest slices miss.
         foreach ($parsed['orderAttributes'] as $entry) {
-            if ($entry['attribute'] !== 'value') {
+            if ($entry['attribute'] !== 'value' || $entry['direction'] !== 'DESC') {
                 return null;
             }
         }
 
+        // Without a whole hour the read stays off the projection, and naming would read a full hour.
         $window = $this->timeWindowBounds($parsed['filters']);
-        if ($window === null || $window['lower'] === null || $window['upper'] === null || $window['lower'] < 0) {
+        if (
+            $window === null || $window['lower'] === null || $window['upper'] === null || $window['lower'] < 0
+            || \intdiv($window['lower'] + self::HOUR_MILLIS - 1, self::HOUR_MILLIS) * self::HOUR_MILLIS + self::HOUR_MILLIS > $window['upper']
+        ) {
             return null;
         }
 
