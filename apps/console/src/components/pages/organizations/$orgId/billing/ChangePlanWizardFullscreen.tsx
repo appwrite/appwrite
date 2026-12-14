@@ -1469,7 +1469,7 @@ export function ChangePlanWizardFullscreen() {
           await createDowngradeFeedbackMutation.mutateAsync({
             organizationId: orgId,
             reason: 'other',
-            message: feedbackMessage,
+            message: downgradeFeedback.message,
             fromPlanId: currentPlanEnum,
             toPlanId: selectedPlan,
           })
@@ -1520,7 +1520,7 @@ export function ChangePlanWizardFullscreen() {
         await createDowngradeFeedbackMutation.mutateAsync({
           organizationId: orgId,
           reason: 'other',
-          message: feedbackMessage,
+          message: downgradeFeedback.message,
           fromPlanId: currentPlanEnum,
           toPlanId: selectedPlan,
         })
