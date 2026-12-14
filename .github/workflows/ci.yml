@@ -74,7 +74,6 @@ jobs:
     with:
       runs-on: ubuntu-24.04
 
-  # cargo-deny: advisories, licences, bans and sources for Cargo.lock; policy in deny.toml
   rust-dependencies:
     name: Checks / Rust dependencies
     runs-on: ubuntu-24.04

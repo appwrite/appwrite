@@ -1,5 +1,3 @@
-# cargo-deny policy for the Rust workspace, checked in CI ("Checks / Rust dependencies"); run locally with `cargo deny check`.
-
 [graph]
 all-features = true
 
@@ -31,15 +29,12 @@ allow = [
     "bzip2-1.0.6",
 ]
 exceptions = [
-    # utopia-geo's country and continent names are CC-BY-4.0 data.
     { allow = ["CC-BY-4.0"], crate = "utopia-geo" },
 ]
 
 [bans]
-# Duplicates warn until they're under 10 (notes in the PR); then deny with named skips.
 multiple-versions = "warn"
 wildcards = "deny"
-# Workspace path dependencies have no version, so they'd count as wildcards.
 allow-wildcard-paths = true
 
 [sources]
