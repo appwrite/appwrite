@@ -565,7 +565,10 @@ function Checkout({
         return
       }
 
-      measureOpenAiAdsSubscriptionCreated(targetOrgId)
+      measureOpenAiAdsSubscriptionCreated(targetOrgId, {
+        id: checkoutPlanId,
+        price: planPrice,
+      })
       void prefetchOrganizationOverviewData(queryClient, targetOrgId).catch(
         () => undefined,
       )
