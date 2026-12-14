@@ -12,8 +12,8 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::EXECUTIONS_READ;
 use crate::http::executions::{fail_when_timed_out, function, timeout};
-use crate::http::resource_internal_id;
-use crate::model::{self, EXECUTION};
+use appwrite_compute::model::{self, EXECUTION};
+use appwrite_core::database::documents::resource_internal_id;
 
 pub const ROUTE: Route = route!(
     GET "/v1/functions/:functionId/executions",
@@ -84,12 +84,12 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let requested: Vec<String> = queries
         .iter()
         .filter(|query| is_status(query))
-        .flat_map(|query| query.values().values().map(crate::http::text))
+        .flat_map(|query| query.values().values().map(appwrite_core::database::documents::query_text))
         .collect();
-    if let Some(index) = queries
-        .iter()
-        .position(|query| is_status(query) && query.values().values().any(|v| crate::http::text(v) == "failed"))
-    {
+    if let Some(index) = queries.iter().position(|query| {
+        is_status(query)
+            && query.values().values().any(|v| appwrite_core::database::documents::query_text(v) == "failed")
+    }) {
         let query = queries[index].clone();
         queries[index] = Query::or([
             query,

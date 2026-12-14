@@ -10,6 +10,7 @@ import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAcce
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { getHomePageHead } from '@/components/pages/home/head'
+import { preloadInitOrgPromoBanner } from '@/lib/marketing/MarketingSiteLayout'
 import { View as HomeView } from '@/components/pages/home/View'
 import {
   isOAuthLoginMethod,
@@ -60,6 +61,8 @@ export const Route = createFileRoute('/_marketing/')({
           })
         }
       }
+      // The Init banner above the header must be ready before the page paints.
+      await preloadInitOrgPromoBanner().catch(() => undefined)
       // Only guests see the homepage, so only they join its hero test.
       return { view: 'home', hero: resolveVisitorVariant(HOME_HERO_TEST) }
     }

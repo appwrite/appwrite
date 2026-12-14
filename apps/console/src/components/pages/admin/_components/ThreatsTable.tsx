@@ -753,7 +753,7 @@ function BlockAndResolveDialog({
             onCheckedChange={() => setSpared(all ? new Set(accounts.map((a) => a.id)) : new Set())}
           />
           {accounts.length > 0 ? (
-            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto pb-1.5">
+            <ul aria-label="Accounts" className="max-h-44 overflow-y-auto overscroll-auto pb-1.5">
               {accounts.map((account) => (
                 <li key={account.id}>
                   <label className="flex cursor-pointer items-center gap-3 py-1.5 ps-10 pe-3 hover:bg-muted/40">

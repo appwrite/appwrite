@@ -1209,8 +1209,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Then the CLI will ask:': 'その後、CLI が次を尋ねます:',
   'which SDKs to install (e.g. TypeScript, Go).':
     'インストールする SDK (例: TypeScript、Go)。',
-  'which AI tools use them (Cursor, Claude, etc.).':
-    'それらを使用する AI ツール (Cursor、Claude など)。',
+  'which AI tools use them (Claude, Grok Build, etc.).':
+    'それらを使用する AI ツール (Claude、Grok Build など)。',
   'project (this repo) or global.':
     'プロジェクト (このリポジトリ) またはグローバル。',
   'prefer symlink so skills stay up to date.':
@@ -1454,8 +1454,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Show details': '詳細を表示',
   'Hide details': '詳細を非表示',
   'Next: install MCP in your editor': '次へ: エディターに MCP をインストール',
-  'Install Appwrite MCP in Cursor, Claude Code, Codex, or VS Code so your agent can manage this project.':
-    'Cursor、Claude Code、Codex、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
+  'Install Appwrite MCP in Claude Code, Codex, Grok Build, or VS Code so your agent can manage this project.':
+    'Claude Code、Codex、Grok Build、または VS Code に Appwrite MCP をインストールすると、エージェントがこのプロジェクトを管理できます。',
   'What you get': 'できること',
   'Why connect': '接続する理由',
   'Without MCP': 'MCP なし',
@@ -5049,6 +5049,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Prompt copied. Paste it into your coding agent.': 'プロンプトをコピーしました。コーディングエージェントに貼り付けてください。',
   'Your app reached Appwrite through the SDK.': 'アプリが SDK 経由で Appwrite に接続しました。',
   'Your coding agent reached Appwrite through MCP.': 'コーディングエージェントが MCP 経由で Appwrite に接続しました。',
+  '{amount} in credits pending.': '{amount} のクレジットが保留中です。',
+  '{amount} in credits added to your organization.':
+    '{amount} のクレジットが組織に追加されました。',
   'Your project is live.': 'プロジェクトが稼働しています。',
   'Waiting for your first request.': '最初のリクエストを待っています。',
   'Connect with an SDK': 'SDK で接続',

@@ -83,6 +83,8 @@ type ProjectState = {
   mcpAccessedAt?: string
   /** The account has a coding agent signed in to Appwrite MCP. */
   mcpConnected?: boolean
+  /** Onboarding rewards the organization holds; claims add to it. */
+  rewards?: string[]
 }
 
 /** A third-party MCP client's consent, as a coding agent leaves after sign-in. */
@@ -139,6 +141,22 @@ async function mockAppwriteApi(page: Page, state: ProjectState) {
     }
 
     if (apiPath === '/account') return json(200, ACCOUNT)
+    if (apiPath === '/account/rewards' && request.method() === 'POST') {
+      const { rewardId } = request.postDataJSON()
+      state.rewards = [...(state.rewards ?? []), rewardId]
+      return json(201, {
+        $id: `credit-${rewardId}`,
+        couponId: `onboarding-${rewardId}`,
+        credits: 5,
+      })
+    }
+    if (apiPath === `/organizations/${ORGANIZATION.$id}/credits`) {
+      const credits = (state.rewards ?? []).map((id) => ({
+        $id: `credit-${id}`,
+        couponId: `onboarding-${id}`,
+      }))
+      return json(200, { total: credits.length, credits })
+    }
     if (apiPath === '/account/prefs') {
       return request.method() === 'PATCH'
         ? json(200, { ...ACCOUNT, prefs: request.postDataJSON().prefs })
@@ -298,15 +316,25 @@ async function readClipboard(page: Page) {
   return page.evaluate(() => navigator.clipboard.readText())
 }
 
-/** Pins the console profile, so the spec never relies on the endpoint's. */
-async function useCloudProfile(page: Page) {
-  await page.addInitScript(() => {
+/**
+ * Pins the console profile, so the spec never relies on the endpoint's, and
+ * the onboarding credits test's variant, so the account's split never decides.
+ */
+async function useCloudProfile(
+  page: Page,
+  credits: 'community' | 'activation' = 'community',
+) {
+  await page.addInitScript((credits) => {
     window.localStorage.setItem(
       'debug:consoleProfile',
       JSON.stringify({ id: 'cloud', features: {} }),
     )
     window.localStorage.setItem('theme', 'light')
-  })
+    window.localStorage.setItem(
+      'debug:abTests',
+      JSON.stringify({ 'onboarding-credits-2026-12': credits }),
+    )
+  }, credits)
 }
 
 async function attachScreenshot(page: Page, name: string) {
@@ -343,7 +371,9 @@ test.describe('project activation bar (mocked API)', () => {
     await expect(bar).toBeVisible({ timeout: 30_000 })
     await expect(bar.getByText('Waiting for your first request.')).toBeVisible()
     await expect(bar.getByText('2 hours ago')).toBeVisible()
-    await expect(bar.getByRole('button', { name: 'Connect with MCP' })).toBeVisible()
+    await expect(
+      bar.getByRole('button', { name: 'Connect with MCP' }),
+    ).toBeVisible()
     await page.waitForTimeout(1_500)
     await attachScreenshot(page, 'activation-bar-waiting')
 
@@ -412,6 +442,35 @@ test.describe('project activation bar (mocked API)', () => {
     ).toBeVisible()
   })
 
+  test('accounts offered activation credits earn them with the first request', async ({
+    page,
+  }) => {
+    await useCloudProfile(page, 'activation')
+    const state: ProjectState = { firstAccessedAt: '' }
+    await mockAppwriteApi(page, state)
+    await page.goto(`/projects/${PROJECT_ID}/overview`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    // The bar says the first request's credits are pending, in place of the
+    // project's age.
+    const bar = activationBar(page)
+    await expect(bar).toBeVisible({ timeout: 30_000 })
+    await expect(bar.getByText('$5 in credits pending.')).toBeVisible()
+    await expect(bar.getByText('2 hours ago')).toHaveCount(0)
+    await page.waitForTimeout(1_500)
+    await attachScreenshot(page, 'activation-bar-credits')
+
+    // The first request lands while the bar watches: the credits are claimed.
+    await bar.getByRole('button', { name: 'Connect with an SDK' }).click()
+    await page.keyboard.press('Escape')
+    state.firstAccessedAt = new Date().toISOString()
+    await expect(
+      page.getByText('$5 in credits added to your organization.'),
+    ).toBeVisible({ timeout: 15_000 })
+    expect(state.rewards).toEqual(['api'])
+  })
+
   test('copies the first prompt once an agent is connected to MCP', async ({
     page,
   }) => {
@@ -424,15 +483,17 @@ test.describe('project activation bar (mocked API)', () => {
     await expect(bar).toBeVisible({ timeout: 30_000 })
     const copy = bar.getByRole('button', { name: 'Copy MCP prompt' })
     await expect(copy).toBeVisible({ timeout: 15_000 })
-    await expect(bar.getByRole('button', { name: 'Connect with MCP' })).toHaveCount(0)
+    await expect(
+      bar.getByRole('button', { name: 'Connect with MCP' }),
+    ).toHaveCount(0)
     await page.waitForTimeout(500)
     await attachScreenshot(page, 'activation-bar-mcp-connected')
 
     await copy.click()
     const prompt = await readClipboard(page)
-    expect(prompt.startsWith('Build a team task board with TanStack Start')).toBe(
-      true,
-    )
+    expect(
+      prompt.startsWith('Build a team task board with TanStack Start'),
+    ).toBe(true)
     expect(prompt).toContain('my Appwrite project "Acme"')
     expect(prompt).toContain('Deploy it on Appwrite Sites')
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -451,10 +512,12 @@ test.describe('project activation bar (mocked API)', () => {
 
     const bar = activationBar(page)
     await expect(bar).toBeVisible({ timeout: 30_000 })
-    expect(await analytics.props('Project Activation Bar Shown')).toMatchObject({
-      age: 'under-1d',
-      mcpConnected: false,
-    })
+    expect(await analytics.props('Project Activation Bar Shown')).toMatchObject(
+      {
+        age: 'under-1d',
+        mcpConnected: false,
+      },
+    )
 
     await bar.getByRole('button', { name: 'Connect with an SDK' }).click()
     await analytics.props('Project Activation SDK Connect Clicked')
@@ -502,7 +565,9 @@ test.describe('project activation bar (mocked API)', () => {
       waitUntil: 'domcontentloaded',
     })
 
-    await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { name: 'API keys', exact: true }),
+    ).toBeVisible({
       timeout: 30_000,
     })
     await expect(activationBar(page)).toHaveCount(0)
@@ -523,7 +588,9 @@ test.describe('project activation bar (mocked API)', () => {
     await analytics.props('Project Activation Snoozed')
 
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { name: 'API keys', exact: true }),
+    ).toBeVisible({
       timeout: 30_000,
     })
     await expect(activationBar(page)).toHaveCount(0)

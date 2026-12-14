@@ -11,12 +11,19 @@
 //! requests), have a few places of their own, found by their length and
 //! then compared byte for byte, so they neither push the small ones out nor
 //! cost a hash of their bytes.
+//!
+//! With telemetry ([`count_with`]), each payload is counted on `cache.decoded` by `outcome`:
+//! `hit` (a kept value), `miss` (decoded now) or `uncached` (longer than [`LARGE_PAYLOAD`]).
+//! A miss is a cold read, decoded and then built into a document anew. The counter is
+//! temporary: it tells whether cold reads are common enough to need a cheaper format of
+//! their own (Serialization stage 2, option B).
 
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 
 use bytes::Bytes;
 use lru::LruCache;
 use php_std::types::Value;
+use utopia_telemetry::{Counter, Telemetry, Value as Attribute};
 
 use crate::Result;
 
@@ -69,19 +76,42 @@ fn large() -> MutexGuard<'static, Vec<(Bytes, Value)>> {
     LARGE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `cache.decoded`, once telemetry is given.
+static DECODED: OnceLock<Counter> = OnceLock::new();
+
+/// Counts each payload on `cache.decoded` from now on. The first telemetry given wins.
+pub(crate) fn count_with(telemetry: &Arc<dyn Telemetry>) {
+    let _ = DECODED.get_or_init(|| {
+        telemetry.counter(
+            "cache.decoded",
+            Some("{payload}"),
+            Some("Cache payloads read, by whether they were kept decoded."),
+        )
+    });
+}
+
+fn count(outcome: &'static str) {
+    if let Some(decoded) = DECODED.get() {
+        decoded.add(1, &[("outcome", Attribute::from(outcome))]);
+    }
+}
+
 /// What `decode` makes of `payload`: the value kept for the same bytes, or
 /// `decode` of a copy of them, kept when it succeeds and the payload is at
 /// most [`LARGE_PAYLOAD`] bytes.
 pub(crate) fn decoded(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -> Result<Value> {
     if payload.len() > LARGE_PAYLOAD {
+        count("uncached");
         return decode(&Bytes::copy_from_slice(payload));
     }
     if payload.len() > PAYLOAD {
         return decoded_large(payload, decode);
     }
     if let Some(value) = shard(payload).values.get(payload) {
+        count("hit");
         return Ok(value.clone());
     }
+    count("miss");
     let owned = Bytes::copy_from_slice(payload);
     let value = decode(&owned)?;
     keep(owned, value.clone());
@@ -99,8 +129,10 @@ fn decoded_large(payload: &[u8], decode: impl FnOnce(&Bytes) -> Result<Value>) -
             let entry = kept.remove(at);
             kept.push(entry);
         }
+        count("hit");
         return Ok(value);
     }
+    count("miss");
     let owned = Bytes::copy_from_slice(payload);
     let value = decode(&owned)?;
     let mut kept = large();

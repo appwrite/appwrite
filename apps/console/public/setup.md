@@ -46,13 +46,13 @@ You usually know which product you are running in. Use the matching section in s
 - `CLAUDECODE=1` in your environment, or you are a `claude` CLI session: **Claude Code**.
 - You are inside the Claude desktop app chat, Cowork, or claude.ai, without the `claude` CLI: **Claude apps**.
 - You are a `codex` CLI session, the Codex IDE extension, or Codex in the ChatGPT desktop app: **Codex**.
-- You are Cursor's agent or the `cursor-agent` CLI: **Cursor**. You are GitHub Copilot or another agent inside VS Code: **VS Code**.
+- You are the Grok Build agent (formerly Cursor), the `grok` terminal, or the `cursor-agent` CLI: **Grok Build**. You are GitHub Copilot or another agent inside VS Code: **VS Code**.
 - You are Cascade or Devin Local in Devin Desktop (formerly Windsurf): **Devin Desktop and Windsurf**.
-- Antigravity, Zed, OpenCode, Grok Build, and Pi have their own sections. Anything else: **Other agents**.
+- Antigravity, Zed, OpenCode, and Pi have their own sections. Anything else: **Other agents**.
 
 If you still cannot tell, ask the user one question: which app are they using?
 
-Assume your shell runs on the user's machine. A local sandbox that limits writes or network (Codex, Cursor, and Claude Code all have one) is still the user's machine. Only treat the shell as remote when you are a cloud agent (for example Codex cloud, Cursor background agents, Claude Code on the web, or the GitHub Copilot coding agent) or the user tells you so. Then follow "If your shell is not on the user's machine" at the end of this page.
+Assume your shell runs on the user's machine. A local sandbox that limits writes or network (Codex, Grok Build, and Claude Code all have one) is still the user's machine. Only treat the shell as remote when you are a cloud agent (for example Codex cloud, Grok Build cloud agents, Claude Code on the web, or the GitHub Copilot coding agent) or the user tells you so. Then follow "If your shell is not on the user's machine" at the end of this page.
 
 ## 3. Connect Appwrite MCP
 
@@ -115,9 +115,9 @@ codex plugin remove appwrite@appwrite
 codex plugin marketplace remove appwrite
 ```
 
-### Cursor
+### Grok Build
 
-Merge this into `~/.cursor/mcp.json` (create the file if it is missing, and keep other servers). Cursor asks the user to approve edits to this file:
+Grok Build was called Cursor until November 30, 2026, and still reads Cursor's config. Merge this into `~/.cursor/mcp.json` (create the file if it is missing, and keep other servers). Both the Grok Build app and the `grok` terminal read it, and Grok Build asks the user to approve edits to this file:
 
 ```json
 {
@@ -129,9 +129,9 @@ Merge this into `~/.cursor/mcp.json` (create the file if it is missing, and keep
 }
 ```
 
-For the user's list: open **Cursor Settings** > **MCP** and click **Needs login** next to appwrite. If you cannot write the file, give the user the one-click install link instead: https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==
+For the user's list: open **Customize** in the Grok Build sidebar and sign in to **appwrite**. In the `grok` terminal, run `/mcps`, select **appwrite**, and press `i` instead. If you cannot write the file, give the user the one-click install link: https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==
 
-The optional [Appwrite plugin for Cursor](https://cursor.com/marketplace/appwrite) adds commands, but not the MCP server. Keep the config above either way.
+The optional [Appwrite plugin for Grok Build](https://cursor.com/marketplace/appwrite) adds commands, but not the MCP server. Keep the config above either way.
 
 ### VS Code
 
@@ -208,14 +208,6 @@ Merge this into the global config, `~/.config/opencode/opencode.json`, not the p
 
 For the user's list: run `opencode mcp auth appwrite` and approve the sign-in in the browser.
 
-### Grok Build
-
-```sh
-grok mcp add -s user appwrite https://mcp.appwrite.io
-```
-
-For the user's list: start a new Grok session, run `/mcps`, select **appwrite**, and press `i` to sign in.
-
 ### Pi
 
 Pi connects to MCP servers through the `pi-mcp-adapter` extension. Install it:
@@ -243,7 +235,7 @@ For the user's list: restart Pi, run `/mcp-auth appwrite`, and approve the sign-
 
 Add a remote HTTP server named `appwrite` with URL `https://mcp.appwrite.io` to your app's user-level MCP configuration. Clients that only support stdio can run the server through `npx mcp-remote https://mcp.appwrite.io`.
 
-Per-agent guides for people: https://appwrite.io/docs/tooling/ai/agents/<agent>.md, where `<agent>` is one of `claude-code`, `codex`, `chatgpt`, `cursor`, `vscode`, `windsurf`, `antigravity`, `zed`, `opencode`, `grok-build`, `pi`
+Per-agent guides for people: https://appwrite.io/docs/tooling/ai/agents/<agent>.md, where `<agent>` is one of `claude-code`, `codex`, `chatgpt`, `grok-build`, `vscode`, `windsurf`, `antigravity`, `zed`, `opencode`, `pi`
 
 ## 4. Install the latest Appwrite CLI
 
@@ -353,7 +345,7 @@ Fill in the endpoint and project ID from the user prompt, and add the command to
 
 - MCP docs: https://appwrite.io/docs/tooling/ai/mcp-servers
 - Remote MCP: https://mcp.appwrite.io
-- Per-agent guides: https://appwrite.io/docs/tooling/ai/agents/<agent>.md, where `<agent>` is one of `claude-code`, `codex`, `chatgpt`, `cursor`, `vscode`, `windsurf`, `antigravity`, `zed`, `opencode`, `grok-build`, `pi`
+- Per-agent guides: https://appwrite.io/docs/tooling/ai/agents/<agent>.md, where `<agent>` is one of `claude-code`, `codex`, `chatgpt`, `grok-build`, `vscode`, `windsurf`, `antigravity`, `zed`, `opencode`, `pi`
 - Claude plugin: https://claude.com/plugins/appwrite (source: https://github.com/appwrite/claude-plugin)
 - CLI install: https://appwrite.io/docs/tooling/command-line/installation
 - SDKs: https://appwrite.io/docs/sdks

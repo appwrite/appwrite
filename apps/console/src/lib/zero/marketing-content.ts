@@ -45,7 +45,7 @@ export const ZERO_AGENT_PROMPT = `Use Appwrite Zero for the backend. Run \`${ZER
 
 /** Local coding agents that can run the command and accept a prefilled prompt. */
 export const ZERO_AGENT_IDE_IDS = [
-  'cursor',
+  'grok-build',
   'codex',
   'windsurf',
   'vscode',

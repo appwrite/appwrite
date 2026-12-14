@@ -382,6 +382,7 @@ where
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
+        let auth = telemetry::auth_scheme(|name| request.header(name).is_some_and(|value| !value.is_empty()));
         let mut unfinished = Unfinished {
             slow,
             start,
@@ -414,14 +415,18 @@ where
                 duration: start.elapsed(),
                 pool_wait: pools.wait(),
                 forwarded: forwarded.as_ref().map(|forwarded| forwarded.0.as_str()),
+                auth: &auth,
             };
             http.ended(&served);
+            http.write_ended(&served, &pools);
             if served.status == 408 && http.list_timeouts_enabled() {
                 http.list_timeout(&served, response.extensions_mut().remove::<telemetry::ListTimeoutStage>());
             }
             drop(active);
             let matched = matched.unwrap_or_default();
             telemetry::log_if_slow(slow, &served, &matched.project, matched.mode, &matched.user, &pools);
+            let error = response.extensions_mut().remove::<telemetry::ErrorKind>();
+            telemetry::log_unauthorized(&served, &matched.project, matched.mode, error);
             Ok(response)
         })
     }
@@ -660,6 +665,7 @@ mod tests {
         assert_eq!(outcomes(&telemetry), ["forwarded"; 6]);
         let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
         assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
+        assert!(points[0].attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into()));
     }
 
     #[utopia_async::test]
@@ -677,6 +683,26 @@ mod tests {
         assert_eq!(answer(&mut disabled, "GET", &[(crate::fallback::MARKER, "1")]).await, (405, true));
         assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert_eq!(outcomes(&telemetry), ["forwarded", "looped"]);
+    }
+
+    #[utopia_async::test]
+    async fn a_retired_route_answers_its_own_refusal_and_counts_it() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = Fallback::new(&endpoint, telemetry.counter("fallback.requests", None, None))
+            .retiring([("get".to_owned(), "/v1/users")]);
+        let mut service = FallbackLayer::new(Some(Arc::new(fallback))).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
+        assert_eq!(answer(&mut service, "HEAD", &[]).await, (405, true), "a HEAD is its GET route's");
+        assert_eq!(answer(&mut service, "POST", &[]).await, (200, false));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["retired", "retired", "forwarded"]);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        let retired = points.iter().find(|point| point.attributes.iter().any(|(_, value)| *value == "retired".into()));
+        assert!(
+            retired.unwrap().attributes.iter().any(|(name, value)| name == "reason" && *value == "disabled".into())
+        );
     }
 
     #[utopia_async::test]

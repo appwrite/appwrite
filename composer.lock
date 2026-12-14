@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0c060c19aa3be33fa82eda65e2201af7",
+    "content-hash": "03e528fe793e8e0ed5b5b725b6e52e6a",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -7880,6 +7880,7 @@
         "ext-dom": "*",
         "ext-redis": "*",
         "ext-igbinary": "*",
+        "ext-msgpack": "*",
         "ext-swoole": "6.*",
         "ext-pdo": "*",
         "ext-openssl": "*",
