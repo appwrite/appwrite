@@ -1352,14 +1352,26 @@ export async function createDowngradeFeedback(params: {
   if (!params.organizationId) {
     throw new Error('Organization ID is required')
   }
+  // Called directly: `score` is not in a released Console SDK yet.
+  const client = sdk.forConsole.client
   try {
-    return await sdk.forConsole.organizations.createDowngradeFeedback({
-      organizationId: params.organizationId,
-      reason: params.reason,
-      message: params.message,
-      fromPlanId: params.fromPlanId,
-      toPlanId: params.toPlanId,
-    })
+    return await client.call(
+      'post',
+      new URL(
+        `${client.config.endpoint}/organizations/${encodeURIComponent(params.organizationId)}/feedbacks/downgrade`,
+      ),
+      {
+        'X-Appwrite-Project': client.config.project,
+        'content-type': 'application/json',
+      },
+      {
+        reason: params.reason,
+        message: params.message,
+        fromPlanId: params.fromPlanId,
+        toPlanId: params.toPlanId,
+        ...(params.score === null ? {} : { score: params.score }),
+      },
+    )
   } catch {
     // Don't throw - feedback is optional
   }
