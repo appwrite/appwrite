@@ -1,0 +1,7 @@
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+
+[[profile.ci.overrides]]
+filter = "binary_id(compat::replay)"
+priority = 100

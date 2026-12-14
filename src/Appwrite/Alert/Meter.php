@@ -21,8 +21,10 @@ use Utopia\Usage\Usage;
  * periodic resource sweep writes them, so they have no window. Growth is how
  * far a gauge rose over the window, from its last sample before the window.
  *
- * A metric with no rows to read has no value: null, not 0, so a monitor on an
- * idle project, or on a stalled usage pipeline, is not compared at all.
+ * A metric with no rows to read has no value: null, not 0, so a monitor on a
+ * project that never produced the metric, or on a gauge the sweep stopped
+ * writing, is not compared at all. A counter the project has recorded before
+ * but not in the window counted nothing there, so it reads 0.
  */
 class Meter
 {
@@ -75,6 +77,9 @@ class Meter
                     if ($this->recorded($name, $range, Usage::TYPE_EVENT)) {
                         $read = true;
                         $total += $this->sum($name, $range);
+                    } elseif ($this->recorded($name, [Query::lessThan('time', $this->format($end)), ...$queries], Usage::TYPE_EVENT)) {
+                        // A series that has recorded before counted nothing in this window: 0, not unknown.
+                        $read = true;
                     }
                     continue;
                 }

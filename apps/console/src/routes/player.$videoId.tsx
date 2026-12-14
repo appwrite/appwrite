@@ -1,3 +1,4 @@
+import { markConsoleShell } from '@/styles/console-shell'
 import { useLayoutEffect } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
@@ -44,6 +45,7 @@ export const Route = createFileRoute('/player/$videoId')({
     ],
   }),
   loader: ({ params, context, location }) => {
+    markConsoleShell()
     if (typeof window === 'undefined') return
     const search = new URLSearchParams(location.searchStr)
     const projectId = search.get('project')?.trim()

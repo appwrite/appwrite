@@ -1,7 +1,6 @@
 import { useLoaderData, useNavigate, useLocation } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { clearConsoleSessionLocally } from '@/lib/appwrite/sdk'
-import { AppwriteException } from '@appwrite.io/console'
+import { isAppwriteExceptionType } from '@/lib/appwrite/exception'
 import { ReactNode, useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { useConsoleImpersonationRevision } from '@/hooks/use-console-impersonation-revision'
@@ -10,8 +9,7 @@ import { isHttpForbiddenError } from '@/lib/utils/error-formatting'
 import {
   consoleAccountQueryOptions,
   isConsoleSigningOut,
-  performConsoleSignOut,
-} from '@/lib/react-query/hooks/auth'
+} from '@/lib/react-query/hooks/console-account'
 import { AccountAccessBlockedScreen } from '@/components/global/auth/AccountAccessBlockedScreen'
 import { ConsoleImpersonationBanner } from '@/components/global/shared/ConsoleImpersonationBanner'
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
@@ -22,10 +20,6 @@ import {
   isValidRelativeRedirect,
   requiresConsoleEmailVerification,
 } from '@/lib/post-auth-navigation'
-import {
-  maybeMeasureOpenAiAdsRegistrationAfterAuth,
-  syncOpenAiAdsUser,
-} from '@/lib/openai-ads'
 import {
   applyScreenshotModeAccount,
   subscribeScreenshotMode,
@@ -167,9 +161,7 @@ function useAuthErrorNavigation(error: unknown, location: RouterLocation) {
   const navigateRef = useRef(navigate)
   navigateRef.current = navigate
 
-  const needsMfa =
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
+  const needsMfa = isAppwriteExceptionType(error, 'user_more_factors_required')
 
   useEffect(() => {
     // Sign-out uses a hard redirect; SPA MFA navigation would flash under it.
@@ -224,10 +216,7 @@ export interface AuthData {
 }
 
 function isMfaRequiredError(error: unknown) {
-  return (
-    error instanceof AppwriteException &&
-    error.type === 'user_more_factors_required'
-  )
+  return isAppwriteExceptionType(error, 'user_more_factors_required')
 }
 
 // Client-side sign out - always hard-redirects to sign-in when complete.
@@ -236,10 +225,14 @@ async function signOut(
   queryClient?: ReturnType<typeof useQueryClient>,
 ) {
   if (queryClient) {
+    const { performConsoleSignOut } = await import(
+      '@/lib/react-query/hooks/auth'
+    )
     await performConsoleSignOut(queryClient)
     return
   }
 
+  const { clearConsoleSessionLocally } = await import('@/lib/appwrite/sdk')
   clearConsoleSessionLocally()
   if (typeof window !== 'undefined') {
     window.location.replace('/sign-in')
@@ -320,8 +313,13 @@ export function RequireAuth({
   const account = applyScreenshotModeAccount(accountData)
 
   useEffect(() => {
-    syncOpenAiAdsUser(accountData)
-    maybeMeasureOpenAiAdsRegistrationAfterAuth(accountData)
+    if (!accountData?.$id) return
+    void import('@/lib/openai-ads').then(
+      ({ maybeMeasureOpenAiAdsRegistrationAfterAuth, syncOpenAiAdsUser }) => {
+        syncOpenAiAdsUser(accountData)
+        maybeMeasureOpenAiAdsRegistrationAfterAuth(accountData)
+      },
+    )
   }, [accountData])
 
   useOpenAiAdsLead(error ? undefined : accountData)
@@ -463,7 +461,9 @@ export function useAuth(): AuthData {
 
   useEffect(() => {
     if (error || !accountData?.$id) return
-    syncOpenAiAdsUser(accountData)
+    void import('@/lib/openai-ads').then(({ syncOpenAiAdsUser }) => {
+      syncOpenAiAdsUser(accountData)
+    })
   }, [accountData, error])
 
   const accountAccessBlocked = !!error && isHttpForbiddenError(error)

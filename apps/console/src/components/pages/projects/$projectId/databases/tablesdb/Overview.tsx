@@ -49,7 +49,7 @@ import {
   formatSchemaAsMarkdown,
   formatSchemaAsSVG,
   downloadAsFile,
-  getCursorDeepLink,
+  getGrokBuildDeepLink,
   getLovableDeepLink,
   getChatGPTDeepLink,
   getClaudeDeepLink,
@@ -300,26 +300,26 @@ export function Overview({
     }
   }
 
-  const handleOpenInCursor = async () => {
+  const handleOpenInGrokBuild = async () => {
     if (!databaseSchema) {
       setExportDialogOpen(true)
       toast.info(t('Loading schema...'))
       return
     }
     try {
-      const deepLink = getCursorDeepLink(databaseSchema)
+      const deepLink = getGrokBuildDeepLink(databaseSchema)
       // Also copy to clipboard as fallback
       const json = formatSchemaAsJSON(databaseSchema)
       await navigator.clipboard.writeText(json)
       // Try to open app protocol link, fallback to clipboard message
       try {
         window.location.href = deepLink
-        toast.success(t('Opening Cursor with schema context...'))
+        toast.success(t('Opening Grok Build with schema context...'))
       } catch {
-        toast.success(t('Schema copied to clipboard. Paste it in Cursor.'))
+        toast.success(t('Schema copied to clipboard. Paste it in Grok Build.'))
       }
     } catch {
-      toast.error(t('Failed to open Cursor'))
+      toast.error(t('Failed to open Grok Build'))
     }
   }
 
@@ -772,13 +772,13 @@ export function Overview({
                       />
                       Claude
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleOpenInCursor}>
+                    <DropdownMenuItem onClick={handleOpenInGrokBuild}>
                       <img
-                        src="/icons/cursor-ai.svg"
-                        alt="Cursor"
+                        src="/icons/grok-build.svg"
+                        alt="Grok Build"
                         className={`h-4 w-4 me-2 ${PUBLIC_ICON_MUTED_CLASSES}`}
                       />
-                      Cursor
+                      Grok Build
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={handleOpenInLovable}>
                       <img

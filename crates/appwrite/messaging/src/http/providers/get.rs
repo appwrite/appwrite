@@ -6,8 +6,8 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::PROVIDERS_READ;
-use crate::http::uid;
 use crate::model::{self, PROVIDER};
+use appwrite_core::validators::uid_for;
 
 pub const ROUTE: Route = route!(
     GET "/v1/messaging/providers/:providerId",
@@ -20,7 +20,7 @@ pub const ROUTE: Route = route!(
 /// `GET /v1/messaging/providers/:providerId`.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let db = context.db()?;
-    let provider_id = context.required_str("providerId", &uid(&db))?;
+    let provider_id = context.required_str("providerId", &uid_for(&db))?;
 
     let provider = db.get_document("providers", &provider_id, Vec::new(), false).await?;
     if provider.is_empty() {

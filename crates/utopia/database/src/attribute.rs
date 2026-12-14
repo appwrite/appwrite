@@ -248,7 +248,10 @@ fn truthy(value: Option<&Value>, default: bool) -> bool {
 }
 
 impl Attribute {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn normalised(
         key: String,
         kind: ColumnType,
@@ -726,7 +729,10 @@ impl Attribute {
             .collect()
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent inputs; bundling them into a struct is an API change, outside the lint policy"
+    )]
     fn hydrate(
         key: String,
         kind: Option<&Value>,
