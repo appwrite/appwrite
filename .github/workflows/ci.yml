@@ -2,7 +2,7 @@ name: CI
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ !endsWith(github.ref, '.x') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
