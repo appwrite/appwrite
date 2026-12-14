@@ -72,6 +72,8 @@ const PROJECT_NAV: CommandEntry[] = [
       'agent',
       'agents',
       'cursor',
+      'grok',
+      'grok build',
       'claude',
       'codex',
       'opencode',
@@ -199,7 +201,6 @@ const PROJECT_NAV: CommandEntry[] = [
     shortcut: 'G V',
     keywords: ['video', 'streaming', 'hls', 'dash', 'renditions', 'subtitles'],
     available: (ctx) =>
-      Boolean(ctx.features.videos) &&
       canSeeProjectNavItem(ctx.access, ctx.features, 'videos'),
     to: (ctx) => `/projects/${ctx.projectId}/videos`,
   },

@@ -54,12 +54,16 @@ pub struct State {
     pub http: HttpInstruments,
     /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
     pub dry_runs: Counter,
+    /// Optional per-stage results for the Sydney shadow execution list.
+    pub execution_list_reads: Option<Counter>,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
     /// `fallback.requests` ([`crate::fallback`]).
     pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
+    /// How long ready tasks wait for a runtime thread ([`crate::telemetry::RuntimeDelay`]).
+    pub runtime_delay: Option<crate::telemetry::RuntimeDelay>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
     /// `config.executions_dsn`.
     pub executions: crate::executions::Store,
@@ -126,7 +130,7 @@ impl State {
 
         let backends = Backends {
             cache: match redis.cache {
-                Some(connection) => redis_cache(connection),
+                Some(connection) => redis_cache(connection, utopia_cache::AnyCodec::named(&config.cache_codec)?),
                 None => Arc::new(utopia_cache::None),
             },
             abuse: redis.abuse,
@@ -137,6 +141,7 @@ impl State {
         };
         let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        state.runtime_delay = Some(crate::telemetry::RuntimeDelay::start(&*state.telemetry));
         Ok(state)
     }
 
@@ -145,12 +150,33 @@ impl State {
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);
+        if !self.is_shadow() && utopia_system::env("_APP_RUST_DOCUMENT_LIST_408").as_deref() == Some("1") {
+            self.http.list_timeouts = Some(telemetry.counter("document.list.timeouts", Some("{request}"), None));
+        }
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
         self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
+        self.execution_list_reads = if self.shadow.is_some()
+            && self.config.region == "syd"
+            && utopia_system::env("_APP_RUST_EXECUTION_LIST_DIAGNOSTIC").as_deref() == Some("enabled")
+        {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let counter = telemetry.counter("shadow.execution.list.reads", None, None);
+                // Establish a baseline for rare failures before the first observed error.
+                for stage in ["cursor", "page", "count"] {
+                    for outcome in ["ok", "memory_signature", "other_error"] {
+                        counter.add(0, &[("stage", stage.into()), ("outcome", outcome.into())]);
+                    }
+                }
+                counter
+            }))
+            .ok()
+        } else {
+            None
+        };
         self.telemetry = telemetry;
         self
     }
@@ -193,7 +219,10 @@ impl State {
         let _ = utopia_emails::Lists::global();
         let translations = Translations::load(&config.asset("app/config/locale/translations")).await;
         let dictionary = crate::validators::load_dictionary(&config.asset("app/assets/security/10k-common-passwords"));
-        let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
+        let geo = match &config.geo_endpoint {
+            Some(endpoint) => Geo::service(endpoint.as_str(), config.geo_secret.clone()),
+            None => Geo::embedded(),
+        };
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
@@ -233,9 +262,11 @@ impl State {
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
+            execution_list_reads: None,
             unported: unported(&NoTelemetry),
             fallback: fallback(&NoTelemetry),
             profiler: None,
+            runtime_delay: None,
             executions,
         })
     }
@@ -292,15 +323,17 @@ fn fallback(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("fallback.requests", Some("{request}"), None)
 }
 
-/// The cache adapter shared with PHP over `connection`. Entries PHP shares
-/// are in PHP's codec (app/init/registers.php: igbinary); one that does not
-/// decode, such as a JSON entry, is a miss. Rust-only entries use the
-/// native codec (`Cache::save_native`).
-fn redis_cache<C>(connection: C) -> Arc<dyn utopia_cache::DynAdapter>
+/// The cache adapter shared with PHP over `connection`, writing with
+/// `writer`. Like PHP's `Compat` (app/init/registers.php, Cloud's
+/// `Cloud\Cache::codec()`), it reads igbinary, MessagePack and JSON entries,
+/// so the two runtimes can change writer one after the other; one that does
+/// not decode is a miss. Rust-only entries use the native codec
+/// (`Cache::save_native`).
+fn redis_cache<C>(connection: C, writer: utopia_cache::AnyCodec) -> Arc<dyn utopia_cache::DynAdapter>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary))
+    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Compat::new(writer)))
 }
 
 /// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
@@ -437,7 +470,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
-/// database. Waits up to 30 seconds for the server, answers ahead what every
+/// database, waiting up to 10 seconds for a connection (`_APP_CONNECTIONS_TIMEOUT`'s default)
+/// unless the pool is stuck ([`utopia_pools::Pool::fail_fast`]). Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
 async fn connect(
@@ -464,6 +498,7 @@ async fn connect(
         10.0,
         telemetry,
     )?;
+    pool.fail_fast();
     let mut attempt = 0;
     loop {
         match Pool::new(pool.clone()).warm().await {
@@ -540,6 +575,26 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `_APP_CACHE_CODEC` as Cloud PHP reads it: igbinary when unset, and an
+    /// unknown name is an error rather than a silent igbinary writer.
+    #[test]
+    fn cache_writer_follows_the_variable() {
+        use utopia_cache::AnyCodec;
+        for (name, writer) in [
+            ("", AnyCodec::Igbinary),
+            ("igbinary", AnyCodec::Igbinary),
+            (" IGBINARY ", AnyCodec::Igbinary),
+            ("json", AnyCodec::Json),
+            ("msgpack", AnyCodec::MessagePack),
+        ] {
+            assert_eq!(AnyCodec::named(name), Ok(writer), "{name:?}");
+        }
+        assert_eq!(
+            AnyCodec::named("protobuf"),
+            Err("Unknown _APP_CACHE_CODEC 'protobuf'; allowed: json, igbinary, msgpack.".to_owned())
+        );
+    }
 
     fn dsn(scheme: &str, port: u16) -> DatabaseDsn {
         DatabaseDsn {
@@ -635,15 +690,20 @@ mod tests {
         }
     }
 
-    /// An entry the reader cannot decode (JSON, written before the cache
-    /// moved to igbinary) is a miss, not an error; an igbinary one is read.
+    /// Entries in every shared format (JSON, written before the cache moved
+    /// to igbinary, and MessagePack, which a writer may move to) are read; one
+    /// the reader cannot decode is a miss, not an error. Writes stay igbinary.
     #[utopia_async::test]
-    async fn an_entry_in_another_codec_is_a_miss() {
+    async fn entries_in_every_shared_format_are_read() {
+        use utopia_cache::Codec;
         let redis = Hashes::default();
-        let cache = shared_cache(redis_cache(redis.clone()), "");
+        let cache = shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
-        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("json")));
+        let msgpack = utopia_cache::MessagePack.encode_envelope(now as i64, &php_std::Value::from("msgpack")).unwrap();
+        redis.set("users:u1", "h", &msgpack);
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(php_std::Value::from("msgpack")));
         redis.set("users:u1", "h", b"not a payload at all");
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
 
@@ -659,13 +719,18 @@ mod tests {
         let redis = Hashes::default();
         let value = php_std::Value::from("x");
         assert!(
-            shared_cache(redis_cache(redis.clone()), "v2:")
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "v2:")
                 .save("Default-Cache-Console:k", &value, "h", 0)
                 .await
                 .unwrap()
         );
         assert!(redis.get("v2:default-cache-console:k", "h").is_some());
-        assert!(shared_cache(redis_cache(redis.clone()), "").save("k", &value, "h", 0).await.unwrap());
+        assert!(
+            shared_cache(redis_cache(redis.clone(), utopia_cache::AnyCodec::Igbinary), "")
+                .save("k", &value, "h", 0)
+                .await
+                .unwrap()
+        );
         assert!(redis.get("k", "h").is_some());
     }
 
@@ -779,7 +844,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 4).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
         for i in 0..8 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -808,7 +873,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 3).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
         for i in 0..6 {
             assert_eq!(adapter.load(&format!("k{i}"), 60, "").await.unwrap(), None);
         }
@@ -836,7 +901,7 @@ mod tests {
             queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
         };
         let redis = RedisConnections::open(&servers, 1).await.unwrap();
-        let adapter = shared_cache(redis_cache(redis.cache.unwrap()), "");
+        let adapter = shared_cache(redis_cache(redis.cache.unwrap(), utopia_cache::AnyCodec::Igbinary), "");
         assert_eq!(adapter.load("k", 60, "").await.unwrap(), None);
         let mut pubsub = redis.pubsub.unwrap();
         utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg("m").query_async::<i64>(&mut pubsub).await.unwrap();

@@ -38,6 +38,7 @@ impl Bucket {
         if bucket.is_empty() || (!enabled && !context.is_key() && !context.is_privileged()) {
             return Err(Error::new(ErrorType::StorageBucketNotFound));
         }
+        appwrite_core::platform::remember(&context.project.id, "buckets", &bucket);
         let file_security = bucket.get("fileSecurity").is_some_and(Value::truthy);
         let read = bucket.permissions_by_type(PermissionType::Read).unwrap_or_default();
         let readable = context.authorization.is_valid(&Input::new(PermissionType::Read, read));

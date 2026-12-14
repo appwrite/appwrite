@@ -16,7 +16,7 @@ import {
 import { prefetchVisitorCountry } from '@/lib/react-query/hooks/locale'
 import { View as UpgradeCheckout } from '@/components/pages/upgrade/View'
 import { GRID_DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
-import { searchParamsFromRouterLocation } from '@/lib/table-filters'
+import { searchParamsFromRouterLocation } from '@/lib/table-filters/router-url'
 
 const upgradeSearchSchema = z.object({
   orgId: z.string().optional(),

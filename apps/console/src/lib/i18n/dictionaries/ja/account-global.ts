@@ -1541,4 +1541,19 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '組織を確認できませんでした',
   'Your account can only be deleted once we know no paid organization is left without an owner.':
     'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
+  // Appwrite Beep header phone
+  'Get alerts on your phone': 'アラートをスマートフォンで受け取る',
+  'The free Appwrite Cloud app for iPhone, iPad and Android.':
+    'iPhone、iPad、Android 向けの無料の Appwrite Cloud アプリです。',
+  'A push when a monitor fires': 'モニターのアラート発生時にプッシュ通知',
+  'Usage and budget monitors, plus HTTP, DNS, TCP and SMTP checks. Acknowledge, snooze or mute right from the push.':
+    '使用量と予算のモニターに加え、HTTP、DNS、TCP、SMTP のチェックに対応。プッシュ通知から直接、確認済みにする、スヌーズ、ミュートができます。',
+  'Every project at a glance': 'すべてのプロジェクトをひと目で',
+  'Requests, bandwidth, storage, executions and compute over 24 hours, 7 or 30 days.':
+    'リクエスト、帯域幅、ストレージ、実行、コンピュートを 24 時間、7 日間、30 日間で確認できます。',
+  'Snooze during an incident': 'インシデント中はスヌーズ',
+  "Quiet an organization's pushes while you fix things, from a push or the app icon.":
+    '対応中は組織のプッシュ通知を止められます。プッシュ通知やアプリアイコンから操作できます。',
+  'Scan to install': 'スキャンしてインストール',
+  'Sign in with your Console account.': 'コンソールのアカウントでサインインします。',
 }

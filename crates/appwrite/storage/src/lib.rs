@@ -21,8 +21,10 @@ const GROUPS: &[Group] = &[Group::Api, Group::Storage];
 const BUCKETS_READ: &[&str] = &["buckets.read"];
 const FILES_READ: &[&str] = &["files.read"];
 
-/// `resourceType` = `RESOURCE_TYPE_BUCKETS`.
-const LABELS: Labels = Labels { resource_type: Some("buckets"), ..Labels::NONE };
+/// `resourceType` = `RESOURCE_TYPE_BUCKETS`; the bucket and file reads start while the request
+/// is authenticated ([`read_ahead`]).
+const LABELS: Labels =
+    Labels { resource_type: Some("buckets"), read_ahead: Some(read_ahead::read_ahead), ..Labels::NONE };
 
 /// A Storage route: `METHOD "path"`, then its labels by name (`usage`:
 /// `usage.resource`, empty for none). No Storage read has an alias, an
@@ -35,19 +37,15 @@ macro_rules! route {
         usage: $usage:literal,
         action: $action:path
     ) => {
-        $crate::Route {
-            method: $crate::Method::$method,
-            path: $path,
-            aliases: &[],
-            name: $name,
+        appwrite_core::route! {
+            $crate::Method::$method, $path,
             namespace: "storage",
-            sdk_method: $name,
+            name: $name,
+            sdk: $name,
             scopes: $scopes,
-            event: None,
-            audit: None,
             groups: $crate::GROUPS,
             labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
-            action: appwrite_core::action!($action),
+            action: $action,
         }
     };
 }
@@ -56,6 +54,7 @@ mod device;
 mod http;
 mod mimes;
 mod model;
+mod read_ahead;
 
 pub use device::{Credentials, Settings, UPLOADS};
 pub use http::buckets::files::contents::{DIGEST_HEADER, DIGEST_REQUEST_HEADER, LENGTH_HEADER};

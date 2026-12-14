@@ -827,6 +827,9 @@ services:
       - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
       # Modules and routes Rust declines, comma-separated: `databases,GET /v1/functions/:functionId`.
       - _APP_RUST_ROUTES_DISABLED
+      # Modules and routes past their fallback's expiry, same form: what they decline gets Rust's
+      # own refusal, never PHP (fallback.requests outcome="retired"). Empty retires nothing.
+      - _APP_RUST_FALLBACK_RETIRED
       - _APP_EDITION
       - _APP_LOCALE
       - _APP_REGION
@@ -895,8 +898,6 @@ services:
       - _APP_LOCKING_ENABLED
       - _APP_USAGE_STATS
       - _APP_PWNED_PASSWORDS_DSN
-      - _APP_GEO_ENDPOINT
-      - _APP_GEO_SECRET
       - _APP_FUNCTIONS_QUEUE_NAME
       - _APP_WEBHOOK_QUEUE_NAME
       - _APP_DELETE_QUEUE_NAME

@@ -32,7 +32,15 @@ use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
+///
+/// Tells apart whether its database calls may have applied something
+/// ([`utopia_database::adapter::pool::tracking_writes`]), which the error hook reads.
+pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+    utopia_database::adapter::pool::tracking_writes(Box::pin(dispatch(platform, request))).await
+}
+
+/// [`run`]'s request: a routed preflight ([`options`]) or one served.
+async fn dispatch(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     if request.method() == Method::OPTIONS {
         return options(platform, request).await;
@@ -200,27 +208,31 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, route, params);
-    let result = AssertUnwindSafe(async {
-        // Every init hook is bound to a group (`api`, `web`, ...): a route
-        // outside them (the OAuth2 callbacks) runs its action alone.
-        if context.route.has_group(Group::Api) {
-            authenticate(&mut context).await?;
-            state.hooks.init(&mut context).await?;
-        } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
-            resources::project::resolve_alone(&mut context).await;
-        }
-        // Hooks run group by group, in the route's order: these groups'
-        // come after every `api` hook.
-        console_forbidden::console_forbidden(&context)?;
-        // A hook sent the response (`$response->isSent()`): no action
-        // (`finalize` sends it).
-        if context.sent.is_some() {
-            return Ok(Response::new());
-        }
-        let action = context.route.action;
-        action(&mut context).await
-    })
-    .catch_unwind()
+    // Loads started ahead serve this request's hooks and action, nothing after them. Boxed: the
+    // scope polls it, and the hooks' and action's futures are large.
+    let result = utopia_cache::ReadAhead::scope(Box::pin(
+        AssertUnwindSafe(async {
+            // Every init hook is bound to a group (`api`, `web`, ...): a route
+            // outside them (the OAuth2 callbacks) runs its action alone.
+            if context.route.has_group(Group::Api) {
+                authenticate(&mut context).await?;
+                state.hooks.init(&mut context).await?;
+            } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+                resources::project::resolve_alone(&mut context).await;
+            }
+            // Hooks run group by group, in the route's order: these groups'
+            // come after every `api` hook.
+            console_forbidden::console_forbidden(&context)?;
+            // A hook sent the response (`$response->isSent()`): no action
+            // (`finalize` sends it).
+            if context.sent.is_some() {
+                return Ok(Response::new());
+            }
+            let action = context.route.action;
+            action(&mut context).await
+        })
+        .catch_unwind(),
+    ))
     .await;
     let result = match result {
         Ok(result) => result,
@@ -248,7 +260,15 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
         mode: context.mode.name(),
     };
+    let stage = if result.is_err() && state.http.list_timeouts_enabled() {
+        context.extensions.remove::<crate::telemetry::ListTimeoutStage>()
+    } else {
+        None
+    };
     let mut response = finalize(context, result);
+    if let Some(stage) = stage {
+        response.extensions_mut().insert(stage);
+    }
     response.extensions_mut().insert(matched);
     response
 }
@@ -276,10 +296,18 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     // declined before anything could refuse the request otherwise, and PHP serves it whole.
     let domain = hostnames::origin_domain(&context.request);
     let hostname = context.hostname.clone();
-    let (supplied_project, rule, host) = futures_util::future::join3(
+    // The loads the user's lookup and the action make start alongside the project's lookup,
+    // from the copy of the project kept in process (`super::read_ahead`).
+    let ahead = super::read_ahead::start(context);
+    let (supplied_project, rule, host, ()) = futures_util::future::join4(
         resources::project::resolve(context, &platform_db),
         hostnames::rule_document(&state, &platform_db, domain.as_deref()),
         router::lookup(&state, &platform_db, hostname),
+        async {
+            if let Some(ahead) = ahead {
+                ahead.await;
+            }
+        },
     )
     .await;
     let host = host?;

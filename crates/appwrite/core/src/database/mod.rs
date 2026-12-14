@@ -10,6 +10,7 @@ pub mod collections;
 pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod formats;
 pub mod list_cache;
 pub mod memberships;
 pub mod project;
@@ -46,6 +47,25 @@ pub const LIMIT_COUNT: i64 = 5000;
 /// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
 pub fn unique_id() -> String {
     utopia_database::id::unique().unwrap_or_default()
+}
+
+/// `Appwrite\Utopia\Database\Hook\UniqueId`: a nested related document a write creates
+/// without an ID, or with the `unique()` placeholder clients send, gets a generated one
+/// ([`unique_id`]).
+pub struct UniqueId;
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Nested for UniqueId {
+    async fn prepare(
+        &self,
+        _collection: &utopia_database::Collection,
+        mut document: utopia_database::Document,
+    ) -> utopia_database::Result<utopia_database::Document> {
+        if matches!(document.id(), "" | "unique()") {
+            document.put("$id", Value::from(unique_id().as_str()));
+        }
+        Ok(document)
+    }
 }
 
 /// The connections of one database server, as PHP's `pools` group holds
@@ -109,7 +129,7 @@ impl Databases {
     /// `pools` by name (`console`, `database_<name>`), the platform database
     /// under `platform_namespace` (`_console`); registers Appwrite's filters
     /// with the signatures of the `filters.php` at `filters_path`
-    /// ([`filters::FILTERS_PHP`] in CE's image).
+    /// ([`filters::FILTERS_PHP`] in CE's image), and its attribute formats ([`formats`]).
     pub fn new(
         pools: HashMap<String, Connections>,
         cache: Arc<Cache>,
@@ -118,6 +138,7 @@ impl Databases {
         timeout: std::time::Duration,
     ) -> Self {
         filters::register(filters_path);
+        formats::register();
         Self {
             pools,
             cache,
@@ -377,7 +398,7 @@ impl Databases {
     /// project keeps its collections in, `dsn` being its `database` attribute (the project's
     /// when empty), whose namespace it takes (`''` when that DSN names none). It is configured
     /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
-    /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
+    /// relationships hook, then [`UniqueId`], which acts on writes only.
     ///
     /// `None` when the database is not on the project's database server (a dedicated
     /// database, which an edition opens with [`Databases::dedicated`]), and for the console
@@ -396,6 +417,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(Some(database))
     }
 
@@ -442,6 +464,7 @@ impl Databases {
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        database.add_hook(Hook::nested(Arc::new(UniqueId)))?;
         Ok(database)
     }
 
@@ -782,6 +805,60 @@ mod tests {
             document.put("timestamp", Value::Int(timestamp));
             db.create_document("messages", document).await.unwrap();
         }
+    }
+
+    /// A user read again through the cache is the same kept copy, so it is typed once; a write
+    /// makes a new copy, typed anew.
+    #[test]
+    fn a_cached_user_is_typed_once_per_kept_copy() {
+        filters::tests::serial(async {
+            use super::documents::{typed_user, typed_user_kept};
+            use utopia_database::{Attribute, Collection, Document};
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = databases_with(cache, "_console", std::time::Duration::ZERO).await;
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            db.create(None).await.unwrap();
+            let users = Collection::create(
+                "users",
+                "users",
+                vec![Attribute::string("name", 255)],
+                Vec::new(),
+                Some(vec!["read(\"any\")".to_owned()]),
+                false,
+                utopia_database::Array::new(),
+            )
+            .unwrap();
+            db.create_collection(users).await.unwrap();
+            let mut user = Document::default();
+            user.put("$id", Value::from("memo-u1"));
+            user.put("name", Value::from("Ada"));
+            db.create_document("users", user).await.unwrap();
+            let read = || async { db.get_document("users", "memo-u1", Vec::new(), false).await.unwrap() };
+
+            read().await;
+            let (first, second) = (read().await, read().await);
+            assert!(first.as_array().shares(second.as_array()), "a kept copy is read as the same elements");
+            assert_eq!(typed_user(&first).name.as_deref(), Some("Ada"));
+            assert!(typed_user_kept(&second), "the second read finds the first's typed user");
+            assert_eq!(typed_user(&second).name.as_deref(), Some("Ada"));
+
+            let mut changed = second.clone();
+            changed.put("name", Value::from("Grace"));
+            db.update_document("users", "memo-u1", changed).await.unwrap();
+            let updated = read().await;
+            assert!(!typed_user_kept(&updated), "a write makes a new copy");
+            assert_eq!(typed_user(&updated).name.as_deref(), Some("Grace"));
+            let (third, fourth) = (read().await, read().await);
+            assert!(third.as_array().shares(fourth.as_array()));
+            assert_eq!(typed_user(&third).name.as_deref(), Some("Grace"));
+            assert!(typed_user_kept(&fourth), "the new copy's typed user, found again");
+            assert!(!typed_user_kept(&second), "and not the old one's");
+        });
     }
 
     /// An edition's project hooks are on the project's database and on each database it keeps

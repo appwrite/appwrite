@@ -9,23 +9,11 @@
 import type { Appearance, Stripe } from '@stripe/stripe-js'
 import { loadStripe } from '@stripe/stripe-js/pure'
 import { getRuntimeConfig } from '@/lib/runtime-config'
+import { StripePaymentError } from '@/lib/utils/stripe-error'
+
+export { StripePaymentError }
 
 let stripePromise: Promise<Stripe | null> | null = null
-
-/**
- * A payment failure that keeps a stable cause (Stripe's decline or error code,
- * or our own for states Stripe reports without one) next to the message the
- * user sees, so analytics can count failures by cause without the message.
- */
-export class StripePaymentError extends Error {
-  readonly code: string
-
-  constructor(message: string, code: string) {
-    super(message)
-    this.name = 'StripePaymentError'
-    this.code = code
-  }
-}
 
 /** The most specific cause Stripe gives: decline code, then error code, then type. */
 export function getStripeErrorCode(error: {

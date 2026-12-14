@@ -79,6 +79,9 @@ pub struct Redis {
     /// Cache key prefix (defaults to `v2:` when `_APP_EDITION=cloud`, else empty).
     #[key(env = "_APP_CACHE_NAMESPACE", path = "cache.namespace")]
     pub cache_namespace: Option<String>,
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when unset.
+    #[key(env = "_APP_CACHE_CODEC", path = "cache.codec")]
+    pub cache_codec: Option<String>,
     #[key(env = "_APP_CONNECTIONS_PUBSUB", path = "pubsub.dsn")]
     pub pubsub_dsn: Option<Secret<String>>,
     #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]

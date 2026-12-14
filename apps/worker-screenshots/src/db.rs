@@ -175,10 +175,12 @@ pub trait ScreenshotStore: Send + Sync {
         screenshot_light: &str,
         screenshot_dark: &str,
     ) -> Result<Option<DeploymentRow>, String>;
+    /// Shows the screenshots on the site while `deployment_id` is its active deployment. `false` when the site is gone.
     async fn update_site_screenshots(
         &self,
         project: &ProjectContext,
         site_id: &str,
+        deployment_id: &str,
         screenshot_light: &str,
         screenshot_dark: &str,
     ) -> Result<bool, String>;
@@ -411,11 +413,12 @@ impl ScreenshotStore for Databases {
         &self,
         project: &ProjectContext,
         site_id: &str,
+        deployment_id: &str,
         screenshot_light: &str,
         screenshot_dark: &str,
     ) -> Result<bool, String> {
         let db = self.project_db(project)?;
-        update_site_screenshots_on(&db, site_id, screenshot_light, screenshot_dark).await
+        update_site_screenshots_on(&db, site_id, deployment_id, screenshot_light, screenshot_dark).await
     }
 }
 
@@ -640,6 +643,7 @@ async fn update_deployment_screenshots_on(
 async fn update_site_screenshots_on(
     db: &Database,
     site_id: &str,
+    deployment_id: &str,
     screenshot_light: &str,
     screenshot_dark: &str,
 ) -> Result<bool, String> {
@@ -648,11 +652,23 @@ async fn update_site_screenshots_on(
         ("deploymentScreenshotLight", DbValue::Str(DbStr::from(screenshot_light))),
     ])
     .map_err(|e| format!("build site screenshot patch: {e}"))?;
-    let updated = db
-        .skip_filters(None::<&[&str]>, db.update_document("sites", site_id, patch))
-        .await
-        .map_err(|e| format!("update site screenshots: {e}"))?;
-    Ok(!updated.is_empty())
+
+    // Every build is captured, but the site shows its active deployment. The row lock keeps an
+    // activation from landing between the check and the write.
+    let update = db.with_transaction(|| {
+        let patch = patch.clone();
+        async move {
+            let site = db.get_document("sites", site_id, Vec::new(), true).await?;
+            if site.is_empty() {
+                return Ok(false);
+            }
+            if doc_str(&site, "deploymentId") != deployment_id {
+                return Ok(true);
+            }
+            Ok(!db.update_document("sites", site_id, patch).await?.is_empty())
+        }
+    });
+    db.skip_filters(None::<&[&str]>, update).await.map_err(|e| format!("update site screenshots: {e}"))
 }
 
 fn deployment_from_doc(doc: &Document) -> DeploymentRow {
@@ -798,6 +814,7 @@ mod tests {
             "sites",
             vec![
                 Attribute::string("framework", 64),
+                Attribute::string("deploymentId", 64),
                 Attribute::string("deploymentScreenshotLight", 32),
                 Attribute::string("deploymentScreenshotDark", 32),
             ],
@@ -860,7 +877,12 @@ mod tests {
 
         db.create_document(
             "sites",
-            Document::from_pairs([("$id", DbValue::from("site1")), ("framework", DbValue::from("vue"))]).unwrap(),
+            Document::from_pairs([
+                ("$id", DbValue::from("site1")),
+                ("framework", DbValue::from("vue")),
+                ("deploymentId", DbValue::from("dep1")),
+            ])
+            .unwrap(),
         )
         .await
         .unwrap();
@@ -911,8 +933,14 @@ mod tests {
         assert_eq!(updated_dep.payload["screenshotLight"], "file1");
         assert_eq!(updated_dep.payload["screenshotDark"], "file2");
 
-        assert!(update_site_screenshots_on(&db, "site1", "file1", "file2").await.unwrap());
-        assert!(!update_site_screenshots_on(&db, "missing-site", "file1", "file2").await.unwrap());
+        assert!(update_site_screenshots_on(&db, "site1", "dep1", "file1", "file2").await.unwrap());
+        assert!(!update_site_screenshots_on(&db, "missing-site", "dep1", "file1", "file2").await.unwrap());
+
+        // A deployment that is not the active one leaves the site's screenshots alone.
+        assert!(update_site_screenshots_on(&db, "site1", "dep2", "file3", "file4").await.unwrap());
+        let site = db.get_document("sites", "site1", Vec::new(), false).await.unwrap();
+        assert_eq!(doc_str(&site, "deploymentScreenshotLight"), "file1");
+        assert_eq!(doc_str(&site, "deploymentScreenshotDark"), "file2");
 
         delete_file_document_on(&db, "9", "file1").await.unwrap();
         assert!(db.get_document("bucket_9", "file1", Vec::new(), false).await.unwrap().is_empty());

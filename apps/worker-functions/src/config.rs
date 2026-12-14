@@ -183,6 +183,10 @@ pub struct RedisConfig {
     #[key(env = "_APP_CACHE_NAMESPACE", path = "redis.cache_namespace", default = "")]
     pub cache_namespace: String,
 
+    /// The shared cache's writer (`utopia_cache::AnyCodec::named`): igbinary when empty.
+    #[key(env = "_APP_CACHE_CODEC", path = "redis.cache_codec", default = "")]
+    pub cache_codec: String,
+
     #[key(env = "_APP_CONNECTIONS_LOCKS", path = "redis.locks")]
     pub locks: Option<Secret<String>>,
 
@@ -534,6 +538,7 @@ mod tests {
             ("_APP_CONNECTIONS_QUEUE_WEBHOOKS", "queue-nats-t2"),
             ("_APP_CONNECTIONS_CACHE", "cache=redis-multiplexing://:s%40cret@cache:6379?readTimeout=0.1"),
             ("_APP_CACHE_NAMESPACE", "v2:"),
+            ("_APP_CACHE_CODEC", "msgpack"),
             ("_APP_CONNECTIONS_DB_PROJECT", "db_a=mysql://u:p@h1:3306/appwrite,db_b=mysql://u:p@h2:3306/appwrite"),
             ("_APP_DATABASE_MIGRATION_MAPPING", "db_a=db_b"),
             ("_APP_EXECUTIONS_SAMPLE_RATES", "383496=0.1"),
@@ -551,6 +556,7 @@ mod tests {
         assert_eq!(config.resolve_redis_dsn(config.redis.cache.as_ref()), "redis://:s%40cret@cache:6379");
         assert_eq!(config.resolve_pubsub_dsn().as_deref(), Some("redis://redis:6379"));
         assert_eq!(config.redis.cache_namespace, "v2:");
+        assert_eq!(config.redis.cache_codec, "msgpack");
         assert_eq!(config.platform_namespace(), "console15x");
         assert_eq!(
             config.project_db_dsns(),

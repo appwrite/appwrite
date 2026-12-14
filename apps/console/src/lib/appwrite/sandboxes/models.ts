@@ -14,9 +14,6 @@ export type SandboxStatus =
   | 'starting'
   | 'deleting'
 
-/** Image keys Cloud accepts (`app/config/sandboxes.php`). */
-export type SandboxImage = 'node-22' | 'python-3.12' | 'ubuntu-24.04'
-
 export type Sandbox = {
   /** Sandbox ID. */
   $id: string

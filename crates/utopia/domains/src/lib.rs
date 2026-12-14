@@ -18,6 +18,7 @@
 //! here; the registrars make network calls, which stay in PHP.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 mod domain;
 mod error;

@@ -165,6 +165,7 @@ impl Project {
             auths.insert(key.into(), Value::Bool(false));
         }
         auths.insert("invalidateSessions".into(), Value::Bool(true));
+        auths.insert("qr".into(), Value::Bool(false));
         // `PasskeyConsole::getAuths($platform['consoleUrl'], _APP_CONSOLE_PASSKEY_ORIGINS)`.
         let domain = utopia_system::env_or("_APP_DOMAIN", "localhost").into_owned();
         let console_domain = utopia_system::env_or("_APP_CONSOLE_DOMAIN", &domain).into_owned();
@@ -240,15 +241,6 @@ impl Project {
             templates: Value::Array(Vec::new()),
             smtp_base_template: Some(crate::mail::BRANDED.to_owned()),
             document: Document::default(),
-        }
-    }
-
-    /// `oAuthProviders[key]` as a string (`''` when unset).
-    pub fn oauth_string(&self, key: &str) -> String {
-        match self.oauth_providers.get(key) {
-            Some(Value::String(s)) => s.clone(),
-            Some(v) => php::to_string(v).unwrap_or_default(),
-            None => String::new(),
         }
     }
 
@@ -514,6 +506,16 @@ impl ProjectStore {
             self.l1_put(id, &generation, project.clone());
         }
         Ok(Some(project))
+    }
+
+    /// The copy of project `id` kept in process, whatever its generation and age: a guess at
+    /// the project, for reads started before [`ProjectStore::get`] confirms it.
+    pub fn peek(&self, id: &str) -> Option<Arc<Project>> {
+        if id.is_empty() || id == Project::CONSOLE {
+            return Some(self.console.clone());
+        }
+        let l1 = self.l1.lock().ok()?;
+        l1.peek(id).map(|(_, _, project)| project.clone())
     }
 
     fn l1_get(&self, id: &str, generation: &str) -> Option<Arc<Project>> {

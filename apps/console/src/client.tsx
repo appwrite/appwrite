@@ -7,11 +7,44 @@ import { StrictMode, startTransition } from 'react'
 import { hydrateRoot } from 'react-dom/client'
 import { StartClient } from '@tanstack/react-start/client'
 
-startTransition(() => {
-  hydrateRoot(
-    document,
-    <StrictMode>
-      <StartClient />
-    </StrictMode>,
-  )
-})
+async function preloadInitialRouteVisuals(): Promise<void> {
+  const pathname = window.location.pathname
+  if (pathname === '/docs' || pathname.startsWith('/docs/')) {
+    const { preloadDocsMarketingSiteLayout } = await import(
+      './lib/marketing/MarketingSiteLayout'
+    )
+    await preloadDocsMarketingSiteLayout()
+    return
+  }
+  if (!pathname.startsWith('/products/')) return
+  const slug = pathname.slice('/products/'.length).replace(/\/+$/, '')
+  if (!slug || slug.includes('/')) return
+
+  const [
+    { isProductId },
+    { preloadProductHeroVisuals },
+    { preloadProductFeatureSections },
+  ] = await Promise.all([
+    import('./lib/products/registry'),
+    import('./lib/products/hero-visuals-lazy'),
+    import('./components/pages/products/ProductFeatureSections'),
+  ])
+  if (!isProductId(slug)) return
+  await Promise.all([
+    preloadProductHeroVisuals(slug),
+    preloadProductFeatureSections(slug),
+  ])
+}
+
+void preloadInitialRouteVisuals()
+  .catch(() => {})
+  .finally(() => {
+    startTransition(() => {
+      hydrateRoot(
+        document,
+        <StrictMode>
+          <StartClient />
+        </StrictMode>,
+      )
+    })
+  })
