@@ -27,7 +27,7 @@ faqs:
     answer: "Yes. Create an analytics property in Appwrite, add the tracking script or SDK, and run both tools side by side while Appwrite builds up history. Appwrite does not import Plausible data today, so most teams keep Plausible running for a few weeks before switching fully."
 ---
 
-**Appwrite Analytics and Plausible** are both privacy-first, cookieless web analytics tools. They count visitors the same way, without cookies or stored IP addresses, so neither needs a cookie banner for tracking. The difference is what surrounds the numbers. Plausible is a focused, standalone analytics dashboard. [Appwrite Analytics](/products/analytics) is built into Appwrite, so it adds a free plan, bot and AI agent visibility, and mobile app tracking, in the same project as your hosting, backend, and Firewall.
+**Appwrite Analytics and Plausible** are both privacy-first, cookieless web analytics tools. They count visitors the same way, without cookies or stored IP addresses, so both are designed to measure traffic without a cookie banner. Whether your site needs a banner or consent still depends on your jurisdiction and the other tools you run. The difference is what surrounds the numbers. Plausible is a focused, standalone analytics dashboard. [Appwrite Analytics](/products/analytics) is built into Appwrite, so it adds a free plan, bot and AI agent visibility, and mobile app tracking, in the same project as your hosting, backend, and Firewall.
 
 This guide compares Appwrite Analytics vs Plausible feature by feature, with sources, so you can choose the right privacy-friendly analytics for your site or app.
 
