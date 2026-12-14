@@ -5,7 +5,7 @@
  * If a deployment is not 'ready' or 'failed' after 30 minutes, it's marked as 'timeout'.
  */
 
-import type { Models } from '@appwrite.io/console'
+import { DeploymentStatus, type Models } from '@appwrite.io/console'
 import {
   CheckCircle2,
   CircleDashed,
@@ -247,18 +247,39 @@ export function shareLatestDeployment(previous: unknown, incoming: unknown) {
   return keepNewerLatestDeployment(previous, incoming)
 }
 
+const deploymentPhase = new Map<string, number>([
+  [DeploymentStatus.Waiting, 1],
+  [DeploymentStatus.Processing, 2],
+  [DeploymentStatus.Building, 3],
+  [DeploymentStatus.Ready, 4],
+  [DeploymentStatus.Failed, 4],
+  [DeploymentStatus.Canceled, 4],
+])
+
 export function keepNewerLatestDeployment<T extends LatestDeployment>(
   previous: T | undefined,
   incoming: T,
 ): T {
-  // A build's creation time stays fixed while its status changes.
+  if (!previous) return incoming
+
+  // A build's creation time stays fixed. A delayed settings response can
+  // still carry an earlier status for that same build.
   if (
-    !previous ||
-    incoming.live ||
+    previous.latestDeploymentId &&
     previous.latestDeploymentId === incoming.latestDeploymentId
   ) {
+    const current = deploymentPhase.get(previous.latestDeploymentStatus ?? '')
+    const next = deploymentPhase.get(incoming.latestDeploymentStatus ?? '')
+    if (current !== undefined && next !== undefined && current > next) {
+      return {
+        ...incoming,
+        latestDeploymentStatus: previous.latestDeploymentStatus,
+      }
+    }
     return incoming
   }
+
+  if (incoming.live) return incoming
 
   const newerCreatedAt = newerTimestamp(
     previous.latestDeploymentCreatedAt,

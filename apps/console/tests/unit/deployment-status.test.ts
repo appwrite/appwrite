@@ -26,9 +26,41 @@ describe('function and site deployment updates', () => {
     })
   })
 
-  test('accepts a status change on the same deployment', () => {
+  test('accepts progress and completion on the same deployment', () => {
+    const processing = { ...current, latestDeploymentStatus: 'processing' }
+    expect(shareLatestDeployment(processing, current)).toEqual(current)
     const failed = { ...current, latestDeploymentStatus: 'failed' }
     expect(shareLatestDeployment(current, failed)).toEqual(failed)
+  })
+
+  test('applies delayed settings without moving the same build backwards', () => {
+    const settings = {
+      ...current,
+      name: 'Store',
+      latestDeploymentStatus: 'processing',
+    }
+
+    expect(shareLatestDeployment(current, settings)).toEqual({
+      ...current,
+      name: 'Store',
+    })
+  })
+
+  test('keeps a completed build when a delayed live response arrives', () => {
+    const ready = { ...current, live: true, latestDeploymentStatus: 'ready' }
+    expect(shareLatestDeployment(ready, { ...current, live: true })).toEqual(
+      ready,
+    )
+  })
+
+  test('starts over when a different build is queued', () => {
+    const queued = {
+      ...current,
+      latestDeploymentId: 'build-3',
+      latestDeploymentCreatedAt: '2026-01-03T00:00:00.000Z',
+      latestDeploymentStatus: 'waiting',
+    }
+    expect(shareLatestDeployment(current, queued)).toEqual(queued)
   })
 
   test('leaves other query results untouched', () => {
