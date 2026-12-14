@@ -138,7 +138,7 @@ function BillingAddressForm({
       icon={MapPin}
       title={t('Add your billing address')}
       description={t(
-        'Your billing address appears on your invoices and is used to calculate tax (GST/VAT). You can change it any time in billing settings.',
+        'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.',
       )}
       actions={
         <Button variant="brandCta" disabled={!ready || saving} onClick={save}>

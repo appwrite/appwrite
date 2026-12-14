@@ -126,8 +126,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Billing address removed': '請求先住所を削除しました',
   'Billing address updated': '請求先住所を更新しました',
   'Add your billing address': '請求先住所を追加してください',
-  'Your billing address appears on your invoices and is used to calculate tax (GST/VAT). You can change it any time in billing settings.':
-    '請求先住所は請求書に記載され、税金（GST/VAT）の計算に使われます。請求設定からいつでも変更できます。',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'インド政府の税務規則に従い、GST登録事業者からは有効な請求先住所と物品サービス税識別番号（GSTIN）をご提供いただく必要があります。正確な税額計算と請求書発行のため、正確で最新の情報をご入力ください。',
   'Add a billing address': '請求先住所を追加',
   'Billing address saved': '請求先住所を保存しました',
   'Enter a valid 15-character GSTIN.': '有効な 15 文字の GSTIN を入力してください。',

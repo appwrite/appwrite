@@ -204,8 +204,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Billing address removed': 'כתובת החיוב הוסרה',
   'Billing address updated': 'כתובת החיוב עודכנה',
   'Add your billing address': 'הוספת כתובת החיוב שלכם',
-  'Your billing address appears on your invoices and is used to calculate tax (GST/VAT). You can change it any time in billing settings.':
-    'כתובת החיוב שלכם מופיעה בחשבוניות ומשמשת לחישוב המס (GST/VAT). אפשר לשנות אותה בכל עת בהגדרות החיוב.',
+  'To comply with Indian government tax regulations, we are required to collect a valid billing address and a Goods and Services Tax Identification Number (GSTIN) from GST-registered businesses. Please provide accurate and up-to-date information to ensure correct tax calculation and invoicing.':
+    'כדי לעמוד בתקנות המס של ממשלת הודו, אנו נדרשים לאסוף כתובת חיוב תקינה ומספר זיהוי לצורכי מס סחורות ושירותים (GSTIN) מעסקים הרשומים ל-GST. אנא ספקו מידע מדויק ועדכני כדי להבטיח חישוב מס והפקת חשבוניות נכונים.',
   'Add a billing address': 'הוספת כתובת חיוב',
   'Billing address saved': 'כתובת החיוב נשמרה',
   'Enter a valid 15-character GSTIN.': 'הזינו GSTIN תקין בן 15 תווים.',
