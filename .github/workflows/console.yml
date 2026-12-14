@@ -23,8 +23,13 @@ jobs:
     name: Console / Changes
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-console-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      console: ${{ steps.changes.outputs.console }}
+      console: >-
+        ${{ github.event_name == 'workflow_dispatch' || endsWith(github.ref, '.x')
+        || steps.changes.outputs.console == 'true' }}
       session: ${{ steps.session.outputs.session }}
     steps:
       - name: Checkout repository
@@ -37,15 +42,13 @@ jobs:
           filter: blob:none
           sparse-checkout: .github
 
-      - name: Compute changes
+      - name: Filter the changed files
         id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+        if: github.event_name != 'workflow_dispatch' && !endsWith(github.ref, '.x')
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+          base: ${{ github.event.merge_group.base_sha }}
 
       # E2E runs against a live backend with the shared test account, so it
       # needs repository secrets: same-repository pull requests only. Every

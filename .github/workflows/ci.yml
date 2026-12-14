@@ -36,13 +36,23 @@ jobs:
   changes:
     name: Changes
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('gcrunner={0}-changes/runner=standard', github.run_id) || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
-      server: ${{ steps.changes.outputs.server }}
-      extension: ${{ steps.changes.outputs.extension }}
-      services: ${{ steps.changes.outputs.services }}
-      groups: ${{ steps.changes.outputs.groups }}
-      databases: ${{ steps.changes.outputs.databases }}
-      modes: ${{ steps.changes.outputs.modes }}
+      server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
+      extension: >-
+        ${{ github.event_name != 'pull_request'
+        || steps.filter.outputs.rust == 'true' || steps.filter.outputs.extension == 'true' }}
+      database: ${{ github.event_name != 'pull_request' || steps.filter.outputs.database == 'true' }}
+      services: ${{ steps.matrix.outputs.services }}
+      groups: ${{ steps.matrix.outputs.groups }}
+      databases: >-
+        ${{ (github.event_name == 'workflow_dispatch' || steps.filter.outputs.database == 'true')
+        && '["MariaDB","PostgreSQL","MongoDB"]' || '["PostgreSQL"]' }}
+      modes: >-
+        ${{ (github.event_name == 'workflow_dispatch' || steps.filter.outputs.database == 'true')
+        && '["dedicated","shared"]' || '["dedicated"]' }}
       # Whether the jobs run on gcrunner: it refuses fork pull requests, which take ubuntu-24.04
       # instead. Every runs-on below reads this one value.
       gcrunner: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -51,17 +61,26 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          sparse-checkout: .github
 
-      - name: Compute changes
-        id: changes
+      - name: Filter the changed files
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/filters.yml
+
+      - name: Choose the E2E services
+        id: matrix
         env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-          MERGE_BASE: ${{ github.event.merge_group.base_sha }}
-        run: node .github/scripts/changes.mjs
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          ALL: ${{ github.event_name != 'pull_request' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          jq -r --argjson changes "$CHANGES" --argjson all "$ALL" '
+            [.services[] | select($all or (.name | IN($changes[])))] as $services
+            | "services=\($services | tojson)",
+              "groups=\([.groups[] | select($all or any(.services[]; IN($services[].name))) | del(.services)] | tojson)"
+          ' .github/ci/e2e.json | tee -a "$GITHUB_OUTPUT"
 
   dependencies:
     name: Checks / Dependencies
@@ -417,7 +436,11 @@ jobs:
                 | select(.name | IN("laravel/pint", "phpstan/phpstan", "rector/rector", "phpunit/phpunit"))
                 | {name, version}] | sort_by(.name)'
             }
-            if git diff --name-only "$BASE" HEAD | grep -qE '^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$' \
+            TOOLING='^(bin/monorepo|pint\.json)$'
+            if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+              TOOLING='^(bin/monorepo|\.github/workflows/ci\.yml|pint\.json)$'
+            fi
+            if git diff --name-only "$BASE" HEAD | grep -qE "$TOOLING" \
               || [ "$(toolchain "$BASE")" != "$(toolchain HEAD)" ]; then
               CHANGED=$(ls packages)
             fi
@@ -1082,7 +1105,7 @@ jobs:
   database-compat-build:
     name: Tests / Database / Build the runner
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
@@ -1121,7 +1144,7 @@ jobs:
   database-compat:
     name: Tests / Database / PHP and Rust (${{ matrix.label }})
     needs: [changes, build, database-compat-build]
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
@@ -1189,7 +1212,7 @@ jobs:
   database-crate:
     name: Tests / Database / Crate
     needs: changes
-    if: needs.changes.outputs.extension == 'true'
+    if: needs.changes.outputs.database == 'true'
     runs-on: ${{ needs.changes.outputs.gcrunner == 'true' && format('gcrunner={0}/runner=e2e', github.run_id) || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
