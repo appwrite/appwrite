@@ -40,7 +40,17 @@ fn flush_off_thread(response: &mut Response) -> Pin<Box<dyn Future<Output = Resp
         match flushed.await {
             Ok(response) => response,
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-            Err(error) => panic!("{error}"),
+            // The job was cancelled (the runtime shutting down): the response is lost, so the
+            // request gets the 500 of a failed handler, and its connection closes.
+            Err(error) => {
+                tracing::error!(%error, "response compression was cancelled");
+                let mut failed = Response::new();
+                failed.set_status(http::StatusCode::INTERNAL_SERVER_ERROR);
+                failed.add_header("connection", "close");
+                failed.force_status();
+                failed.flush();
+                failed
+            }
         }
     })
 }
