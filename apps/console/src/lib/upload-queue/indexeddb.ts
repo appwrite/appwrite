@@ -28,22 +28,19 @@ export function isUploadPersistenceAvailable(): boolean {
   return !persistenceDisabled
 }
 
-function disablePersistence(error: unknown): void {
-  if (!isIndexedDBMutationError(error)) return
+function disablePersistence(): void {
   persistenceDisabled = true
   dbPromise = null
 }
 
+/** Any refused write (e.g. Safari private browsing rejects Blob/File values) falls back to memory. */
 async function runWrite<T>(operation: () => Promise<T>): Promise<T | undefined> {
   if (persistenceDisabled) return undefined
   try {
     return await operation()
-  } catch (error) {
-    if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
-      return undefined
-    }
-    throw error
+  } catch {
+    disablePersistence()
+    return undefined
   }
 }
 
@@ -110,7 +107,7 @@ export async function getUploadItem(id: string): Promise<UploadItem | null> {
     })
   } catch (error) {
     if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
+      disablePersistence()
       return null
     }
     throw error
@@ -159,7 +156,7 @@ export async function getUploadItems(
     })
   } catch (error) {
     if (isIndexedDBMutationError(error)) {
-      disablePersistence(error)
+      disablePersistence()
       return []
     }
     throw error
