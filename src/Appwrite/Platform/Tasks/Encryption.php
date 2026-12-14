@@ -133,7 +133,7 @@ class Encryption extends Action
                     continue;
                 }
 
-                $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'task.encryption'], preserveDates: true);
+                $dbForDatabase = $databaseFactory->tenant($databaseFactory->overlayLiveDedicatedDsn($database, $project), $project, metadata: ['scope' => 'cli.encryption'], preserveDates: true);
 
                 foreach ($dbForProject->cursor('database_' . $database->getSequence(), batchSize: $batch) as $table) {
                     $count += $this->collection($dbForDatabase, 'database_' . $database->getSequence() . '_collection_' . $table->getSequence(), $version, $commit, $batch);
