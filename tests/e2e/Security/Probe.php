@@ -89,7 +89,11 @@ final class Probe
     {
         $body = $response['body'] ?? null;
 
-        return \is_array($body) ? (string) ($body['type'] ?? '') : '';
+        if (\is_array($body)) {
+            return (string) ($body['type'] ?? '');
+        }
+
+        return \is_string($body) && \preg_match("/<span class='type'>([a-z_]+)<\\/span>/", $body, $match) === 1 ? $match[1] : '';
     }
 
     public function isSuccess(array $response): bool
