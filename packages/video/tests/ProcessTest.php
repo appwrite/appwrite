@@ -82,6 +82,18 @@ final class ProcessTest extends TestCase
         }
     }
 
+    public function testAFailedCommandDoesNotReportAUrlsQuery(): void
+    {
+        try {
+            Process::run(['sh', '-c', 'exit 1', 'sh', 'https://bucket.example/video.mp4?X-Amz-Signature=a-secret-value']);
+            $this->fail('Expected the command to fail');
+        } catch (Runtime $exception) {
+            $this->assertContains('https://bucket.example/video.mp4', $exception->command());
+            $this->assertStringNotContainsString('a-secret-value', \implode(' ', $exception->command()));
+            $this->assertStringNotContainsString('a-secret-value', $exception->getMessage());
+        }
+    }
+
     public function testReturnsTheTailOfStandardError(): void
     {
         $errors = Process::run(['sh', '-c', 'echo "a note" 1>&2']);

@@ -331,13 +331,19 @@ final class Process
     }
 
     /**
-     * The command as a failure may report it: without its request headers.
+     * The command as a failure may report it: without its request headers, and
+     * with each URL named as Source::name() names it, so a presigned link loses
+     * the query string that is its credential.
      *
      * @param  list<string>  $command
      * @return list<string>
      */
     private static function masked(array $command): array
     {
+        foreach ($command as $index => $argument) {
+            $command[$index] = Source::name($argument);
+        }
+
         foreach ($command as $index => $argument) {
             if ($argument === self::HEADERS && isset($command[$index + 1])) {
                 $command[$index + 1] = self::MASK;
