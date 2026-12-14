@@ -1009,7 +1009,7 @@ export function ChangePlanWizardFullscreen() {
       }
 
       // For free plan: feedback required (message only, like old console)
-      if (shouldCollectDowngradeFeedback && !feedbackMessage.trim()) {
+      if (shouldCollectDowngradeFeedback && !downgradeFeedback.message.trim()) {
         return block('no_feedback', t('Tell us why you are downgrading.'))
       }
 
@@ -1041,7 +1041,7 @@ export function ChangePlanWizardFullscreen() {
     needsDowngradeValidation,
     downgradeValidationValid,
     shouldCollectDowngradeFeedback,
-    feedbackMessage,
+    downgradeFeedback.message,
     selectedPlanIsFree,
     hasFreeOrgs,
     orgToDelete,
