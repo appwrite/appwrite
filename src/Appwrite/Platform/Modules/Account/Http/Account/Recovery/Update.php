@@ -182,6 +182,8 @@ class Update extends Action
 
             // Under the user lock, so a concurrent recovery request is either deleted here or lands after the reset
             User::deleteRecoveryTokens($dbForProject, $profile);
+            // Whoever held the account before the reset may have started moving it to their own address
+            User::cancelEmailChange($dbForProject, $profile);
 
             $updates = [
                 'password' => $newPassword,
