@@ -7,6 +7,7 @@
 //! limits, ClickHouse HTTP settings, and deduplicated retries.
 
 #![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;

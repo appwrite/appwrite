@@ -3,19 +3,19 @@ layout: integration
 title: MCP with Grok Build
 description: Connect Grok Build to your Appwrite project and docs through the hosted Appwrite MCP server
 date: 2026-11-06
-featured: false
+featured: true
 isPartner: true
 isNew: true
 cover: /images/integrations/mcp-grok-build/cover.avif
 category: mcp
 product:
     vendor: xAI
-    description: "Grok Build is xAI's coding agent, which you run in your terminal with the grok command."
+    description: "Grok Build, formerly Cursor, is a coding agent you use in its desktop app or in your terminal with the grok command."
 platform:
     - 'Cloud'
 ---
 
-Grok Build is a coding agent from [xAI](https://x.ai) that runs in your terminal. You start a session with the `grok` command, and it works on your project using Grok models, with MCP servers available as extra tools.
+Grok Build is a coding agent from [xAI](https://x.ai). It was called Cursor until November 30, 2026: the Cursor editor became the Grok Build desktop app, and the `grok` command runs the same agent in your terminal. Both use MCP servers as extra tools.
 
 # How does the integration work?
 
@@ -37,19 +37,51 @@ First, [create an account on Appwrite Cloud](/sign-up) if you haven't already, a
 
 ## Step 2: Add the Appwrite MCP server to Grok Build
 
-Run the following command in your terminal:
+Add the server to Grok Build with one click:
+
+{% only_light %}
+{% cards %}
+
+{% cards_item href="https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==" title="Add to Grok Build" icon="grok-build" %}
+{% /cards_item %}
+
+{% /cards %}
+{% /only_light %}
+
+{% only_dark %}
+{% cards %}
+
+{% cards_item href="https://cursor.com/install-mcp?name=appwrite&config=eyJ1cmwiOiJodHRwczovL21jcC5hcHB3cml0ZS5pby8ifQ==" title="Add to Grok Build" icon="grok-build" %}
+{% /cards_item %}
+
+{% /cards %}
+{% /only_dark %}
+
+Or add it to `~/.cursor/mcp.json`, which both the desktop app and the `grok` terminal read:
+
+```json
+{
+    "mcpServers": {
+        "appwrite": {
+            "url": "https://mcp.appwrite.io/"
+        }
+    }
+}
+```
+
+If you only use the terminal, you can run this command instead:
 
 ```bash
 grok mcp add --transport http appwrite https://mcp.appwrite.io/
 ```
 
-When Grok Build first connects, sign in to your Appwrite account in the browser window that opens and authorize access. If you are not prompted, run `/mcps` in a Grok Build session, select **appwrite**, and press `i` to authenticate.
+Then sign in to your Appwrite account and authorize access. In the desktop app, open **Customize** in the sidebar and sign in to **appwrite**. In the terminal, run `/mcps` in a Grok Build session, select **appwrite**, and press `i`.
 
 To check the configuration, run `grok mcp list` in your terminal or `/mcps` in a session.
 
 ## Step 3: Test the integration
 
-Start a session with `grok` and try prompts like:
+Open the Agents Window in the desktop app, or start a session with `grok`, and try prompts like:
 
 - `Create a new user in my Appwrite project`
 - `List all databases in my project`

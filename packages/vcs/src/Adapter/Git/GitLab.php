@@ -740,6 +740,9 @@ class GitLab extends Git
 
         $mr = $response['body'] ?? [];
 
+        $sourceProjectId = \is_array($mr) ? ($mr['source_project_id'] ?? null) : null;
+        $targetProjectId = \is_array($mr) ? ($mr['target_project_id'] ?? null) : null;
+
         // Normalize to match expected shape (consistent with Gitea/GitHub)
         return [
             'number'  => $mr['iid'] ?? 0,
@@ -752,6 +755,10 @@ class GitLab extends Git
             'base'    => [
                 'ref' => $mr['target_branch'] ?? '',
             ],
+            // A merge request from another project is a fork; unknown without both IDs
+            'external' => $sourceProjectId !== null && $targetProjectId !== null
+                ? $sourceProjectId !== $targetProjectId
+                : null,
         ];
     }
 

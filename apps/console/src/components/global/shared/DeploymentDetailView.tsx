@@ -441,12 +441,9 @@ export function DeploymentDetailView({
     if (prevHydratedDeploymentIdRef.current === depId) return
     prevHydratedDeploymentIdRef.current = depId
 
-    const searchParams = new URLSearchParams(
-      typeof location.search === 'string' ? location.search : '',
-    )
-    const lineParam = searchParams.get('line')
-    const parsed = lineParam ? parseInt(lineParam, 10) : NaN
-    const line = !isNaN(parsed) ? parsed : null
+    // The router keeps plain search values as strings, so `?line=12` arrives as '12'.
+    const parsed = Number((location.search as { line?: unknown }).line)
+    const line = Number.isInteger(parsed) && parsed >= 1 ? parsed : null
     setSelectedLogLines(line != null ? new Set([line]) : new Set())
     lineAnchorRef.current = line
   }, [deployment?.$id])

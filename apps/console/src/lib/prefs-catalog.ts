@@ -11,8 +11,6 @@
  */
 
 import { BEEP_PREFS_KEY } from '@/lib/notifications/beep-prefs'
-import { USER_PREFS_KEY_COVER_GENERATIONS } from '@/lib/cover-generator/cover-generation-prefs'
-import { USER_PREFS_KEY_DIAGRAM_GENERATIONS } from '@/lib/diagram-generator/generation-prefs'
 import { USER_PREFS_KEY_API_REFERENCE_UI } from '@/lib/docs/references/api-reference-ui-prefs'
 import { INIT_PRESENCE_PREFS_KEY_PREFIX } from '@/lib/init/init-presence-prefs'
 import { INIT_TICKET_PREFS_KEY_PREFIX } from '@/lib/init/ticket-prefs'
@@ -40,18 +38,15 @@ import {
   USER_PREFS_KEY_ONBOARDING,
   USER_PREFS_KEY_CONNECT_PROJECT_TAB,
   USER_PREFS_KEY_CONSOLE_IMPERSONATION_RECENT,
-  USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT,
   USER_PREFS_KEY_DATABASE_TABLE_ROW_COLUMN_WIDTHS,
   USER_PREFS_KEY_DATABASE_ADMIN_NAV_COLLAPSED,
   USER_PREFS_KEY_DATABASES_SIDEBAR_WIDTH,
-  USER_PREFS_KEY_DIAGRAM_GENERATOR_PROPERTIES_SPLIT_LAYOUT,
   USER_PREFS_KEY_FEATURE_NOTIFICATIONS,
   USER_PREFS_KEY_DISMISSED_BANNERS,
   USER_PREFS_KEY_DISTRIBUTION_LIST_VIEW_MODE,
   USER_PREFS_KEY_EXPERIMENTS_SEEN_AT,
   USER_PREFS_KEY_FIREWALL_TRAFFIC_LIVE,
   USER_PREFS_KEY_FUNCTIONS_LIST_VIEW_MODE,
-  USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY,
   USER_PREFS_KEY_IMAGE_TRANSFORM_PRESETS,
   USER_PREFS_KEY_ORG_PROJECTS_LIST_VIEW_MODE,
   USER_PREFS_KEY_ORGANIZATION,
@@ -562,42 +557,7 @@ export const PREFS_CATALOG: readonly PrefsCatalogEntry[] = [
     category: 'Usage',
   },
 
-  // Generators / explorer
-  {
-    id: 'coverGeneratorColumnsLayout',
-    scope: 'account',
-    key: USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT,
-    description: 'Cover generator column split percentages (JSON).',
-    category: 'Generators',
-  },
-  {
-    id: 'coverGeneratorGenerations',
-    scope: 'account',
-    key: USER_PREFS_KEY_COVER_GENERATIONS,
-    description: 'Saved cover generator generations (JSON).',
-    category: 'Generators',
-  },
-  {
-    id: 'diagramGeneratorPropertiesSplit',
-    scope: 'account',
-    key: USER_PREFS_KEY_DIAGRAM_GENERATOR_PROPERTIES_SPLIT_LAYOUT,
-    description: 'Diagram generator properties/layers split (JSON).',
-    category: 'Generators',
-  },
-  {
-    id: 'diagramGeneratorGenerations',
-    scope: 'account',
-    key: USER_PREFS_KEY_DIAGRAM_GENERATIONS,
-    description: 'Saved diagram generator generations (JSON).',
-    category: 'Generators',
-  },
-  {
-    id: 'generatorPanelVisibility',
-    scope: 'account',
-    key: USER_PREFS_KEY_GENERATOR_PANEL_VISIBILITY,
-    description: 'Generator left/right panel visibility (JSON).',
-    category: 'Generators',
-  },
+  // API Explorer
   {
     id: 'playgroundMode',
     scope: 'account',

@@ -122,9 +122,6 @@
   "src/components/global/shared/HeadlessYoutubePlayer.tsx": {
     "TS2322: Type '{ ref: RefObject<HTMLIFrameElement | null>; src: string; title: string; \"aria-hidden\": true; tabIndex: number; onLoad: () => void; allow: string; disablePictureInPicture: true; referrerPolicy: \"strict-origin-when-cross-origin\"; className: string; style: { width: string; height: string; transform: `translate(-50%, -50%) scale(${number})`; }; }' is not assignable to type 'DetailedHTMLProps<IframeHTMLAttributes<HTMLIFrameElement>, HTMLIFrameElement>'.": 1
   },
-  "src/components/global/shared/InitRecapPromoBanner.tsx": {
-    "TS2339: Property 'prefs' does not exist on type '{}'.": 1
-  },
   "src/components/global/shared/KeyboardShortcutsView.tsx": {
     "TS4104: The type 'readonly PostgresSqlEditorShortcutRef[]' is 'readonly' and cannot be assigned to the mutable type '{ id: string; description: string; raw: string; }[]'.": 1,
     "TS4104: The type 'readonly ShortcutRef[]' is 'readonly' and cannot be assigned to the mutable type '{ id: string; description: string; raw: string; }[]'.": 1
@@ -136,11 +133,11 @@
     "TS2339: Property 'prefs' does not exist on type '{}'.": 2
   },
   "src/components/global/shared/ProductHuntPromoBanner.tsx": {
-    "TS2339: Property 'prefs' does not exist on type '{}'.": 2
+    "TS2339: Property 'prefs' does not exist on type '{}'.": 1
   },
   "src/components/global/shared/StartPromoBanner.tsx": {
     "TS2322: Type '\"/blog/post/introducing-appwrite-cloud-start-plan\"' is not assignable to type '<paths>'.": 1,
-    "TS2339: Property 'prefs' does not exist on type '{}'.": 2
+    "TS2339: Property 'prefs' does not exist on type '{}'.": 1
   },
   "src/components/global/shared/firewall-spider/FirewallSpiderPromo.tsx": {
     "TS2339: Property 'prefs' does not exist on type '{}'.": 2
@@ -197,12 +194,6 @@
   },
   "src/components/pages/for-agents/View.tsx": {
     "TS2322: Type '\"/docs/tooling/ai/mcp-servers\"' is not assignable to type '<paths>'.": 2
-  },
-  "src/components/pages/generator/_components/CoverThemeSelectItem.tsx": {
-    "TS2322: Type 'string' is not assignable to type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"'.": 1
-  },
-  "src/components/pages/generator/diagrams/_components/DiagramElementsPanel.tsx": {
-    "TS2322: Type '(theme: \"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\") => void' is not assignable to type '(theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\") => void'.": 2
   },
   "src/components/pages/home/NetworkGlobeMount.tsx": {
     "TS2322: Type 'Promise<{ default: unknown; }>' is not assignable to type 'Promise<{ default: ComponentType<any>; }>'.": 1
@@ -620,18 +611,6 @@
     "TS2339: Property 'subject' does not exist on type 'object'.": 4,
     "TS2339: Property 'title' does not exist on type 'object'.": 4
   },
-  "src/components/pages/projects/$projectId/messaging/ProviderDetail.tsx": {
-    "TS2322: Type 'unknown' is not assignable to type 'number | readonly string[] | string | undefined'.": 9,
-    "TS2339: Property 'authKey' does not exist on type 'object'.": 1,
-    "TS2339: Property 'authKeyId' does not exist on type 'object'.": 1,
-    "TS2339: Property 'bundleId' does not exist on type 'object'.": 1,
-    "TS2339: Property 'fromEmail' does not exist on type 'object'.": 1,
-    "TS2339: Property 'fromName' does not exist on type 'object'.": 1,
-    "TS2339: Property 'replyToEmail' does not exist on type 'object'.": 1,
-    "TS2339: Property 'replyToName' does not exist on type 'object'.": 1,
-    "TS2339: Property 'serviceAccountJSON' does not exist on type 'object'.": 1,
-    "TS2339: Property 'teamId' does not exist on type 'object'.": 1
-  },
   "src/components/pages/projects/$projectId/messaging/View.tsx": {
     "TS2345: Argument of type '(message: Models.Message) => JSX.Element | null' is not assignable to parameter of type '((value: Message, index: number, array: Message[]) => Element | null) & ((value: Provider, index: number, array: Provider[]) => Element | null) & ((value: Topic, index: number, array: Topic[]) => Element | null)'.": 1,
     "TS2345: Argument of type '(provider: Models.Provider) => JSX.Element | null' is not assignable to parameter of type '((value: Message, index: number, array: Message[]) => Element | null) & ((value: Provider, index: number, array: Provider[]) => Element | null) & ((value: Topic, index: number, array: Topic[]) => Element | null)'.": 1,
@@ -712,10 +691,6 @@
   "src/components/pages/projects/$projectId/sites/Deployments.tsx": {
     "TS18046: 'deployment' is of type 'unknown'.": 6
   },
-  "src/components/pages/projects/$projectId/sites/SiteDeployments.tsx": {
-    "TS18046: 'deployment' is of type 'unknown'.": 6,
-    "TS2571: Object is of type 'unknown'.": 8
-  },
   "src/components/pages/projects/$projectId/sites/SiteOverview.tsx": {
     "TS2339: Property 'data' does not exist on type '{ deployments: Deployment[]; total: number; isLoading: boolean; isFetching: boolean; error: Error | null; refetch: (options?: RefetchOptions | undefined) => Promise<QueryObserverResult<{ deployments: Deployment[]; total: number; }, Error>>; }'.": 2,
     "TS7006: Parameter 'd' implicitly has an 'any' type.": 1,
@@ -750,7 +725,6 @@
   "src/components/pages/projects/$projectId/sites/create/RepositoryConfigView.tsx": {
     "TS18046: 'error' is of type 'unknown'.": 1,
     "TS2339: Property 'buildCommand' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
-    "TS2339: Property 'framework' does not exist on type 'DetectionFramework | DetectionRuntime'.": 1,
     "TS2339: Property 'installCommand' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
     "TS2339: Property 'outputDirectory' does not exist on type 'DetectionFramework | DetectionRuntime'.": 2,
     "TS2339: Property 'url' does not exist on type 'ProviderRepository'.": 2
@@ -824,9 +798,6 @@
   "src/lib/config/ide.ts": {
     "TS2353: Object literal may only specify known properties, and 'label' does not exist in type '{ name: string; imageSrc: string; href: string; }'.": 1
   },
-  "src/lib/console-banners/use-native-oauth-promo-visibility.ts": {
-    "TS2339: Property 'prefs' does not exist on type '{}'.": 2
-  },
   "src/lib/cover-generator/chart/constants.ts": {
     "TS2352: Conversion of type '({ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"bar-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>) | ({ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"line-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; showArea: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>)' to type 'Record<string, number | string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1
   },
@@ -843,9 +814,6 @@
   },
   "src/lib/cover-generator/parse-params.ts": {
     "TS2345: Argument of type '{ readonly rotateX: 51; readonly rotateZ: -19; readonly rotateY: -2; readonly displayScale: 1.9; readonly translateX: -65; readonly translateY: -90; readonly posXRatio: -0.13; readonly posYRatio: -0.06; }' is not assignable to parameter of type '{ readonly rotateX: 51; readonly rotateZ: -19; readonly rotateY: -2; readonly translateX: 225; readonly translateY: -25; readonly displayScale: 1.65; readonly posXRatio: -0.13; readonly posYRatio: -0.06; }'.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"bar-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"line-chart\"; title?: string | undefined; subtitle?: string | undefined; frameWidthPercent: number; pointCount: number; showGrid: boolean; showValues: boolean; showArea: boolean; } & Partial<Record<`label${number}`, string>> & Partial<Record<`value${number}`, number>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
-    "TS2352: Conversion of type '{ theme: \"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"; format: \"avif\" | \"jpeg\" | \"png\"; width: number; height: number; } & { template: \"table\"; title?: string | undefined; subtitle?: string | undefined; columns: number; rows: number; showHeader: boolean; frameWidthPercent: number; } & Partial<Record<`header${number}`, string>> & Partial<Record<`cell_r${number}c${number}`, string>>' to type 'Record<string, string | undefined>' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 2,
     "TS2724: '\"@/lib/cover-generator/constants\"' has no exported member named 'CoverThemeId'. Did you mean 'CoverTheme'?": 1
   },
   "src/lib/cover-generator/table/constants.ts": {
@@ -868,16 +836,6 @@
   "src/lib/databases/embedding-dimension-presets.ts": {
     "TS2339: Property 'Bgesmall' does not exist on type 'typeof EmbeddingModel'.": 1,
     "TS2339: Property 'Embeddinggemma' does not exist on type 'typeof EmbeddingModel'.": 1
-  },
-  "src/lib/diagram-generator/appwrite-architecture-template.ts": {
-    "TS2322: Type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"' is not assignable to type '\"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\"'.": 1
-  },
-  "src/lib/diagram-generator/diagram-factory.ts": {
-    "TS2322: Type '\"dark\" | \"dark-aurora\" | \"dark-beam\" | \"dark-glow\" | \"dark-grid\" | \"dark-mono\" | \"dark-plain\" | \"light\" | \"light-aurora\" | \"light-beam\" | \"light-grid\" | \"light-plain\"' is not assignable to type '\"dark-glow\" | \"dark-mono\" | \"dark-plain\" | \"light-plain\"'.": 1
-  },
-  "src/lib/diagram-generator/render-diagram-svg.ts": {
-    "TS2339: Property 'startsWith' does not exist on type 'never'.": 1,
-    "TS2339: Property 'toLowerCase' does not exist on type 'never'.": 1
   },
   "src/lib/docs/navigation/audience.ts": {
     "TS2345: Argument of type '(this: undefined, entry: DocsNavGroup | DocsNavLink) => DocsNavLink[] | { label?: string | undefined; collapsible?: boolean | undefined; initiallyCollapsed?: boolean | undefined; items: DocsNavLink[]; footerLink: DocsNavLink | undefined; }[]' is not assignable to parameter of type '(this: undefined, value: DocsNavGroup | DocsNavLink, index: number, array: (DocsNavGroup | DocsNavLink)[]) => DocsNavLink | readonly DocsNavLink[]'.": 1
@@ -1041,9 +999,6 @@
   },
   "src/lib/vcs/providers.tsx": {
     "TS2339: Property 'id' does not exist on type 'VcsNamespace'.": 1
-  },
-  "src/routes/_api/generator/cover.encode.tsx": {
-    "TS2345: Argument of type 'Buffer<ArrayBufferLike>' is not assignable to parameter of type 'BodyInit | null | undefined'.": 1
   },
   "src/routes/_auth/recovery.tsx": {
     "TS18046: 'error' is of type 'unknown'.": 1
@@ -1242,10 +1197,6 @@
   },
   "src/routes/_public/projects.$projectId.storage.$bucketId.tsx": {
     "TS2339: Property 'bucket' does not exist on type 'never'.": 1
-  },
-  "src/routes/_public/projects.$projectId.tsx": {
-    "TS2741: Property 'projectBlocked' is missing in type '{ budgetLimitReached: boolean; planUsageLimitReached: boolean; budgetLimitTeamId: string; paymentRequiredMessage: null; paymentRequiredType: null; }' but required in type 'ProjectLayoutRouteContext'.": 1,
-    "TS2741: Property 'projectBlocked' is missing in type '{ budgetLimitReached: true; planUsageLimitReached: false; budgetLimitTeamId: null | string; paymentRequiredMessage: null | string; paymentRequiredType: null | string; }' but required in type 'ProjectLayoutRouteContext'.": 1
   },
   "src/routes/_public/reset.tsx": {
     "TS2322: Type 'string | undefined' is not assignable to type 'string'.": 2

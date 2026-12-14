@@ -52,6 +52,7 @@ export function SourceStep({
       description={t('Help us understand how developers discover Appwrite.')}
       onBack={frame.onBack}
       notice={frame.notice}
+      credits={frame.credits}
       primary={{
         label: t('Continue'),
         onClick: handleContinue,

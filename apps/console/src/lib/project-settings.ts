@@ -407,6 +407,8 @@ export function authMethodsRecordFromProject(
     [ProjectAuthMethodId.Passkey]: false,
     // Response formats before 2.8.0 omit ldap from authMethods; ldapEnabled carries its flag
     [ProjectAuthMethodId.Ldap]: Boolean(project?.ldapEnabled),
+    // Servers before 2.9.0 have no QR code sign-in
+    [ProjectAuthMethodId.Qr]: false,
   }
   if (!project?.authMethods?.length) {
     return defaults

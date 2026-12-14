@@ -301,6 +301,15 @@ export function DebugMenuOnboardingPanel({
                 setScenario({ agentConnected: checked })
               }
             />
+            <ToggleRow
+              id="onboarding-sim-request"
+              label="First request received"
+              description="The project has had its first API request."
+              checked={scenario.firstRequest}
+              onCheckedChange={(checked) =>
+                setScenario({ firstRequest: checked })
+              }
+            />
             <div className="space-y-1.5">
               <p className="text-[11px] font-medium text-foreground">
                 Open step

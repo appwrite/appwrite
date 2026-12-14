@@ -4,7 +4,7 @@ import {
   projectQueryOptions,
   videoProfilesQueryOptions,
 } from '@/lib/react-query/hooks'
-import { listSearchSchema } from '@/lib/table-filters'
+import { listSearchSchema } from '@/lib/table-filters/search-schema'
 import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute(
