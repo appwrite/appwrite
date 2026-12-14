@@ -140,6 +140,11 @@ test.describe('verify email', () => {
     await page.goto('/verify-email')
     await expect.poll(() => sent.count).toBe(1)
 
+    // The lazy notification region must mount before the mock responds.
+    await expect(
+      page.getByRole('region', { name: 'Notifications' }),
+    ).toBeAttached()
+
     // Act: try to move the account with the wrong password.
     await page.getByRole('button', { name: 'Change email' }).click()
     await page.getByLabel('Email').fill('right@example.com')
