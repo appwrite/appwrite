@@ -37,6 +37,7 @@ export function isVagueFeedback(message: string): boolean {
  */
 export function DowngradeFeedback({ value, onChange }: DowngradeFeedbackProps) {
   const t = useT()
+  const vague = isVagueFeedback(value.message)
 
   return (
     <div className="space-y-6">
@@ -59,9 +60,20 @@ export function DowngradeFeedback({ value, onChange }: DowngradeFeedbackProps) {
           placeholder={t(
             'Please share anything that influenced your decision to downgrade...',
           )}
+          aria-describedby={vague ? 'downgrade-message-hint' : undefined}
           className="mt-2 min-h-[100px]"
           required
         />
+        {vague && (
+          <p
+            id="downgrade-message-hint"
+            className="mt-1.5 text-[13px] text-amber-700 dark:text-amber-400"
+          >
+            {t(
+              'Could you add a bit more detail? A sentence on what went wrong helps us fix it.',
+            )}
+          </p>
+        )}
       </div>
 
       <fieldset>
