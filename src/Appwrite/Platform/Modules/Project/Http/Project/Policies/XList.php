@@ -189,6 +189,10 @@ class XList extends Action
                 'enabled' => $auths['realtimeGuests'] ?? false,
             ]),
             new Document([
+                '$id' => 'email-change-verification',
+                'enabled' => $auths['emailChangeVerification'] ?? false,
+            ]),
+            new Document([
                 '$id' => 'passkey',
                 'rpId' => $auths['passkeyRpId'] ?? '',
                 'origins' => Ceremony::getOrigins($project),
