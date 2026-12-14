@@ -94,6 +94,7 @@ class Get extends Action
             'deny-free-email' => Response::MODEL_POLICY_DENY_FREE_EMAIL,
             'deny-corporate-email' => Response::MODEL_POLICY_DENY_CORPORATE_EMAIL,
             'deny-realtime-guests' => Response::MODEL_POLICY_DENY_REALTIME_GUESTS,
+            'email-change-verification' => Response::MODEL_POLICY_EMAIL_CHANGE_VERIFICATION,
             'passkey' => Response::MODEL_POLICY_PASSKEY,
             'account-devices' => Response::MODEL_POLICY_ACCOUNT_DEVICES,
         ];
@@ -252,6 +253,13 @@ class Get extends Action
                     'enabled' => $auths['realtimeGuests'] ?? false,
                 ]),
                 Response::MODEL_POLICY_DENY_REALTIME_GUESTS,
+            ],
+            'email-change-verification' => [
+                new Document([
+                    '$id' => 'email-change-verification',
+                    'enabled' => $auths['emailChangeVerification'] ?? false,
+                ]),
+                Response::MODEL_POLICY_EMAIL_CHANGE_VERIFICATION,
             ],
             'passkey' => [
                 new Document([
