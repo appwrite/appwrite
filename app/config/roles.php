@@ -41,6 +41,7 @@ $member = [
 
 $admins = [
     'global',
+    'public',
     'graphql',
     'sessions.write',
     'teams.read',
