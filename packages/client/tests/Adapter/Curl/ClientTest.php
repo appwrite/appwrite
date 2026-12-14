@@ -297,6 +297,33 @@ final class ClientTest extends AdapterContract
         $this->assertFalse(@\stream_socket_accept($open, 0.2), 'The refused host was connected to.');
     }
 
+    public function testARefusedRedirectTargetIsNeverConnectedTo(): void
+    {
+        $target = \stream_socket_server('tcp://127.0.0.2:0');
+        $this->assertNotFalse($target);
+        $targetUrl = 'http://' . \stream_socket_get_name($target, false) . '/final';
+
+        Http::serve(function (int $port) use ($target, $targetUrl): void {
+            $client = $this->createAdapter(destinations: new PublicInternet(new IPRange('127.0.0.1')))->withFollowRedirects();
+            $factory = new Request\Factory();
+
+            // Allowed hops are still followed, and only the final body reaches the caller
+            $response = $client->sendRequest($factory->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/hops/3'));
+            $this->assertSame(200, $response->getStatusCode());
+            $this->assertSame('hopped', (string) $response->getBody());
+
+            try {
+                $client->sendRequest($factory->createRequest(Method::GET, 'http://127.0.0.1:' . $port . '/redirect-to?to=' . \urlencode($targetUrl)));
+                $this->fail('A redirect reached an address the destination does not allow.');
+            } catch (DestinationException $destinationException) {
+                $this->assertSame(\CURLE_ABORTED_BY_CALLBACK, $destinationException->getCode());
+                $this->assertSame('Connection to 127.0.0.2 refused: not an allowed destination.', $destinationException->getMessage());
+            }
+
+            $this->assertFalse(@\stream_socket_accept($target, 0.2), 'The refused redirect target was connected to.');
+        });
+    }
+
     /**
      * @param array<int, mixed> $transportOptions
      */
