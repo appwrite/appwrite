@@ -13,10 +13,6 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import type { ApiExplorerProjectPlatform } from '@/lib/api-explorer/types'
-import {
-  syncConsoleAccountAfterMutation,
-  updateAccountPrefs,
-} from '@/lib/react-query/hooks/auth'
 import type { UserPrefs } from '@/lib/user-prefs-keys'
 import type { ReferencePlatform, ReferenceVersion } from './constants'
 import {
@@ -69,6 +65,7 @@ export function ApiReferenceUiPrefsProvider({ children }: { children: ReactNode 
       if (!account) {
         throw new Error('Account data not available')
       }
+      const { updateAccountPrefs } = await import('@/lib/react-query/hooks/auth')
       return await updateAccountPrefs(
         mergeApiReferenceUiPrefsIntoAccountPrefs(
           (account.prefs ?? {}) as UserPrefs,
@@ -93,9 +90,13 @@ export function ApiReferenceUiPrefsProvider({ children }: { children: ReactNode 
       )
     },
     onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
+      void import('@/lib/react-query/hooks/auth').then(
+        ({ syncConsoleAccountAfterMutation }) => {
+          syncConsoleAccountAfterMutation(queryClient, {
+            apiResult: updatedAccount,
+          })
+        },
+      )
     },
   })
 

@@ -38,4 +38,13 @@ final class FileExtTest extends TestCase
         $this->assertEquals(true, $this->object->isValid('file.zip'));
         $this->assertEquals(false, $this->object->isValid('file.7zip'));
     }
+
+    public function testTar(): void
+    {
+        $validator = new FileExt([FileExt::TYPE_GZIP, FileExt::TYPE_TAR]);
+
+        $this->assertTrue($validator->isValid('code.tar'));
+        $this->assertTrue($validator->isValid('code.tar.gz'));
+        $this->assertFalse($validator->isValid('code.zip'));
+    }
 }

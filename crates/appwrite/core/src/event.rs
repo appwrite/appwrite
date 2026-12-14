@@ -11,8 +11,95 @@ use utopia_database::datetime::Timestamp;
 
 use crate::platform::Group;
 
-/// `Event::generateEvents($pattern, $params)`.
+/// `Event::generateEvents($pattern, $params)`: no database in context.
 pub fn generate_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<String>, String> {
+    generate_database_events(pattern, params, None)
+}
+
+/// `Event::generateEvents($pattern, $params, $database)`, `database_type` being the `type` of the
+/// event's `database` context when it has one: a `databases.` pattern of a database that is not
+/// `legacy` is named as its type names it (`getDatabaseTypeEvents()`: `tablesdb.[databaseId].tables.…`),
+/// and the events of a legacy or TablesDB database are paired with their collection or table
+/// counterparts (`mirrorCollectionEvents()`).
+pub fn generate_database_events(
+    pattern: &str,
+    params: &[(String, String)],
+    database_type: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let projected = match database_type {
+        Some(kind) if pattern.contains("databases.") && kind != "legacy" => {
+            let map: &[(&str, &str)] = match kind {
+                "tablesdb" => &[
+                    ("databases", "tablesdb"),
+                    ("documents", "rows"),
+                    ("collections", "tables"),
+                    ("attributes", "columns"),
+                ],
+                "documentsdb" => &[("databases", "documentsdb")],
+                "vectorsdb" => &[("databases", "vectorsdb")],
+                _ => &[],
+            };
+            replace_segments(pattern, map)
+        }
+        _ => pattern.to_owned(),
+    };
+    let events = expand_events(&projected, params)?;
+    if database_type.is_some_and(|kind| kind != "legacy" && kind != "tablesdb") {
+        return Ok(events);
+    }
+    Ok(mirror_collection_events(pattern, events))
+}
+
+/// `replaceEventSegments()`: each whole segment of `event` that `map` names, replaced.
+fn replace_segments(event: &str, map: &[(&str, &str)]) -> String {
+    event
+        .split('.')
+        .map(|part| map.iter().find(|(from, _)| *from == part).map_or(part, |(_, to)| *to))
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/// `mirrorCollectionEvents()`: each event of a collection paired with its table counterpart and
+/// the other way round, and each `tablesdb.` event with its `databases.` collection and table
+/// counterparts, for the subscribers of either name.
+fn mirror_collection_events(pattern: &str, events: Vec<String>) -> Vec<String> {
+    const COLLECTIONS_TO_TABLES: &[(&str, &str)] =
+        &[("documents", "rows"), ("collections", "tables"), ("attributes", "columns")];
+    const TABLES_TO_COLLECTIONS: &[(&str, &str)] =
+        &[("rows", "documents"), ("tables", "collections"), ("columns", "attributes")];
+    const TABLESDB_TO_DATABASES: &[(&str, &str)] =
+        &[("tablesdb", "databases"), ("tables", "collections"), ("rows", "documents"), ("columns", "attributes")];
+    let Some(first) = events.first() else { return events };
+    let mirrored = (pattern.contains("databases.") && (first.contains("collections") || first.contains("tables")))
+        || first.contains("tablesdb.");
+    if !mirrored {
+        return events;
+    }
+    let mut paired = Vec::with_capacity(events.len() * 3);
+    for event in events {
+        if event.contains("tablesdb") {
+            let databases = replace_segments(&event, TABLESDB_TO_DATABASES);
+            let tables = replace_segments(&databases, COLLECTIONS_TO_TABLES);
+            paired.push(event);
+            paired.push(databases);
+            paired.push(tables);
+        } else if event.contains("collections") {
+            let tables = replace_segments(&event, COLLECTIONS_TO_TABLES);
+            paired.push(event);
+            paired.push(tables);
+        } else if event.contains("tables") {
+            let collections = replace_segments(&event, TABLES_TO_COLLECTIONS);
+            paired.push(event);
+            paired.push(collections);
+        } else {
+            paired.push(event);
+        }
+    }
+    unique(paired)
+}
+
+/// The events of `pattern` with `params` (`generateEvents()` before any database projection).
+fn expand_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<String>, String> {
     let parts: Vec<&str> = pattern.split('.').collect();
     let count = parts.len();
     let kind = parts[0];
@@ -165,6 +252,22 @@ const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 15] = [
     "identities.*.delete",
 ];
 
+/// The `database` and `collection` (or `table`) contexts of an event about a database's documents
+/// (`setContext('database', $database)->setContext('collection', $collection)`): the database's
+/// type names its events ([`generate_database_events`]), and realtime reads the database's ID
+/// and the collection's read roles and document security ([`database_realtime_target`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DatabaseContext {
+    /// The database's `$id`.
+    pub id: String,
+    /// The database's `type` (`legacy`, `tablesdb`, ...).
+    pub kind: String,
+    /// The collection's read roles (`getPermissionsByType(PermissionType::Read)`).
+    pub collection_read: Vec<String>,
+    /// The collection's `documentSecurity`.
+    pub document_security: bool,
+}
+
 /// Realtime target for an event (`Messaging\Adapter\Realtime::fromPayload`,
 /// users and teams subsets).
 pub struct RealtimeTarget {
@@ -260,6 +363,120 @@ pub fn realtime_target(event: &str, user_id: Option<&str>) -> Option<RealtimeTar
         channels = unique(augmented);
     }
     Some(RealtimeTarget { channels, roles, permissions_changed })
+}
+
+/// `Realtime::fromPayload()` for an event of a database's documents or rows
+/// (`databases.[databaseId].collections.[collectionId].documents.[documentId].<action>` and its
+/// TablesDB, DocumentsDB and VectorsDB names): `None` for any other event.
+///
+/// The channels are both APIs' (`documents`, `rows`, `databases.<db>.collections.<c>.documents`,
+/// `databases.<db>.tables.<c>.rows` and `tablesdb.<db>.tables.<c>.rows`, each also for the
+/// document) for a legacy or TablesDB database, `<type>.<db>.collections.<c>.documents` for the
+/// others, each with its action-suffixed sibling. The collection is the payload's `$tableId`, else
+/// its `$collectionId`, and the document its `$id`. The roles are the collection's read roles, and
+/// with document security the payload's `$permissions` read roles after them.
+pub fn database_realtime_target(
+    event: &str,
+    database_id: &str,
+    payload: &Value,
+    collection_read: &[String],
+    document_security: bool,
+) -> Option<RealtimeTarget> {
+    let parts: Vec<&str> = event.split('.').collect();
+    let prefix = *parts.first()?;
+    if !["databases", "tablesdb", "documentsdb", "vectorsdb"].contains(&prefix) {
+        return None;
+    }
+    if !matches!(parts.get(4).copied(), Some("rows" | "documents")) {
+        return None;
+    }
+    let text = |key: &str| match payload.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(true)) => "1".to_owned(),
+        _ => String::new(),
+    };
+    let table = text("$tableId");
+    let resource = if table.is_empty() { text("$collectionId") } else { table };
+    let id = text("$id");
+    let channels = |kind: &str, prefix: &str| -> Vec<String> {
+        if database_id.is_empty() || resource.is_empty() || id.is_empty() {
+            return Vec::new();
+        }
+        let (all, group, items) =
+            if kind == "tablesdb" { ("rows", "tables", "rows") } else { ("documents", "collections", "documents") };
+        vec![
+            all.to_owned(),
+            format!("{prefix}.{database_id}.{group}.{resource}.{items}"),
+            format!("{prefix}.{database_id}.{group}.{resource}.{items}.{id}"),
+        ]
+    };
+    let channels = match prefix {
+        "databases" | "tablesdb" => unique(
+            [channels("legacy", "databases"), channels("tablesdb", "databases"), channels("tablesdb", "tablesdb")]
+                .concat(),
+        ),
+        other => channels(other, other),
+    };
+    let mut roles = collection_read.to_vec();
+    if document_security {
+        let permissions = match payload.get("$permissions") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            _ => Vec::new(),
+        };
+        let mut document = utopia_database::Document::empty();
+        document.put(
+            "$permissions",
+            utopia_database::value::list(permissions.iter().map(|p: &String| utopia_database::Value::from(p.as_str()))),
+        );
+        roles.extend(document.permissions_by_type("read").unwrap_or_default());
+    }
+    let action = suffix_action(&parts);
+    Some(RealtimeTarget { channels: suffixed(channels, action), roles, permissions_changed: false })
+}
+
+/// `fromPayload()`'s action: the event's last segment, or the one before it, when it is one of
+/// `SUPPORTED_ACTIONS`.
+fn suffix_action<'a>(parts: &[&'a str]) -> Option<&'a str> {
+    let n = parts.len();
+    if ACTIONS.contains(&parts[n - 1]) {
+        Some(parts[n - 1])
+    } else if n >= 2 && ACTIONS.contains(&parts[n - 2]) {
+        Some(parts[n - 2])
+    } else {
+        None
+    }
+}
+
+/// `fromPayload()`'s action-suffixed siblings: each channel whose last or second-to-last segment
+/// names a resource (`RESOURCE_LEAF_NAMES`), or that is keyed by an account, team or membership
+/// ID, gains `<channel>.<action>`.
+fn suffixed(channels: Vec<String>, action: Option<&str>) -> Vec<String> {
+    const LEAVES: [&str; 10] = [
+        "documents",
+        "rows",
+        "files",
+        "executions",
+        "functions",
+        "account",
+        "teams",
+        "memberships",
+        "presences",
+        "videos",
+    ];
+    let Some(action) = action.filter(|_| !channels.is_empty()) else { return channels };
+    let mut augmented = channels.clone();
+    for channel in &channels {
+        let segments: Vec<&str> = channel.split('.').collect();
+        let count = segments.len();
+        let leaf = LEAVES.contains(&segments[count - 1]);
+        let parent = count >= 2 && LEAVES.contains(&segments[count - 2]);
+        let keyed = ["account", "teams", "memberships"].contains(&segments[0]);
+        if leaf || parent || keyed {
+            augmented.push(format!("{channel}.{action}"));
+        }
+    }
+    unique(augmented)
 }
 
 /// Functions queue message (`Message\Func::toArray`).
@@ -389,14 +606,18 @@ impl<'a> WebhookMessage<'a> {
     }
 }
 
-/// Realtime publish message.
+/// Realtime publish message, or `None` when there is none to send (`Realtime::send()`): a
+/// target without channels or roles, which no connection could receive, or no project.
 pub fn realtime_message(
     project_id: &str,
     target: &RealtimeTarget,
     user_id: Option<&str>,
     events: &[String],
     payload: &RawValue,
-) -> Vec<u8> {
+) -> Option<Vec<u8>> {
+    if target.channels.is_empty() || target.roles.is_empty() || project_id.is_empty() {
+        return None;
+    }
     #[derive(Serialize)]
     struct Data<'a> {
         events: &'a [String],
@@ -421,7 +642,7 @@ pub fn realtime_message(
         user_id,
         data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
     };
-    php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
+    Some(php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()))
 }
 
 /// Deletes queue message (`Message\Delete::toArray`).
@@ -531,6 +752,113 @@ mod tests {
 
     fn p(items: &[(&str, &str)]) -> Vec<(String, String)> {
         items.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+    }
+
+    fn document_params() -> Vec<(String, String)> {
+        p(&[("databaseId", "db"), ("collectionId", "c"), ("tableId", "c"), ("documentId", "d"), ("rowId", "d")])
+    }
+
+    const DOCUMENT_UPDATE: &str = "databases.[databaseId].collections.[collectionId].documents.[documentId].update";
+
+    #[test]
+    fn a_legacy_document_event_is_paired_with_its_row_event() {
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("legacy")).unwrap();
+        assert_eq!(
+            events[..4],
+            [
+                "databases.db.collections.c.documents.d.update",
+                "databases.db.tables.c.rows.d.update",
+                "databases.*.collections.*.documents.*.update",
+                "databases.*.tables.*.rows.*.update",
+            ]
+        );
+        assert!(events.contains(&"databases.db.tables.c.rows.d".to_owned()), "{events:?}");
+        assert!(events.contains(&"databases.db".to_owned()), "{events:?}");
+        let unique: std::collections::HashSet<&String> = events.iter().collect();
+        assert_eq!(unique.len(), events.len());
+        // Without a database the pairing is the same: it depends on the pattern alone.
+        assert_eq!(generate_events(DOCUMENT_UPDATE, &document_params()).unwrap(), events);
+    }
+
+    #[test]
+    fn a_tablesdb_database_names_its_events_as_tablesdb_does() {
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("tablesdb")).unwrap();
+        assert_eq!(
+            events[..3],
+            [
+                "tablesdb.db.tables.c.rows.d.update",
+                "databases.db.collections.c.documents.d.update",
+                "databases.db.tables.c.rows.d.update",
+            ]
+        );
+        // DocumentsDB is named for its type, unpaired.
+        let events = generate_database_events(DOCUMENT_UPDATE, &document_params(), Some("documentsdb")).unwrap();
+        assert_eq!(events[0], "documentsdb.db.collections.c.documents.d.update");
+        assert!(events.iter().all(|e| !e.contains("tables")), "{events:?}");
+    }
+
+    #[test]
+    fn other_events_are_not_paired() {
+        let events = generate_events("users.[userId].update.name", &p(&[("userId", "u1")])).unwrap();
+        assert!(events.iter().all(|e| e.starts_with("users.")), "{events:?}");
+    }
+
+    #[test]
+    fn a_document_reaches_both_apis_channels_and_its_readers() {
+        let payload =
+            json!({"$id": "d", "$collectionId": "c", "$permissions": ["read(\"user:u1\")", "update(\"user:u1\")"]});
+        let target = database_realtime_target(
+            "databases.db.collections.c.documents.d.create",
+            "db",
+            &payload,
+            &["any".to_owned()],
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            target.channels[..8],
+            [
+                "documents",
+                "databases.db.collections.c.documents",
+                "databases.db.collections.c.documents.d",
+                "rows",
+                "databases.db.tables.c.rows",
+                "databases.db.tables.c.rows.d",
+                "tablesdb.db.tables.c.rows",
+                "tablesdb.db.tables.c.rows.d",
+            ]
+        );
+        assert_eq!(target.channels.len(), 16);
+        assert!(target.channels.iter().skip(8).all(|c| c.ends_with(".create")));
+        assert_eq!(target.roles, ["any", "user:u1"]);
+        assert!(!target.permissions_changed);
+        // Without document security the collection's readers alone.
+        let target =
+            database_realtime_target("databases.db.collections.c.documents.d.create", "db", &payload, &[], false)
+                .unwrap();
+        assert!(target.roles.is_empty());
+        assert!(database_realtime_target("databases.db.collections.c.update", "db", &payload, &[], false).is_none());
+        assert!(database_realtime_target("users.u1.create", "db", &payload, &[], false).is_none());
+    }
+
+    /// `Realtime::send()` publishes nothing for a target no connection can receive: no roles
+    /// (a collection nobody reads, a document without read permissions), no channels, or no
+    /// project.
+    #[test]
+    fn a_message_no_connection_can_receive_is_not_sent() {
+        let events = ["databases.db.collections.c.documents.d.update".to_owned()];
+        let payload = RawValue::from_string(r#"{"$id":"d"}"#.to_owned()).unwrap();
+        let target = |channels: &[&str], roles: &[&str]| RealtimeTarget {
+            channels: channels.iter().map(|c| (*c).to_owned()).collect(),
+            roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+            permissions_changed: false,
+        };
+        let sent = realtime_message("p1", &target(&["documents"], &["any"]), None, &events, &payload).unwrap();
+        let sent: Value = serde_json::from_slice(&sent).unwrap();
+        assert_eq!(sent["roles"], json!(["any"]));
+        assert!(realtime_message("p1", &target(&["documents"], &[]), None, &events, &payload).is_none());
+        assert!(realtime_message("p1", &target(&[], &["any"]), None, &events, &payload).is_none());
+        assert!(realtime_message("", &target(&["documents"], &["any"]), None, &events, &payload).is_none());
     }
 
     fn body(json: &str) -> String {

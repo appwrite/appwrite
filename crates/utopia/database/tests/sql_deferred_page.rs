@@ -192,6 +192,52 @@ mod shape {
     }
 
     #[utopia_async::test]
+    async fn a_users_page_with_a_search_runs_phps_statement() {
+        // `GET /v1/users?search=`: the engines read a search from the full-text index and sort it,
+        // with or without the hint, so the page runs PHP's statement.
+        let searches = [
+            (Query::search("name", "n1"), "MATCH(`name`) AGAINST(? IN BOOLEAN MODE)"),
+            (Query::not_search("name", "n1"), "NOT (MATCH(`name`) AGAINST(? IN BOOLEAN MODE))"),
+        ];
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            for (search, condition) in &searches {
+                let queries = vec![search.clone()];
+                let sql = statement_on("users", engine, true, queries, find(Some(25), Some(0), SEQUENCE_ASC)).await;
+                assert_eq!(
+                    sql,
+                    format!(
+                        "SELECT * FROM `db`.`ns_users` AS `table_main` WHERE {condition} AND `table_main`._tenant \
+                         IN (?) ORDER BY `_id` ASC LIMIT ? OFFSET ?"
+                    ),
+                    "{engine:?}"
+                );
+            }
+            // A search nested in a logical query, beside a filter that alone keeps the hint.
+            let queries = vec![Query::or(vec![Query::search("name", "n1"), Query::equal("name", ["n2"])])];
+            let sql = statement_on("users", engine, true, queries, find(Some(25), Some(0), SEQUENCE_ASC)).await;
+            assert!(!sql.contains("IGNORE INDEX"), "{engine:?}: {sql}");
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_users_search_counts_with_phps_statement() {
+        // The list's total: `count('users', $queries, APP_LIMIT_COUNT)`, as PHP's recorded statement.
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            let (adapter, seen) = adapter(engine, true).await;
+            let users = collection_named("users", false);
+            let result = adapter.count(&users, vec![Query::search("name", "n1")], Some(5_000)).await;
+            assert!(result.is_err(), "the transform stops the count");
+            assert_eq!(
+                seen.lock().unwrap().as_slice(),
+                ["SELECT COUNT(1) AS `sum` FROM (SELECT 1 FROM `db`.`ns_users` AS `table_main` WHERE \
+                  MATCH(`name`) AGAINST(? IN BOOLEAN MODE) AND `table_main`._tenant IN (?) LIMIT ?) AS \
+                  `table_count`"],
+                "{engine:?}"
+            );
+        }
+    }
+
+    #[utopia_async::test]
     async fn a_deep_page_reads_its_ids_from_the_tenant_index_first() {
         for engine in [Engine::MariaDb, Engine::MySql] {
             let sql = statement(engine, true, vec![], find(Some(25), Some(THRESHOLD), SEQUENCE_ASC)).await;

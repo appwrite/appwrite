@@ -28,16 +28,3 @@ export function getCoverImageExtension(format: CoverImageFormat): string {
       return 'png'
   }
 }
-
-export function getCoverCanvasEncodeQuality(
-  format: CoverImageFormat,
-): number | undefined {
-  switch (format) {
-    case 'jpeg':
-      return 0.92
-    case 'avif':
-      return 0.85
-    default:
-      return undefined
-  }
-}

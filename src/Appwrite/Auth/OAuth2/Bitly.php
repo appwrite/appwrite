@@ -160,7 +160,7 @@ class Bitly extends OAuth2
         $user = $this->getUser($accessToken);
 
         foreach ($user['emails'] ?? [] as $email) {
-            if (($email['is_verified'] ?? false) === true) {
+            if ($this->isTrue($email['is_verified'] ?? null)) {
                 return true;
             }
         }
