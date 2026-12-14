@@ -1,6 +1,5 @@
 name: CI
 
-# A newer run on the same branch or PR cancels the older one, except on release branches.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ !endsWith(github.ref, '.x') }}
