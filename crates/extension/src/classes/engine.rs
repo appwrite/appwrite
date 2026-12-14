@@ -348,8 +348,7 @@ const PROP_UNINIT: u32 = 1;
 pub fn initialize(scope: &ClassEntry, this: &mut ZendObject, property: &Property, value: Zval) {
     if let Some(slot) = own_slot(scope, this, property)
         // SAFETY: reading the type and the property flag of a live slot.
-        && unsafe { slot.u1.type_info } == 0
-        && unsafe { slot.u2.extra } & PROP_UNINIT != 0
+        && unsafe { slot.u1.type_info == 0 && slot.u2.extra & PROP_UNINIT != 0 }
     {
         // An undefined slot owns nothing.
         std::mem::forget(std::mem::replace(slot, value));

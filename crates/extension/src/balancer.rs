@@ -1089,8 +1089,8 @@ extern "C" fn first_run(ex: &mut ExecuteData, retval: &mut Zval) {
         // `$options[array_key_first($options)]`: the first slot in use.
         let ht = table(options);
         // SAFETY: the used slots of a live table.
-        let first =
-            (0..unsafe { (*ht).nNumUsed } as usize).map(|i| element(ht, i)).find(|value| type_of(value) != IS_UNDEF);
+        let used = unsafe { (*ht).nNumUsed } as usize;
+        let first = (0..used).map(|i| element(ht, i)).find(|value| type_of(value) != IS_UNDEF);
         returns(FIRST, first, retval);
     });
 }
